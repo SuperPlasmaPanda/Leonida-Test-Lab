@@ -129,4 +129,7 @@ To the people behind VIctory and its forks, to Intel for [PresentMon](https://gi
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+GPL-3.0-or-later. Copyright (C) 2026 WaffleFrisbee. See [LICENSE](LICENSE).
+
+You can use, change and share the Test Lab; if you release a changed version, release its source code under the same license.
+Version 1.0 was released under the MIT license and stays available under it.
