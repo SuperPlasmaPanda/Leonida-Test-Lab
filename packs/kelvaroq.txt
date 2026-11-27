@@ -16,5 +16,5 @@ step=read {build}\scripts\build_native.py REVISION REVISION\s*=\s*.([0-9a-f]{40}
 step=github_zip fxceless/victory-fork {REVISION} {work}\source
 step=git_apply {work}\source {build}\native\patches
 step=copy_dir {build}\native\kelvaroq-render {work}\source\crates\kelvaroq-render
-step=cargo {work}\source build --release -p victory --bin victory
+step=cargo {work}\source build --release -p victory --bin victory --features diagnostics
 step=copy_file {work}\source\target\release\victory.exe {build}\target\release\native\kelvaroq-engine.exe
