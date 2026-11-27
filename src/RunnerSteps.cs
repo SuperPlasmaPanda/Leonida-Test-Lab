@@ -165,7 +165,22 @@ namespace Ltl
             // (BUILD_ONLY=1: a check of the compiler's files; nothing is started.)
             if (r.Has("BUILD_ONLY=1")) { r.Done(File.Exists(builtExe) ? "done (built: " + builtExe + ")" : "not done: no game was built"); Event("done: " + r.Label); return null; }
             // 3. How its launcher starts the game.
-            var cacheDir = Path.Combine(Lab.Cache, CurrentBuild); Directory.CreateDirectory(cacheDir);
+            var cacheDir = Path.Combine(Lab.Cache, CurrentBuild);
+            // An engine that treats the game's folder as read-only (XCL) cannot load its own files from inside it. When the
+            // Test Lab itself sits inside the game's folder, that engine's cache is kept beside the game's folder instead
+            // ("<the folder above the game>\Leonida Test Lab cache\<build>"); one made inside before is moved there.
+            try
+            {
+                var gf = (eng.GameFolder ?? "").TrimEnd('\\');
+                if (eng.CacheOutside && gf != "" && (cacheDir + "\\").StartsWith(gf + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(gf) != null)
+                {
+                    var outside = Path.Combine(Path.GetDirectoryName(gf), "Leonida Test Lab cache", CurrentBuild);
+                    if (Directory.Exists(cacheDir) && !Directory.Exists(outside)) { Directory.CreateDirectory(Path.GetDirectoryName(outside)); Directory.Move(cacheDir, outside); Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {outside}"); }
+                    cacheDir = outside;
+                }
+            }
+            catch (Exception e) { Event($"{r.Label}: the cache could not be moved outside the game's folder ({e.Message})"); }
+            Directory.CreateDirectory(cacheDir);
             if (prepare)
             {
                 var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
@@ -638,6 +653,18 @@ namespace Ltl
                 foreach (Match x in Regex.Matches(l, "(?i)\\b(VICTORY_[A-Z0-9_]+)\\s*=\\s*['\"]([^'\"]*)['\"]")) put(x.Groups[1].Value, x.Groups[2].Value);
             }
             var dir = Path.GetDirectoryName(f).TrimEnd('\\') + "\\";
+            // A PowerShell launcher's own variables in a value ($CardBuffersMB): their plain number or text, when the script
+            // gives one ($Name = 1024, or a default in its param block). A value that still holds a variable is left out:
+            // the script works it out as it runs, and passing the name itself would be a wrong setting.
+            var vars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match v in Regex.Matches(U.Read(f), @"\$(\w+)\s*=\s*(?:(-?\d+(?:\.\d+)?)\b|'([^'$\r\n]*)'|""([^""$\r\n]*)"")"))
+                if (!vars.ContainsKey(v.Groups[1].Value)) vars[v.Groups[1].Value] = v.Groups[2].Success ? v.Groups[2].Value : v.Groups[3].Success ? v.Groups[3].Value : v.Groups[4].Value;
+            foreach (var k in order.ToList())
+            {
+                var val = Regex.Replace(set[k], @"\$\{?(\w+)\}?", m => vars.TryGetValue(m.Groups[1].Value, out var x) ? x : m.Value);
+                if (val.Contains("$")) { order.Remove(k); continue; }
+                set[k] = val;
+            }
             return order.Where(k => k != "VICTORY_GAME_DIR").Select(k => k + "=" + Environment.ExpandEnvironmentVariables(set[k].Replace("%~dp0", dir))).ToArray();
         }
         // A .ps1 launcher's parameters that take the game's path or folder (from its param(...) block).
