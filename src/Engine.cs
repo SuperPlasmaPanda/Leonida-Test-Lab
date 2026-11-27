@@ -14,7 +14,7 @@ namespace Ltl
     class Engine
     {
         public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "";
-        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0];
+        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0];
         public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter;
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments
         public static readonly Engine Victory = new Engine { Name = "victory", Shown = "VIctory", Exe = "victory.exe", Exes = new[] { "victory.exe" }, Package = "victory", Env = "VICTORY_", Console = true,
@@ -69,6 +69,26 @@ namespace Ltl
             if (Victory.Matches(tree)) return Victory;
             foreach (var e in All) if (e != Victory && e.Matches(tree)) return e;
             var f = FindExe(tree); return f != null ? OfExe(f) : Victory;
+        }
+        // Where a build keeps its own files (shader caches, saves of its own). Normally Data\Cache\<build>. An engine that
+        // treats the game's folder as read-only (XCL) cannot load its files from inside it: when the Test Lab itself sits
+        // inside the game's folder, that engine's cache is kept beside the game's folder ("<the folder above the game>\
+        // Leonida Test Lab cache\<build>"); one made inside before is moved there. `moved`: told when that happened.
+        public string CacheDir(string build, Action<string> moved = null)
+        {
+            var inside = Path.Combine(Lab.Cache, build);
+            try
+            {
+                var gf = (GameFolder ?? "").TrimEnd('\\');
+                if (CacheOutside && gf != "" && (inside + "\\").StartsWith(gf + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(gf) != null)
+                {
+                    var outside = Path.Combine(Path.GetDirectoryName(gf), "Leonida Test Lab cache", build);
+                    if (Directory.Exists(inside) && !Directory.Exists(outside)) { Directory.CreateDirectory(Path.GetDirectoryName(outside)); Directory.Move(inside, outside); moved?.Invoke(outside); }
+                    Directory.CreateDirectory(outside); return outside;
+                }
+            }
+            catch { }
+            Directory.CreateDirectory(inside); return inside;
         }
         public string Built(string tree, string target = null) => Path.Combine(target ?? Path.Combine(tree, "target"), "release", Exe);
         public string GameFolder => Ps5 ? Lab.Ps5Dir : Lab.GameDir;

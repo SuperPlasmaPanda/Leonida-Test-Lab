@@ -127,6 +127,15 @@ The user guide is [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
 To the people behind VIctory and its forks, to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon)
 (MIT) and to Bartosz Taudul for [Tracy](https://github.com/wolfpld/tracy) (BSD-3-Clause).
 
+## Other kinds of build
+
+VIctory forks work out of the box. Other ways of running the game (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq,
+PS5 emulators) are **build packs**: small text files in [`packs/`](packs). When you add one of those builds the
+Test Lab tells you what it is about to download and from where, and waits for a yes. If you only run VIctory forks,
+none of it is ever downloaded. Tools such as Rust and Git come from their own official sites, not from this repo.
+
+The Test Lab does not unpack or decrypt console packages. PS5 builds need an unpacked copy you already have.
+
 ## License
 
 GPL-3.0-or-later. Copyright (C) 2026 WaffleFrisbee. See [LICENSE](LICENSE).

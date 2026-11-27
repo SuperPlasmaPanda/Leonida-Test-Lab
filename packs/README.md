@@ -24,6 +24,7 @@ Lines of `key=value`:
 | `victory_kin` | `1`: a VIctory fork with renamed settings; the Test Lab's `VICTORY_` settings are passed under its prefix too |
 | `cache_outside_game` | `1`: it treats the game's folder as read-only, so its own files are kept beside that folder when the Test Lab sits inside it |
 | `press_enter` | `1`: it has no scripted key presses, so Enter is sent to its own window (only that window) through the start screens |
+| `set` | a setting of its own it is always started with, `NAME=value` (any number; a test's own line wins) |
 | `run` | its arguments. `{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}` |
 | `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
 | `needs` | tools: `rust`, `git` |
@@ -51,5 +52,6 @@ Windows' releases. Each is skipped when it is already on the PC.
 
 ## Status
 
-XCL, Vilocity and AnyXboxX packs have run the game on one PC. ScarlettPort builds and starts, then that build
-crashed on the test PC. The PS5 packs are untested: nobody has run them against a real PS5 copy yet.
+Vilocity, AnyXboxX and Kelvaroq packs have run the game on one PC. XCL loads the game and gets through its
+menus there; it has not been seen in the game world yet. ScarlettPort builds and starts, then that build crashed
+on the test PC. The PS5 packs are untested: nobody has run them against a real PS5 copy yet.

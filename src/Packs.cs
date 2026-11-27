@@ -6,6 +6,7 @@
 //   env (its settings' prefix), console (1: takes --console), victory_kin (1: a VIctory fork with renamed settings),
 //   cache_outside_game (1: it treats the game's folder as read-only, so its own files cannot live inside it),
 //   press_enter (1: it has no scripted key presses; Enter is sent to its window, and only to that window, through the start screens),
+//   set (any number): a setting of its own it is always started with, NAME=value (a test's own line wins),
 //   run (its arguments), detect (rules, comma: package:<name>, exe:<file>), needs (tools, comma: rust, git), size, note,
 //   step (any number, in order): extra build steps, from this fixed list only:
 //     skip_if_exists <path>                 stop here when the file is already there
@@ -31,7 +32,7 @@ namespace Ltl
 
         public static Engine Parse(string text)
         {
-            var e = new Engine(); var steps = new List<string>();
+            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>();
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 var l = raw.Trim(); if (l == "" || l.StartsWith("#")) continue;
@@ -49,6 +50,7 @@ namespace Ltl
                     case "victory_kin": e.VictoryKin = v == "1"; break;
                     case "cache_outside_game": e.CacheOutside = v == "1"; break;
                     case "press_enter": e.PressEnter = v == "1"; break;
+                    case "set": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) sets.Add(v); break;
                     case "run": e.Run = v; break;
                     case "detect": e.Detect = list(); break;
                     case "needs": e.Needs = list(); break;
@@ -57,7 +59,7 @@ namespace Ltl
                     case "step": steps.Add(v); break;
                 }
             }
-            e.Steps = steps.ToArray();
+            e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
             // (a name is a plain word, the exe names plain file names: nothing else is accepted)
             if (!Regex.IsMatch(e.Name, "^[a-z0-9-]{2,24}$") || e.Name == "victory" || e.Exes.Length == 0 || e.Exes.Any(x => !Regex.IsMatch(x, @"^[A-Za-z0-9._-]+\.exe$")) || (e.Package != null && !Regex.IsMatch(e.Package, "^[A-Za-z0-9_-]+$"))) return null;
             if (e.Shown == "") e.Shown = e.Name;

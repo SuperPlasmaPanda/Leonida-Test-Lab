@@ -120,7 +120,7 @@ namespace Ltl
                 hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Grad("#F2709C", "#FFB36B"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
                 title.Inlines.Add(new System.Windows.Documents.Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new System.Windows.Documents.Run(" Test Lab") { Foreground = Brush("#F2709C") });
-                hl.Children.Add(title); var sub = T("GTA VI on PC (VIctory) · 30 s on the deck, timed with Intel PresentMon", 15, "#8D839C"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
+                hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with Intel PresentMon", 15, "#8D839C"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
                 head.Children.Add(hl); body.Children.Add(head);
 
                 Func<BoardRow, string, double, FrameworkElement> hero = (r, col, size) =>

@@ -165,22 +165,7 @@ namespace Ltl
             // (BUILD_ONLY=1: a check of the compiler's files; nothing is started.)
             if (r.Has("BUILD_ONLY=1")) { r.Done(File.Exists(builtExe) ? "done (built: " + builtExe + ")" : "not done: no game was built"); Event("done: " + r.Label); return null; }
             // 3. How its launcher starts the game.
-            var cacheDir = Path.Combine(Lab.Cache, CurrentBuild);
-            // An engine that treats the game's folder as read-only (XCL) cannot load its own files from inside it. When the
-            // Test Lab itself sits inside the game's folder, that engine's cache is kept beside the game's folder instead
-            // ("<the folder above the game>\Leonida Test Lab cache\<build>"); one made inside before is moved there.
-            try
-            {
-                var gf = (eng.GameFolder ?? "").TrimEnd('\\');
-                if (eng.CacheOutside && gf != "" && (cacheDir + "\\").StartsWith(gf + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(gf) != null)
-                {
-                    var outside = Path.Combine(Path.GetDirectoryName(gf), "Leonida Test Lab cache", CurrentBuild);
-                    if (Directory.Exists(cacheDir) && !Directory.Exists(outside)) { Directory.CreateDirectory(Path.GetDirectoryName(outside)); Directory.Move(cacheDir, outside); Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {outside}"); }
-                    cacheDir = outside;
-                }
-            }
-            catch (Exception e) { Event($"{r.Label}: the cache could not be moved outside the game's folder ({e.Message})"); }
-            Directory.CreateDirectory(cacheDir);
+            var cacheDir = eng.CacheDir(CurrentBuild, o => Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {o}"));
             if (prepare)
             {
                 var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
@@ -248,6 +233,7 @@ namespace Ltl
             // (a VIctory fork that renamed its settings, SCARLETT_ or VILOCITY_: every VICTORY_ setting the Test Lab or the
             //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = kv.Value; }
+            foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
             int pid;
             if (tracy)
@@ -282,7 +268,7 @@ namespace Ltl
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
-            bool ownKeys = !r.Has("PRESS=0") && (eng.PressEnter || (eng == Engine.Victory && !MainUi.ExeHas(exe, "VICTORY_KEYS"))); int lastPress = 0;
+            bool ownKeys = !r.Has("PRESS=0") && eng.PressEnter; int lastPress = 0;
             if (ownKeys) Event($"{r.Label}: this build has no scripted key presses, so Enter is sent to its window through the start screens");
             while (true)
             {
@@ -776,9 +762,10 @@ namespace Ltl
                         var hdc = g.GetHdc(); try { printed = ZWin.PrintWindow(h, hdc, 2); } finally { g.ReleaseHdc(hdc); }
                         if (printed)
                         {
-                            int dark = 0, n = 0;
-                            for (int y = (int)(b.Height * 0.2); y < b.Height; y += Math.Max(1, b.Height / 12)) for (int x = 0; x < b.Width; x += Math.Max(1, b.Width / 16)) { var c = bmp.GetPixel(x, y); n++; if (c.R + c.G + c.B < 15) dark++; }
-                            if (n > 0 && (double)dark / n > 0.95) printed = false;
+                            // (a window that cannot be printed comes out all black or all white, XCL's for one: the screen is copied instead)
+                            int dark = 0, white = 0, n = 0;
+                            for (int y = (int)(b.Height * 0.2); y < b.Height; y += Math.Max(1, b.Height / 12)) for (int x = 0; x < b.Width; x += Math.Max(1, b.Width / 16)) { var c = bmp.GetPixel(x, y); n++; if (c.R + c.G + c.B < 15) dark++; else if (c.R + c.G + c.B > 750) white++; }
+                            if (n > 0 && ((double)dark / n > 0.95 || (double)white / n > 0.98)) printed = false;
                         }
                     }
                     if (!printed) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
