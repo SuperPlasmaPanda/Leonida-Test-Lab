@@ -5,6 +5,7 @@
 //   name, shown, platform (xbox | ps5), exe (names, comma), package (the Rust package to compile; none: a ready exe is needed),
 //   env (its settings' prefix), console (1: takes --console), victory_kin (1: a VIctory fork with renamed settings),
 //   cache_outside_game (1: it treats the game's folder as read-only, so its own files cannot live inside it),
+//   press_enter (1: it has no scripted key presses; Enter is sent to its window, and only to that window, through the start screens),
 //   run (its arguments), detect (rules, comma: package:<name>, exe:<file>), needs (tools, comma: rust, git), size, note,
 //   step (any number, in order): extra build steps, from this fixed list only:
 //     skip_if_exists <path>                 stop here when the file is already there
@@ -47,6 +48,7 @@ namespace Ltl
                     case "console": e.Console = v == "1"; break;
                     case "victory_kin": e.VictoryKin = v == "1"; break;
                     case "cache_outside_game": e.CacheOutside = v == "1"; break;
+                    case "press_enter": e.PressEnter = v == "1"; break;
                     case "run": e.Run = v; break;
                     case "detect": e.Detect = list(); break;
                     case "needs": e.Needs = list(); break;

@@ -282,8 +282,8 @@ namespace Ltl
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
-            bool ownKeys = eng == Engine.Victory && !r.Has("PRESS=0") && !MainUi.ExeHas(exe, "VICTORY_KEYS"); int lastPress = 0;
-            if (ownKeys) Event($"{r.Label}: this build has no VICTORY_KEYS setting, so Enter is sent to its window through the start screens");
+            bool ownKeys = !r.Has("PRESS=0") && (eng.PressEnter || (eng == Engine.Victory && !MainUi.ExeHas(exe, "VICTORY_KEYS"))); int lastPress = 0;
+            if (ownKeys) Event($"{r.Label}: this build has no scripted key presses, so Enter is sent to its window through the start screens");
             while (true)
             {
                 Sleep(1000);

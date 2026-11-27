@@ -11,6 +11,7 @@ env=XCL_
 console=0
 victory_kin=0
 cache_outside_game=1
+press_enter=1
 run=run "{game}"
 detect=package:xcl,exe:xcl.exe
 needs=rust

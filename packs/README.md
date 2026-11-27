@@ -23,6 +23,7 @@ Lines of `key=value`:
 | `console` | `1`: it takes `--console series-x` |
 | `victory_kin` | `1`: a VIctory fork with renamed settings; the Test Lab's `VICTORY_` settings are passed under its prefix too |
 | `cache_outside_game` | `1`: it treats the game's folder as read-only, so its own files are kept beside that folder when the Test Lab sits inside it |
+| `press_enter` | `1`: it has no scripted key presses, so Enter is sent to its own window (only that window) through the start screens |
 | `run` | its arguments. `{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}` |
 | `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
 | `needs` | tools: `rust`, `git` |
