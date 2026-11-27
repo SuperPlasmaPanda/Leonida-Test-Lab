@@ -1,0 +1,142 @@
+// The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator
+// rights. Windows asks once per session, when the first benchmark starts. It does three things, asked
+// through small request files in Results\Internal\helper:
+//   time  PresentMon (Intel-signed) times a game for N seconds into Results\Internal\<run>-presentmon.csv
+//         (Windows lets only an administrator read its frame events)
+//   game  starts a build's victory.exe for a Tracy run (Tracy's thread-switch and call-stack samples
+//         need the game itself to have administrator rights); every other game start is a normal one
+//   kill  ends such a game
+// It ends with the window.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Ltl
+{
+    public static class Helper
+    {
+        const string MutexName = "Local\\LeonidaTestLab.Helper";
+        static string Dir => Lab.R("helper");
+        static int seq;
+
+        public static bool Running()
+        {
+            try { using (Mutex.OpenExisting(MutexName, System.Security.AccessControl.MutexRights.Synchronize)) return true; }
+            catch (WaitHandleCannotBeOpenedException) { return false; }
+            catch (UnauthorizedAccessException) { return true; }
+            catch { return false; }
+        }
+        // Started if it is not running (Windows' prompt). False: declined.
+        public static bool Ensure()
+        {
+            if (Running()) return true;
+            try
+            {
+                Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--helper " + Process.GetCurrentProcess().Id)
+                { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Lab.Root });
+            }
+            catch { return false; }
+            for (int i = 0; i < 100; i++) { if (Running()) return true; Thread.Sleep(100); }
+            return false;
+        }
+        // Answer: "ok ..." or "error ...".
+        public static string Request(string kind, IEnumerable<string> lines, int timeoutMs)
+        {
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                var id = $"{Process.GetCurrentProcess().Id}-{Interlocked.Increment(ref seq)}";
+                var tmp = Path.Combine(Dir, id + ".tmp"); var req = Path.Combine(Dir, id + ".req"); var res = Path.Combine(Dir, id + ".res");
+                File.WriteAllLines(tmp, new[] { kind }.Concat(lines).ToArray()); File.Move(tmp, req);
+                var end = DateTime.Now.AddMilliseconds(timeoutMs);
+                while (DateTime.Now < end)
+                {
+                    if (File.Exists(res)) { Thread.Sleep(30); var a = U.Read(res).Trim(); try { File.Delete(res); } catch { } return a; }
+                    Thread.Sleep(50);
+                }
+                try { File.Delete(req); } catch { }
+                return "error: the helper did not answer";
+            }
+            catch (Exception e) { return "error: " + e.Message; }
+        }
+
+        // PresentMon: the copy that comes with the Test Lab (App\PresentMon), else one in Tools.
+        public static string PresentMon()
+        {
+            foreach (var d in new[] { Path.Combine(Lab.AppDir, "PresentMon"), Path.Combine(Lab.Tools, "PresentMon") })
+                if (Directory.Exists(d)) { var f = Directory.GetFiles(d, "PresentMon*.exe").FirstOrDefault(); if (f != null) return f; }
+            return null;
+        }
+
+        // ---------------- the elevated side ----------------
+        public static int Main(string[] args)
+        {
+            int windowPid = 0; if (args.Length > 1) int.TryParse(args[1], out windowPid);
+            using (var m = new Mutex(true, MutexName, out bool mine))
+            {
+                if (!mine) return 0;
+                var kids = new List<Tuple<Process, string>>();   // PresentMon runs and the file that says each is over
+                Directory.CreateDirectory(Dir);
+                foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
+                try
+                {
+                    while (windowPid == 0 || LabProc.Alive(windowPid))
+                    {
+                        foreach (var k in kids.ToArray()) if (k.Item1.HasExited) { try { File.WriteAllText(k.Item2, "done"); } catch { } kids.Remove(k); }
+                        foreach (var req in Directory.GetFiles(Dir, "*.req").OrderBy(f => File.GetCreationTimeUtc(f)))
+                        {
+                            string answer;
+                            try { var l = File.ReadAllLines(req); answer = Do(l[0], l.Skip(1).ToArray(), kids); }
+                            catch (Exception e) { answer = "error: " + e.Message; }
+                            try { File.Delete(req); } catch { }
+                            try { var res = Path.ChangeExtension(req, ".res"); File.WriteAllText(res + ".tmp", answer); File.Move(res + ".tmp", res); } catch { }
+                        }
+                        Thread.Sleep(100);
+                    }
+                }
+                finally
+                {
+                    foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch { } }
+                    foreach (var p in Process.GetProcessesByName("victory")) { try { p.Kill(); } catch { } }
+                }
+            }
+            return 0;
+        }
+        static readonly Regex SafeName = new Regex(@"^[A-Za-z0-9._-]{1,120}$");
+        static string Do(string kind, string[] l, List<Tuple<Process, string>> kids)
+        {
+            switch (kind)
+            {
+                case "time":
+                    {
+                        // pid, seconds, run name
+                        if (l.Length < 3 || !int.TryParse(l[0], out var pid) || !int.TryParse(l[1], out var secs) || secs < 1 || secs > 600 || !SafeName.IsMatch(l[2])) return "error: bad request";
+                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
+                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
+                        try { File.Delete(done); File.Delete(csv); } catch { }
+                        int id = LabProc.Start(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
+                        kids.Add(Tuple.Create(Process.GetProcessById(id), done));
+                        return "ok";
+                    }
+                case "game":
+                    {
+                        // exe, folder, run name, arguments, then NAME=value settings
+                        if (l.Length < 4 || !SafeName.IsMatch(l[2])) return "error: bad request";
+                        if (!string.Equals(Path.GetFileName(l[0]), "victory.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(l[0])) return "error: not a victory.exe";
+                        var env = l.Skip(4).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2).Select(x => new KeyValuePair<string, string>(x[0], x[1]));
+                        int id = LabProc.Start(l[0], l[3], l[1], Lab.R(l[2] + "-ztrx.log"), Lab.R(l[2] + "-ztrx.err"), LabProc.EnvBlock(env));
+                        return "ok " + id;
+                    }
+                case "kill":
+                    foreach (var p in Process.GetProcessesByName("victory")) { try { p.Kill(); } catch { } }
+                    return "ok";
+            }
+            return "error: unknown request";
+        }
+    }
+}

@@ -1,0 +1,594 @@
+// The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout)
+//                         "Leonida Test Lab.exe" agent <tool> [json]   (one tool, the answer printed)
+//                         "Leonida Test Lab.exe" agent tools   (every tool with its inputs)
+// It reads the same files the window does and queues tests the same way; what only the window can do
+// (skip, play, pick a build) is asked of it through Results\Internal\agent-requests. No administrator rights.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using D = System.Collections.Generic.Dictionary<string, object>;
+
+namespace Ltl
+{
+    public static class Agent
+    {
+        class Tool { public string Name, Desc; public D Props = new D(); public string[] Required = new string[0]; public Func<object, object> Run; }
+        static readonly List<Tool> Tools = new List<Tool>();
+        static void Add(string name, string desc, string[] props, string[] required, Func<object, object> run)
+        {
+            var t = new Tool { Name = name, Desc = desc, Required = required ?? new string[0], Run = run };
+            // props: "name:type:description"
+            foreach (var p in props ?? new string[0])
+            {
+                var x = p.Split(new[] { ':' }, 3);
+                if (x[1] == "strings") t.Props[x[0]] = new D { ["type"] = "array", ["items"] = new D { ["type"] = "string" }, ["description"] = x[2] };
+                else if (x[1] == "map") t.Props[x[0]] = new D { ["type"] = "object", ["additionalProperties"] = new D { ["type"] = "string" }, ["description"] = x[2] };
+                else t.Props[x[0]] = new D { ["type"] = x[1], ["description"] = x[2] };
+            }
+            Tools.Add(t);
+        }
+        static string S(object a, string k) { var v = Json.S(a, k); return string.IsNullOrEmpty(v) ? null : v; }
+        static int I(object a, string k, int def) { var v = Json.N(a, k); return v == null ? def : (int)v.Value; }
+        static bool B(object a, string k, bool def = false) => Json.At(a, k) == null ? def : Json.B(a, k);
+
+        // ---- helpers ----
+        static string TextOf(string path, int max = 60000)
+        {
+            if (!File.Exists(path)) return null; var t = U.Read(path);
+            return t.Length > max ? t.Substring(0, max) + $"\n... (cut at {max} characters; the whole file: {path})" : t;
+        }
+        static string Safe(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9._-]", "-").Trim('-');
+        static string Status(string label) { var f = Lab.R(label + "-status.txt"); return File.Exists(f) ? U.Read(f).Trim() : null; }
+        static string ExportDir(string label) => Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
+        static bool WindowOpen() { var hb = Lab.R("window-heartbeat.txt"); return File.Exists(hb) && (DateTime.Now - File.GetLastWriteTime(hb)).TotalSeconds < 30; }
+        static string CurrentRun() => WindowOpen() && File.Exists(Lab.R("current-run.txt")) ? U.First(Lab.R("current-run.txt")) : null;
+        static string[] QueueFiles() => Directory.Exists(Lab.Queue) ? Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray() : new string[0];
+        static string[] PausedFiles() => Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
+        static string AskWindow(string action, D data)
+        {
+            var rq = Lab.R("agent-requests"); Directory.CreateDirectory(rq);
+            var id = $"{DateTime.Now:yyyyMMddHHmmssfff}-{action}";
+            File.WriteAllText(Path.Combine(rq, id + ".tmp"), Json.Write(new D { ["action"] = action, ["data"] = data, ["asked"] = DateTime.Now.ToString("s") }, false));
+            File.Move(Path.Combine(rq, id + ".tmp"), Path.Combine(rq, id + ".json")); return id;
+        }
+        class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy; public double Fps; public double? Low; public bool Warm, Profiled; }
+        static List<RunRow> RunsTable()
+        {
+            var l = new List<RunRow>();
+            foreach (var r in U.Csv(Lab.R("summary.csv")))
+            {
+                if (!U.TryD(r.Get("fps"), out var fps) || fps <= 0) continue;
+                var label = r.Get("label"); var info = Data.Info(label); var pm = Data.PmStats(label);
+                l.Add(new RunRow { Label = label, Setup = Data.GroupKey(label), Build = info.Build, Console = info.Mode == "S" ? "series-s" : "series-x", When = r.Get("when"), Result = r.Get("result"), Why = info.Why,
+                    Fps = pm != null ? Math.Round(pm[0], 2) : fps, Low = pm != null ? Math.Round(pm[1], 2) : (double?)null, TimedBy = pm != null ? "PresentMon" : "built-in frame timer",
+                    Warm = label.Contains("warm"), Profiled = r.Get("result").Contains("Tracy profile") });
+            }
+            return l;
+        }
+        // A setup as the window's leaderboard has it (name, runs, median, noise, note), by setup or run name.
+        static double TypicalNoise()
+        {
+            var sds = RunsTable().Where(r => !r.Warm && !r.Profiled).GroupBy(r => r.Console + "|" + r.Setup).Select(g => Data.Sd(g.Select(r => r.Fps))).Where(v => v != null).Select(v => v.Value).ToList();
+            return sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
+        }
+        static BoardRow RowOf(string n, string console = null)
+        {
+            var rows = RunsTable().Where(r => !r.Warm && !r.Profiled && (r.Label == n || r.Setup == n) && (console == null || r.Console == console)).ToList(); if (rows.Count == 0) return null;
+            rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
+            var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
+            return new BoardRow { Key = key, Name = key, Mode = mode, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
+                Med = U.Median(rows.Select(r => r.Fps)), Fps = U.F(U.Median(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
+        }
+        static string SetupSpec(string n)
+        {
+            var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n)).ToList(); if (rows.Count == 0) return null;
+            return $"{n}|Series {(rows[0].Console == "series-s" ? "S" : "X")}|{string.Join(",", rows.Select(r => r.Label))}";
+        }
+        static D Folders() => new D { ["lab"] = Lab.Root, ["results"] = Lab.Export, ["internal"] = Lab.Results, ["builds"] = Lab.Builds, ["tools"] = Lab.Tools, ["game"] = Lab.GameDir };
+        static object Reference()
+        {
+            var bl = Lab.R("baseline-label.txt"); if (!File.Exists(bl)) return null; var lab = U.First(bl);
+            var refs = RunsTable().Where(r => r.Label.StartsWith(lab) && !r.Warm && !r.Profiled).Select(r => r.Fps).ToList(); refs = refs.Skip(Math.Max(0, refs.Count - 4)).ToList();
+            return new D { ["prefix"] = lab, ["median_fps_of_last_runs"] = refs.Count > 0 ? (object)Math.Round(U.Median(refs), 2) : null, ["runs"] = refs.Count };
+        }
+        static D Origin(string dir)
+        {
+            string from = "", commit = "";
+            foreach (var l in U.Lines(Path.Combine(dir, "downloaded-from.txt"))) { if (l.StartsWith("link: ")) from = l.Substring(6); else if (l.StartsWith("commit: ")) commit = l.Substring(8); }
+            return new D { ["source"] = from, ["commit"] = commit };
+        }
+        static string RunPart(string r, int n) => r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}";
+
+        static void Define()
+        {
+            Add("lab_guide", "How the Leonida Test Lab works for an agent: folders, how a benchmark is run and measured, every queue key, Tracy, the iteration loop. Read this first.", null, null,
+                a => TextOf(Path.Combine(Lab.Root, "AGENTS.md"), 80000) ?? "AGENTS.md is missing beside the Test Lab.");
+
+            Add("lab_status", "What the Test Lab is doing now: whether its window is open (tests only run while it is), the run going on and its phase, the queue, pauses, and the latest events.", new[] { "events:integer:How many recent events to include (default 25)" }, null, a =>
+            {
+                var cur = CurrentRun(); var q = QueueFiles(); var p = PausedFiles(); bool open = WindowOpen();
+                return new D { ["window_open"] = open, ["runner_running"] = open, ["game_running"] = U.GameRunning(), ["current_run"] = cur, ["current_phase"] = cur != null ? Status(cur) : null,
+                    ["paused"] = p.Length > 0 && q.Length == 0,
+                    ["queued"] = q.Select(f => { var l = U.Lines(f); return new D { ["file"] = Path.GetFileName(f), ["label"] = l.Length > 0 ? l[0] : "", ["why"] = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; }).ToList(),
+                    ["paused_items"] = p.Select(Path.GetFileName).ToList(), ["recent_events"] = U.Tail(Lab.R("runner-events.txt"), I(a, "events", 25)),
+                    ["selected_build"] = File.Exists(Lab.R("selected-build.txt")) ? U.First(Lab.R("selected-build.txt")) : null,
+                    ["playing"] = open && U.GameRunning() && cur == null ? "a game started with Play (or by hand) is running" : null, ["folders"] = Folders() };
+            });
+
+            Add("list_builds", "Every build in the Builds folder: its path (edit its source there), source code or a ready victory.exe, where it came from, whether it has Tracy markers, and its results so far.", null, null, a =>
+            {
+                var runs = RunsTable(); var l = new List<object>();
+                if (Directory.Exists(Lab.Builds)) foreach (var d in Directory.GetDirectories(Lab.Builds).OrderBy(x => x))
+                {
+                    bool src = File.Exists(Path.Combine(d, "Cargo.toml")); var name = Path.GetFileName(d); var o = Origin(d);
+                    var mine = runs.Where(r => r.Build == name && !r.Warm && !r.Profiled).ToList();
+                    Func<string, object> best = c => { var v = mine.Where(r => r.Console == c).Select(r => r.Fps).ToList(); return v.Count > 0 ? (object)v.Max() : null; };
+                    l.Add(new D { ["name"] = name, ["path"] = d, ["kind"] = src ? "source (built by the runner)" : "ready victory.exe", ["built"] = File.Exists(Path.Combine(d, @"target\release\victory.exe")),
+                        ["tracy_markers"] = src && Data.TracyCapable(d), ["source"] = o["source"], ["commit"] = o["commit"], ["measured_runs"] = mine.Count, ["best_series_x"] = best("series-x"), ["best_series_s"] = best("series-s") });
+                }
+                return l;
+            });
+
+            Add("leaderboard", "The leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. Warm-ups and Tracy-profiled runs are left out.", new[] { "console:string:series-x, series-s or all (default all)", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
+            {
+                var c = S(a, "console") ?? "all"; int lim = I(a, "limit", 30); var o = new D(); var notes = Data.Notes(); var arch = Data.Archived(); bool all = B(a, "archived"); var find = S(a, "search");
+                o["usual_noise_fps"] = Math.Round(TypicalNoise(), 2);
+                var rows = RunsTable().Where(r => !r.Warm && !r.Profiled && !Regex.IsMatch(r.Label, "prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+                foreach (var m in new[] { "series-x", "series-s" })
+                {
+                    if (c != "all" && c != m) continue;
+                    o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.Setup).Select(g =>
+                    {
+                        var lo = g.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
+                        return new D { ["setup"] = g.Key, ["build"] = g.First().Build, ["median_fps"] = Math.Round(U.Median(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
+                            ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(U.Median(lo), 2) : null, ["runs"] = g.Count(), ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
+                            ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.Key, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.Key) };
+                    }).Where(d => (all || !(bool)d["archived"]) && (find == null || ((string)d["setup"] + " " + d["build"] + " " + d["note"]).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).OrderByDescending(d => (double)d["median_fps"]).Take(lim).ToList();
+                }
+                return o;
+            });
+
+            Add("list_runs", "Runs, newest first, with fps, 1% low, console, build and result. Filter by build or setup name.", new[] { "build:string:Only runs of this build (folder name)", "setup:string:Only runs whose name starts with this", "limit:integer:Most runs (default 40)", "include_unmeasured:boolean:Also runs that did not finish or were not counted" }, null, a =>
+            {
+                var rows = RunsTable(); string b = S(a, "build"), s = S(a, "setup");
+                if (b != null) rows = rows.Where(r => r.Build == b).ToList(); if (s != null) rows = rows.Where(r => r.Label.StartsWith(s)).ToList();
+                var outp = rows.Skip(Math.Max(0, rows.Count - I(a, "limit", 40))).Reverse().Select(r => (object)new D { ["label"] = r.Label, ["setup"] = r.Setup, ["build"] = r.Build, ["console"] = r.Console, ["when"] = r.When, ["fps"] = r.Fps, ["low"] = r.Low, ["timed_by"] = r.TimedBy, ["result"] = r.Result, ["warm"] = r.Warm, ["profiled"] = r.Profiled, ["why"] = r.Why }).ToList();
+                if (!B(a, "include_unmeasured")) return outp;
+                var have = new HashSet<string>(rows.Select(r => r.Label));
+                var extra = new DirectoryInfo(Lab.Results).GetFiles("*-status.txt").OrderByDescending(f => f.LastWriteTime).Take(80).Select(f => new { L = f.Name.Substring(0, f.Name.Length - 11), f })
+                    .Where(x => !have.Contains(x.L) && (b == null || Data.Info(x.L).Build == b) && (s == null || x.L.StartsWith(s))).Select(x => (object)new D { ["label"] = x.L, ["status"] = Status(x.L), ["when"] = x.f.LastWriteTime.ToString("s") }).ToList();
+                return new D { ["measured"] = outp, ["not_measured"] = extra };
+            });
+
+            Add("get_run", "Everything about one run: its result, frame-time statistics (PresentMon), its settings, the summary the Test Lab wrote (run.md), warnings, and the paths of all its files.", new[] { "label:string:The run's name" }, new[] { "label" }, a =>
+            {
+                var l = S(a, "label"); var dir = ExportDir(l); var info = Data.Info(l);
+                return new D { ["label"] = l, ["status"] = Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
+                    ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
+                    ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000), ["tracy_summary"] = File.Exists(Lab.R(l + "-tracy.md")) ? "present: get_tracy_summary" : null,
+                    ["export_folder"] = Directory.Exists(dir) ? dir : null,
+                    ["files"] = Directory.GetFiles(Lab.Results, l + "*").Where(f => Regex.IsMatch(Path.GetFileName(f), "^" + Regex.Escape(l) + "([-.]|$)")).ToList() };
+            });
+
+            Add("get_frame_detail", "The full frame-time breakdown of a run (frames.md): every PresentMon number with its meaning, the spread, second by second CPU/GPU/power, every stutter with its cause.", new[] { "label:string:The run's name", "max_chars:integer:Cut after this many characters (default 60000)" }, new[] { "label" },
+                a => TextOf(Path.Combine(ExportDir(S(a, "label")), "frames.md"), I(a, "max_chars", 60000)) ?? $"No frames.md for {S(a, "label")}.");
+
+            Add("get_tracy_summary", "The Tracy summary of a profiled run: where the time went by zone (the timed seconds and the whole run), waits, the card, plots, log lines. Without a label: the runs that have Tracy captures.", new[] { "label:string:The run's name (leave out to list captures)", "max_chars:integer:Cut after this many characters (default 60000)" }, null, a =>
+            {
+                var l = S(a, "label");
+                if (l == null) return new DirectoryInfo(Lab.Results).GetFiles("*.tracy").OrderByDescending(f => f.LastWriteTime).Select(f => (object)new D { ["label"] = Path.GetFileNameWithoutExtension(f.Name), ["mb"] = Math.Round(f.Length / 1048576.0, 1), ["when"] = f.LastWriteTime.ToString("s"), ["summary"] = File.Exists(Lab.R(Path.GetFileNameWithoutExtension(f.Name) + "-tracy.md")) }).ToList();
+                return TextOf(Lab.R(l + "-tracy.md"), I(a, "max_chars", 60000)) ?? $"No Tracy summary for {l}.";
+            });
+
+            Add("tracy_zone_stats", "Raw Tracy zone statistics of a profiled run, filtered by zone name: total, count, mean, min, max and standard deviation in ms (own time with self=true; the timed seconds only with timed=true).", new[] { "label:string:The run's name", "filter:string:Part of the zone names", "self:boolean:Own time (without zones inside) instead of total", "timed:boolean:Only the seconds the benchmark was timed" }, new[] { "label" }, a =>
+            {
+                var fl = S(a, "filter");
+                if (B(a, "timed"))
+                {
+                    var ft = Lab.R(S(a, "label") + "-tracy-timed.csv"); if (!File.Exists(ft)) return $"No timed Tracy table for {S(a, "label")}.";
+                    return U.Csv(ft).Where(z => fl == null || z.Get("zone").IndexOf(fl, StringComparison.OrdinalIgnoreCase) >= 0).Select(z => (object)new D { ["zone"] = z.Get("zone"), ["total_ms"] = U.D(z.Get("total_ms")), ["count"] = U.D(z.Get("count")), ["mean_ms"] = U.D(z.Get("mean_ms")), ["max_ms"] = U.D(z.Get("max_ms")) }).ToList();
+                }
+                var f = Lab.R($"{S(a, "label")}-tracy-{(B(a, "self") ? "self" : "zones")}.csv"); if (!File.Exists(f)) return $"No Tracy tables for {S(a, "label")}.";
+                Func<Dictionary<string, string>, string, int, double> ms = (z, k, dg) => Math.Round(U.D(z.Get(k)) / 1e6, dg);
+                return U.Csv(f).Where(z => fl == null || z.Get("name").IndexOf(fl, StringComparison.OrdinalIgnoreCase) >= 0).OrderByDescending(z => U.D(z.Get("total_ns"))).Select(z => (object)new D { ["zone"] = z.Get("name"), ["total_ms"] = ms(z, "total_ns", 3), ["percent_of_capture"] = Math.Round(U.D(z.Get("total_perc")), 2), ["count"] = U.D(z.Get("counts")),
+                    ["mean_ms"] = ms(z, "mean_ns", 4), ["min_ms"] = ms(z, "min_ns", 4), ["max_ms"] = ms(z, "max_ns", 3), ["std_ms"] = ms(z, "std_ns", 4), ["source"] = z.Get("src_file") + ":" + z.Get("src_line") }).ToList();
+            });
+
+            Add("compare", "Two setups (or two runs) side by side: every number of each (fps, lows, frame times, stutters, CPU and GPU busy, PC activity), the difference in %, which is better, and the settings that differ. Names as on the leaderboard, or run names.", new[] { "a:string:First setup or run", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>
+            {
+                string sa = SetupSpec(S(a, "a")), sb = SetupSpec(S(a, "b"));
+                if (sa == null || sb == null) return $"Not found: {string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null))} (use leaderboard or list_runs for names).";
+                var x = CompareExport.Load(sa); var y = CompareExport.Load(sb);
+                var nums = CompareExport.Rows.Select(d => CompareExport.Row(x, y, d)).Where(r => r != null).Select(r => (object)new D { ["number"] = r[0], ["a"] = r[1], ["b"] = r[2], ["b_vs_a"] = r[3], ["better"] = r[4] }).ToList();
+                var keys = x.Settings.Keys.Concat(y.Settings.Keys).Distinct().OrderBy(k => k);
+                Func<Dictionary<string, string>, string, string> g = (d, k) => d.TryGetValue(k, out var v) ? v : null;
+                return new D { ["a"] = S(a, "a"), ["b"] = S(a, "b"), ["a_runs"] = x.Runs.Select(r => r.Label).ToList(), ["b_runs"] = y.Runs.Select(r => r.Label).ToList(), ["numbers"] = nums,
+                    ["settings_that_differ"] = keys.Where(k => g(x.Settings, k) != g(y.Settings, k)).Select(k => (object)new D { ["setting"] = k, ["a"] = g(x.Settings, k), ["b"] = g(y.Settings, k) }).ToList(),
+                    ["verdict"] = RowOf(S(a, "a")) != null && RowOf(S(a, "b")) != null ? MainUi.VerdictOf(RowOf(S(a, "a")), RowOf(S(a, "b")), out var realGap) : null,
+                    ["note"] = "The verdict says whether the fps gap is more than the runs' own noise. For a sure answer use fair_ab_test; what_differs lists everything that is not the same." };
+            });
+
+            Add("get_report", "The Test Lab's full report (Report.md): this PC's hardware and settings, how runs are measured, every build and run with its numbers.", new[] { "max_chars:integer:Cut after this many characters (default 60000)" }, null,
+                a => TextOf(Path.Combine(Lab.Export, "Report.md"), I(a, "max_chars", 60000)) ?? "No report yet.");
+
+            Add("read_log", "A run's logs: the game's log (game), its warnings and errors grouped (warnings), the build's compile log (build), the status line (status), the settings it ran with (settings), Tracy capture output (tracy), the runner's own errors (runner_errors, no label needed), and the raw data of the timed seconds: every frame with every PresentMon column (frames_csv), the PC once a second (pc: CPU overall and per logical CPU, clock, the game's CPU, memory, handles, disk; graphics card use and memory; interrupts, context switches, page faults), NVIDIA's numbers (nvidia), each game thread's CPU share (threads) and the busiest threads second by second (threads_by_second).", new[] { "label:string:The run's name", "kind:string:game, warnings, build, status, settings, tracy, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second", "tail:integer:Only the last lines" }, new[] { "kind" }, a =>
+            {
+                var l = S(a, "label") ?? ""; var dir = l != "" ? ExportDir(l) : ""; string p;
+                switch (S(a, "kind"))
+                {
+                    case "game": p = File.Exists(Path.Combine(dir, "game-log.txt")) ? Path.Combine(dir, "game-log.txt") : Lab.R(l + "-ztrx.err"); break;
+                    case "warnings": p = Path.Combine(dir, "game-warnings.txt"); break; case "build": p = Lab.R(l + "-build.txt"); break; case "status": p = Lab.R(l + "-status.txt"); break;
+                    case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": p = Lab.R(l + "-nvidia.csv"); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "tracy": p = Lab.R(l + "-tracy-capture.txt"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
+                    default: return "kind: game, warnings, build, status, settings, tracy or runner_errors";
+                }
+                if (!File.Exists(p)) return "Not there: " + p;
+                return Json.At(a, "tail") != null ? string.Join("\n", U.Tail(p, I(a, "tail", 100))) : TextOf(p);
+            });
+
+            Add("queue_benchmark", "Queues a benchmark of a build, as the window's Benchmark button does: built if it is source code, run from the benchmark save, 30 s timed with PresentMon from the benchmark's spot, ranked. Give a build in the Builds folder, or a link (GitHub page, branch, release, .zip), a folder or a victory.exe. Returns the run names. The first benchmark of a session shows the person one Windows permission prompt (fps timing needs it).",
+                new[] { "build:string:A build in the Builds folder (see list_builds)", "link:string:Or a GitHub link or .zip to download", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe to run as it is", "name:string:Name of this setup (default: the build and the time); runs are <name>-warm, <name>-r1, ...",
+                    "console:string:series-x (default) or series-s", "runs:integer:Measured runs after the warm-up (default 1; use 3 to decide between close results)", "warmup:boolean:A warm-up run first, not counted (default true)", "settings:map:Extra VICTORY_* settings, name to value (an empty value unsets one)",
+                    "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "tracy:boolean:A Tracy capture of every run (builds with Tracy markers; profiled runs stay off the leaderboard)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
+            {
+                var kinds = new[] { "build", "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of build, link, folder or exe.";
+                string repo = null, v = S(a, kinds[0]); var extra = new List<string>(); string bas;
+                switch (kinds[0])
+                {
+                    case "build": repo = Path.Combine(Lab.Builds, v); if (!Directory.Exists(repo)) return $"No build '{v}' in {Lab.Builds} (see list_builds)."; extra.Add("AUTO=1"); bas = v; break;
+                    case "folder": if (!Directory.Exists(v)) return "No folder " + v; repo = v; extra.Add("AUTO=1"); bas = U.Leaf(v); break;
+                    case "exe": if (!File.Exists(v)) return "No file " + v; repo = Path.GetDirectoryName(v); extra.Add("PREBUILT=1"); extra.Add("EXE=" + v); bas = U.Leaf(repo); break;
+                    default: if (!Regex.IsMatch(v, @"^https?://\S+$")) return "Not a link: " + v; bas = Data.NameFrom(v); repo = Path.Combine(Lab.Builds, Safe(bas)); extra.Add("AUTO=1"); break;
+                }
+                var name = Safe(S(a, "name") ?? $"{bas}-{DateTime.Now:MMddHHmm}");
+                if (Data.NameUsed(name)) return $"The name '{name}' was used before: pick another (runs are kept by name).";
+                var mode = S(a, "console") == "series-s" ? "series-s" : "series-x"; int n = Math.Max(1, Math.Min(10, I(a, "runs", 1)));
+                var set = new List<string>();
+                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^VICTORY_[A-Z0-9_]+$")) return "Not a VICTORY_ setting: " + kv.Key; set.Add($"{kv.Key}={kv.Value}"); }
+                var runs = new List<string>(); if (B(a, "warmup", true)) runs.Add("warm"); for (int k = 1; k <= n; k++) runs.Add("r" + k);
+                var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); int i = 0; var labels = new List<string>();
+                foreach (var r in runs)
+                {
+                    i++;
+                    var lines = new List<string> { $"{name}-{r}", $"WHY={(S(a, "why") ?? "Agent test of " + bas)} ({RunPart(r, n)})", "REPO=" + repo };
+                    if (kinds[0] == "link" && i == 1) lines.Add("FETCH=" + v);
+                    lines.AddRange(extra); lines.Add("CLEAN=1");
+                    if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
+                    lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
+                    if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
+                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (B(a, "tracy")) lines.Add("TRACY=1"); if (B(a, "tracy") || B(a, "compile")) lines.Add("COMPILE=1");
+                    Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
+                }
+                return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
+                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_tracy_summary." };
+            });
+
+            Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. tracy_markers: also add Tracy timing markers to its source (VIctory-family source builds). Needs no Windows permission.",
+                new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once, about 1.2 GB)", "tracy_markers:boolean:Add Tracy timing markers to its source (compiles it)" }, null, a =>
+            {
+                var kinds = new[] { "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of link, folder or exe.";
+                var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v));
+                if (B(a, "tracy_markers") && kinds[0] == "exe") return "Tracy markers need source code (a link or a folder), not an exe.";
+                var lines = new List<string> { $"add-{name}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {name} (asked by an agent)" };
+                if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
+                else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
+                else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
+                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (B(a, "tracy_markers")) lines.Add("TRACY_PATCH=1"); if (kinds[0] != "exe") lines.Add(B(a, "compile") || B(a, "tracy_markers") ? "COMPILE=1" : "COMPILE=0");
+                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
+                return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
+            });
+
+            Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, TRACY, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
+            {
+                var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
+                if (File.Exists(Lab.R(label + "-status.txt"))) return $"The name '{label}' was used before.";
+                var lines = Json.L(a, "lines").Select(Convert.ToString).ToList();
+                var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
+                var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
+                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmss}.txt", all);
+                return new D { ["queued"] = label, ["lines"] = all };
+            });
+
+            Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
+            {
+                var labels = Json.L(a, "labels").Select(Convert.ToString).ToList(); var end = DateTime.Now.AddSeconds(Math.Min(900, I(a, "timeout_seconds", 240))); List<D> st;
+                while (true)
+                {
+                    st = labels.Select(l => { var s = Status(l) ?? ""; bool fin = Regex.IsMatch(s, "^(done|not run|build failed)"); var pm = fin ? Data.PmStats(l) : null; return new D { ["label"] = l, ["status"] = s == "" ? null : s, ["finished"] = fin, ["fps"] = pm != null ? (object)Math.Round(pm[0], 2) : null }; }).ToList();
+                    if (st.All(x => (bool)x["finished"]) || DateTime.Now >= end) break;
+                    Thread.Sleep(5000);
+                }
+                return new D { ["all_finished"] = st.All(x => (bool)x["finished"]), ["runs"] = st, ["current_run"] = CurrentRun(), ["window_open"] = WindowOpen() };
+            });
+
+            Add("cancel_queued", "Removes queued tests that have not started: by run name, by setup name (all its runs), or all.", new[] { "label:string:A run name, or a setup name (all its runs)", "all:boolean:Everything queued" }, null, a =>
+            {
+                var gone = new List<string>(); var dest = Lab.R("queue-cancelled"); var lb = S(a, "label");
+                foreach (var f in QueueFiles().Concat(PausedFiles()))
+                {
+                    var l = U.First(f);
+                    if (B(a, "all") || (lb != null && (l == lb || l.StartsWith(lb + "-")))) { Directory.CreateDirectory(dest); var to = Path.Combine(dest, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); gone.Add(l); }
+                }
+                return new D { ["cancelled"] = gone };
+            });
+
+            Add("pause_queue", "Pauses the queue (the run going on finishes; nothing new starts) or resumes it.", new[] { "resume:boolean:true to resume" }, null, a =>
+            {
+                string from = B(a, "resume") ? Lab.Paused : Lab.Queue, to = B(a, "resume") ? Lab.Queue : Lab.Paused; Directory.CreateDirectory(to);
+                if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.txt")) { var d = Path.Combine(to, Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); }
+                return B(a, "resume") ? "resumed" : "paused";
+            });
+
+            Add("skip_run", "Ends the run going on (its game is closed; the runner records it and moves on). Done by the Test Lab window, which must be open.", null, null,
+                a => WindowOpen() ? $"asked ({AskWindow("skip", new D())})" : "The Test Lab window is not open: it does this.");
+            Add("start_tests", "Starts queued tests that are waiting for Windows' permission prompt (the person declined or missed it): the window asks again. The person must click Yes.", null, null,
+                a => WindowOpen() ? $"asked ({AskWindow("start_tests", new D())})" : "The Test Lab window is not open: it does this.");
+            Add("play", "Starts a build for the person to play normally (not timed, their controller, their own save), as the window's Play button does. Queued tests wait until the game is closed. The window must be open.", new[] { "build:string:A build from the window's BUILD menu", "console:string:series-x (default) or series-s" }, new[] { "build" },
+                a => WindowOpen() ? $"asked ({AskWindow("play", new D { ["build"] = S(a, "build"), ["console"] = S(a, "console") == "series-s" ? "series-s" : "series-x" })})" : "The Test Lab window is not open: it does this.");
+            Add("select_build", "Picks the build in the window's BUILD menu (what Play starts and Benchmark tests).", new[] { "build:string:A build in the BUILD menu" }, new[] { "build" }, a =>
+            {
+                if (WindowOpen()) return $"asked ({AskWindow("select", new D { ["build"] = S(a, "build") })})";
+                U.Write(Lab.R("selected-build.txt"), Path.Combine(Lab.Builds, S(a, "build"))); return $"The window is not open: it will start with {S(a, "build")} picked.";
+            });
+
+            Add("build_settings", "The VICTORY_* settings a build understands, found in its source (name, and the comment above where it is read).", new[] { "build:string:A source build in the Builds folder", "filter:string:Part of the setting name" }, new[] { "build" }, a =>
+            {
+                var d = Path.Combine(Lab.Builds, S(a, "build")); var cr = Path.Combine(d, "crates"); if (!Directory.Exists(cr)) return $"No source build '{S(a, "build")}'.";
+                var seen = new HashSet<string>(); var l = new List<D>(); var fl = S(a, "filter");
+                foreach (var f in Directory.GetFiles(cr, "*.rs", SearchOption.AllDirectories))
+                {
+                    var lines = File.ReadAllLines(f);
+                    for (int i = 0; i < lines.Length; i++) foreach (Match m in Regex.Matches(lines[i], "\"(VICTORY_[A-Z0-9_]+)\""))
+                    {
+                        var k = m.Groups[1].Value; if (seen.Contains(k) || (fl != null && k.IndexOf(fl, StringComparison.OrdinalIgnoreCase) < 0)) continue;
+                        var doc = new List<string>(); for (int j = i - 1; j >= Math.Max(0, i - 8); j--) { var t = lines[j].Trim(); var dm = Regex.Match(t, @"^(///?|//!)\s?(.*)$"); if (dm.Success) doc.Insert(0, dm.Groups[2].Value); else if (t != "") break; }
+                        seen.Add(k); l.Add(new D { ["setting"] = k, ["where"] = $"{f.Substring(d.Length + 1)}:{i + 1}", ["note"] = string.Join(" ", doc) });
+                    }
+                }
+                return l.OrderBy(x => (string)x["setting"]).ToList();
+            });
+
+            Add("get_events", "The runner's event log (what started, finished, was recognised, redone, saved), newest last; the window's Events tab.", new[] { "count:integer:How many (default 100)", "filter:string:Only lines containing this" }, null, a =>
+            {
+                var fl = S(a, "filter"); var l = U.Tail(Lab.R("runner-events.txt"), 5000).Where(x => fl == null || x.Contains(fl)).ToList(); return l.Skip(Math.Max(0, l.Count - I(a, "count", 100))).ToList();
+            });
+            Add("get_pc_info", "This PC's hardware and settings as the reports record them, and the Test Lab's folders; the window's This PC tab.", null, null, a => new D { ["hardware"] = Report.Hardware(), ["folders"] = Folders() });
+
+            Add("get_picture", "Screenshots of a run, as images: the deck (where the timing started), those taken while timed, the end. which: deck (default), end, all (up to 6), list (paths only), or a file name from list.", new[] { "label:string:The run's name", "which:string:deck, end, all, list, or a file name" }, new[] { "label" }, a =>
+            {
+                var l = S(a, "label"); var all = Directory.GetFiles(Lab.Results, l + "-*.jpg").Where(f => Regex.IsMatch(Path.GetFileName(f), "^" + Regex.Escape(l) + "-(deck|shot-|burst-)")).OrderBy(f => f).ToList();
+                var dir = ExportDir(l); if (Directory.Exists(dir)) all.AddRange(Directory.GetFiles(dir, "screenshot-*"));
+                var w = S(a, "which") ?? "deck"; if (w == "list") return all;
+                List<string> pick = w == "deck" ? all.Where(f => Path.GetFileName(f).Contains("deck")).Take(1).ToList() : w == "end" ? all.Where(f => Regex.IsMatch(Path.GetFileName(f), @"shot-end|screenshot-end\.")).Take(1).ToList()
+                    : w == "all" ? all.Where(f => Path.GetDirectoryName(f) == Lab.Results).Take(6).ToList() : all.Where(f => Path.GetFileName(f) == w).ToList();
+                if (pick.Count == 0) return $"No such picture for {l} (which: deck, end, all, list or a file name; list shows {all.Count}).";
+                return new D { ["label"] = l, ["pictures"] = pick, ["__images"] = pick };
+            });
+
+            Add("export_comparison", "The window's Export of a comparison: writes Results\\Comparisons\\<A> vs <B>\\Compare.md and compare.png, and returns Compare.md.", new[] { "a:string:First setup or run (as on the leaderboard)", "b:string:Second setup or run", "picture:boolean:Also return compare.png as an image" }, new[] { "a", "b" }, a =>
+            {
+                string sa = SetupSpec(S(a, "a")), sb = SetupSpec(S(a, "b")); if (sa == null || sb == null) return "Not found: " + string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null));
+                var dir = CompareExport.Export(sa, sb); var r = new D { ["folder"] = dir, ["compare_md"] = TextOf(Path.Combine(dir, "Compare.md")) };
+                if (B(a, "picture") && File.Exists(Path.Combine(dir, "compare.png"))) r["__images"] = new List<string> { Path.Combine(dir, "compare.png") };
+                return r;
+            });
+            Add("list_comparisons", "Comparisons exported so far (Results\\Comparisons), newest first.", null, null, a =>
+            {
+                var d = Path.Combine(Lab.Export, "Comparisons"); if (!Directory.Exists(d)) return new List<object>();
+                return new DirectoryInfo(d).GetDirectories().OrderByDescending(x => x.LastWriteTime).Select(x => (object)new D { ["name"] = x.Name, ["folder"] = x.FullName, ["when"] = x.LastWriteTime.ToString("s") }).ToList();
+            });
+
+            Add("get_build", "One build in detail: its folder, source or exe, origin and commit, whether it has Tracy markers, how its launcher starts it (the settings and arguments the Test Lab captured), and its runs.", new[] { "build:string:A folder name in Builds" }, new[] { "build" }, a =>
+            {
+                var b = S(a, "build"); var d = Path.Combine(Lab.Builds, b); if (!Directory.Exists(d)) return $"No build '{b}'.";
+                object git = null; var head = Path.Combine(d, @".git\HEAD");
+                if (File.Exists(head)) { var h = U.First(head); var sha = h; if (h.StartsWith("ref: ")) { var rf = Path.Combine(d, ".git", h.Substring(5).Replace('/', '\\')); sha = File.Exists(rf) ? U.First(rf) : "(packed)"; } git = new D { ["head"] = h, ["commit"] = sha }; }
+                object launch = null; var c = U.Lines(Path.Combine(Lab.R("launchers"), Regex.Replace(d, @"[:\\/ ]+", "_") + ".txt"));
+                if (c.Length >= 4) launch = new D { ["from"] = c[0], ["exe"] = c[1], ["arguments"] = c[2], ["folder"] = c[3], ["settings"] = c.Skip(4).ToList() };
+                var o = Origin(d);
+                return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")), ["tracy_markers"] = Data.TracyCapable(d),
+                    ["exe"] = new[] { @"target\release\victory.exe", @"target-tracy\release\victory.exe" }.Select(e => Path.Combine(d, e)).Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
+                    ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch,
+                    ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
+            });
+
+            Add("requeue_run", "Runs a test again with exactly the same settings, under a new name (default: the old name with -again and the time).", new[] { "label:string:The run to repeat", "name:string:The new run's name", "first:boolean:Front of the queue" }, new[] { "label" }, a =>
+            {
+                var f = Lab.R(S(a, "label") + "-switches.txt"); if (!File.Exists(f)) return $"No settings kept for {S(a, "label")}.";
+                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
+                var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmm}");
+                var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
+                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmss}.txt", all);
+                return new D { ["queued"] = nw, ["lines"] = all };
+            });
+            Add("prioritize", "Moves queued tests to the front of the queue (by run name or setup name).", new[] { "label:string:A run name, or a setup name (all its runs, in their order)" }, new[] { "label" }, a =>
+            {
+                var moved = new List<string>(); int i = 0; var lb = S(a, "label");
+                foreach (var f in QueueFiles()) { var l = U.First(f); if (l == lb || l.StartsWith(lb + "-")) { i++; File.Move(f, Path.Combine(Lab.Queue, $"0-{i:D2}-{Path.GetFileName(f)}")); moved.Add(l); } }
+                return new D { ["moved_to_front"] = moved, ["queue"] = QueueFiles().Select(U.First).ToList() };
+            });
+            Add("what_differs", "Everything that is not the same between two setups, as the window's WHAT DIFFERS tab shows it: the verdict (is the fps gap real or inside the noise), then sections with a line on what each means: the builds and how they were tested, the settings that differ, every result that differs by 2% or more, how the frame times spread, and the game warnings only one of them shows.", new[] { "a:string:First setup or run (as on the leaderboard)", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>
+            {
+                var x = RowOf(S(a, "a")); var y = RowOf(S(a, "b"));
+                if (x == null || y == null) return $"Not found: {string.Join(", ", new[] { x == null ? S(a, "a") : null, y == null ? S(a, "b") : null }.Where(v => v != null))} (use leaderboard or list_runs for names).";
+                string note; var rows = MainUi.BuildDiffs(x, y, out note); bool real; var verdict = MainUi.VerdictOf(x, y, out real);
+                var sections = new List<object>(); D cur = null;
+                foreach (var r in rows)
+                {
+                    if (r.HeadVis == System.Windows.Visibility.Visible) { cur = new D { ["section"] = r.Name, ["about"] = r.Sub, ["rows"] = new List<object>() }; sections.Add(cur); }
+                    else if (cur != null) ((List<object>)cur["rows"]).Add(new D { ["what"] = r.Name, ["a"] = r.A, ["b"] = r.B, ["b_vs_a"] = r.Diff == "" ? null : r.Diff });
+                }
+                return new D { ["a"] = x.Key, ["b"] = y.Key, ["verdict"] = verdict, ["gap_is_real"] = real, ["summary"] = note, ["sections"] = sections };
+            });
+            Add("set_note", "Writes (or clears) the note of a setup: a line on what it changes or why it exists. It shows on the leaderboard, in Compare and on the share picture.", new[] { "setup:string:The setup's name (as on the leaderboard)", "note:string:The note; empty to clear" }, new[] { "setup" }, a =>
+            {
+                var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard).";
+                Data.SetNote(r.Mode, r.Key, S(a, "note") ?? ""); return new D { ["setup"] = r.Key, ["note"] = Data.Note(r.Mode, r.Key) };
+            });
+            Add("archive_setup", "Hides a setup from the leaderboards (its results stay on the disk), or brings it back.", new[] { "setup:string:The setup's name", "archived:boolean:true to hide (default), false to bring it back" }, new[] { "setup" }, a =>
+            {
+                var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard with archived=true).";
+                bool want = B(a, "archived", true);
+                if (r.Archived != want) Data.ToggleArchived(r.Mode, r.Key);
+                return new D { ["setup"] = r.Key, ["archived"] = want };
+            });
+            Add("benchmark_again", "Runs a setup again with the settings of its last run, as the window's right-click 'Benchmark again': the new runs join the setup (more runs: a surer median and a known noise).", new[] { "setup:string:The setup's name", "runs:integer:How many more runs (default 1, at most 5)" }, new[] { "setup" }, a =>
+            {
+                var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard).";
+                int n = Math.Max(1, Math.Min(5, I(a, "runs", 1))), first = MainUi.NextRun(r); var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); var labels = new List<string>();
+                for (int i = 0; i < n; i++)
+                {
+                    var lines = MainUi.AgainLines(r, first + i, $"Benchmark of {r.Build} again ({r.Key})", out var problem); if (lines == null) return problem;
+                    Data.Enqueue($"t{stamp}-{i + 1:D2}.txt", lines); labels.Add(lines[0]);
+                }
+                return new D { ["queued"] = labels, ["window_open"] = WindowOpen(), ["busy_in_the_background"] = MainUi.BusyList(), ["note"] = "Follow with wait_for_runs." };
+            });
+            Add("fair_ab_test", "The fair way to test a change, as the window's 'Fair A/B test': A and B are run again in turns (A, B, A, B, ...), so heat and background work hit both the same. The new runs join each setup; then what_differs or compare says whether the gap is real or noise.", new[] { "a:string:Setup A", "b:string:Setup B", "rounds:integer:How many times each is run (2 to 5; default: the Test Lab's setting, 3)" }, new[] { "a", "b" }, a =>
+            {
+                var x = RowOf(S(a, "a")); var y = RowOf(S(a, "b"));
+                if (x == null || y == null) return $"Not found: {string.Join(", ", new[] { x == null ? S(a, "a") : null, y == null ? S(a, "b") : null }.Where(v => v != null))}.";
+                int rounds = Math.Max(2, Math.Min(5, I(a, "rounds", Lab.GetInt("AbRounds", 3, 2, 5))));
+                var labels = MainUi.QueueAb(x, y, rounds, out var problem); if (labels == null) return problem;
+                return new D { ["queued"] = labels, ["rounds"] = rounds, ["about_minutes"] = rounds * 7, ["window_open"] = WindowOpen(), ["busy_in_the_background"] = MainUi.BusyList(), ["note"] = "Follow with wait_for_runs on these labels, then what_differs." };
+            });
+            Add("background_check", "The programs busy on this PC right now (4% of the processor or more): they make benchmark numbers lower and jumpier. The window warns about them before a benchmark.", null, null,
+                a => { var b = MainUi.BusyList(); return new D { ["busy"] = b, ["quiet"] = b.Count == 0 }; });
+            Add("set_option", "Changes one of the Test Lab's own settings (the window's cog): DefaultRuns (1-5, runs the Benchmark window starts with), WarmUp (1 or 0), AbRounds (2-5, rounds of the fair A/B test), BusyCheck (1 or 0, warn about busy background programs), TimedSeconds (20, 30, 60 or 90: how long each new benchmark run is timed; only compare runs timed the same length), DoneFlash and DoneSound (1 or 0: blink the taskbar / play a sound when the queue is finished), Compile (1 or 0: compile a build's source code when it is new or was changed; off, builds are run as built), SkipIntros (1 or 0: Play skips the intro videos).", new[] { "name:string:The setting's name", "value:string:The new value" }, new[] { "name", "value" }, a =>
+            {
+                var n = new[] { "DefaultRuns", "WarmUp", "AbRounds", "BusyCheck", "TimedSeconds", "DoneFlash", "DoneSound", "Compile", "SkipIntros" }.FirstOrDefault(k => string.Equals(k, S(a, "name"), StringComparison.OrdinalIgnoreCase)); int v;
+                if (n == null) return "Unknown setting: use DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash or DoneSound.";
+                if (!int.TryParse(S(a, "value"), out v)) return "The value must be a number.";
+                int lo = n == "AbRounds" ? 2 : n == "DefaultRuns" ? 1 : n == "TimedSeconds" ? 20 : 0, hi = n == "AbRounds" || n == "DefaultRuns" ? 5 : n == "TimedSeconds" ? 90 : 1; if (n == "TimedSeconds" && v != 20 && v != 30 && v != 60 && v != 90) return "TimedSeconds must be 20, 30, 60 or 90."; if (v < lo || v > hi) return $"{n} must be {lo} to {hi}.";
+                Lab.Set(n, v.ToString()); return new D { ["name"] = n, ["value"] = v };
+            });
+            Add("get_advanced_files", "Advanced frame analysis (Tracy captures) needs Microsoft's whole C++ compiler and the Tracy tools, which are not downloaded with plain compiling. Says whether they are on this PC; with download=true queues getting them into the Tools folder (follow with wait_for_runs on the label).", new[] { "download:boolean:Queue the download" }, null, a =>
+            {
+                bool ready = MainUi.AdvancedReady(); if (ready || !B(a, "download")) return new D { ["ready"] = ready };
+                return new D { ["ready"] = false, ["queued"] = MainUi.QueueAdvanced(), ["window_open"] = WindowOpen() };
+            });
+            Add("check_update", "Looks at the Test Lab's GitHub page for a newer version than this one.", null, null, a =>
+            {
+                string page; try { var n = MainUi.NewerVersion(out page); return new D { ["this_version"] = Report.Version, ["newer_version"] = n, ["page"] = page }; }
+                catch (Exception e) { return new D { ["this_version"] = Report.Version, ["error"] = e.Message, ["page"] = "https://github.com/" + MainUi.Repo + "/releases" }; }
+            });
+            Add("get_settings", "The Test Lab's Settings.txt (the game folder and any folder overrides) and whether the game is found.", null, null,
+                a => new D { ["file"] = Lab.CfgFile, ["text"] = TextOf(Lab.CfgFile, 4000), ["game_folder"] = Lab.GameDir, ["game_found"] = Lab.GameOk(Lab.GameDir) });
+            Add("set_game_folder", "Changes the game folder in Settings.txt (the folder with game_scarlett_master.exe). The window reads it when it starts.", new[] { "folder:string:The game folder" }, new[] { "folder" }, a =>
+            {
+                if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
+                Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
+            });
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, build_folder", "label:string:The run (run_folder, tracy), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            {
+                var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
+                switch (S(a, "what"))
+                {
+                    case "results_folder": return folder(Lab.Export, "No results yet.");
+                    case "report": { var r = Path.Combine(Lab.Export, "Report.md"); if (!File.Exists(r)) return "No report yet."; U.Open("notepad.exe", U.Quote(r)); return "opened " + r; }
+                    case "run_folder": return folder(ExportDir(lb), $"No folder for {lb} yet.");
+                    case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
+                    case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
+                    case "tracy": { var f = Lab.R(lb + ".tracy"); var v = Tracy.Viewer(); if (!File.Exists(f)) return $"No Tracy capture for {lb}."; if (v == null) return "The Tracy profiler is missing."; U.Open(v, U.Quote(f)); return $"opened {f} in the Tracy profiler"; }
+                }
+                return "what: results_folder, report, run_folder, comparison_folder, tracy, build_folder";
+            });
+        }
+
+        public static string SelfTest()
+        {
+            Define(); var o = new List<string>();
+            foreach (var n in new[] { "lab_status", "list_builds", "leaderboard", "list_runs", "get_pc_info", "get_settings", "list_comparisons", "get_events", "background_check" })
+                o.Add($"{n}: {AsText(Tools.First(t => t.Name == n).Run(new D())).Length} chars");
+            return $"{Tools.Count} tools; " + string.Join(", ", o);
+        }
+        // ---- running ----
+        static string AsText(object r) => r is string s ? s : Json.Write(r);
+        static string ImageBase64(string path)
+        {
+            try
+            {
+                using (var img = Image.FromFile(path))
+                {
+                    int w = Math.Min(img.Width, 1280), h = (int)(img.Height * (double)w / img.Width);
+                    using (var b = new Bitmap(img, w, h)) using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Jpeg); return Convert.ToBase64String(ms.ToArray()); }
+                }
+            }
+            catch { return null; }
+        }
+        [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+
+        public static int Main(string[] args)
+        {
+            if (Tools.Count == 0) Define();
+            // Started from a console without its output being read by a program: write to that console.
+            var h = GetStdHandle(-11); if (h == IntPtr.Zero || h == new IntPtr(-1)) AttachConsole(-1);
+            var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            if (args.Length == 0 || args[0] == "tools")
+            {
+                foreach (var t in Tools) { stdout.WriteLine($"{t.Name}: {t.Desc}"); foreach (var p in t.Props) stdout.WriteLine($"    {p.Key} ({((D)p.Value)["type"]}{(t.Required.Contains(p.Key) ? ", required" : "")}): {((D)p.Value)["description"]}"); }
+                return 0;
+            }
+            if (args[0] != "mcp")
+            {
+                var tool = Tools.FirstOrDefault(t => t.Name == args[0]); if (tool == null) { stdout.WriteLine($"No tool '{args[0]}'. 'agent tools' lists them."); return 1; }
+                try
+                {
+                    var res = tool.Run(args.Length > 1 ? Json.Parse(string.Join(" ", args.Skip(1))) : new D());
+                    if (res is D d && d.ContainsKey("__images")) d.Remove("__images");
+                    stdout.WriteLine(AsText(res)); return 0;
+                }
+                catch (Exception e) { stdout.WriteLine("Error: " + e.Message); return 1; }
+            }
+            var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string line;
+            while ((line = stdin.ReadLine()) != null)
+            {
+                if (line.Trim() == "") continue;
+                object msg; try { msg = Json.Parse(line); } catch { continue; }
+                var id = Json.At(msg, "id"); var method = Json.S(msg, "method"); var prm = Json.At(msg, "params");
+                if (id == null) continue;   // notifications need no answer
+                object result = null; D error = null;
+                switch (method)
+                {
+                    case "initialize":
+                        result = new D { ["protocolVersion"] = Json.S(prm, "protocolVersion") ?? "2024-11-05", ["capabilities"] = new D { ["tools"] = new D { ["listChanged"] = false } },
+                            ["serverInfo"] = new D { ["name"] = "leonida-test-lab", ["version"] = Report.Version }, ["instructions"] = "The Leonida Test Lab benchmarks, profiles and compares GTA VI VIctory builds on this PC. Call lab_guide first." };
+                        break;
+                    case "ping": result = new D(); break;
+                    case "tools/list":
+                        result = new D { ["tools"] = Tools.Select(t => { var sch = new D { ["type"] = "object", ["properties"] = t.Props }; if (t.Required.Length > 0) sch["required"] = t.Required; return (object)new D { ["name"] = t.Name, ["description"] = t.Desc, ["inputSchema"] = sch }; }).ToList() };
+                        break;
+                    case "tools/call":
+                        {
+                            var tool = Tools.FirstOrDefault(t => t.Name == Json.S(prm, "name"));
+                            if (tool == null) { error = new D { ["code"] = -32602, ["message"] = "No such tool: " + Json.S(prm, "name") }; break; }
+                            try
+                            {
+                                var res = tool.Run(Json.At(prm, "arguments") ?? new D()); var content = new List<object>();
+                                if (res is D d && d.TryGetValue("__images", out var imgs))
+                                {
+                                    d.Remove("__images");
+                                    foreach (var p in (IEnumerable<string>)imgs) { var b = ImageBase64(p); if (b != null) content.Add(new D { ["type"] = "image", ["data"] = b, ["mimeType"] = "image/jpeg" }); }
+                                }
+                                content.Insert(0, new D { ["type"] = "text", ["text"] = AsText(res) });
+                                result = new D { ["content"] = content, ["isError"] = false };
+                            }
+                            catch (Exception e) { result = new D { ["content"] = new List<object> { new D { ["type"] = "text", ["text"] = "Error: " + e.Message } }, ["isError"] = true }; }
+                            break;
+                        }
+                    default: error = new D { ["code"] = -32601, ["message"] = "Method not found: " + method }; break;
+                }
+                var reply = new D { ["jsonrpc"] = "2.0", ["id"] = id }; if (error != null) reply["error"] = error; else reply["result"] = result;
+                stdout.WriteLine(Json.Write(reply, false));
+            }
+            return 0;
+        }
+    }
+}

@@ -1,0 +1,104 @@
+// The Test Lab's folders, read from Settings.txt next to the program.
+using System;
+using System.IO;
+using System.Linq;
+
+namespace Ltl
+{
+    public static class Lab
+    {
+        public static string Root;      // the Test Lab's main folder (where the program is)
+        public static string AppDir;    // App\ (deck pictures, PresentMon, Tracy, tracy-patch.json)
+        public static string Results;   // Results\Internal
+        public static string Export;    // Results
+        public static string Tools, Builds, GameDir, CfgFile;
+        public static string Data;      // Data\: everything but the program itself and its guides
+        public static string Cache, BenchSave, MySave;
+        static readonly string[] Moved = { "App", "Results", "Builds", "Cache", "Tools", "Benchmark save", "My save" };
+        // A folder of the Test Lab: in Data\ (or, while one from before Data\ existed could not be moved yet, where it was).
+        static string P(string name) { var inData = Path.Combine(Data, name); var old = Path.Combine(Root, name); return Directory.Exists(inData) || !Directory.Exists(old) ? inData : old; }
+        // Folders from before there was a Data folder are moved into it (once, when the window starts), and
+        // the paths the Test Lab kept of them follow.
+        public static void MoveIntoData()
+        {
+            try
+            {
+                bool any = false; Directory.CreateDirectory(Data);
+                foreach (var n in Moved)
+                {
+                    var old = Path.Combine(Root, n); var now = Path.Combine(Data, n);
+                    if (!Directory.Exists(old) || Directory.Exists(now)) continue;
+                    try { Directory.Move(old, now); any = true; } catch { }
+                }
+                Init(Root);
+                if (!any) return;
+                Func<string, string> mark = s => System.Text.RegularExpressions.Regex.Replace(s, @"[:\\/ ]+", "_");
+                var files = Directory.Exists(R("launchers")) ? Directory.GetFiles(R("launchers"), "*.txt").ToList() : new System.Collections.Generic.List<string>();
+                if (File.Exists(R("selected-build.txt"))) files.Add(R("selected-build.txt"));
+                foreach (var f in files)
+                {
+                    try
+                    {
+                        var text = File.ReadAllText(f); var t2 = text; var name = Path.GetFileName(f); var n2 = name;
+                        foreach (var n in Moved)
+                        {
+                            if (!Directory.Exists(Path.Combine(Data, n))) continue;
+                            string a = Path.Combine(Root, n), b = Path.Combine(Data, n);
+                            t2 = System.Text.RegularExpressions.Regex.Replace(t2, System.Text.RegularExpressions.Regex.Escape(a) + @"(?=\\|\r|\n|$)", b.Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (n2.StartsWith(mark(a) + "_", StringComparison.OrdinalIgnoreCase)) n2 = mark(b) + n2.Substring(mark(a).Length);
+                        }
+                        if (t2 != text) File.WriteAllText(f, t2);
+                        if (n2 != name) { var to = Path.Combine(Path.GetDirectoryName(f), n2); if (!File.Exists(to)) File.Move(f, to); }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+        public static string Queue => Path.Combine(Results, "queue");
+        public static string Paused => Path.Combine(Results, "queue-paused");
+
+        public static void Init(string root = null)
+        {
+            Root = root ?? Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly().Location);
+            Data = Path.Combine(Root, "Data");
+            AppDir = P("App");
+            Export = P("Results"); Results = Path.Combine(Export, "Internal");
+            Tools = P("Tools"); Builds = P("Builds"); Cache = P("Cache"); BenchSave = P("Benchmark save"); MySave = P("My save"); GameDir = Path.GetDirectoryName(Root);
+            CfgFile = Path.Combine(Root, "Settings.txt");
+            if (File.Exists(CfgFile))
+            {
+                foreach (var l in U.Lines(CfgFile))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(l, @"^\s*(ResultsDir|ToolsDir|GameDir|BuildsDir)\s*=\s*(.+?)\s*$");
+                    if (!m.Success) continue;
+                    var v = m.Groups[2].Value.Trim('"'); if (!Path.IsPathRooted(v)) v = Path.GetFullPath(Path.Combine(Root, v));
+                    switch (m.Groups[1].Value) { case "ResultsDir": Results = v; break; case "ToolsDir": Tools = v; break; case "GameDir": GameDir = v; break; case "BuildsDir": Builds = v; break; }
+                }
+            }
+            Directory.CreateDirectory(Queue);
+        }
+        public static bool GameOk(string dir) => File.Exists(Path.Combine(dir ?? "", "game_scarlett_master.exe"));
+        public static void SetGameDir(string dir)
+        {
+            GameDir = dir;
+            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*GameDir\s*=")).ToList();
+            lines.Add("GameDir=" + dir);
+            File.WriteAllLines(CfgFile, lines);
+        }
+        // The Test Lab's own options, in Settings.txt beside the folders ("Name=value").
+        public static string Get(string key, string fallback)
+        {
+            if (!File.Exists(CfgFile)) return fallback;
+            foreach (var l in U.Lines(CfgFile)) { var t = l.Trim(); if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return t.Substring(key.Length + 1).Trim(); }
+            return fallback;
+        }
+        public static int GetInt(string key, int fallback, int lo, int hi) { int v; return int.TryParse(Get(key, ""), out v) ? Math.Max(lo, Math.Min(hi, v)) : fallback; }
+        public static void Set(string key, string value)
+        {
+            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+            lines.Add(key + "=" + value); File.WriteAllLines(CfgFile, lines);
+        }
+        public static string R(string name) => Path.Combine(Results, name);
+    }
+}

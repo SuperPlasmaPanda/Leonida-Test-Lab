@@ -1,0 +1,30 @@
+// Leonida Test Lab: one program.
+//   Leonida Test Lab.exe                 the window
+//   Leonida Test Lab.exe --helper        the frame-timer helper (the only part with administrator rights)
+//   Leonida Test Lab.exe agent ...       the AI-agent interface (MCP server or command line)
+using System;
+using System.Linq;
+
+namespace Ltl
+{
+    static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Lab.Init();
+            if (args.Length > 0 && args[0] == "--helper") return Helper.Main(args);
+            if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
+            if (args.Length > 0 && args[0] == "agent") return Agent.Main(args.Skip(1).ToArray());
+            using (var m = new System.Threading.Mutex(true, "Local\\LeonidaTestLab.Window", out bool mine))
+            {
+                // (--wait: started by a window that is restarting itself; it is closing.)
+                if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
+                if (!mine) { Native.BringToFront(); return 0; }
+                Lab.MoveIntoData();
+                new MainUi().Run();
+            }
+            return 0;
+        }
+    }
+}

@@ -1,0 +1,611 @@
+// The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results,
+// Compare, events, this PC; Play, Benchmark, adding builds; AI agents' requests. It starts the test
+// runner (this program with --runner, with administrator rights: PresentMon needs them) when there are
+// tests to run, and the runner stops when the window closes.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Path = System.IO.Path;
+using System.Windows.Threading;
+
+namespace Ltl
+{
+    public partial class MainUi
+    {
+        Window win;
+        readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
+        MenuItem menuOpen, menuCopy, menuReport, menuTracy;
+        DispatcherTimer timer;
+        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
+        string playName; Process playProc; bool playPaused;
+        BoardRow[] cmp = new BoardRow[2];
+        string selectWhenAdded;
+        string sysText = "";
+        bool wasTesting;
+        readonly Dictionary<string, string> filters = new Dictionary<string, string> { ["S"] = "", ["X"] = "" }; bool showArchived; string boardMode = null; double typicalNoise = 0.5;
+        IEnumerable<BoardRow> AllRows() => new[] { "BoardS", "BoardX" }.SelectMany(n => (E<ItemsControl>(n).ItemsSource as IEnumerable<BoardRow>) ?? new BoardRow[0]);
+
+        T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) ? e as T : null;
+        TextBlock TB(string n) => E<TextBlock>(n);
+        static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        static Brush Grad(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 0.0); g.Freeze(); return g; }
+        static string Res(string name)
+        {
+            using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd();
+        }
+        void Msg(string text, string title) => Box(text, title);
+
+        public void Run()
+        {
+            Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
+            if (!File.Exists(Lab.CfgFile) || !Lab.GameOk(Lab.GameDir)) AskGameFolder();
+            Build();
+            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (s, e) => Tick();
+            win.ContentRendered += (s, e) => { SafeRefresh(); timer.Start(); win.Activate(); EnsureRunner(false); };
+            win.Closing += Closing;
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.
+            app.DispatcherUnhandledException += (s, e) => { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + e.Exception); e.Handled = true; };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " (fatal) " + e.ExceptionObject);
+            app.Run(win);
+        }
+        void Build()
+        {
+            win = (Window)XamlReader.Parse(Res("MainWindow.xaml"));
+            foreach (var n in new[] { "BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
+                ui[n] = win.FindName(n) as FrameworkElement;
+            var menu = E<Button>("BtnFolder").ContextMenu;
+            menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2]; menuTracy = (MenuItem)menu.Items[3];
+            try { win.Icon = BitmapFrame.Create(typeof(MainUi).Assembly.GetManifestResourceStream("Ltl.ltl.ico")); } catch { }
+            // It opens in the middle of the main screen (the one with the taskbar's Start button).
+            var wa = SystemParameters.WorkArea;
+            if (win.Width > wa.Width) { win.Width = wa.Width; win.MinWidth = Math.Min(win.MinWidth, wa.Width); }
+            if (win.Height > wa.Height) { win.Height = wa.Height; win.MinHeight = Math.Min(win.MinHeight, wa.Height); }
+            win.Left = wa.Left + Math.Max(0, (wa.Width - win.Width) / 2); win.Top = wa.Top + Math.Max(0, (wa.Height - win.Height) / 2);
+            Wire(); ShowCompare();
+            ui["BoardX"].SizeChanged += (s, e) =>
+            {
+                double w = ui["BoardX"].ActualWidth; var bar = new GridLength(w < 350 ? 0 : 56); var chip = w < 290 ? Visibility.Collapsed : Visibility.Visible;
+                if (!bar.Equals(win.Resources["BarW"])) win.Resources["BarW"] = bar; if (!chip.Equals(win.Resources["ChipVis"])) win.Resources["ChipVis"] = chip;
+            };
+            SysInfo();
+            try { WriteAgentFiles(); } catch { }
+        }
+
+        // --selftest: everything that can be checked without a person: the window and its dialogs are
+        // built, every result on this PC is read, a comparison and the agent's tools are tried. The
+        // findings go to Results\Internal\selftest.txt.
+        public static int SelfTest()
+        {
+            var log = new List<string> { "Leonida Test Lab " + Report.Version + " self-check, " + DateTime.Now.ToString("s") }; int bad = 0;
+            Action<string, Action> step = (name, a) => { var sw = Stopwatch.StartNew(); try { a(); log.Add($"ok    {name} ({sw.ElapsedMilliseconds} ms)"); } catch (Exception e) { bad++; log.Add($"FAIL  {name}: {e}"); } };
+            var ui = new MainUi();
+            step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
+            step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
+            step("compare", () =>
+            {
+                var rows = ((ui.E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((ui.E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Where(r => r.Method == "PresentMon").Take(2).ToList();
+                if (rows.Count < 2) { log.Add("      (fewer than two PresentMon setups: skipped)"); return; }
+                ui.cmp[0] = rows[0]; ui.cmp[1] = rows[1]; ui.ShowCompare();
+                log.Add($"      {rows[0].Key} vs {rows[1].Key}: {ui.TB("CmpDelta").Text}; table rows {(ui.E<ItemsControl>("CmpTable").ItemsSource as List<CmpRow>)?.Count}; pictures {(ui.E<Image>("CmpAPic").Source != null)}/{(ui.E<Image>("CmpBPic").Source != null)}");
+                var a = CompareExport.Load(CompareExport.Spec(rows[0].Key, rows[0].Mode, rows[0].Labels)); log.Add($"      A: {a.Runs.Count} runs, {a.AllFt.Count} frames, {a.Settings.Count} settings");
+                bool real; log.Add("      verdict: " + ui.Verdict(rows[0], rows[1], out real)); ui.FillDiffs(); log.Add($"      what differs: {(ui.E<ItemsControl>("SetTable").ItemsSource as List<DiffRow>)?.Count} lines; {ui.TB("SetNote").Text}"); foreach (var dr in ((ui.E<ItemsControl>("SetTable").ItemsSource as List<DiffRow>) ?? new List<DiffRow>()).Where(x => x.HeadVis == Visibility.Visible)) log.Add("        " + dr.Name);
+                log.Add("      as text: " + ui.CompareText().Split('\n').Length + " lines");
+                string pr; var again = AgainLines(rows[0], NextRun(rows[0]), "check", out pr); log.Add("      benchmark again: " + (again != null ? again[0] + ", " + again.Count + " lines" : pr));
+                ui.shareQuiet = true; ui.ShareCard(); log.Add("      share picture (A against B): " + ui.lastShare); ui.cmp[1] = null; ui.ShareCard(); log.Add("      share picture (one build): " + ui.lastShare);
+            });
+            step("settings window", () => { var keep = U.Read(Lab.CfgFile); ui.shareQuiet = true; ui.SettingsDialog(); if (U.Read(Lab.CfgFile) == "") throw new Exception("Settings.txt emptied"); log.Add($"      rounds {Lab.GetInt("AbRounds", 3, 2, 5)}, runs {Lab.GetInt("DefaultRuns", 1, 1, 5)}, warm-up {Lab.Get("WarmUp", "1")}, busy check {Lab.Get("BusyCheck", "1")}"); });
+            step("agent files", () => { WriteAgentFiles(); if (Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))) == null) throw new Exception(".mcp.json not readable"); log.Add("      " + U.Read(Path.Combine(Lab.Root, ".mcp.json")).Replace("\n", " ").Replace("  ", " ")); log.Add("      AGENTS.md has this PC's path: " + U.Read(Path.Combine(Lab.Root, "AGENTS.md")).Contains(Path.Combine(Lab.Root, "Leonida Test Lab.exe"))); });
+            step("frame detail", () =>
+            {
+                var pm = new DirectoryInfo(Lab.Results).GetFiles("*-presentmon.csv").OrderByDescending(f => f.LastWriteTime).FirstOrDefault(f => f.Length > 10000); if (pm == null) { log.Add("      (no PresentMon file)"); return; }
+                var l = pm.Name.Replace("-presentmon.csv", ""); var d = Path.Combine(Lab.Results, "selftest-frames"); Directory.CreateDirectory(d);
+                Frames.WriteDetail(pm.FullName, Lab.R(l + "-telemetry.csv"), Lab.R(l + "-nvidia.csv"), d);
+                var st = Frames.Stats(pm.FullName); log.Add($"      {l}: {st?["fps_median"]} fps, frames.md {new FileInfo(Path.Combine(d, "frames.md")).Length} bytes, chart {File.Exists(Path.Combine(d, "frametimes.png"))}");
+            });
+            step("this PC", () => { foreach (var kv in Report.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
+            step("deck pictures", () => log.Add($"      recognition ready: {Data.DeckOk()} ({LabDeck.References} references)"));
+            step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; Tracy: {Tracy.Viewer()}; cargo: {File.Exists(Toolchain.Cargo)}"); });
+            step("tracy patch file", () => { var e = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object>; if (e == null || e.Count == 0) throw new Exception("not read"); log.Add($"      {e.Count} edits"); });
+            step("agent", () => log.Add("      " + Agent.SelfTest()));
+            step("env block", () => { var b = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
+            log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
+            U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");
+            return bad;
+        }
+
+        // The first start (or the game was moved): a welcome, then Windows' folder window.
+        void AskGameFolder()
+        {
+            if (!Box("Welcome to the Leonida Test Lab.\n\nFirst it needs to know where your GTA VI game is: the folder with game_scarlett_master.exe in it.", "Leonida Test Lab", "Pick the game folder")) return;
+            while (true)
+            {
+                var p = FolderPick.Ask(null, "Pick your GTA VI game folder (the one with game_scarlett_master.exe in it)"); if (p == null) return;
+                if (!Lab.GameOk(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.GameOk) ?? p; } catch { } }   // (the folder above it was picked)
+                if (Lab.GameOk(p)) { Lab.SetGameDir(p); return; }
+                if (!Box("There is no game_scarlett_master.exe in that folder. Pick the folder that has it.", "Game folder", "Pick again")) return;
+            }
+        }
+
+        void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
+
+        void Tick()
+        {
+            try { DoAgentRequests(); } catch { }
+            if (restarting) return;
+            if (playProc != null && playProc.HasExited)
+            {
+                playProc = null;
+                if (playPaused) { MoveAll(Lab.Paused, Lab.Queue); playPaused = false; }
+            }
+            SafeRefresh();
+            EnsureRunner(false);
+        }
+
+        static void MoveAll(string from, string to)
+        {
+            if (!Directory.Exists(from)) return; Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from, "*.txt")) { try { var d = System.IO.Path.Combine(to, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { } }
+        }
+
+        // ---------------- the runner ----------------
+        // The runner works in the background of this window. asked: "Start tests" was pressed after
+        // Windows' permission prompt had been declined.
+        void EnsureRunner(bool asked) { if (asked) Runner.AllowAdmin(); Runner.Start(); }
+
+        void Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (!restarting && Runner.Current != null && U.GameRunning() && playProc == null)
+            {
+                if (!Box("A test is running. Close the Test Lab and stop it?\n\nIt is not counted, and it stays in the queue for next time.", "Leonida Test Lab", "Close and stop it")) { e.Cancel = true; return; }
+            }
+            Runner.Stop();
+        }
+
+        // ---------------- refresh ----------------
+        class Row { public string Label, Mode, Build, Why, When, Pic, Method; public double Fps; public double? Low; public bool Ext; }
+
+        void Refresh()
+        {
+            var qFiles = Directory.Exists(Lab.Queue) ? Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => f, StringComparer.Ordinal).ToArray() : new string[0];
+            var pFiles = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
+            isPaused = pFiles.Length > 0 && qFiles.Length == 0;
+            bool needStart = Runner.NeedsAdmin && qFiles.Length > 0;
+            TB("PauseText").Text = isPaused ? "Resume" : needStart ? "Start tests" : "Pause";
+            ui["PauseText"].Visibility = isPaused || needStart ? Visibility.Visible : Visibility.Collapsed;
+            ui["BtnPause"].ToolTip = isPaused ? "Resume the queue" : needStart ? "Start the waiting tests (Windows asks for its permission)" : "Pause the queue: the run going on finishes, the next does not start";
+            TB("PauseIcon").Text = isPaused || needStart ? "" : "";
+            runnerDown = !Runner.Running;
+
+            var evPath = Lab.R("runner-events.txt");
+            var ev = U.Tail(evPath, 400);
+            var evBox = E<TextBox>("Events"); var evText = string.Join("\r\n", ev.Skip(Math.Max(0, ev.Length - 40)));
+            if (evBox.Text != evText) { evBox.Text = evText; evBox.ScrollToEnd(); }
+            string current = Runner.Current;
+            if (current != null)
+            {
+                bool tool = Runner.CurrentBuild == "";
+                TB("NowLabel").Text = tool ? "Maintenance" : current.StartsWith("add-") ? "Adding " + Runner.CurrentBuild : current; TB("NowWhy").Text = Runner.CurrentWhy;
+                ui["NowBarBox"].Visibility = Visibility.Visible; ui["NowPills"].Visibility = tool ? Visibility.Collapsed : Visibility.Visible; TB("NowMode").Text = "Series " + Runner.CurrentMode; TB("NowBuild").Text = Runner.CurrentBuild;
+                var phase = U.Read(Lab.R(current + "-status.txt")).Trim();
+                TB("NowPhase").Text = phase;
+                int pct = 0; var pm = Regex.Match(phase, @"\((\d+)%"); if (pm.Success) pct = int.Parse(pm.Groups[1].Value);
+                var bar = ui["NowBar"]; var parent = bar.Parent as FrameworkElement; if (parent != null && parent.ActualWidth > 0) bar.Width = parent.ActualWidth * pct / 100;
+            }
+            else
+            {
+                TB("NowLabel").Text = "Nothing running";
+                TB("NowWhy").Text = needStart ? "Tests are waiting: press Start tests and allow Windows' prompt (measuring fps needs it; only the frame timer gets the rights)." : "Pick a build and press Benchmark.";
+                TB("NowPhase").Text = ""; ui["NowBar"].Width = 0; ui["NowPills"].Visibility = Visibility.Collapsed; ui["NowBarBox"].Visibility = Visibility.Collapsed;
+            }
+
+            // The last queued test has finished: the taskbar button blinks and/or a sound plays (the cog's settings).
+            if (current != null && Runner.CurrentBuild != "") wasTesting = true;
+            else if (wasTesting && current == null && qFiles.Length == 0)
+            {
+                wasTesting = false;
+                try
+                {
+                    if (Lab.Get("DoneFlash", "1") != "0" && !win.IsActive) Native.Flash(new System.Windows.Interop.WindowInteropHelper(win).Handle);
+                    if (Lab.Get("DoneSound", "0") == "1") System.Media.SystemSounds.Asterisk.Play();
+                }
+                catch { }
+            }
+            // Nothing running, queued or paused: the two top cards fold into one thin line.
+            bool idle = current == null && qFiles.Length == 0 && pFiles.Length == 0 && playProc == null;
+            ui["IdleStrip"].Visibility = idle ? Visibility.Visible : Visibility.Collapsed; ui["NowCard"].Visibility = ui["NextCard"].Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+
+            var next = qFiles.Select(f => { var l = U.Lines(f); var o = new NextRow { Name = l.Length > 0 ? l[0].Trim('﻿') : "", Why = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; if (o.Name.StartsWith("a-")) o.Name = "Maintenance"; return o; }).ToList();
+            E<ItemsControl>("NextList").ItemsSource = next; ui["NextEmpty"].Visibility = next.Count == 0 ? Visibility.Visible : Visibility.Collapsed; TB("NextTitle").Text = qFiles.Length == 0 ? "UP NEXT" : $"UP NEXT · {qFiles.Length} queued (about {Math.Round(qFiles.Length * 3.0)} min)";
+
+            FillBuildBox();
+            // The results (leaderboards, recent): only read again when a file in Results\Internal changed.
+            long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
+            foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
+            if (stamp != resultsStamp || current != null || refChanged)
+            {
+            resultsStamp = stamp; refChanged = false; Data.ResetIndex();
+            refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
+            var vis = new Dictionary<string, string>(); foreach (var v in U.Csv(Lab.R("visual.csv"))) vis[v.Get("label")] = v.Get("verdict");
+            var rows = new List<Row>();
+            foreach (var r in U.Csv(Lab.R("summary.csv")))
+            {
+                if (r.Get("result").Contains("Tracy profile")) continue;
+                if (!U.TryD(r.Get("fps"), out var fps) || fps <= 0) continue;
+                var label = r.Get("label"); var info = Data.Info(label);
+                var pmS = Data.PmStats(label); double? low = null; string method = "built-in timer";
+                if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
+                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
+            }
+            var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
+            ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
+            var idx = Data.Index();
+            var board = rows.Where(r => !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start"))
+                .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label))
+                .Select(g =>
+                {
+                    var lows = g.Where(x => x.Low != null).Select(x => x.Low.Value).ToList(); var methods = g.Select(x => x.Method).Distinct().ToList(); var first = g.First();
+                    return new { Low = lows.Count > 0 ? U.Median(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, Key = Data.GroupKey(first.Label), first.Build, Med = U.Median(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
+                }).ToList();
+            // Noise: how much a setup's own runs differ; the usual of all setups stands in for one with a single run.
+            var notes = Data.Notes(); var arch = Data.Archived();
+            var sds = board.Where(b => b.Sd != null).Select(b => b.Sd.Value).ToList(); typicalNoise = sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
+            Func<string, string, string> noteOf = (m0, k0) => notes.TryGetValue(m0 + "|" + k0, out var nn) ? nn : "";
+            foreach (var m in new[] { "S", "X" })
+            {
+                var every = board.Where(b => b.Mode == m).OrderByDescending(b => b.Med).ToList();
+                int nArch = every.Count(b => arch.Contains(m + "|" + b.Key));
+                var ab = E<Button>("Arch" + m); ab.Visibility = nArch > 0 ? Visibility.Visible : Visibility.Collapsed; ab.Content = showArchived ? "hide archived" : $"archived ({nArch})";
+                var filter = filters[m];
+                var list = every.Where(b => showArchived || !arch.Contains(m + "|" + b.Key))
+                    .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).Take(filter == "" ? 40 : 200).ToList();
+                double top = list.Count > 0 ? list[0].Med : 1, bl = list.Count > 0 ? list[list.Count - 1].Med : 0;
+                int i = 0; var items = new List<BoardRow>();
+                var allRuns = list.SelectMany(b => b.Fpss).ToList(); double axLo = allRuns.Count > 0 ? allRuns.Min() : 0, axHi = allRuns.Count > 0 ? allRuns.Max() : 1; if (axHi - axLo < 1) { axLo -= 0.5; axHi += 0.5; }
+                Func<double, double> ax = v => 4 + 132 * (v - axLo) / (axHi - axLo);
+                foreach (var b in list)
+                {
+                    i++;
+                    var labs = b.Labels.Where(idx.ContainsKey).Reverse().ToList(); var note = noteOf(m, b.Key); bool isRef = b.Key == Regex.Replace(refKey, "-r$", ""); bool archived = arch.Contains(m + "|" + b.Key);
+                    string plain = $"{b.Build} · {b.N} run{(b.N != 1 ? "s" : "")}{(b.Method != "PresentMon" ? " · " + b.Method : "")}";
+                    var dots = new GeometryGroup { FillRule = FillRule.Nonzero }; foreach (var v in b.Fpss) dots.Children.Add(new EllipseGeometry(new Point(ax(v), 9), 3, 3)); dots.Freeze();
+                    double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
+                    items.Add(new BoardRow
+                    {
+                        Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#6A6078"), Name = b.Key, Fps = U.F(b.Med, "0.0"),
+                        RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
+                        Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
+                        VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#6A6078" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#8D839C"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
+                        Tip = $"{b.Key}\n{plain}" + (note != "" ? "\nNote: " + note : "") + (b.Sd != null ? $"\nIts runs differ by about ±{U.F(b.Sd.Value, "0.0")} fps" : "\nOne run: how much it varies is not known yet") + "\n\nClick: compare. Right-click: more.",
+                        Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null, LowText = (b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") + " · " : "") + "low " + (b.Low != null ? U.F(b.Low.Value, "0.0") : "-"), Key = b.Key, Mode = m, Build = b.Build, Runs = b.N, Method = b.Method, Med = b.Med,
+                        Low = b.Low != null ? U.F(b.Low.Value, "0.0") : "-", Labels = string.Join("|", b.Labels),
+                        Bar = 3 + 43 * (b.Med - bl) / Math.Max(top - bl, 0.1), BarColor = i == 1 ? Grad("#F2709C", "#FFB36B") : Grad("#5E4F8F", "#8E7BC4"),
+                        Picture = string.Join("|", labs), PicVisible = labs.Count > 0 ? Visibility.Visible : Visibility.Hidden
+                    });
+                }
+                // Only when something changed: refilling would remake the rows under the pointer.
+                var sig = refKey + ";" + string.Join(";", items.Select(x => $"{x.Key}|{x.Fps}|{x.Low}|{x.Runs}|{x.Bar}|{x.Picture}|{x.Detail}|{x.LowText}|{x.Dim}|{x.VsRef}|{x.Tick}"));
+                var lv = E<ItemsControl>(m == "S" ? "BoardS" : "BoardX");
+                if (!(lv.Tag is string ts && ts == sig)) { lv.ItemsSource = items; lv.Tag = sig; remark = true; }
+            }
+            // Recent tests: runs of one setup made in a row are one line.
+            var groups = new List<List<Row>>();
+            foreach (var r in rows.Skip(Math.Max(0, rows.Count - 120)))
+            {
+                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
+                else groups.Add(new List<Row> { r });
+            }
+            var recent = groups.Skip(Math.Max(0, groups.Count - 30)).Select(g =>
+            {
+                var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
+                return new RecentRow
+                {
+                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
+                    Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
+                    ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
+                    Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
+                    DeltaColor = Brush(Math.Abs(fps - refMed0) < typicalNoise ? "#6A6078" : fps > refMed0 ? "#4FD1C5" : "#FF8A8A"),
+                    Picture = string.Join("|", withPic), PicVisible = withPic.Count > 0 ? Visibility.Visible : Visibility.Hidden
+                };
+            }).Reverse().ToList();
+            E<ItemsControl>("Recent").ItemsSource = recent;
+            if (remark)
+            {
+                // New results: A and B in Compare follow their setups.
+                remark = false; bool moved = false;
+                for (int ci = 0; ci < 2; ci++)
+                {
+                    if (cmp[ci] == null) continue; var nw = AllRows().FirstOrDefault(x => Same(x, cmp[ci]));
+                    if (nw != null && !ReferenceEquals(nw, cmp[ci])) { moved |= nw.Labels != cmp[ci].Labels || nw.Fps != cmp[ci].Fps || nw.Note != cmp[ci].Note; cmp[ci] = nw; }
+                }
+                MarkSlots(); if (moved) ShowCompare();
+            }
+
+            // The reference: the setup picked with a right-click on a leaderboard (median of its last 4 runs).
+            refKey = "";
+            var refs = refKey == "" ? new List<double>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).Select(r => r.Fps).ToList();
+            refs = refs.Skip(Math.Max(0, refs.Count - 4)).ToList();
+            TB("RefFps").Text = refs.Count > 0 ? U.F(U.Median(refs), "0.0") + " fps" : "-";
+            TB("RefFps").Foreground = Brush(refs.Count > 0 ? "#FFB36B" : "#5E5470");
+            TB("RefInfo").Text = refs.Count > 0 ? $"{Regex.Replace(refKey, "-r$", "")}\nmedian of its last {refs.Count} run{(refs.Count != 1 ? "s" : "")}" : "Right-click a build on a leaderboard to set it.";
+            TB("IdleRefFps").Text = refs.Count > 0 ? TB("RefFps").Text : ""; TB("IdleRefName").Text = refs.Count > 0 ? Regex.Replace(refKey, "-r$", "") : "right-click a build to set it";
+            measured = rows.Count;
+            }
+            // How much the Test Lab keeps on the disk: counted in the background at the start and after each test.
+            if (storageFor != (current ?? "") && current == null && !storageBusy)
+            {
+                storageBusy = true; storageFor = "";
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        Func<string, long> size = d => { long n = 0; try { foreach (var f in new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories)) { try { n += f.Length; } catch { } } } catch { } return n; };
+                        var parts = new[] { "Builds", "Cache", "Tools", "Results", "App" }.Select(n => new { n, b = size(n == "Builds" ? Lab.Builds : n == "Cache" ? Lab.Cache : n == "Tools" ? Lab.Tools : n == "Results" ? Lab.Export : Lab.AppDir) }).ToList();
+                        Func<long, string> gb = b => b >= 1L << 30 ? (b / 1073741824.0).ToString("0.0", U.Inv) + " GB" : (b / 1048576.0).ToString("0", U.Inv) + " MB";
+                        storage = gb(parts.Sum(x => x.b));
+                        storageTip = "On the disk, in the Test Lab's Data folder:\n" + string.Join("\n", parts.Select(x => $"{(x.n == "Builds" ? "Builds (source and built games)" : x.n == "Cache" ? "Cache (each build's shaders)" : x.n == "Tools" ? "Tools (Rust, compiler)" : x.n == "Results" ? "Results (runs, pictures, logs)" : "App")}: {gb(x.b)}")) + "\nDelete the folder and it is all gone.";
+                    }
+                    catch { }
+                    storageBusy = false;
+                });
+            }
+            else if (current != null) storageFor = current;
+            var hi = TB("HeaderInfo");
+            if (playProc != null && !playProc.HasExited) { hi.Text = $"playing {playName}"; }
+            else hi.Text = needStart ? "tests waiting · press Start tests" : runnerDown && qFiles.Length > 0 ? "the test runner is not running" : $"{measured} runs{(storage != "" ? " · " + storage : "")}{(isPaused ? " · paused" : "")}";
+            hi.ToolTip = $"{measured} measured runs." + (storageTip == "" ? "" : "\n\n" + storageTip);
+            hi.Foreground = Brush(runnerDown && qFiles.Length > 0 || needStart ? "#FF8A8A" : isPaused ? "#FFB36B" : "#8D839C");
+        }
+
+        // ---------------- buttons and menus ----------------
+        void Wire()
+        {
+            E<Button>("BtnPause").Click += (s, e) =>
+            {
+                if (isPaused) MoveAll(Lab.Paused, Lab.Queue);
+                else if (Runner.NeedsAdmin) { EnsureRunner(true); return; }
+                else MoveAll(Lab.Queue, Lab.Paused);
+                SafeRefresh(); EnsureRunner(false);
+            };
+            E<Button>("BtnSkip").Click += (s, e) =>
+            {
+                if (Runner.Current == null && playProc == null) { Box("Nothing is running.", "Skip run"); return; }
+                if (Box("Close the game of the current run? It is recorded as skipped and the next test starts.", "Skip run", "Skip it")) Skip();
+            };
+            E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
+            menuOpen.Click += (s, e) => { Directory.CreateDirectory(Lab.Export); U.Open("explorer.exe", U.Quote(Lab.Export)); };
+            menuTracy.Click += (s, e) =>
+            {
+                var viewer = new[] { System.IO.Path.Combine(Lab.AppDir, @"Tracy\tracy-profiler.exe"), System.IO.Path.Combine(Lab.Tools, @"Tracy\tracy-profiler.exe") }.FirstOrDefault(File.Exists);
+                if (viewer == null) { Msg("No Tracy capture yet: Add a build with \"In-depth frame analysis\" ticked (the + next to BUILD), then Benchmark it with \"Tracy capture\" ticked.", "Tracy"); return; }
+                var dlg = new Microsoft.Win32.OpenFileDialog { InitialDirectory = Lab.Results, Filter = "Tracy captures (*.tracy)|*.tracy" };
+                if (dlg.ShowDialog(win) == true) U.Open(viewer, U.Quote(dlg.FileName));
+            };
+            menuReport.Click += (s, e) => { var rep = System.IO.Path.Combine(Lab.Export, "Report.md"); if (File.Exists(rep)) U.Open("notepad.exe", U.Quote(rep)); else Msg("No report yet: it is written after the first run.", "Report"); };
+            menuCopy.Click += (s, e) => CopyReport();
+            E<Button>("WinMin").Click += (s, e) => win.WindowState = WindowState.Minimized;
+            E<Button>("WinMax").Click += (s, e) => win.WindowState = win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            E<Button>("WinClose").Click += (s, e) => win.Close();
+            win.StateChanged += (s, e) =>
+            {
+                ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 17 : 10);
+                E<Button>("WinMax").Content = win.WindowState == WindowState.Maximized ? "" : "";
+            };
+            RoutedEventHandler openPic = (s, e) =>
+            {
+                DependencyObject d = e.OriginalSource as DependencyObject;
+                while (d != null && !(d is Button)) d = VisualTreeHelper.GetParent(d);
+                var btn = d as Button; if (btn?.Tag == null) return;
+                win.Cursor = Cursors.Wait;
+                try { foreach (var l in btn.Tag.ToString().Split('|')) { var p = Data.Picture(l); if (p != "" && File.Exists(p)) { win.Cursor = null; ShowPicture(p, l); return; } } }
+                finally { win.Cursor = null; }
+            };
+            foreach (var n in new[] { "BoardS", "BoardX", "Recent" }) ui[n].AddHandler(ButtonBase.ClickEvent, openPic);
+            WireCompare();
+            E<ComboBox>("BuildBox").SelectionChanged += (s, e) => { if (E<ComboBox>("BuildBox").SelectedItem is KnownBuild k) { try { U.Write(Lab.R("selected-build.txt"), k.Dir); } catch { } } };
+            E<Button>("BtnPlay").Click += (s, e) =>
+            {
+                var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
+                if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
+                if (U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
+                try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
+                catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
+            };
+            E<Button>("BtnNewBuild").Click += (s, e) => AddBuildDialog();
+            E<Button>("BtnClean").Click += (s, e) => CleanupDialog();
+            E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
+            E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
+            E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == ui["Tabs"]) ui["CmpBtns"].Visibility = E<TabControl>("Tabs").SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; if (E<TabControl>("Tabs").SelectedIndex == 1) FillDiffs(); };
+            foreach (var m in new[] { "S", "X" })
+            {
+                var box = E<TextBox>("Search" + m);
+                box.TextChanged += (s, e) =>
+                {
+                    filters[m] = box.Text.Trim(); ui["SearchHint" + m].Visibility = filters[m] == "" ? Visibility.Visible : Visibility.Collapsed;
+                    refChanged = true; SafeRefresh();
+                };
+                box.KeyDown += (s, e) => { if (e.Key == Key.Escape) box.Text = ""; };
+                E<Button>("Arch" + m).Click += (s, e) => { showArchived = !showArchived; refChanged = true; SafeRefresh(); };
+            }
+        }
+
+        void Skip() => Runner.Skip();
+
+        void CopyReport()
+        {
+            var rep = System.IO.Path.Combine(Lab.Export, "Report.md");
+            if (File.Exists(rep))
+            {
+                Clipboard.SetText(U.Read(rep));
+                Msg("Copied Report.md: this PC, how runs are measured, every build and run, and any problems. Paste it into a chat or an AI.\n\nThe logs, frame times and screenshots of each run are in the Results folder.", "Copy report");
+                return;
+            }
+            var t = new StringBuilder();
+            t.AppendLine($"**Leonida Test Lab results** ({DateTime.Now:yyyy-MM-dd})"); t.AppendLine(sysText.Replace("\n", " | "));
+            foreach (var m in new[] { "S", "X" })
+            {
+                var items = (E<ItemsControl>("Board" + m).ItemsSource as IEnumerable<BoardRow>)?.ToList(); if (items == null || items.Count == 0) continue;
+                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
+                foreach (var r in items.Take(12)) t.AppendLine($"| {r.Rank} | {r.Key} | {r.Build} | {r.Fps} | {r.Low} | {r.Runs} | {r.Method} |");
+            }
+            Clipboard.SetText(t.ToString());
+            Msg("Copied: the leaderboards and this PC's details, ready to paste.", "Copy results");
+        }
+
+        void SysInfo()
+        {
+            string folders = $"\n\nGame folder: {Lab.GameDir}\nBuilds: {Lab.Builds}\nResults: {Lab.Results}\nTools: {Lab.Tools}";
+            TB("SysInfo").Text = "Reading this PC's details..." + folders;
+            // (Windows takes a second or two to answer: read in the background.)
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try { var h = Report.Hardware(); sysText = $"CPU: {h.Get("cpu")}\nGPU: {h.Get("gpu")} (driver {h.Get("gpu_driver")})\nRAM: {h.Get("ram_gb")} GB\nOS: {h.Get("windows")}"; }
+                catch (Exception e) { sysText = "Could not read this PC's details: " + e.Message; }
+                try { win.Dispatcher.BeginInvoke(new Action(() => TB("SysInfo").Text = sysText + folders)); } catch { }
+            });
+        }
+
+        // ---------------- builds, Play ----------------
+        void FillBuildBox()
+        {
+            var box = E<ComboBox>("BuildBox");
+            var builds = Data.KnownBuilds();
+            var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir));
+            if (box.Tag is string ts && ts == sig) return;
+            var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
+            box.ItemsSource = builds; box.Tag = sig;
+            int i = builds.FindIndex(b => b.Dir == want);
+            if (selectWhenAdded != null) { int j = builds.FindIndex(b => b.Name == selectWhenAdded); if (j >= 0) { i = j; selectWhenAdded = null; } }
+            box.SelectedIndex = i >= 0 ? i : builds.Count > 0 ? 0 : -1;
+            ui["BtnPlay"].IsEnabled = builds.Count > 0;
+        }
+
+        // Play: the picked build as its own launcher starts it; the player's controller, keyboard and
+        // save (My save). Benchmarks wait while it is open.
+        void StartPlay(KnownBuild k, string mode)
+        {
+            Runner.ClearInputStubs(k.Exe);
+            var mySave = Lab.MySave;
+            if (!Directory.Exists(mySave))
+            {
+                Directory.CreateDirectory(mySave);
+                var bench = Lab.BenchSave;
+                if (Directory.Exists(bench)) CopyDir(bench, mySave);
+            }
+            var psi = new ProcessStartInfo(k.Exe, $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {k.Args}".Trim())
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
+            foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
+            foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0].StartsWith("VICTORY_")) psi.EnvironmentVariables[kv[0]] = kv[1]; }
+            psi.EnvironmentVariables["VICTORY_DATA_DIR"] = mySave;
+            // (the cog's "Skip the intro videos")
+            if (Lab.Get("SkipIntros", "0") == "1")
+            {
+                // A build with its own switch for it skips the videos itself; one without gets Enter pressed
+                // through them (every 2 s for the first 40 s), as the benchmarks do.
+                if (ExeHas(k.Exe, "VICTORY_SKIP_BINK")) psi.EnvironmentVariables["VICTORY_SKIP_BINK"] = "1";
+                else if (!psi.EnvironmentVariables.ContainsKey("VICTORY_KEYS")) psi.EnvironmentVariables["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 19).Select(i => $"{i * 2}:Enter"));
+            }
+            var cache = System.IO.Path.Combine(Lab.Cache, k.Name); Directory.CreateDirectory(cache); psi.EnvironmentVariables["LOCALAPPDATA"] = cache;
+            if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }
+            playProc = Process.Start(psi); playName = k.Name;
+        }
+        // Does the game's program know this setting? (its name is in the file)
+        static readonly Dictionary<string, bool> exeHas = new Dictionary<string, bool>();
+        static bool ExeHas(string exe, string word)
+        {
+            try
+            {
+                var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks + "|" + word; if (exeHas.TryGetValue(key, out var known)) return known;
+                var data = File.ReadAllBytes(exe); var w = Encoding.ASCII.GetBytes(word); bool found = false;
+                for (int i = 0; i <= data.Length - w.Length && !found; i++) { if (data[i] != w[0]) continue; int j = 1; while (j < w.Length && data[i + j] == w[j]) j++; found = j == w.Length; }
+                return exeHas[key] = found;
+            }
+            catch { return false; }
+        }
+        public static void CopyDir(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) File.Copy(f, System.IO.Path.Combine(to, System.IO.Path.GetFileName(f)), true);
+            foreach (var d in Directory.GetDirectories(from)) CopyDir(d, System.IO.Path.Combine(to, System.IO.Path.GetFileName(d)));
+        }
+
+        // ---------------- AI agents' requests ----------------
+        void DoAgentRequests()
+        {
+            try { U.Ascii(Lab.R("window-heartbeat.txt"), DateTime.Now.ToString("s")); } catch { }
+            var rq = Lab.R("agent-requests"); if (!Directory.Exists(rq)) return;
+            foreach (var f in Directory.GetFiles(rq, "*.json").OrderBy(x => x, StringComparer.Ordinal))
+            {
+                object r = null; try { r = Json.Parse(U.Read(f)); } catch { }
+                var done = System.IO.Path.Combine(rq, "done"); Directory.CreateDirectory(done);
+                string note = "ignored"; var data = Json.At(r, "data");
+                try
+                {
+                    switch (Json.S(r, "action"))
+                    {
+                        case "skip": Skip(); note = "skipped the run going on"; break;
+                        case "restart": restarting = true; note = "restarting the window"; break;
+                        case "agent_test":
+                            {
+                                // (Maintenance) The agent interface tried as an AI tool uses it: through pipes.
+                                var exe = Process.GetCurrentProcess().MainModule.FileName; var o = new StringBuilder();
+                                Func<string, string, string> run = (args, input) =>
+                                {
+                                    using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = Lab.Root }))
+                                    { var rd = p.StandardOutput.ReadToEndAsync(); p.StandardInput.Write(input); p.StandardInput.Close(); if (!p.WaitForExit(20000)) { try { p.Kill(); } catch { } } return rd.Result; }
+                                };
+                                o.AppendLine("== mcp"); o.AppendLine(run("agent mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"lab_status\",\"arguments\":{\"events\":3}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"get_picture\",\"arguments\":{\"label\":\"foxhound-1127-0152-r1\"}}}\n"));
+                                o.AppendLine("== cli leaderboard"); o.AppendLine(run("agent leaderboard \"{\\\"console\\\":\\\"series-x\\\",\\\"limit\\\":2}\"", ""));
+                                o.AppendLine("== cli compare"); o.AppendLine(run("agent compare \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
+                                o.AppendLine("== cli what_differs"); o.AppendLine(run("agent what_differs \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
+                                o.AppendLine("== cli background_check"); o.AppendLine(run("agent background_check \"{}\"", ""));
+                                U.Write(Lab.R("agent-test.txt"), o.ToString()); note = "agent interface tried (agent-test.txt)"; break;
+                            }
+                        case "selftest": Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--selftest") { UseShellExecute = false, WorkingDirectory = Lab.Root }); note = "self-check started (selftest.txt)"; break;
+                        case "start_tests": EnsureRunner(true); note = "tests started"; break;
+                        case "select":
+                            {
+                                var b = Json.S(data, "build"); var box = E<ComboBox>("BuildBox");
+                                var k = (box.ItemsSource as IEnumerable<KnownBuild>)?.FirstOrDefault(x => x.Name == b);
+                                if (k != null) { box.SelectedItem = k; note = "picked " + k.Name; } else note = $"no build '{b}' in the BUILD menu";
+                                break;
+                            }
+                        case "play":
+                            {
+                                var b = Json.S(data, "build"); var k = Data.KnownBuilds().FirstOrDefault(x => x.Name == b);
+                                if (k == null) note = $"no build '{b}' in the BUILD menu";
+                                else if (U.GameRunning()) note = "the game is already running";
+                                else { StartPlay(k, Json.S(data, "console") == "series-s" ? "series-s" : "series-x"); note = "playing " + k.Name; }
+                                break;
+                            }
+                    }
+                }
+                catch (Exception ex) { note = "failed: " + ex.Message; }
+                U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
+                try { var d = System.IO.Path.Combine(done, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { }
+            }
+            if (restarting)
+            {
+                Runner.Stop();
+                var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe"); if (!File.Exists(exe)) exe = Process.GetCurrentProcess().MainModule.FileName;
+                Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root });
+                win.Close();
+            }
+        }
+    }
+
+    public static class DictExt { public static string Get(this Dictionary<string, object> d, string k) => d != null && d.TryGetValue(k, out var v) ? Convert.ToString(v, U.Inv) : ""; }
+}

@@ -1,0 +1,107 @@
+[
+ {
+  "file": "Cargo.toml",
+  "op": "after",
+  "match": "(?m)^tracing-subscriber\\s*=.*$",
+  "text": "# Tracy profiler client (added by the Leonida Test Lab; Tracy 0.14.1 protocol).\ntracy-client = { version = \"0.19.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\", \"system-tracing\", \"context-switch-tracing\", \"sampling\", \"code-transfer\", \"callstack-inlines\", \"wait-stacks\"] }\ntracing-tracy = { version = \"0.12.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\"] }",
+  "unless": "(?m)^tracy-client\\s*=",
+  "required": true
+ },
+ {
+  "file": "crates/victory-core/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[dependencies\\][ \\t]*$",
+  "text": "tracy-client = { workspace = true, optional = true }\ntracing-tracy = { workspace = true, optional = true }",
+  "unless": "tracy-client",
+  "required": true
+ },
+ {
+  "file": "crates/victory-core/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[features\\][ \\t]*$",
+  "text": "# Tracy timing markers (added by the Leonida Test Lab).\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\"]",
+  "unless": "(?m)^tracy\\s*=",
+  "fallback": "\n[features]\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\"]\n",
+  "required": true
+ },
+ {
+  "file": "crates/victory-core/src/prof.rs",
+  "op": "write",
+  "text": "//! Timing markers for the Tracy profiler (feature `tracy`), added by the Leonida Test Lab.\n//!\n//! Without the feature nothing here does anything. With it, the Tracy client starts with the\n//! logging and collects only while a Tracy viewer or tracy-capture is connected (this PC only).\n//! `VICTORY_TRACY=0` leaves it off; `VICTORY_TRACY_LOG=0` keeps log lines out of it.\n\n#[cfg(feature = \"tracy\")]\npub use tracy_client;\n\n/// Starts the Tracy client unless `VICTORY_TRACY=0`. Returns whether it runs.\npub fn start() -> bool {\n    #[cfg(feature = \"tracy\")]\n    {\n        if std::env::var(\"VICTORY_TRACY\").is_ok_and(|v| v.trim() == \"0\") {\n            return false;\n        }\n        let _ = tracy_client::Client::start();\n        true\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        false\n    }\n}\n\n/// The logging layer that sends log lines and tracing spans to Tracy (nothing without the feature).\n#[cfg(feature = \"tracy\")]\npub fn layer() -> Option<tracing_tracy::TracyLayer> {\n    (start() && !std::env::var(\"VICTORY_TRACY_LOG\").is_ok_and(|v| v.trim() == \"0\")).then(tracing_tracy::TracyLayer::default)\n}\n#[cfg(not(feature = \"tracy\"))]\npub fn layer() -> Option<tracing_subscriber::layer::Identity> {\n    None\n}\n\n/// A named CPU zone from here to the end of the enclosing block.\n#[cfg(feature = \"tracy\")]\n#[macro_export]\nmacro_rules! zone {\n    ($name:literal) => {\n        let _victory_zone = $crate::prof::tracy_client::Client::running()\n            .map(|c| c.span($crate::prof::tracy_client::span_location!($name), 0));\n    };\n    ($name:literal, $value:expr) => {\n        let _victory_zone = $crate::prof::tracy_client::Client::running()\n            .map(|c| c.span($crate::prof::tracy_client::span_location!($name), 0));\n        if let Some(z) = &_victory_zone {\n            z.emit_value(($value) as u64);\n        }\n    };\n}\n#[cfg(not(feature = \"tracy\"))]\n#[macro_export]\nmacro_rules! zone {\n    ($($t:tt)*) => {};\n}\n\n/// One frame presented.\n#[cfg(feature = \"tracy\")]\n#[macro_export]\nmacro_rules! frame_mark {\n    () => {\n        if let Some(c) = $crate::prof::tracy_client::Client::running() {\n            c.frame_mark();\n        }\n    };\n}\n#[cfg(not(feature = \"tracy\"))]\n#[macro_export]\nmacro_rules! frame_mark {\n    ($($t:tt)*) => {};\n}\n\n/// A value over time.\n#[cfg(feature = \"tracy\")]\n#[macro_export]\nmacro_rules! plot {\n    ($name:literal, $value:expr) => {\n        if let Some(c) = $crate::prof::tracy_client::Client::running() {\n            c.plot($crate::prof::tracy_client::plot_name!($name), ($value) as f64);\n        }\n    };\n}\n#[cfg(not(feature = \"tracy\"))]\n#[macro_export]\nmacro_rules! plot {\n    ($($t:tt)*) => {};\n}\n",
+  "unless_exists": true,
+  "required": true
+ },
+ {
+  "file": "crates/victory-core/src/lib.rs",
+  "op": "append",
+  "text": "\n/// Tracy timing markers (added by the Leonida Test Lab).\npub mod prof;\n",
+  "unless": "(?m)^\\s*pub mod prof;",
+  "required": true
+ },
+ {
+  "file": "crates/victory-core/src/logging.rs",
+  "op": "replace",
+  "match": ".try_init()",
+  "text": ".with(crate::prof::layer())\n        .try_init()",
+  "unless": "prof::layer",
+  "required": true
+ },
+ {
+  "file": "crates/victory-hle/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[dependencies\\][ \\t]*$",
+  "text": "victory-core.workspace = true",
+  "unless": "(?m)^victory-core",
+  "required": true
+ },
+ {
+  "file": "crates/victory-hle/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[features\\][ \\t]*$",
+  "text": "# A build with the Tracy client (added by the Leonida Test Lab).\ntracy = [\"victory-core/tracy\"]",
+  "unless": "(?m)^tracy\\s*=",
+  "fallback": "\n[features]\ntracy = [\"victory-core/tracy\"]\n",
+  "required": true
+ },
+ {
+  "file": "crates/victory-hle/src/modules/kernel.rs",
+  "op": "before",
+  "match": "(?m)^pub\\(crate\\) fn module\\(\\) -> HleModule \\{",
+  "text": "/// (Tracy, added by the Leonida Test Lab) The title's CRT registers its thread-local destructor\n/// callback with `_register_thread_local_exe_atexit_callback`, which the C runtime allows once per\n/// process; with the Tracy client our exe has C++ thread-locals and registered first, so the\n/// title's registration is kept here (its callback is not run at each thread's end).\n#[cfg(feature = \"tracy\")]\nstatic TITLE_TLS_DTOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n#[cfg(feature = \"tracy\")]\npub extern \"C\" fn _register_thread_local_exe_atexit_callback(callback: usize) {\n    TITLE_TLS_DTOR.store(callback, std::sync::atomic::Ordering::Relaxed);\n}\n\n",
+  "unless": "_register_thread_local_exe_atexit_callback",
+  "required": true
+ },
+ {
+  "file": "crates/victory-hle/src/modules/kernel.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*hle_export!\\(SetUnhandledExceptionFilter\\),[ \\t]*$",
+  "text": "            #[cfg(feature = \"tracy\")]\n            hle_export!(_register_thread_local_exe_atexit_callback),",
+  "unless": "hle_export!\\(_register_thread_local_exe_atexit_callback\\)",
+  "required": true
+ },
+ {
+  "file": "crates/victory-gpu/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[dependencies\\][ \\t]*$",
+  "text": "victory-core.workspace = true",
+  "unless": "(?m)^victory-core",
+  "required": false
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "replace",
+  "match": "crate::frametime::tick();",
+  "text": "crate::frametime::tick();\n        victory_core::frame_mark!();",
+  "unless": "frame_mark!",
+  "required": false
+ },
+ {
+  "file": "apps/victory/Cargo.toml",
+  "op": "after",
+  "match": "(?m)^\\[features\\][ \\t]*$",
+  "text": "# Timing markers for the Tracy profiler (added by the Leonida Test Lab).\ntracy = [\"victory-core/tracy\", \"victory-hle/tracy\"]",
+  "unless": "(?m)^tracy\\s*=",
+  "fallback": "\n[features]\ntracy = [\"victory-core/tracy\", \"victory-hle/tracy\"]\n",
+  "required": true
+ }
+]

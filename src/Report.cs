@@ -1,0 +1,286 @@
+// Results that people and AI tools can read (made again from the runs' own files after every run):
+//   Results\Report.md   this PC, how runs are measured, every build and run, problems
+//   Results\results.csv one line per run
+//   Results\<build>\build.md, Results\<build>\<run>\ run.md, run.json, frames.md, charts, frametimes.csv,
+//                       screenshots, game-log.txt, game-warnings.txt, build-log.txt, tracy.md
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+namespace Ltl
+{
+    // What the runner knows about a finished run, for its folder.
+    public class RunFacts
+    {
+        public string Label, Tree, Exe, Background, ExternalAt, Result;
+        public string[] Lines = new string[0];
+        public DateTime Started;
+        public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
+    }
+
+    public static class Report
+    {
+        public const string Version = "1.0";
+        // Where updates are looked for (owner/name on GitHub).
+        public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
+        static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");
+
+        static string Wmi(string cls, string prop, string ns = null, string where = null)
+        {
+            try
+            {
+                using (var s = new ManagementObjectSearcher(ns ?? "root\\cimv2", $"SELECT {prop} FROM {cls}" + (where != null ? " WHERE " + where : "")))
+                    foreach (ManagementObject o in s.Get()) return Convert.ToString(o[prop])?.Trim();
+            }
+            catch { }
+            return null;
+        }
+        static List<ManagementObject> WmiAll(string cls, string ns = null, string where = null)
+        {
+            var l = new List<ManagementObject>();
+            try { using (var s = new ManagementObjectSearcher(ns ?? "root\\cimv2", "SELECT * FROM " + cls + (where != null ? " WHERE " + where : ""))) foreach (ManagementObject o in s.Get()) l.Add(o); } catch { }
+            return l;
+        }
+
+        static Dictionary<string, object> hwCache; static DateTime hwAt;
+        // This PC: everything that changes a benchmark. Read only.
+        public static Dictionary<string, object> Hardware()
+        {
+            if (hwCache != null && (DateTime.Now - hwAt).TotalMinutes < 10) return hwCache;
+            var h = new Dictionary<string, object>();
+            try
+            {
+                var cpu = WmiAll("Win32_Processor").FirstOrDefault();
+                if (cpu != null) { h["cpu"] = Convert.ToString(cpu["Name"]).Trim(); h["cpu_cores"] = cpu["NumberOfCores"]; h["cpu_threads"] = cpu["NumberOfLogicalProcessors"]; h["cpu_max_mhz"] = cpu["MaxClockSpeed"]; }
+                var vr = new Dictionary<string, double>();
+                try
+                {
+                    using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                        foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = s?.GetValue("HardwareInformation.qwMemorySize"); if (d != null && m != null) vr[d] = Convert.ToDouble(m); } } catch { } }
+                }
+                catch { }
+                var gpus = WmiAll("Win32_VideoController").Where(g => !Regex.IsMatch(Convert.ToString(g["Name"]), "Basic|Virtual|Parsec|Remote|Meta"))
+                    .OrderByDescending(g => vr.TryGetValue(Convert.ToString(g["Name"]), out var v) ? v : Convert.ToDouble(g["AdapterRAM"] ?? 0)).ToList();
+                var g0 = gpus.FirstOrDefault();
+                if (g0 != null)
+                {
+                    string gn = Convert.ToString(g0["Name"]);
+                    h["gpu"] = gn; h["gpu_driver"] = g0["DriverVersion"];
+                    h["gpu_vram_gb"] = vr.TryGetValue(gn, out var vv) ? (object)Math.Round(vv / (1L << 30)) : null;
+                    if (gpus.Count > 1) h["other_gpus"] = string.Join(", ", gpus.Skip(1).Select(x => x["Name"]));
+                    h["display"] = $"{g0["CurrentHorizontalResolution"]}x{g0["CurrentVerticalResolution"]} at {g0["CurrentRefreshRate"]} Hz";
+                }
+                var mem = WmiAll("Win32_PhysicalMemory");
+                h["ram_gb"] = Math.Round(mem.Sum(m => Convert.ToDouble(m["Capacity"] ?? 0)) / (1L << 30));
+                h["ram_sticks"] = mem.Count;
+                h["ram_mts"] = mem.Select(m => Convert.ToInt32(m["ConfiguredClockSpeed"] ?? 0)).DefaultIfEmpty(0).Max();
+                h["windows"] = $"{Wmi("Win32_OperatingSystem", "Caption")} (build {Wmi("Win32_OperatingSystem", "BuildNumber")})";
+                var hw = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", null);
+                h["gpu_scheduling"] = hw is int i1 ? (i1 == 2 ? "on" : i1 == 1 ? "off" : "default") : "default";
+                var gm = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\GameBar", "AutoGameModeEnabled", null);
+                h["game_mode"] = gm is int i2 && i2 == 0 ? "off" : "on";
+                var pp = U.Run("powercfg.exe", "/getactivescheme", null, 10000);
+                var mm = Regex.Match(pp, @"\((.+)\)"); if (mm.Success) h["power_plan"] = mm.Groups[1].Value;
+                try
+                {
+                    var drive = Path.GetPathRoot(Lab.GameDir).TrimEnd('\\', ':');
+                    var ns = "root\\Microsoft\\Windows\\Storage";
+                    var part = WmiAll("MSFT_Partition", ns, $"DriveLetter='{drive}'").FirstOrDefault();
+                    var num = part != null ? Convert.ToString(part["DiskNumber"]) : null;
+                    var disk = num != null ? WmiAll("MSFT_Disk", ns, $"Number={num}").FirstOrDefault() : null;
+                    var pd = num != null ? WmiAll("MSFT_PhysicalDisk", ns, $"DeviceId='{num}'").FirstOrDefault() : null;
+                    string media = pd == null ? "" : (Convert.ToInt32(pd["MediaType"] ?? 0) == 4 ? "SSD" : Convert.ToInt32(pd["MediaType"] ?? 0) == 3 ? "HDD" : "Unspecified");
+                    int bt = disk != null ? Convert.ToInt32(disk["BusType"] ?? 0) : 0;
+                    string bus = bt == 17 ? "NVMe" : bt == 11 ? "SATA" : bt == 7 ? "USB" : bt == 8 ? "RAID" : bt.ToString();
+                    h["game_drive"] = $"{drive}: {disk?["FriendlyName"]} ({media}, {bus})";
+                }
+                catch { }
+                h["motherboard"] = $"{Wmi("Win32_BaseBoard", "Manufacturer")} {Wmi("Win32_BaseBoard", "Product")}";
+            }
+            catch (Exception e) { h["error"] = e.Message; }
+            hwCache = h; hwAt = DateTime.Now;
+            return h;
+        }
+
+        public static string BuildName(string label) => Regex.Replace(label, "-(warm|r\\d+)$", "");
+        public static string RunName(string label) { var m = Regex.Match(label, "-(warm|r\\d+)$"); return m.Success ? m.Groups[1].Value : "run"; }
+
+        // One run's folder (after the run, from its files in Results\Internal).
+        public static void ExportRun(RunFacts x)
+        {
+            string label = x.Label, b = BuildName(label), rn = RunName(label);
+            string bdir = Path.Combine(Lab.Export, b), dir = Path.Combine(bdir, rn);
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+            Directory.CreateDirectory(dir);
+            Func<string, string> In = s => Lab.R(label + s);
+            string status = x.Result ?? U.Read(In("-status.txt")).Trim(' ', '\r', '\n');
+            bool counted = U.Lines(Lab.R("summary.csv")).Any(l => l.StartsWith(label + ","));
+            var stats = Frames.Stats(In("-presentmon.csv"));
+            var settings = x.Lines.Where(l => l.StartsWith("VICTORY_")).ToArray();
+            string src = "", commit = "";
+            var df = Path.Combine(x.Tree ?? "", "downloaded-from.txt");
+            foreach (var l in U.Lines(df)) { if (l.StartsWith("link: ")) src = l.Substring(6); else if (l.StartsWith("commit: ")) commit = l.Substring(8); }
+            if (src == "") src = x.Tree ?? "";
+            string mode = x.Lines.Any(l => l.Contains("series-s")) ? "Series S" : "Series X";
+            var run = new Dictionary<string, object>
+            {
+                ["test_lab_version"] = Version, ["build"] = b, ["run"] = rn, ["label"] = label,
+                ["kind"] = rn == "warm" ? "warm-up (shaders made; not counted)" : "measured",
+                ["counted"] = counted && rn != "warm", ["result"] = status,
+                ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
+                ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
+                ["measured"] = status.Contains("from the deck") ? $"PresentMon, 30 s from the moment the deck was recognised ({x.ExternalAt} s after the game started)" : $"PresentMon, 30 s from {x.ExternalAt} s after the game started",
+                ["frames"] = stats,
+                ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
+                ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
+                ["background"] = x.Background ?? "", ["pc"] = Hardware()
+            };
+            U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
+            Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
+            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv");
+            try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), In("-nvidia.csv"), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
+            cp("-build.txt", "build-log.txt");
+            if (File.Exists(In("-tracy.md")))
+            {
+                cp("-tracy.md", "tracy.md");
+                foreach (var t in new[] { "zones", "self", "gpu", "plots", "messages" }) cp($"-tracy-{t}.csv", $"tracy-{t}.csv");
+                U.Write(Path.Combine(dir, "tracy-capture-location.txt"), "Tracy capture: " + In(".tracy"));
+            }
+            foreach (var sh in Directory.GetFiles(Lab.Results, label + "-*.jpg"))
+            {
+                var name = Path.GetFileName(sh);
+                var m = Regex.Match(name, @"-shot-t(\d+)\.jpg$");
+                if (m.Success && int.TryParse(x.ExternalAt, out var ea) && int.Parse(m.Groups[1].Value) < ea) continue;
+                if (name.EndsWith("-shot-busy.jpg")) continue;
+                var n = name.Substring(label.Length + 1);
+                n = Regex.Replace(n, "^shot-t0*(\\d+)", "at-$1s"); n = Regex.Replace(n, "^shot-end", "end"); n = Regex.Replace(n, "^burst-", "end-burst-"); n = Regex.Replace(n, "^shot-world", "in-world");
+                try { File.Copy(sh, Path.Combine(dir, "screenshot-" + n), true); } catch { }
+            }
+            var warn = new List<string>();
+            if (File.Exists(In("-ztrx.err")))
+            {
+                var log = Ansi.Replace(U.Read(In("-ztrx.err")), "") + "\r\n" + Ansi.Replace(U.Read(In("-ztrx.log")), "");
+                File.WriteAllText(Path.Combine(dir, "game-log.txt"), log);
+                warn = log.Replace("\r\n", "\n").Split('\n').Where(l => Regex.IsMatch(l, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:|refusing"))
+                    .Select(l => { var t = Regex.Replace(l, @"^\S+Z\s+", ""); t = Regex.Replace(t, "0x[0-9a-fA-F]+", "0x.."); t = Regex.Replace(t, @"\b[0-9a-f]{6,}\b", ".."); t = Regex.Replace(t, @"\b\d+\b", "#").Trim(); return t.Length > 240 ? t.Substring(0, 240) + " ..." : t; })
+                    .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
+                U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
+            }
+            var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
+                "- Source: " + src, "- Commit: " + commit, $"- Started: {run["started"]}, {run["minutes"]} min in all", "- Measured: " + run["measured"] };
+            if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
+            md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
+            md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
+            try
+            {
+                var th = U.Csv(In("-threads.csv")).Take(10).ToList();
+                if (th.Count > 0)
+                {
+                    md.AddRange(new[] { "", "## The game's busiest threads during the timing", "", "Each thread's share of one CPU core. A thread near 100% is working flat out: the frames wait for it. All threads: game-threads.csv; second by second: game-threads-by-second.csv.", "", "| thread | average % | highest % |", "|---|---|---|" });
+                    foreach (var t in th) md.Add($"| {(t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"))} | {t.Get("average_pct_of_one_core")} | {t.Get("highest_pct")} |");
+                }
+            }
+            catch { }
+            if (!string.IsNullOrEmpty(x.Background)) md.AddRange(new[] { "", "## Other programs using the CPU during the timing", "", x.Background });
+            if (warn.Count > 0) { md.AddRange(new[] { "", "## Game warnings and errors (most frequent first, full list in game-warnings.txt)", "", "```" }); md.AddRange(warn.Take(15)); md.Add("```"); }
+            U.Write(Path.Combine(dir, "run.md"), string.Join("\r\n", md) + "\r\n");
+            var bmd = new List<string> { "# " + b, "", "- Source: " + src, "- Commit: " + commit, $"- Started by: {run["launcher"]} {run["launcher_arguments"]}", "", "## Settings its launcher gives the game", "" };
+            bmd.AddRange(x.LaunchLines.Select(l => "- " + l));
+            U.Write(Path.Combine(bdir, "build.md"), string.Join("\r\n", bmd) + "\r\n");
+            WriteLabReport();
+        }
+
+        static string Fn(object o, string fmt) => o == null ? "" : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d.ToString(fmt, U.Inv) : "";
+        static double? Med(IEnumerable<object> xs) { var a = xs.Select(o => o == null ? (double?)null : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d : (double?)null).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(); return a.Length > 0 ? a[a.Length / 2] : (double?)null; }
+
+        public static List<object> AllRuns()
+        {
+            var runs = new List<object>();
+            if (!Directory.Exists(Lab.Export)) return runs;
+            foreach (var bd in Directory.GetDirectories(Lab.Export))
+                foreach (var rd in Directory.GetDirectories(bd))
+                {
+                    var f = Path.Combine(rd, "run.json");
+                    if (File.Exists(f)) { try { var o = Json.Parse(U.Read(f)); if (o is Dictionary<string, object>) runs.Add(o); } catch { } }
+                }
+            return runs.OrderBy(r => Json.S(r, "started")).ToList();
+        }
+
+        // Report.md and results.csv, from every run's run.json.
+        public static void WriteLabReport()
+        {
+            var runs = AllRuns();
+            var cols = new[] { "build", "run", "console", "counted", "started", "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms", "gpu_busy_ms", "limited_by", "commit", "source", "gpu_driver", "result" };
+            var csv = new List<string> { string.Join(",", cols.Select(c => "\"" + c + "\"")) };
+            foreach (var r in runs)
+            {
+                var f = Json.At(r, "frames");
+                var vals = new[] { Json.S(r, "build"), Json.S(r, "run"), Json.S(r, "console"), Json.B(r, "counted") ? "True" : "False", Json.S(r, "started"),
+                    Json.S(f, "fps_median"), Json.S(f, "fps_average"), Json.S(f, "fps_1pct_low"), Json.S(f, "fps_01pct_low"), Json.S(f, "frametime_p99_ms"), Json.S(f, "frametime_max_ms"), Json.S(f, "stutters"),
+                    Json.S(f, "cpu_busy_ms_median"), Json.S(f, "gpu_busy_ms_median"), Json.S(f, "limited_by"), Json.S(r, "commit"), Json.S(r, "source"), Json.S(Json.At(r, "pc"), "gpu_driver"), Json.S(r, "result") };
+                csv.Add(string.Join(",", vals.Select(v => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"")));
+            }
+            U.Write(Path.Combine(Lab.Export, "results.csv"), string.Join("\r\n", csv) + "\r\n");
+            var hw = Hardware();
+            var md = new List<string> { "# Leonida Test Lab report", "", $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Test Lab {Version}. Everything here comes from the files in this Results folder.", "", "## This PC", "" };
+            foreach (var k in hw) md.Add($"- {k.Key}: {Convert.ToString(k.Value, U.Inv)}");
+            md.AddRange(new[] { "", "## How runs are measured", "",
+                "Every run starts the build the way its own launcher does (same settings, arguments and folder), from the same benchmark save,",
+                "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with Intel PresentMon from",
+                "outside the game, starting when the game is recognised to be on the benchmark's spot (the deck, close view; pictures are checked against reference pictures of it). The first run of a build is a warm-up (its shaders and pipelines get made) and is not counted. No controller",
+                "reaches the game; a run is done again if the player was moved (a picture taken during the timing is not one of the views of the idle game). fps = median;",
+                "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",
+                "Alongside PresentMon, Windows' own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
+                "graphics card 3D/copy/compute use, the game's video and system memory) and, on NVIDIA cards, the driver's nvidia-smi records",
+                "power, temperature and clocks. Nothing is loaded into the game.", "",
+                "## What the numbers mean", "",
+                "- fps: frames per second, the median over the 30 s. 1% low and 0.1% low: the fps of the slowest 1% and 0.1% of frames (how bad the dips are).",
+                "- Frame time: milliseconds per frame (33.3 ms = 30 fps). p99: 99% of frames were faster than this.",
+                "- Stutters: frames that took over twice the median frame time.",
+                "- CPU busy: CPU time on each frame. GPU busy: graphics card time on each frame. Whichever is larger is what holds the fps back ('Limited by').",
+                "- GPU wait: the graphics card idle during a frame, waiting for the CPU (large = CPU-bound).",
+                "- Display latency: from the start of a frame until it is on screen. Animation error: how uneven motion looks (0 = perfectly even).",
+                "- Each run's frames.md has every PresentMon number with what it means, a second-by-second table, every stutter and the PC's activity.", "",
+                "## Builds", "", "| Build | Console | Counted runs | fps (median of runs) | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|" });
+            foreach (var g in runs.Where(r => Json.B(r, "counted")).GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
+            {
+                var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
+                Func<string, string, string> m = (k, fmt) => { var v = Med(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
+                var lim = f.Select(x => Json.S(x, "limited_by")).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
+                var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
+                md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
+            }
+            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Started | fps | 1% low | p99 ms | stutters | Counted | Result |", "|---|---|---|---|---|---|---|---|---|---|" });
+            foreach (var r in runs)
+            {
+                var f = Json.At(r, "frames");
+                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
+            }
+            md.AddRange(new[] { "", "## Builds: where they came from and how they are started", "" });
+            foreach (var g in runs.GroupBy(r => Json.S(r, "build")))
+            {
+                var r = g.Last();
+                var set = Json.L(r, "launcher_settings").Concat(Json.L(r, "extra_settings")).Select(o => Convert.ToString(o));
+                md.AddRange(new[] { "### " + Json.S(r, "build"), "", "- Source: " + Json.S(r, "source"), "- Commit: " + Json.S(r, "commit"), $"- Launcher: {Json.S(r, "launcher")} {Json.S(r, "launcher_arguments")}", "- Settings: " + string.Join(" ", set), "" });
+            }
+            var bad = runs.Where(r => Json.S(r, "run") != "warm" && !Json.B(r, "counted")).ToList();
+            if (bad.Count > 0)
+            {
+                md.AddRange(new[] { "## Problems", "" });
+                foreach (var r in bad)
+                {
+                    md.Add($"### {Json.S(r, "build")} {Json.S(r, "run")}: {Json.S(r, "result")}"); md.Add("");
+                    var wf = Path.Combine(Lab.Export, Json.S(r, "build"), Json.S(r, "run"), "game-warnings.txt");
+                    if (File.Exists(wf)) { md.Add("```"); md.AddRange(U.Lines(wf).Take(12)); md.Add("```"); md.Add(""); }
+                }
+            }
+            md.AddRange(new[] { "", $"Per run: {Path.GetFileName(Lab.Export)}\\<build>\\<run>\\ (run.md, run.json, frames.md, frametimes.png, pc-activity.png, frametimes.csv, pc-activity.csv, screenshots, game-log.txt, game-warnings.txt)." });
+            U.Write(Path.Combine(Lab.Export, "Report.md"), string.Join("\r\n", md) + "\r\n");
+        }
+    }
+}

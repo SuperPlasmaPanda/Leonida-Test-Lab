@@ -1,0 +1,120 @@
+// The + (add a build) and Benchmark dialogs, in the window's own look.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+
+namespace Ltl
+{
+    public partial class MainUi
+    {
+        class Dlg { public Window W; public Dictionary<string, FrameworkElement> F = new Dictionary<string, FrameworkElement>(); public T Get<T>(string n) where T : class => F.TryGetValue(n, out var e) ? e as T : null; }
+        Dlg OpenDialog(string title, string bodyRes, string[] names)
+        {
+            var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("{BODY}", Res(bodyRes));
+            var d = new Dlg { W = (Window)XamlReader.Parse(xaml) }; d.W.Owner = win;
+            try { d.W.Icon = win.Icon; } catch { }
+            foreach (var n in names.Concat(new[] { "DlgClose", "DlgTitle" })) d.F[n] = d.W.FindName(n) as FrameworkElement;
+            ((Button)d.F["DlgClose"]).Click += (s, e) => d.W.Close();
+            d.W.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.W.Close(); };
+            return d;
+        }
+
+        const string AdminNote = "Windows will ask for its permission once when the first test starts: timing the frames needs it. Only the frame timer gets it, and nothing on this PC is changed.";
+        static int SegIndex(Panel p) => p.Children.OfType<RadioButton>().ToList().FindIndex(r => r.IsChecked == true);
+        static void SegSet(Panel p, int i) { var l = p.Children.OfType<RadioButton>().ToList(); if (i >= 0 && i < l.Count) l[i].IsChecked = true; }
+        void AddBuildDialog()
+        {
+            var d = OpenDialog("Add a build", "AddBuild.xaml", new[] { "Browse", "BrowseExe", "Path", "Name", "Deep", "Compile", "Cancel", "Ok", "Err" });
+            var comp = d.Get<CheckBox>("Compile"); comp.IsChecked = Lab.Get("Compile", "0") == "1"; d.Get<CheckBox>("Deep").Checked += (s, e) => comp.IsChecked = true;
+            var path = d.Get<TextBox>("Path"); var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
+            path.LostFocus += (s, e) => { if (name.Text == "" && path.Text.Trim('"', ' ') != "") name.Text = Data.NameFrom(path.Text.Trim('"', ' ')); };
+            d.Get<Button>("Browse").Click += (s, e) =>
+            {
+                var picked = FolderPick.Ask(d.W, "Pick the build's folder (its source code, or the folder with its victory.exe)");
+                if (picked != null) { path.Text = picked; if (name.Text == "") name.Text = Data.NameFrom(picked); }
+            };
+            d.Get<Button>("BrowseExe").Click += (s, e) =>
+            {
+                var o = new Microsoft.Win32.OpenFileDialog { Filter = "victory.exe|victory.exe;*.exe", Title = "Pick a build's victory.exe" };
+                if (o.ShowDialog(d.W) == true) { path.Text = o.FileName; if (name.Text == "") name.Text = Data.NameFrom(o.FileName); }
+            };
+            d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
+            d.Get<Button>("Ok").Click += (s, e) =>
+            {
+                var p = path.Text.Trim('"', ' ');
+                if (name.Text == "" && p != "") name.Text = Data.NameFrom(p);
+                var n = Data.Clean(name.Text);
+                bool isUrl = Regex.IsMatch(p, @"^https?://\S+$");
+                bool isExe = !isUrl && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p);
+                bool isDir = !isUrl && Directory.Exists(p);
+                if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or a victory.exe."; return; }
+                if (n == "") { err.Text = "Give it a name."; return; }
+                if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
+                bool deep = d.Get<CheckBox>("Deep").IsChecked == true;
+                if (deep && isExe) { err.Text = "In-depth frame analysis needs the build's source code (a link or a folder), not a ready victory.exe."; return; }
+                var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
+                if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
+                else if (isDir) lines.AddRange(new[] { "REPO=" + p, "AUTO=1" });
+                else lines.AddRange(new[] { "REPO=" + System.IO.Path.GetDirectoryName(p), "PREBUILT=1", "EXE=" + p });
+                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x" });
+                if (deep) lines.Add("TRACY_PATCH=1");
+                if (!isExe) lines.Add(comp.IsChecked == true || deep ? "COMPILE=1" : "COMPILE=0");
+                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
+                selectWhenAdded = isExe ? U.Leaf(System.IO.Path.GetDirectoryName(p)) : isDir ? U.Leaf(p) : n;
+                d.W.Close(); SafeRefresh(); EnsureRunner(false);
+            };
+            d.W.ShowDialog();
+        }
+
+        void BenchmarkDialog()
+        {
+            var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
+            if (k == null) { Msg("Add a build first with the + next to the BUILD menu.", "Benchmark"); return; }
+            var d = OpenDialog("Benchmark " + k.Name, "Benchmark.xaml", new[] { "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "Cancel", "Ok", "Err" });
+            var tree = Data.TreeOf(k.Dir);
+            var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err"); var tracy = d.Get<CheckBox>("Tracy");
+            name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
+            bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
+            SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
+            bool markers = Data.TracyCapable(tree); tracy.IsEnabled = markers && AdvancedReady();
+            System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
+            if (markers && !tracy.IsEnabled) tracy.ToolTip = "Advanced frame analysis needs more files first: Settings (the cog) > Advanced frame analysis > Download its files.";
+            else if (!tracy.IsEnabled) tracy.ToolTip = "This build has no Tracy markers: add it again with In-depth frame analysis ticked (the + next to BUILD) to profile it.";
+            // Said up front: Windows asks once when the first test starts.
+            if (!Helper.Running()) { err.Foreground = Brush("#8D839C"); err.Text = AdminNote; }
+            d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
+            d.Get<Button>("Ok").Click += (s, e) =>
+            {
+                err.Foreground = Brush("#FF8A8A");
+                var n = Data.Clean(name.Text);
+                if (n == "") { err.Text = "Give it a name."; return; }
+                if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
+                var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^VICTORY_[A-Z0-9_]+=")).ToList();
+                if (!BusyOk()) return;
+                QueueBenchmark(n, k.Name, tree, d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x", SegIndex(d.Get<Panel>("Runs")) + 1, d.Get<CheckBox>("Warm").IsChecked == true, tracy.IsChecked == true, settings);
+                d.W.Close(); SafeRefresh(); EnsureRunner(false);
+            };
+            d.W.ShowDialog();
+        }
+
+        public static List<string> QueueBenchmark(string name, string buildName, string tree, string mode, int n, bool warm, bool tracy, IEnumerable<string> settings, string why = null)
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
+            int i = 0; var labels = new List<string>();
+            foreach (var r in runs)
+            {
+                i++;
+                var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "CLEAN=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
+                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed); if (tracy) { lines.Add("TRACY=1"); lines.Add("COMPILE=1"); }
+                Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
+            }
+            return labels;
+        }
+    }
+}
