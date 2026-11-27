@@ -131,7 +131,7 @@ namespace Ltl
                     bool src = File.Exists(Path.Combine(d, "Cargo.toml")); var name = Path.GetFileName(d); var o = Origin(d);
                     var mine = runs.Where(r => r.Build == name && !r.Warm && !r.Profiled).ToList();
                     Func<string, object> best = c => { var v = mine.Where(r => r.Console == c).Select(r => r.Fps).ToList(); return v.Count > 0 ? (object)v.Max() : null; };
-                    l.Add(new D { ["name"] = name, ["path"] = d, ["kind"] = src ? "source (built by the runner)" : "ready victory.exe", ["built"] = File.Exists(Path.Combine(d, @"target\release\victory.exe")),
+                    l.Add(new D { ["name"] = name, ["path"] = d, ["kind"] = src ? "source (built by the runner)" : "ready exe", ["engine"] = Engine.OfTree(d).Name, ["built"] = File.Exists(Engine.OfTree(d).Built(d)),
                         ["tracy_markers"] = src && Data.TracyCapable(d), ["source"] = o["source"], ["commit"] = o["commit"], ["measured_runs"] = mine.Count, ["best_series_x"] = best("series-x"), ["best_series_s"] = best("series-s") });
                 }
                 return l;
@@ -479,7 +479,16 @@ namespace Ltl
                 catch (Exception e) { return new D { ["this_version"] = Report.Version, ["error"] = e.Message, ["page"] = "https://github.com/" + MainUi.Repo + "/releases" }; }
             });
             Add("get_settings", "The Test Lab's Settings.txt (the game folder and any folder overrides) and whether the game is found.", null, null,
-                a => new D { ["file"] = Lab.CfgFile, ["text"] = TextOf(Lab.CfgFile, 4000), ["game_folder"] = Lab.GameDir, ["game_found"] = Lab.GameOk(Lab.GameDir) });
+                a => new D { ["file"] = Lab.CfgFile, ["text"] = TextOf(Lab.CfgFile, 4000), ["game_folder"] = Lab.GameDir, ["game_found"] = Lab.GameOk(Lab.GameDir), ["ps5_game_folder"] = Lab.Ps5Dir, ["ps5_game_found"] = Lab.Ps5Ok(Lab.Ps5Dir) });
+            Add("list_engines", "The programs the Test Lab can run GTA VI with (VIctory and its forks, XCL, and the PS5 ones: Kyty-family emulators, AnyPS5-converted games): each one's exe names, how it is started, its settings prefix, whether the Test Lab compiles it, and which game files it needs. A queued test can override with KIND=<name>, EXE=<path>, RUN=<arguments>.", null, null,
+                a => Engine.All.Select(e => (object)new D { ["name"] = e.Name, ["shown"] = e.Shown, ["exe_names"] = e.Exes, ["starts_as"] = "<exe> " + e.Run, ["settings_prefix"] = e.Env, ["compiled_by_test_lab"] = e.Package != null, ["game_files"] = e.Ps5 ? "PS5 (folder with eboot.bin)" : "Xbox Series (folder with game_scarlett_master.exe)", ["game_files_found"] = e.GameOk, ["note"] = e.Note }).ToList());
+            Add("list_packs", "Build packs: the kinds of build other than VIctory forks (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 emulators). Each is a small text file in the Test Lab's GitHub repo (packs/<name>.txt), downloaded only when a build of that kind is added and the user agrees. Lists every pack there is, whether it is on this PC, whether the user agreed to it, what it needs and its steps. A queued test may carry PACK_OK=1 when the user has agreed.", null, null,
+                a => Packs.Index().Select(e => { var have = Engine.Named(e.Name); return (object)new D { ["name"] = e.Name, ["shown"] = e.Shown, ["on_this_pc"] = have != null, ["agreed"] = Packs.Approved(e.Name), ["recognised_by"] = e.Detect, ["needs"] = e.NeedsText(), ["game_files"] = e.Ps5 ? "PS5" : "Xbox Series", ["steps"] = (have ?? e).Steps, ["note"] = e.Note, ["file"] = Packs.Base + e.Name + ".txt" }; }).ToList());
+            Add("set_ps5_game_folder", "Sets the PS5 game folder in Settings.txt (an unpacked PS5 copy: the folder with eboot.bin). Needed only for PS5 builds. The Test Lab does not unpack or decrypt .pkg files.", new[] { "folder:string:The folder with eboot.bin" }, new[] { "folder" }, a =>
+            {
+                if (!Lab.Ps5Ok(S(a, "folder"))) return $"No eboot.bin in {S(a, "folder")}.";
+                Lab.SetPs5Dir(S(a, "folder")); return $"Ps5Dir={S(a, "folder")}";
+            });
             Add("set_game_folder", "Changes the game folder in Settings.txt (the folder with game_scarlett_master.exe). The window reads it when it starts.", new[] { "folder:string:The game folder" }, new[] { "folder" }, a =>
             {
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";

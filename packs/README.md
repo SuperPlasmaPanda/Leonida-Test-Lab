@@ -1,0 +1,53 @@
+# Build packs
+
+The Test Lab handles VIctory forks by itself. Every other kind of build is a **build pack**: a small text file here.
+Nothing in this folder ships inside the app. When someone adds a build of one of these kinds, the Test Lab
+
+1. reads `index.txt` to recognise the build,
+2. asks the user: what the pack is, which tools it needs, where they come from and how big they are,
+3. only after a yes, downloads `<name>.txt` into `Data\App\packs` and the tools from their own official sites.
+
+Someone who only runs VIctory forks never downloads any of this, and never sees the PS5 settings.
+
+## What a pack is
+
+Lines of `key=value`:
+
+| key | meaning |
+|---|---|
+| `name`, `shown` | the pack's short name and the name shown to people |
+| `platform` | `xbox` (Xbox Series files) or `ps5` (an unpacked PS5 copy: the folder with eboot.bin) |
+| `exe` | the program's file name(s), comma separated |
+| `package` | the Rust package the Test Lab compiles; empty: a ready exe has to be added |
+| `env` | the prefix of its settings (`XCL_`, `VILOCITY_`, ...) |
+| `console` | `1`: it takes `--console series-x` |
+| `victory_kin` | `1`: a VIctory fork with renamed settings; the Test Lab's `VICTORY_` settings are passed under its prefix too |
+| `run` | its arguments. `{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}` |
+| `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
+| `needs` | tools: `rust`, `git` |
+| `note` | shown to the user before the download |
+| `step` | extra build steps, in order (below) |
+
+## Steps
+
+A pack can only use these. It cannot run commands of its own, and every path must stay inside the build's
+folder (`{build}`) or the Test Lab's scratch folder for the pack (`{work}`).
+
+| step | does |
+|---|---|
+| `skip_if_exists <path>` | stops here when the file is already there |
+| `read <file> <NAME> <regex>` | `{NAME}` = the regex's first group in that file |
+| `github_zip <owner/repo> <ref> <dir>` | downloads that commit of a GitHub project into `<dir>` |
+| `git_apply <dir> <patch folder>` | applies every `*.patch` there, in name order |
+| `copy_dir <from> <to>`, `copy_file <from> <to>` | copies |
+| `cargo <dir> <arguments>` | compiles with Rust |
+
+## Tools
+
+Tools are never hosted here. Rust comes from rust-lang.org, the C++ libraries from Microsoft, Git from Git for
+Windows' releases. Each is skipped when it is already on the PC.
+
+## Status
+
+XCL, Vilocity and AnyXboxX packs have run the game on one PC. ScarlettPort builds and starts, then that build
+crashed on the test PC. The PS5 packs are untested: nobody has run them against a real PS5 copy yet.

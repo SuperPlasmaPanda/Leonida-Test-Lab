@@ -1,0 +1,100 @@
+# Leonida Test Lab build packs.
+# One block per kind of build that is not a VIctory fork (VIctory forks are built into the Test Lab).
+# The Test Lab reads this list to recognise a build, asks the user, then downloads packs/<name>.txt.
+# The file format and the fixed list of steps a pack may use are described in src/Packs.cs and in packs/README.md.
+name=xcl
+shown=XCL
+platform=xbox
+exe=xcl.exe
+package=xcl
+env=XCL_
+console=0
+victory_kin=0
+run=run "{game}"
+detect=package:xcl,exe:xcl.exe
+needs=rust
+note=XCL runs the Xbox Series files with its own program. It needs the DirectX shader compiler (dxcompiler.dll, dxil.dll): beside xcl.exe, in the Windows SDK, or in XCL_DXC_DIR. Its first start translates every shader of the game, which can take hours.
+
+---
+name=scarlett
+shown=ScarlettPort
+platform=xbox
+exe=scarlett.exe
+package=scarlett
+env=SCARLETT_
+console=1
+victory_kin=1
+run=run "{gamefile}" --execute {args}
+detect=package:scarlett,exe:scarlett.exe
+needs=rust
+note=A VIctory fork whose program and settings are renamed (scarlett.exe, SCARLETT_). Started the way VIctory is.
+
+---
+name=vilocity
+shown=Vilocity
+platform=xbox
+exe=vilocity.exe
+package=vilocity
+env=VILOCITY_
+console=1
+victory_kin=1
+run=native run "{gamefile}" --execute {args}
+detect=package:vilocity,exe:vilocity.exe
+needs=rust
+note=A VIctory fork whose program and settings are renamed (vilocity.exe, VILOCITY_). Started as its own "play" starts the game, without the extra process in between.
+
+---
+name=anyxboxx
+shown=AnyXboxX
+platform=xbox
+exe=anyxboxx.exe
+package=anyxboxx
+env=ANYXBOXX_
+console=0
+victory_kin=0
+run=run --game-dir "{game}"
+detect=package:anyxboxx,exe:anyxboxx.exe
+needs=rust
+note=Its program is a launcher: on its first start it builds a VIctory of its own and then starts the game with it. The Test Lab times that second process.
+
+---
+name=kelvaroq
+shown=Kelvaroq
+platform=xbox
+exe=kelvaroq.exe
+package=kelvaroq
+env=KELVAROQ_
+console=1
+victory_kin=0
+run=play "{gamefile}"
+detect=package:kelvaroq,exe:kelvaroq.exe
+needs=rust,git
+note=Kelvaroq starts the game with an engine of its own: one fixed version of victory-fork with Kelvaroq's patches. Its guide builds that with a Python script; the steps below do the same without Python.
+
+---
+name=kyty
+shown=Kyty (PS5)
+platform=ps5
+exe=kyty.exe,KytyPS5.exe,fc_script.exe,kyty_emulator.exe
+package=
+env=KYTY_
+console=0
+victory_kin=0
+run="{eboot}"
+detect=exe:kyty.exe,exe:KytyPS5.exe,exe:fc_script.exe,exe:kyty_emulator.exe
+needs=
+note=A Kyty-family PS5 emulator. It runs the PS5 files: an unpacked copy, the folder with eboot.bin. Add a ready emulator exe; the Test Lab does not compile it, and does not unpack or decrypt .pkg files. Not tested with a real PS5 copy yet: how it is started is a best guess and can be set per test with RUN=.
+
+---
+name=anyps5
+shown=AnyPS5 / AnyKyty (PS5)
+platform=ps5
+exe=app.exe,eboot.exe
+package=
+env=ANYPS5_
+console=0
+victory_kin=0
+run=
+detect=exe:app.exe,exe:eboot.exe
+needs=
+note=A PS5 game already converted by AnyPS5's relinker (relinker --windows eboot.bin app.exe, its libs folder beside it). The Test Lab starts that app.exe; it does not convert, unpack or decrypt anything. Not tested with a real PS5 copy yet.

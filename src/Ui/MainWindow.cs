@@ -23,7 +23,24 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        Window win;
+        Window win; public static MainUi Current;
+        // Asked by the runner before a build pack is downloaded (from the window's own thread; no window: not agreed).
+        internal static bool AskPack(Engine e)
+        {
+            var ui = Current; if (ui == null || ui.win == null) return false;
+            try
+            {
+                return (bool)ui.win.Dispatcher.Invoke(new Func<bool>(() => ui.Box(
+                    $"This is a {e.Shown} build. The Test Lab handles VIctory forks by itself; for {e.Shown} it needs a build pack.\n\n"
+                    + "What will be downloaded:\n"
+                    + $"  •  the pack itself: a small text file from the Test Lab's GitHub ({Report.Repo}, packs\\{e.Name}.txt)\n"
+                    + $"  •  tools it needs: {e.NeedsText()}\n\n"
+                    + (e.Ps5 ? "It runs the PS5 files: you will be asked for that folder (the one with eboot.bin).\n\n" : "")
+                    + (e.Note != "" ? e.Note + "\n\n" : "") + "Nothing is downloaded unless you agree. You are asked once per kind of build.",
+                    "Build pack: " + e.Shown, "Download")));
+            }
+            catch { return false; }
+        }
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport, menuTracy;
         DispatcherTimer timer;
@@ -49,7 +66,7 @@ namespace Ltl
         public void Run()
         {
             Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
-            if (!File.Exists(Lab.CfgFile) || !Lab.GameOk(Lab.GameDir)) AskGameFolder();
+            if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
@@ -63,7 +80,7 @@ namespace Ltl
         }
         void Build()
         {
-            win = (Window)XamlReader.Parse(Res("MainWindow.xaml"));
+            win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
             foreach (var n in new[] { "BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
@@ -130,13 +147,14 @@ namespace Ltl
         // The first start (or the game was moved): a welcome, then Windows' folder window.
         void AskGameFolder()
         {
-            if (!Box("Welcome to the Leonida Test Lab.\n\nFirst it needs to know where your GTA VI game is: the folder with game_scarlett_master.exe in it.", "Leonida Test Lab", "Pick the game folder")) return;
+            if (!Box("Welcome to the Leonida Test Lab.\n\nFirst it needs to know where your GTA VI game is: the folder with game_scarlett_master.exe in it (Xbox Series files), or with eboot.bin in it (PS5 files).", "Leonida Test Lab", "Pick the game folder")) return;
             while (true)
             {
                 var p = FolderPick.Ask(null, "Pick your GTA VI game folder (the one with game_scarlett_master.exe in it)"); if (p == null) return;
                 if (!Lab.GameOk(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.GameOk) ?? p; } catch { } }   // (the folder above it was picked)
                 if (Lab.GameOk(p)) { Lab.SetGameDir(p); return; }
-                if (!Box("There is no game_scarlett_master.exe in that folder. Pick the folder that has it.", "Game folder", "Pick again")) return;
+                if (Lab.Ps5Ok(p)) { Lab.SetPs5Dir(p); return; }
+                if (!Box("There is no game_scarlett_master.exe (Xbox) or eboot.bin (PS5) in that folder. Pick the folder that has it.", "Game folder", "Pick again")) return;
             }
         }
 
@@ -505,10 +523,12 @@ namespace Ltl
                 var bench = Lab.BenchSave;
                 if (Directory.Exists(bench)) CopyDir(bench, mySave);
             }
-            var psi = new ProcessStartInfo(k.Exe, $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {k.Args}".Trim())
+            var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
+            if (!eng.GameOk) { Box("This build is " + eng.Shown + ": " + eng.Missing + ".", "Play"); return; }
+            var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {k.Args}".Trim() : eng.Args(null, k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
-            foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0].StartsWith("VICTORY_")) psi.EnvironmentVariables[kv[0]] = kv[1]; }
+            foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
             psi.EnvironmentVariables["VICTORY_DATA_DIR"] = mySave;
             // (the cog's "Skip the intro videos")
             if (Lab.Get("SkipIntros", "0") == "1")
@@ -524,7 +544,7 @@ namespace Ltl
         }
         // Does the game's program know this setting? (its name is in the file)
         static readonly Dictionary<string, bool> exeHas = new Dictionary<string, bool>();
-        static bool ExeHas(string exe, string word)
+        internal static bool ExeHas(string exe, string word)
         {
             try
             {

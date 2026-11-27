@@ -97,7 +97,7 @@ namespace Ltl
             {
                 Check();
                 var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
-                if (item == null || !Lab.GameOk(Lab.GameDir)) { Sleep(1000); continue; }
+                if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
                 List<string> lines;
                 try { lines = U.Lines(item).Select(l => l.Trim()).Where(l => l != "").ToList(); File.Copy(item, cur, true); File.Delete(item); }
                 catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }

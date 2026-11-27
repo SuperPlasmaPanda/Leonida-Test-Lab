@@ -1,0 +1,13 @@
+# Build pack: AnyPS5 / AnyKyty (PS5). Format: see packs/README.md.
+name=anyps5
+shown=AnyPS5 / AnyKyty (PS5)
+platform=ps5
+exe=app.exe,eboot.exe
+package=
+env=ANYPS5_
+console=0
+victory_kin=0
+run=
+detect=exe:app.exe,exe:eboot.exe
+needs=
+note=A PS5 game already converted by AnyPS5's relinker (relinker --windows eboot.bin app.exe, its libs folder beside it). The Test Lab starts that app.exe; it does not convert, unpack or decrypt anything. Not tested with a real PS5 copy yet.

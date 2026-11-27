@@ -101,7 +101,7 @@ namespace Ltl
                 finally
                 {
                     foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch { } }
-                    foreach (var p in Process.GetProcessesByName("victory")) { try { p.Kill(); } catch { } }
+                    U.KillGame();
                 }
             }
             return 0;
@@ -127,13 +127,13 @@ namespace Ltl
                     {
                         // exe, folder, run name, arguments, then NAME=value settings
                         if (l.Length < 4 || !SafeName.IsMatch(l[2])) return "error: bad request";
-                        if (!string.Equals(Path.GetFileName(l[0]), "victory.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(l[0])) return "error: not a victory.exe";
+                        if (!Engine.IsGameExe(l[0]) || !File.Exists(l[0])) return "error: not a game exe the Test Lab knows";
                         var env = l.Skip(4).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2).Select(x => new KeyValuePair<string, string>(x[0], x[1]));
                         int id = LabProc.Start(l[0], l[3], l[1], Lab.R(l[2] + "-ztrx.log"), Lab.R(l[2] + "-ztrx.err"), LabProc.EnvBlock(env));
                         return "ok " + id;
                     }
                 case "kill":
-                    foreach (var p in Process.GetProcessesByName("victory")) { try { p.Kill(); } catch { } }
+                    U.KillGame();
                     return "ok";
             }
             return "error: unknown request";

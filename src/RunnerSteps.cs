@@ -54,7 +54,7 @@ namespace Ltl
                 if (src != null) r.Tree = src;
                 else
                 {
-                    var found = Directory.Exists(r.Tree) ? Directory.GetFiles(r.Tree, "victory.exe", SearchOption.AllDirectories).OrderBy(f => f.Length).FirstOrDefault() : null;
+                    var found = Engine.FindExe(r.Tree, Engine.Named(r.Key("KIND")));
                     if (found != null) { r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + found); r.Tree = Path.GetDirectoryName(found); }
                 }
             }
@@ -62,7 +62,27 @@ namespace Ltl
             bool prebuilt = r.Has("PREBUILT=1");
             bool hasSource = File.Exists(Path.Combine(r.Tree, "Cargo.toml"));
             var exeLine = (r.Key("EXE") ?? "").Trim('"');
-            if (!hasSource && !(prebuilt && (File.Exists(Path.Combine(r.Tree, @"target\release\victory.exe")) || File.Exists(exeLine)))) { r.Done($"not run: no source (Cargo.toml) or victory.exe found in {r.Tree}"); return null; }
+            // A kind of build other than a VIctory fork needs its build pack (a small file from the Test Lab's GitHub repo).
+            if (Engine.Named(r.Key("KIND")) == null)
+            {
+                Engine want = null; try { want = Packs.Wanted(r.Tree, exeLine); } catch { }
+                if (want != null)
+                {
+                    if (!r.Has("PACK_OK=1") && !Packs.Approved(want.Name) && !MainUi.AskPack(want))
+                    { r.Done($"not run: this is a {want.Shown} build, which needs its build pack, and that was not agreed to (agree when asked, or add PACK_OK=1 to the test)"); return null; }
+                    try { if (Packs.Install(want.Name) == null) throw new Exception("the pack file could not be read"); Packs.Approve(want.Name); Event($"{r.Label}: got the build pack for {want.Shown} (Data\\App\\packs\\{want.Name}.txt)"); }
+                    catch (Exception e) { r.Done($"not run: the build pack for {want.Shown} could not be downloaded ({e.Message})"); return null; }
+                }
+            }
+            var eng = Engine.OfTree(r.Tree, r.Key("KIND"), exeLine);
+            if (!hasSource && !(prebuilt && (File.Exists(eng.Built(r.Tree)) || File.Exists(exeLine))))
+            {
+                bool cmake = File.Exists(Path.Combine(r.Tree, "CMakeLists.txt"));
+                r.Done(cmake ? $"not run: {CurrentBuild} is C++ source code (CMake), which the Test Lab does not compile. Build it as its own guide says, then add the folder with its exe"
+                             : $"not run: no source (Cargo.toml) or game exe ({string.Join(", ", Engine.All.SelectMany(e => e.Exes))}) found in {r.Tree}"); return null;
+            }
+            if (!prepare && !eng.GameOk) { r.Done("not run: " + eng.Missing); return null; }
+            if (eng != Engine.Victory) Event($"{r.Label}: this build is {eng.Shown}");
             if (r.Has("TRACY_PATCH=1") && hasSource)
             {
                 var log = new List<string>(); bool ok = false;
@@ -86,7 +106,7 @@ namespace Ltl
             // changed", or COMPILE=1 on the test). Otherwise the game as built is run.
             bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
             var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
-            var builtExe = Path.Combine(tracyTarget ?? Path.Combine(r.Tree, "target"), @"release\victory.exe"); var builtNote = builtExe + ".features.txt";
+            var builtExe = eng.Built(r.Tree, tracyTarget); var builtNote = builtExe + ".features.txt";
             if (prebuilt) U.Write(buildLog, "prebuilt: no build");
             else
             {
@@ -111,8 +131,8 @@ namespace Ltl
                     if (!File.Exists(builtExe) || tracy)
                     {
                         // (a ready game somewhere in the download: that one is used)
-                        var ready = tracy ? null : Directory.GetFiles(r.Tree, "victory.exe", SearchOption.AllDirectories).OrderBy(f => f.Length).FirstOrDefault();
-                        if (ready == null) { r.Done("not run: this build is source code and has to be compiled first. Tick \"Compile it from source code\" when adding it (or turn compiling on in Settings), or add a ready victory.exe"); Event($"{r.Label}: not run: {need}, and compiling is off"); return null; }
+                        var ready = tracy ? null : Engine.FindExe(r.Tree, eng);
+                        if (ready == null) { r.Done("not run: this build is source code and has to be compiled first. Tick \"Compile it from source code\" when adding it (or turn compiling on in Settings), or add a ready " + eng.Exe); Event($"{r.Label}: not run: {need}, and compiling is off"); return null; }
                         r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + ready); prebuilt = true; exeLine = ready;
                         U.Write(buildLog, "not compiled: the ready game in its folder is used");
                     }
@@ -127,11 +147,19 @@ namespace Ltl
                     Event($"{r.Label}: compiling ({need})");
                     if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), tracy, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: Rust could not be installed (see toolchain-install.txt)"); return null; }
                     Toolchain.RustFor(r.Tree);
-                    var cargoArgs = "build --release -p victory" + (features != "" ? " --features " + features : "");
+                    var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
                     if (Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r) != 0) { r.Done("build failed"); Event($"done: {r.Label} (build failed: see its build log)"); return null; }
                     // (so "nothing changed" holds from now: the built game is at least as new as its source)
                     try { if (File.Exists(builtExe)) { File.SetLastWriteTimeUtc(builtExe, DateTime.UtcNow); U.Write(builtNote, features); } } catch { }
                 }
+            }
+
+            // The pack's own extra build steps (Kelvaroq's engine, for one), once: when they are done a note is left.
+            if (eng.Steps.Length > 0 && hasSource && (Lab.Get("Compile", "0") == "1" || r.Has("COMPILE=1")) && !r.Has("COMPILE=0"))
+            {
+                try { if (!PackSteps(eng, r, buildLog)) { r.Done("build failed (the build pack's steps: see its build log)"); Event($"done: {r.Label} (build failed in the build pack's steps: see its build log)"); return null; } }
+                catch (StopRunner) { throw; }
+                catch (Exception e) { U.Append(buildLog, "\r\nbuild pack step failed: " + e.Message); r.Done("build failed (the build pack's steps: " + e.Message + ")"); Event($"done: {r.Label} (build pack step failed: {e.Message})"); return null; }
             }
 
             // (BUILD_ONLY=1: a check of the compiler's files; nothing is started.)
@@ -140,7 +168,7 @@ namespace Ltl
             var cacheDir = Path.Combine(Lab.Cache, CurrentBuild); Directory.CreateDirectory(cacheDir);
             if (prepare)
             {
-                var exeP = exeLine != "" ? exeLine : Path.Combine(r.Tree, @"target\release\victory.exe");
+                var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
                 var lr = LauncherSetup(r, true, cacheDir);
                 if (lr == null) SaveLaunch(r.Tree, new Launch { From = "its own defaults (no launcher found)", Exe = exeP, Dir = Data.TreeOf(Path.GetDirectoryName(exeP)) + "\\" });
                 r.Done($"done (added {CurrentBuild}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
@@ -178,7 +206,7 @@ namespace Ltl
             env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
 
-            var exe = tracyTarget != null ? Path.Combine(tracyTarget, @"release\victory.exe") : Path.Combine(r.Tree, @"target\release\victory.exe");
+            var exe = eng.Built(r.Tree, tracyTarget);
             if (exeLine != "") exe = exeLine;
             var workDir = r.Tree;
             if (launch != null)
@@ -187,7 +215,7 @@ namespace Ltl
                 if (launch.Dir != "" && Directory.Exists(launch.Dir)) workDir = launch.Dir.TrimEnd('\\');
                 extraArgs.AddRange(launch.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
             }
-            if (!File.Exists(exe)) { r.Done($"not run: no victory.exe at {exe}"); return null; }
+            if (!File.Exists(exe)) { r.Done($"not run: no {eng.Exe} at {exe}"); return null; }
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Helper.PresentMon() == null) GetPresentMon(r);
@@ -199,7 +227,13 @@ namespace Ltl
             U.KillGame();
             r.Progress("Starting the game", 10);
             var prevFront = ZWin.GetForegroundWindow();
-            var gameArgs = $"run \"{Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --execute {string.Join(" ", extraArgs)}".Trim();
+            if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
+            var gameArgs = eng.Args(r.Key("RUN"), extraArgs);
+            // (other engines: their own NAME=value settings from the test are passed on as they are)
+            // (a VIctory fork that renamed its settings, SCARLETT_ or VILOCITY_: every VICTORY_ setting the Test Lab or the
+            //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
+            if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = kv.Value; }
+            if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
             int pid;
             if (tracy)
             {
@@ -230,7 +264,11 @@ namespace Ltl
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s";
             double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0;
             Thread tele = null; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
-            var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null;
+            var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
+            // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
+            // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
+            bool ownKeys = eng == Engine.Victory && !r.Has("PRESS=0") && !MainUi.ExeHas(exe, "VICTORY_KEYS"); int lastPress = 0;
+            if (ownKeys) Event($"{r.Label}: this build has no VICTORY_KEYS setting, so Enter is sent to its window through the start screens");
             while (true)
             {
                 Sleep(1000);
@@ -239,6 +277,25 @@ namespace Ltl
                 if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
                 else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                 var gw = ZWin.Largest((uint)pid);
+                // A build whose program is a launcher (AnyXboxX builds and starts a VIctory of its own): the game is then
+                // another process. The one with a window, started after this run began, from the Builds folder, is followed instead.
+                if (gw == IntPtr.Zero && timedFrom < 0 && secs >= 6 && !adopted)
+                {
+                    try
+                    {
+                        foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n))
+                        {
+                            if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || ZWin.Largest((uint)p.Id) == IntPtr.Zero) continue;
+                            Event($"{r.Label}: the game runs as a second process ({p.ProcessName}.exe) started by the build's own program; that one is timed");
+                            pid = p.Id; adopted = true; gw = ZWin.Largest((uint)pid); break;
+                        }
+                    }
+                    catch { }
+                }
+                // The game's own "N ms/frame" in its window title, once a second while timed: used only when PresentMon
+                // sees no frames (it sees none while the PC is locked or its screen is off).
+                if (timedFrom >= 0 && secs <= timingStart + timedSecs) { var cm = Regex.Match(ZWin.Caption(gw), @"([\d.]+)\s*ms/frame"); if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cms) && cms > 0) captionMs.Add(cms); }
+                if (ownKeys && deckSeen == null && timedFrom < 0 && secs >= 8 && secs <= 150 && (int)secs - lastPress >= 2) { lastPress = (int)secs; ZWin.PressEnter(gw); }
                 // The window that was in front before the game opened gets the focus back (once).
                 if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && ZWin.IsWindow(prevFront)) ZWin.GiveFocus(prevFront); }
                 int every = byDeck && timedFrom < 0 ? 5 : 15;
@@ -289,6 +346,13 @@ namespace Ltl
                         if (redo < 2) Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "REDO=" + (redo + 1) }));
                         why = "not counted: the player was moved during the timing" + (redo < 2 ? ", run again" : ""); ms = null;
                     }
+                    else if (ms.Length == 0 && captionMs.Count >= Math.Max(8, timedSecs / 2))
+                    {
+                        ms = captionMs.OrderBy(v => v).ToArray();
+                        try { File.WriteAllLines(Lab.R(r.Label + "-caption.csv"), new[] { "ms_per_frame_from_window_title" }.Concat(captionMs.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))); } catch { }
+                        why = $"external: timed from the game's window title for {timedSecs} s" + (deckSeen != null ? $" from the deck ({timedFrom} s)" : $" from {timedFrom} s") + " (PresentMon saw no frames: the PC is locked or its screen is off; one value a second, so lows are not comparable)";
+                        Event($"{r.Label}: PresentMon saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
+                    }
                     else if (ms.Length == 0) why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)";
                     break;
                 }
@@ -334,7 +398,7 @@ namespace Ltl
                     foreach (var bl in U.Lines(Lab.R("build-times.txt"))) { var bp = bl.Split('\t'); if (bp.Length == 3 && bp[0] == key) { double.TryParse(bp[1], System.Globalization.NumberStyles.Float, U.Inv, out lastSecs); int.TryParse(bp[2], out lastParts); } }
                     // (never built here: another build's last full build is the guide; they are close to the same size)
                     if (lastParts == 0) foreach (var bl in U.Lines(Lab.R("build-times.txt"))) { var bp = bl.Split('\t'); int op; double os; if (bp.Length == 3 && int.TryParse(bp[2], out op) && op > lastParts && double.TryParse(bp[1], System.Globalization.NumberStyles.Float, U.Inv, out os)) { lastParts = op; lastSecs = os; } }
-                    bool first = !File.Exists(Path.Combine(targetDir ?? Path.Combine(tree, "target"), @"release\victory.exe"));
+                    bool first = !Engine.All.Any(en => en.Package != null && File.Exists(en.Built(tree, targetDir)));
                     while (!p.WaitForExit(1000))
                     {
                         string l; int parts; lock (sb) { l = last; parts = partsDone; }
@@ -395,7 +459,7 @@ namespace Ltl
             if (Directory.Exists(dest)) Directory.Delete(dest, true);
             Directory.CreateDirectory(dest);
             byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.Read(head, 0, 2);
-            if (head[0] == 0x4D && head[1] == 0x5A) File.Move(file, Path.Combine(dest, "victory.exe"));
+            if (head[0] == 0x4D && head[1] == 0x5A) File.Move(file, Path.Combine(dest, Engine.IsGameExe(file) ? Path.GetFileName(file) : "victory.exe"));
             else
             {
                 r.Progress("Unpacking the build", 2);
@@ -408,6 +472,110 @@ namespace Ltl
             if (keep != null) Directory.Move(keep, Path.Combine(dest, "target"));
             try { Directory.Delete(tmp, true); } catch { }
             U.Write(Path.Combine(dest, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n");
+            if (m2.Success) { try { FetchNested(m2.Groups[1].Value, m2.Groups[2].Value, commit.Split(' ')[0], dest, r); } catch (StopRunner) { throw; } catch (Exception e) { Event($"{r.Label}: a project nested in this one could not be downloaded ({e.Message})"); } }
+        }
+
+        // Projects nested inside the downloaded one (git submodules, listed in .gitmodules): a plain download leaves their
+        // folders empty. Each is downloaded at the commit the outer project pins (GitHub only, one level).
+        static void FetchNested(string owner, string repo, string sha, string dest, Run r)
+        {
+            var gm = Path.Combine(dest, ".gitmodules"); if (!File.Exists(gm)) return;
+            string path = null;
+            foreach (var raw in U.Lines(gm).Concat(new[] { "[end]" }))
+            {
+                var l = raw.Trim();
+                var mp = Regex.Match(l, @"^path\s*=\s*(.+)$"); if (mp.Success) { path = mp.Groups[1].Value.Trim(); continue; }
+                var mu = Regex.Match(l, @"^url\s*=\s*https?://github\.com/([^/]+)/([^/\s]+?)(?:\.git)?/?$");
+                if (!mu.Success || path == null) continue;
+                var into = Path.Combine(dest, path.Replace('/', '\\')); var rel = path; path = null;
+                if (!Path.GetFullPath(into).StartsWith(Path.GetFullPath(dest) + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                if (Directory.Exists(into) && Directory.EnumerateFileSystemEntries(into).Any()) continue;
+                string pin = "";
+                try { if (sha != "") pin = Json.S(Json.Parse(Net.Get($"https://api.github.com/repos/{owner}/{repo}/contents/{rel}?ref={sha}")), "sha") ?? ""; } catch { }
+                r.Progress("Downloading a project nested in this one: " + rel, 2);
+                var tmp = Path.Combine(Lab.Tools, "Downloads", "nested-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
+                var file = Path.Combine(tmp, "download.bin");
+                Net.Download(pin != "" ? $"https://codeload.github.com/{mu.Groups[1].Value}/{mu.Groups[2].Value}/zip/{pin}" : $"https://github.com/{mu.Groups[1].Value}/{mu.Groups[2].Value}/archive/HEAD.zip", file);
+                Check();
+                var x = Path.Combine(tmp, "x"); ZipFile.ExtractToDirectory(file, x);
+                var root = x; var dirs = Directory.GetDirectories(root); if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
+                Directory.CreateDirectory(into);
+                foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(into, Path.GetFileName(d)));
+                foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(into, Path.GetFileName(f)));
+                try { Directory.Delete(tmp, true); } catch { }
+                Event($"{r.Label}: downloaded the nested project {rel}" + (pin != "" ? " at the commit this build pins" : " (latest: the pinned commit could not be read)"));
+            }
+        }
+
+        // A build pack's extra steps: only the verbs listed in Packs.cs, only inside the build's folder and a scratch folder.
+        static bool PackSteps(Engine eng, Run r, string buildLog)
+        {
+            var build = Path.GetFullPath(r.Tree).TrimEnd('\\'); var work = Path.Combine(Lab.Tools, "pw", eng.Name);
+            var vars = new Dictionary<string, string> { ["build"] = build, ["work"] = work };
+            Func<string, string> fill = s => Regex.Replace(s, @"\{(\w+)\}", m => vars.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+            Func<string, string> inside = p =>
+            {
+                var full = Path.GetFullPath(fill(p));
+                if (!(full + "\\").StartsWith(build + "\\", StringComparison.OrdinalIgnoreCase) && !(full + "\\").StartsWith(work + "\\", StringComparison.OrdinalIgnoreCase)) throw new Exception("a step's path leaves the build's folder: " + p);
+                return full;
+            };
+            int n = 0;
+            foreach (var step in eng.Steps)
+            {
+                Check(); n++;
+                var a = Regex.Matches(step, "\"([^\"]*)\"|(\\S+)").Cast<Match>().Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToArray();
+                if (a.Length == 0) continue;
+                U.Append(buildLog, $"\r\n[build pack {eng.Name}, step {n}] {step}\r\n");
+                r.Progress($"{eng.Shown}: build step {n} of {eng.Steps.Length} ({a[0].Replace('_', ' ')})", 4);
+                switch (a[0])
+                {
+                    case "skip_if_exists": if (File.Exists(inside(a[1]))) { U.Append(buildLog, "already there: nothing to do\r\n"); return true; } break;
+                    case "read":
+                    {
+                        var m = Regex.Match(File.ReadAllText(inside(a[1])), string.Join(" ", a.Skip(3)));
+                        if (!m.Success || !Regex.IsMatch(m.Groups[1].Value, @"^[\w.\-/]{1,80}$")) throw new Exception("could not read " + a[2] + " from " + a[1]);
+                        vars[a[2]] = m.Groups[1].Value; break;
+                    }
+                    case "github_zip":
+                    {
+                        var repo = fill(a[1]); var at = fill(a[2]); var dir = inside(a[3]);
+                        if (!Regex.IsMatch(repo, @"^[\w.-]+/[\w.-]+$") || !Regex.IsMatch(at, @"^[\w.\-/]{1,80}$")) throw new Exception("not a GitHub project or version: " + repo + " " + at);
+                        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                        var tmp = Path.Combine(work, "dl"); if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Directory.CreateDirectory(tmp);
+                        Net.Download($"https://codeload.github.com/{repo}/zip/{at}", Path.Combine(tmp, "d.zip")); Check();
+                        ZipFile.ExtractToDirectory(Path.Combine(tmp, "d.zip"), Path.Combine(tmp, "x"));
+                        var root = Path.Combine(tmp, "x"); var ds = Directory.GetDirectories(root); if (ds.Length == 1 && Directory.GetFiles(root).Length == 0) root = ds[0];
+                        Directory.CreateDirectory(Path.GetDirectoryName(dir)); Directory.Move(root, dir); try { Directory.Delete(tmp, true); } catch { }
+                        break;
+                    }
+                    case "git_apply":
+                    {
+                        var dir = inside(a[1]); var patches = Directory.GetFiles(inside(a[2]), "*.patch").OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal).ToArray();
+                        var git = Packs.Git(s => r.Progress(s, 4));
+                        foreach (var p in patches)
+                        {
+                            Check();
+                            var psi = new ProcessStartInfo(git, "-c core.autocrlf=false apply --whitespace=nowarn \"" + p + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true, WorkingDirectory = dir };
+                            using (var pr = Process.Start(psi)) { var err = pr.StandardError.ReadToEnd(); pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); U.Append(buildLog, Path.GetFileName(p) + (pr.ExitCode == 0 ? ": applied\r\n" : ": FAILED\r\n" + err + "\r\n")); if (pr.ExitCode != 0) throw new Exception("the patch " + Path.GetFileName(p) + " does not apply"); }
+                        }
+                        break;
+                    }
+                    case "copy_dir": MainUi.CopyDir(inside(a[1]), inside(a[2])); break;
+                    case "copy_file": { var to = inside(a[2]); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(inside(a[1]), to, true); break; }
+                    case "cargo":
+                    {
+                        var dir = inside(a[1]);
+                        if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, false, false, false)) throw new Exception("Rust could not be installed");
+                        Toolchain.RustFor(dir);
+                        var log2 = buildLog + ".pack"; int code = Cargo(string.Join(" ", a.Skip(2).Select(fill)), dir, null, log2, r);
+                        try { U.Append(buildLog, U.Read(log2)); File.Delete(log2); } catch { }
+                        if (code != 0) throw new Exception("compiling failed");
+                        break;
+                    }
+                    default: throw new Exception("a step this Test Lab does not know: " + a[0] + " (a newer Test Lab may be needed)");
+                }
+            }
+            return true;
         }
 
         // The source's workspace: the folder itself, or the first folder below (two levels) with one.
@@ -510,7 +678,7 @@ namespace Ltl
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {
                     Sleep(500);
-                    g = Process.GetProcessesByName("victory").FirstOrDefault();
+                    g = Engine.ProcNames.SelectMany(n => Process.GetProcessesByName(n)).FirstOrDefault(p => p.ProcessName.Equals("victory", StringComparison.OrdinalIgnoreCase) || U.GameProc(p));
                     if (g == null && !LabProc.Alive(lid)) break;
                 }
                 if (g != null)
@@ -521,7 +689,7 @@ namespace Ltl
                     var rest = mm.Success ? Regex.Replace(Regex.Replace(mm.Groups[1].Value, @"(?i)--console\s+\S+", ""), "(?i)--execute", "").Trim() : "";
                     if (envs != null)
                         res = new Launch { From = Path.GetFileName(f) + " (as it ran)", Exe = cl.Length > 1 ? cl[1].Trim() : "", Args = rest, Dir = envs[0],
-                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^VICTORY_[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^VICTORY_(GAME_DIR|DATA_DIR)=")).ToArray() };
+                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^(VICTORY|XCL|KYTY|ANYPS5)_[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^VICTORY_(GAME_DIR|DATA_DIR)=")).ToArray() };
                 }
             }
             catch (StopRunner) { throw; }
@@ -609,7 +777,7 @@ namespace Ltl
                 {
                     try
                     {
-                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|PresentMon.*|nvidia-smi|Idle|System|tracy-capture)$")) continue;
+                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|xcl|kyty|KytyPS5|PresentMon.*|nvidia-smi|Idle|System|tracy-capture)$")) continue;
                         used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + p.TotalProcessorTime.TotalSeconds - before;
                     }
                     catch { }

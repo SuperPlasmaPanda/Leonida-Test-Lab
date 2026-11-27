@@ -112,10 +112,15 @@ namespace Ltl
         public static void KillGame()
         {
             bool denied = false;
-            foreach (var p in Process.GetProcessesByName("victory")) { try { p.Kill(); } catch { denied = true; } }
+            foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n)) { if (n != "victory" && !GameProc(p)) continue; try { p.Kill(); } catch { denied = true; } }
             if (denied && Helper.Running()) Helper.Request("kill", new string[0], 5000);
         }
-        public static bool GameRunning() => Process.GetProcessesByName("victory").Length > 0;
+        public static bool GameRunning() => Engine.ProcNames.Any(n => Process.GetProcessesByName(n).Any(p => n == "victory" || GameProc(p)));
+        // (Names like app.exe are common: only one started from the Builds folder or the PS5 game folder counts as the game.)
+        public static bool GameProc(Process p)
+        {
+            try { var f = p.MainModule.FileName; return f.StartsWith(Lab.Builds, StringComparison.OrdinalIgnoreCase) || (Lab.Ps5Dir != "" && f.StartsWith(Lab.Ps5Dir, StringComparison.OrdinalIgnoreCase)) ; } catch { return false; }
+        }
         public static string Quote(string s) => "\"" + s + "\"";
     }
 }

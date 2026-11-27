@@ -1,0 +1,13 @@
+# Build pack: AnyXboxX. Format: see packs/README.md.
+name=anyxboxx
+shown=AnyXboxX
+platform=xbox
+exe=anyxboxx.exe
+package=anyxboxx
+env=ANYXBOXX_
+console=0
+victory_kin=0
+run=run --game-dir "{game}"
+detect=package:anyxboxx,exe:anyxboxx.exe
+needs=rust
+note=Its program is a launcher: on its first start it builds a VIctory of its own and then starts the game with it. The Test Lab times that second process.

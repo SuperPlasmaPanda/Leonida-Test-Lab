@@ -1,0 +1,13 @@
+# Build pack: XCL. Format: see packs/README.md.
+name=xcl
+shown=XCL
+platform=xbox
+exe=xcl.exe
+package=xcl
+env=XCL_
+console=0
+victory_kin=0
+run=run "{game}"
+detect=package:xcl,exe:xcl.exe
+needs=rust
+note=XCL runs the Xbox Series files with its own program. It needs the DirectX shader compiler (dxcompiler.dll, dxil.dll): beside xcl.exe, in the Windows SDK, or in XCL_DXC_DIR. Its first start translates every shader of the game, which can take hours.

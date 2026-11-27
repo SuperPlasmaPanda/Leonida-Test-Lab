@@ -36,12 +36,12 @@ namespace Ltl
             path.LostFocus += (s, e) => { if (name.Text == "" && path.Text.Trim('"', ' ') != "") name.Text = Data.NameFrom(path.Text.Trim('"', ' ')); };
             d.Get<Button>("Browse").Click += (s, e) =>
             {
-                var picked = FolderPick.Ask(d.W, "Pick the build's folder (its source code, or the folder with its victory.exe)");
+                var picked = FolderPick.Ask(d.W, "Pick the build's folder (its source code, or the folder with its exe: victory.exe, xcl.exe, or a PS5 emulator)");
                 if (picked != null) { path.Text = picked; if (name.Text == "") name.Text = Data.NameFrom(picked); }
             };
             d.Get<Button>("BrowseExe").Click += (s, e) =>
             {
-                var o = new Microsoft.Win32.OpenFileDialog { Filter = "victory.exe|victory.exe;*.exe", Title = "Pick a build's victory.exe" };
+                var o = new Microsoft.Win32.OpenFileDialog { Filter = "Game exe (victory, xcl, kyty, app)|*.exe", Title = "Pick a build's exe" };
                 if (o.ShowDialog(d.W) == true) { path.Text = o.FileName; if (name.Text == "") name.Text = Data.NameFrom(o.FileName); }
             };
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
@@ -53,11 +53,11 @@ namespace Ltl
                 bool isUrl = Regex.IsMatch(p, @"^https?://\S+$");
                 bool isExe = !isUrl && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p);
                 bool isDir = !isUrl && Directory.Exists(p);
-                if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or a victory.exe."; return; }
+                if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or the build's exe."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 bool deep = d.Get<CheckBox>("Deep").IsChecked == true;
-                if (deep && isExe) { err.Text = "In-depth frame analysis needs the build's source code (a link or a folder), not a ready victory.exe."; return; }
+                if (deep && isExe) { err.Text = "In-depth frame analysis needs the build's source code (a link or a folder), not a ready exe."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
                 else if (isDir) lines.AddRange(new[] { "REPO=" + p, "AUTO=1" });

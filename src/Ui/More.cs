@@ -236,7 +236,7 @@ namespace Ltl
         {
             Func<string, string, string> row = (title, hint) => $"<TextBlock Text=\"{title}\" Style=\"{{StaticResource Lbl}}\" Margin=\"0,16,0,0\"/><TextBlock Text=\"{SecurityElement.Escape(hint)}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,3,0,6\"/>";
             Func<string, int, string> combo = (n, from) => $"<Border Style=\"{{StaticResource SegBox}}\"><StackPanel x:Name=\"{n}\" Orientation=\"Horizontal\">" + string.Concat(Enumerable.Range(from, 6 - from).Select(i => $"<RadioButton GroupName=\"{n}\" Content=\"{i}\"/>")) + "</StackPanel></Border>";
-            var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"32\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=\"GAME FOLDER\" Style=\"{StaticResource Lbl}\"/><DockPanel Margin=\"0,6,0,0\"><Button x:Name=\"Change\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"Game\" IsReadOnly=\"True\"/></DockPanel>"
+            var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"32\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=\"GAME FOLDER (XBOX SERIES FILES)\" Style=\"{StaticResource Lbl}\"/><DockPanel Margin=\"0,6,0,0\"><Button x:Name=\"Change\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"Game\" IsReadOnly=\"True\"/></DockPanel><TextBlock x:Name=\"Ps5Lbl\" Text=\"PS5 GAME FOLDER\" Style=\"{StaticResource Lbl}\" Margin=\"0,14,0,0\"/><DockPanel x:Name=\"Ps5Row\" Margin=\"0,6,0,0\"><Button x:Name=\"ChangePs5\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"GamePs5\" IsReadOnly=\"True\" ToolTip=\"For PS5 builds (Kyty, AnyPS5): the folder of your PS5 copy that has eboot.bin in it.\"/></DockPanel>"
                 + row("BENCHMARK", "What the Benchmark window starts with.")
                 + "<StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"Runs\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/>" + combo("Runs", 1) + "<CheckBox x:Name=\"Warm\" Content=\"warm-up run first (not counted)\" Margin=\"24,0,0,0\" VerticalAlignment=\"Center\"/></StackPanel>"
                 + row("TIMED SECONDS", "How long each run is timed. Longer: steadier numbers, a longer wait; 20 s is the usual, quick one. For new benchmarks only; compare runs timed the same length (What differs shows it as TIMED).")
@@ -278,6 +278,16 @@ namespace Ltl
                 if (!Lab.GameOk(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.GameOk) ?? p; } catch { } }
                 if (!Lab.GameOk(p)) { Box("There is no game_scarlett_master.exe in that folder. Pick the folder that has it.", "Game folder"); return; }
                 Lab.SetGameDir(p); game.Text = Lab.GameDir;
+            };
+            // (shown only when a PS5 build pack is on this PC: someone who runs VIctory forks never sees it)
+            if (!Engine.All.Any(en => en.Ps5) && Lab.Ps5Dir == "") { ((FrameworkElement)d.FindName("Ps5Lbl")).Visibility = Visibility.Collapsed; ((FrameworkElement)d.FindName("Ps5Row")).Visibility = Visibility.Collapsed; }
+            var gamePs5 = (TextBox)d.FindName("GamePs5"); gamePs5.Text = Lab.Ps5Dir == "" ? "Not set" : Lab.Ps5Dir;
+            ((Button)d.FindName("ChangePs5")).Click += (s, e) =>
+            {
+                var p = FolderPick.Ask(d, "Pick your PS5 GTA VI folder (the one with eboot.bin in it)", Lab.Ps5Dir == "" ? null : Lab.Ps5Dir); if (p == null) return;
+                if (!Lab.Ps5Ok(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.Ps5Ok) ?? p; } catch { } }
+                if (!Lab.Ps5Ok(p)) { Box("There is no eboot.bin in that folder. Pick the folder of your PS5 copy that has it (an unpacked dump, not a .pkg file).", "PS5 game folder"); return; }
+                Lab.SetPs5Dir(p); gamePs5.Text = Lab.Ps5Dir;
             };
             ((Button)d.FindName("Folder")).Click += (s, e) => U.Open("explorer.exe", U.Quote(Lab.Root));
             ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };

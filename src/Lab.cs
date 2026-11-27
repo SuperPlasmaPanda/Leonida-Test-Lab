@@ -11,12 +11,12 @@ namespace Ltl
         public static string AppDir;    // App\ (deck pictures, PresentMon, Tracy, tracy-patch.json)
         public static string Results;   // Results\Internal
         public static string Export;    // Results
-        public static string Tools, Builds, GameDir, CfgFile;
+        public static string Tools, Builds, GameDir, Ps5Dir = "", CfgFile;
         public static string Data;      // Data\: everything but the program itself and its guides
         public static string Cache, BenchSave, MySave;
         static readonly string[] Moved = { "App", "Results", "Builds", "Cache", "Tools", "Benchmark save", "My save" };
         // A folder of the Test Lab: in Data\ (or, while one from before Data\ existed could not be moved yet, where it was).
-        static string P(string name) { var inData = Path.Combine(Data, name); var old = Path.Combine(Root, name); return Directory.Exists(inData) || !Directory.Exists(old) ? inData : old; }
+        public static string P(string name) { var inData = Path.Combine(Data, name); var old = Path.Combine(Root, name); return Directory.Exists(inData) || !Directory.Exists(old) ? inData : old; }
         // Folders from before there was a Data folder are moved into it (once, when the window starts), and
         // the paths the Test Lab kept of them follow.
         public static void MoveIntoData()
@@ -70,15 +70,24 @@ namespace Ltl
             {
                 foreach (var l in U.Lines(CfgFile))
                 {
-                    var m = System.Text.RegularExpressions.Regex.Match(l, @"^\s*(ResultsDir|ToolsDir|GameDir|BuildsDir)\s*=\s*(.+?)\s*$");
+                    var m = System.Text.RegularExpressions.Regex.Match(l, @"^\s*(ResultsDir|ToolsDir|GameDir|BuildsDir|Ps5Dir)\s*=\s*(.+?)\s*$");
                     if (!m.Success) continue;
                     var v = m.Groups[2].Value.Trim('"'); if (!Path.IsPathRooted(v)) v = Path.GetFullPath(Path.Combine(Root, v));
-                    switch (m.Groups[1].Value) { case "ResultsDir": Results = v; break; case "ToolsDir": Tools = v; break; case "GameDir": GameDir = v; break; case "BuildsDir": Builds = v; break; }
+                    switch (m.Groups[1].Value) { case "ResultsDir": Results = v; break; case "ToolsDir": Tools = v; break; case "GameDir": GameDir = v; break; case "BuildsDir": Builds = v; break; case "Ps5Dir": Ps5Dir = v; break; }
                 }
             }
             Directory.CreateDirectory(Queue);
         }
         public static bool GameOk(string dir) => File.Exists(Path.Combine(dir ?? "", "game_scarlett_master.exe"));
+        // The PS5 version's files: a folder with eboot.bin in it (as a PS5 dump is laid out).
+        public static bool Ps5Ok(string dir) => !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "eboot.bin"));
+        public static void SetPs5Dir(string dir)
+        {
+            Ps5Dir = dir ?? "";
+            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*Ps5Dir\s*=")).ToList();
+            if (Ps5Dir != "") lines.Add("Ps5Dir=" + Ps5Dir);
+            File.WriteAllLines(CfgFile, lines);
+        }
         public static void SetGameDir(string dir)
         {
             GameDir = dir;

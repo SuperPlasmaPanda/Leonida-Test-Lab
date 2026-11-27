@@ -21,22 +21,22 @@ its frame events) and starts the game for Tracy runs. If the person declines, te
 
 Everything the window offers has a tool: the leaderboards, the run going on, the queue (pause,
 resume, skip, cancel, reorder), Benchmark, Play and the BUILD menu, Compare and its Export, the
-pictures, the Events and This PC tabs, the Results menu, and the settings.
+pictures, the Events and This PC tabs, the Results menu, the reference, and the settings.
 
 ## Connecting
 
-Replace `C:\Leonida Test Lab` with where the Test Lab is.
+Replace `E:\Games\GTA 6\Leonida Test Lab` with where the Test Lab is.
 
 Claude Code:
 
-    claude mcp add leonida-test-lab -- "C:\Leonida Test Lab\Leonida Test Lab.exe" agent mcp
+    claude mcp add leonida-test-lab -- "E:\Games\GTA 6\Leonida Test Lab\Leonida Test Lab.exe" agent mcp
 
 Claude Desktop (`claude_desktop_config.json`), and most other MCP clients the same way:
 
     {
       "mcpServers": {
         "leonida-test-lab": {
-          "command": "C:\\Leonida Test Lab\\Leonida Test Lab.exe",
+          "command": "E:\\Games\\GTA 6\\Leonida Test Lab\\Leonida Test Lab.exe",
           "args": ["agent", "mcp"]
         }
       }
@@ -45,7 +45,7 @@ Claude Desktop (`claude_desktop_config.json`), and most other MCP clients the sa
 Codex (`~/.codex/config.toml`):
 
     [mcp_servers.leonida-test-lab]
-    command = "C:\\Leonida Test Lab\\Leonida Test Lab.exe"
+    command = "E:\\Games\\GTA 6\\Leonida Test Lab\\Leonida Test Lab.exe"
     args = ["agent", "mcp"]
 
 ## The tools
@@ -54,7 +54,7 @@ Codex (`~/.codex/config.toml`):
 |---|---|
 | `lab_guide` | this file |
 | `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders |
-| `list_builds` | builds in `Data\Builds\`: path, source or ready exe, origin and commit, Tracy markers or not, best results |
+| `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, Tracy markers or not, best results |
 | `build_settings` | the `VICTORY_*` settings a source build reads, with the comment where each is read |
 | `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names |
 | `list_runs` | runs newest first; filter by build or name; also unfinished ones |
@@ -64,10 +64,9 @@ Codex (`~/.codex/config.toml`):
 | `tracy_zone_stats` | raw Tracy zone statistics, filtered by zone name (total, own time, or the timed seconds only) |
 | `compare` | two setups or runs: every number (frames, CPU/GPU busy, PC activity), the difference in %, which is better, settings that differ |
 | `get_report` | Report.md: the PC, the method, every build and run |
-| `read_log` (kinds `frames_csv`, `pc`, `nvidia`, `threads`, `threads_by_second`) | the raw data of the timed seconds: every frame with every PresentMon column; the PC once a second (CPU overall and per logical CPU, the game's CPU, memory, handles, disk, graphics card, interrupts, context switches, page faults); each game thread's share of a core by name |
 | `read_log` | a run's game log, warnings, build log, status, settings, Tracy output; the runner's errors |
 | `add_build` | the window's +: add a build (link, folder or exe); optionally add Tracy timing markers to its source |
-| `queue_benchmark` | the window's Benchmark: a build (from `Data\Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
+| `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
 | `cancel_queued` | take queued tests out (by run, by setup, or all) |
@@ -81,18 +80,10 @@ Codex (`~/.codex/config.toml`):
 | `get_pc_info` | this PC's hardware and settings (the window's This PC tab) |
 | `get_picture` | a run's screenshots as images (deck, end, all) or their paths |
 | `export_comparison` | the window's comparison Export: Compare.md and compare.png, returned |
-| `what_differs` | everything that is not the same between two setups (the window's WHAT DIFFERS tab): the verdict (is the fps gap real or noise), the builds, settings, every result 2% or more apart, the frame-time spread, game warnings only one shows |
-| `fair_ab_test` | the fair test of a change: A and B run again in turns (A, B, A, B, ...); the new runs join each setup |
-| `benchmark_again` | runs a setup again with its last run's settings (more runs: a surer median, a known noise) |
-| `set_note` | a line on what a setup changes; shown on the leaderboard, in Compare, on the share picture |
-| `archive_setup` | hides a setup from the leaderboards, or brings it back (results stay) |
-| `background_check` | programs busy right now that would spoil a benchmark |
-| `set_option` | the window's cog settings: DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash, DoneSound, Compile |
-| `check_update` | is there a newer Test Lab on its GitHub page |
-| `get_advanced_files` | are the files for Tracy captures here (Microsoft's whole C++ compiler, the Tracy tools); `download: true` queues getting them |
 | `list_comparisons` | comparisons exported so far |
 | `requeue_run` | run a test again with the same settings under a new name |
 | `prioritize` | move queued tests to the front |
+| `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
 | `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a Tracy capture in the profiler; or copy the report |
 
@@ -100,13 +91,13 @@ Codex (`~/.codex/config.toml`):
 
 1. The build is fetched if it is a link (always fresh), built if it is source code (Rust, with
    the toolchain its `rust-toolchain.toml` asks for; Rust and, without Visual Studio, Microsoft's
-   C++ compiler are downloaded into `Data\Tools\` the first time). The game runs as a normal program
+   C++ compiler are downloaded into `Tools\` the first time). The game runs as a normal program
    (not as administrator), as it does for a player.
 2. The first run of a build captures how its own launcher starts it (settings, arguments,
    working folder) and every run uses that, unless `launcher: false`.
-3. Every run starts from the same benchmark save (`Data\Benchmark save\`), skips the intro, presses
-   Enter through the start screens. The person can keep using the PC; a run in which the player
-   was moved (a bumped controller) is noticed from its pictures and done again.
+3. Every run starts from the same benchmark save (`Benchmark save\`), skips the intro, presses
+   Enter through the start screens. No controller reaches the game (a stand-in `xinput1_4.dll`
+   beside the exe for the run); the person can keep using the PC.
 4. Screenshots every 5 s are compared with reference pictures of the benchmark's spot (the deck,
    close view). 5 s after the deck is first seen (or at 240 s if it is not), Intel PresentMon times the game from the
    outside for 30 s (every frame, every PresentMon column), with Windows' counters and, on
@@ -115,12 +106,10 @@ Codex (`~/.codex/config.toml`):
 5. fps = median of the 30 s (1000 / median frame time). The 1% low is from the 99th percentile
    frame time. A warm-up run (shaders and pipelines made) is never counted.
 
-Each setup has its own noise (`leaderboard` gives `noise_fps` once it has 2 runs; `usual_noise_fps` stands in before that). A gap is real only when it is bigger than the noise: `compare` and `what_differs` give that verdict. To decide on a change use `fair_ab_test` (3 rounds); compare on this PC only.
+Noise between runs is about 2-3%. Use 3 runs per setup to decide; compare on this PC only.
 Heavy programs running at the same time lower the numbers (each run lists the ones that did).
 
 ## Iterating on a build
-
-Compiling is off unless asked for. A build is compiled only when its source code or features changed since it was built, and only when that is allowed: pass `compile: true` to `queue_benchmark` after you changed the source (or turn `Compile` on with `set_option`). Without it the game as built before is tested, and the events say so.
 
 1. `list_builds`: find a source build and its path. Edit its source there
    with your own file tools. Keep a note of what you changed (a git commit in that folder is
@@ -148,7 +137,7 @@ the feature (into `target-tracy\`, the plain build is kept) and records the whol
 game's start (loading included) to its end, with Tracy 0.14.1's `tracy-capture` (included in
 `App\Tracy`). For a Tracy run only, the game is started with administrator rights (by the helper),
 so the capture also has every thread's context switches and call-stack samples: waits and time in
-code without markers show up too. The seconds PresentMon timed are also summed apart. Results, in `Data\Results\Internal\`:
+code without markers show up too. The seconds PresentMon timed are also summed apart. Results, in `Results\Internal\`:
 
 - `<run>.tracy`: open it in `App\Tracy\tracy-profiler.exe` (the window's Results menu does).
 - `<run>-tracy.md`: the summary: the timed seconds (every zone's total, ms per second, count,
@@ -182,31 +171,51 @@ writes these for you; `queue_test` takes your own. The keys:
 | `TRACY=1` | a Tracy capture of the whole run (builds with Tracy markers) |
 | `TRACY_PATCH=1` | add Tracy timing markers to the source before building |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
+| `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |
 
 Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`) are ignored or refused.
-- `TIMED=60`: how many seconds are timed (30 unless given; 10 to 180). Only compare runs timed the same length.
-- `COMPILE=1`: allow compiling for this test (`COMPILE=0`: never). Without the key the Test Lab's Compile setting decides.
 
 ## Folders
 
-Everything but the program and its guides is in `Data\` beside it (the agent's `lab_status` gives the real paths).
-
-- `Data\Builds\<name>\`: every build (source trees and ready exes). Yours to edit.
-- `Data\Results\`: Report.md, results.csv, a folder per build and run (run.md, run.json, frames.md,
+- `Builds\<name>\`: every build (source trees and ready exes). Yours to edit.
+- `Results\`: Report.md, results.csv, a folder per build and run (run.md, run.json, frames.md,
   frametimes.csv, pc-activity.csv, nvidia.csv, screenshots, game-log.txt, game-warnings.txt,
   build-log.txt, tracy.md), Comparisons\.
-- `Data\Results\Internal\`: the runner's working files (queue\, summary.csv, `<run>-*` files,
+- `Results\Internal\`: the runner's working files (queue\, summary.csv, `<run>-*` files,
   runner-events.txt, runner-errors.txt, window-errors.txt, agent-log.txt). Read freely; only add to `queue\` (via
   the tools).
-- `Data\Benchmark save\`: the save every run starts from. Do not change it.
-- `Data\Cache\<build>\`: each build's shader caches. `Data\Tools\`: Rust, Tracy.
-- `Data\My save\`: the person's own save for Play. Do not touch.
+- `Benchmark save\`: the save every run starts from. Do not change it.
+- `Cache\<build>\`: each build's shader caches. `Tools\`: Rust, Tracy.
+- `My save\`: the person's own save for Play. Do not touch.
 
 ## Rules
 
-- Do not change `Data\Benchmark save\`, `Data\My save\`, the game folder, or files in `Data\Results\Internal\`
+- Do not change `Benchmark save\`, `My save\`, the game folder, or files in `Results\Internal\`
   other than through the tools.
 - Do not run the game yourself while tests run: one game at a time.
 - Say what you change in a build and why (the `why` of a queued test is shown to the person).
 - Numbers from different PCs are not comparable.
+
+## Engines and build packs
+
+VIctory and its forks are built into the Test Lab. Every other kind of build is a **build pack**: a small text
+file in the Test Lab's GitHub repo (`packs/<name>.txt`), downloaded into `Data\App\packs` only when a build of
+that kind is added and the user agrees. `list_packs` lists every pack, whether it is on this PC and what it
+needs; `list_engines` (or `Data\App\engines.txt`) lists what is usable now.
+
+Packs today: `xcl`, `scarlett` (ScarlettPort), `vilocity`, `anyxboxx`, `kelvaroq`, and for PS5 files `kyty`, `anyps5`.
+
+- A build's kind is found from its files. When its pack is not on the PC the user is asked once (what is
+  downloaded, from where, how big). A queued test may carry `PACK_OK=1` when the user has already agreed.
+- Override on a queued test: `KIND=<name>`, `EXE=<full path>`, `RUN=<arguments>` (`{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}`).
+- Settings lines use the engine's prefix (`XCL_`, `VILOCITY_`, ...). For a VIctory fork with renamed settings
+  the Test Lab's own `VICTORY_` settings (save folder, key presses, intro skip) are passed under its prefix too.
+- A pack can carry extra build steps from a short fixed list (download a GitHub commit, apply patches, copy,
+  compile). It cannot run commands of its own. Tools (Rust, Git) come from their official sites.
+- The PS5 game folder (the one with eboot.bin) is set with `set_ps5_game_folder` or in the cog, which shows it
+  only when a PS5 pack is on the PC. The Test Lab does not unpack or decrypt .pkg files.
+- A build whose program is a launcher that starts the game as a second process is followed to that process.
+- Engines that do not reach the benchmark spot are timed from a fixed time after start.
+- When PresentMon sees no frames (the PC is locked or its screen is off) a run is timed from the game's own
+  "ms/frame" in its window title, once a second; the result says so, and its lows are not comparable.

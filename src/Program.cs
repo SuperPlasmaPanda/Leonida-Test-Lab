@@ -21,7 +21,7 @@ namespace Ltl
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
                 if (!mine) { Native.BringToFront(); return 0; }
-                Lab.MoveIntoData();
+                Lab.MoveIntoData(); Engine.WriteList();
                 new MainUi().Run();
             }
             return 0;

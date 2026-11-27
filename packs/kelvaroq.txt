@@ -1,0 +1,20 @@
+# Build pack: Kelvaroq. Format: see packs/README.md.
+name=kelvaroq
+shown=Kelvaroq
+platform=xbox
+exe=kelvaroq.exe
+package=kelvaroq
+env=KELVAROQ_
+console=1
+victory_kin=0
+run=play "{gamefile}"
+detect=package:kelvaroq,exe:kelvaroq.exe
+needs=rust,git
+note=Kelvaroq starts the game with an engine of its own: one fixed version of victory-fork with Kelvaroq's patches. Its guide builds that with a Python script; the steps below do the same without Python.
+step=skip_if_exists {build}\target\release\native\kelvaroq-engine.exe
+step=read {build}\scripts\build_native.py REVISION REVISION\s*=\s*.([0-9a-f]{40})
+step=github_zip fxceless/victory-fork {REVISION} {work}\source
+step=git_apply {work}\source {build}\native\patches
+step=copy_dir {build}\native\kelvaroq-render {work}\source\crates\kelvaroq-render
+step=cargo {work}\source build --release -p victory --bin victory
+step=copy_file {work}\source\target\release\victory.exe {build}\target\release\native\kelvaroq-engine.exe

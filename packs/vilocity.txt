@@ -1,0 +1,13 @@
+# Build pack: Vilocity. Format: see packs/README.md.
+name=vilocity
+shown=Vilocity
+platform=xbox
+exe=vilocity.exe
+package=vilocity
+env=VILOCITY_
+console=1
+victory_kin=1
+run=native run "{gamefile}" --execute {args}
+detect=package:vilocity,exe:vilocity.exe
+needs=rust
+note=A VIctory fork whose program and settings are renamed (vilocity.exe, VILOCITY_). Started as its own "play" starts the game, without the extra process in between.
