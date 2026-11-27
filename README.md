@@ -1,44 +1,108 @@
 # Leonida Test Lab
 
-A benchmark, profiling and launch tool for GTA VI running on Windows through VIctory-family
-compatibility layers (builds that run the Xbox Series version of the game on a PC).
+Benchmark, compare and launch GTA VI builds running through VIctory and its forks on Windows.
 
-It answers one question well: is this build faster than that one, on this PC? Every build is
-started the way its own launcher starts it, from the same save, at the same spot in the game, and
-timed the same way.
+![The main window](docs/img/main.png)
+
+The forks move fast, and everybody measures fps a different way: a different save, a different
+spot, an overlay counter read off the screen. That makes "this build is 2 fps faster" hard to
+believe. The Test Lab runs every build from the same save, waits until the game is standing at the
+same spot, and times it with Intel's PresentMon. The numbers land on a leaderboard, and any two
+builds can be put side by side.
+
+It is also a launcher. Every build you add sits in one menu, and Play starts the one you picked
+with your own save and controller.
+
+## Download
+
+Get the zip from the [latest release](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest),
+unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed. The first start asks
+where your game is.
+
+You need your own dump of the game. No game files are in here. Windows 10 or 11.
 
 ## What it does
 
-- **Benchmarks.** Adds a build from a release link, a folder or a ready `victory.exe`, and times 20
-  seconds of frames with Intel PresentMon from the moment the game reaches the benchmark's spot.
-  Compiling a build from source code is an option, never the default; a build is compiled once and
-  again only when its source changes.
-- **Leaderboards** for Series X and Series S modes, with median fps, 1% lows and each setup's own
-  run-to-run noise.
-- **Compare.** Two builds side by side: frame-time curves, fps second by second, every number, and a
-  verdict on whether the gap is real or noise. **Fair A/B test** runs both again in turns.
-  **What differs** lists everything that is not the same. **Share picture** makes a result card to post.
-- **Play.** Starts any added build with your own save and controller.
-- **Profiling.** Optional Tracy captures of a whole run, with timing markers added to a build's
-  source for you, and a readable summary of where the time went.
-- **AI agents.** An MCP server and command line (`"Leonida Test Lab.exe" agent mcp`) expose
-  everything the window does. See [AGENTS.md](AGENTS.md).
-- **Reports.** A folder per run with its numbers, charts, screenshots and logs, plus one
-  `Report.md` made to be pasted into a chat.
+### Benchmarks that mean something
 
-## Using it
+Add a build with the + button (a release link, a folder, or a `victory.exe`), press Benchmark, and
+go do something else. The Test Lab starts the build the way its own launcher would, loads the
+benchmark save, presses Enter through the start screens, and waits for the game to reach the deck.
+Then it times 20 seconds of frames and closes the game. You get the median fps, the 1% low, and a
+folder with every frame time, charts, screenshots and the game's log.
 
-Download the release zip, unpack it anywhere, and open `Leonida Test Lab.exe`. The first start asks
-for your game folder. Nothing is installed: anything it downloads goes into its own folder. The full guide is in [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
+Each setup also shows how much its own runs differ from each other. If two builds are 0.4 fps
+apart and the runs wobble by 0.8, the Test Lab tells you there is no real difference instead of
+letting you celebrate noise.
 
-You need your own copy of the game files. None are included here.
+### Fair A/B test
 
-### Administrator rights
+Pick two builds and press Fair A/B test. It runs them in turns (A, B, A, B) so heat and whatever
+else your PC is doing hits both the same. This is the button to use before you tell anyone a change
+made things faster.
 
-The window opens without them. When the first benchmark of a session starts, Windows asks once: that
-starts a small helper, the only part with administrator rights. It runs PresentMon (Windows lets
-only administrators read its frame events) and starts the game for Tracy runs (Tracy needs it to
-record thread switches and call stacks). Everything else runs as a normal program.
+### Compare pictures
+
+A faster build that renders wrong is not a better build. Both screenshots go on top of each other
+with a divider you can drag.
+
+![Dragging the divider between two builds](docs/img/slider.gif)
+
+### What differs
+
+Everything that is not the same between two setups, in one list: the build, the settings, every
+result that moved by 2% or more, how the frame times spread, and any warning only one of them
+prints.
+
+![What differs](docs/img/differs.png)
+
+### Share picture
+
+One click makes a card with the result, your PC and the settings, ready to paste into Discord.
+
+![A share card](docs/img/share-pair.png)
+
+### The rest
+
+- Notes on a setup, so you remember next week what `mopt3-early-wide6` was for.
+- Search and archive on the leaderboards.
+- A warning before a benchmark when something heavy is running in the background.
+- Optional Tracy captures for a full timeline of every thread. The files for that are a separate
+  download you ask for in Settings.
+
+![Settings](docs/img/settings.png)
+
+## Things worth knowing
+
+Windows asks for permission once. The window itself runs as a normal program, but when the first
+benchmark of a session starts you get one prompt. It starts a small helper whose only jobs are
+running PresentMon (Windows only lets administrators read frame events) and starting the game for
+Tracy runs. Adding builds, Play, the leaderboards and Compare never ask.
+
+Everything it downloads or makes goes into the `Data` folder next to the program: builds, results,
+caches, tools. No user groups, services or system settings are changed.
+
+Compiling is optional. If a build comes as a ready game, nothing is compiled. If it only comes as
+source code, tick "Compile it from source code" when you add it. That downloads Rust and
+Microsoft's C++ libraries into `Data\Tools` once, about 1.2 GB. A build is compiled once, and
+again only when its code changes.
+
+Only compare numbers taken on the same PC. And close your browser first: a game using 25 GB of
+memory next to forty tabs does not benchmark well.
+
+So far it has only been run on one PC, a Ryzen 5 5600X3D with an RTX 5070 Ti. It should work on
+AMD and Intel graphics, since the frame timing and Windows' own counters do not care which card
+you have, but the extra NVIDIA numbers (power, temperature) will be missing. If the benchmark spot
+is not recognised on your setup, timing starts at a fixed time instead and the run still counts.
+If that happens, please open an issue with a screenshot.
+
+## AI agents
+
+The same program is an MCP server: `"Leonida Test Lab.exe" agent mcp`. An agent can read the
+leaderboards and every number of every run, queue benchmarks and A/B tests, wait for them, and see
+what differs, which makes it usable for the "change the code, test, read, repeat" loop. Claude
+Code, Cursor and VS Code should pick it up on their own when opened in the Test Lab's folder. The details
+are in [AGENTS.md](AGENTS.md).
 
 ## Building
 
@@ -47,26 +111,21 @@ Windows 10 or 11 with the [.NET SDK](https://dotnet.microsoft.com/download). Run
     cd src
     dotnet build -c Release
 
-The program is one C# project (.NET Framework 4.8, WPF), with no packages beyond the reference
-assemblies. Next to the built exe it expects a `Data\App` folder:
+It is one C# project (.NET Framework 4.8, WPF) with no packages. Next to the built exe it expects
+a `Data\App` folder:
 
 | In `Data\App\` | From |
 |---|---|
 | `Deck\`, `tracy-patch.json` | `app\` in this repository |
-| `PresentMon\PresentMon-2.6.0-x64.exe` | [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT); downloaded by the program if missing |
-| `Tracy\` | [Tracy 0.14.1](https://github.com/wolfpld/tracy) Windows tools (BSD-3-Clause); downloaded by the program if missing |
+| `PresentMon\PresentMon-2.6.0-x64.exe` | [Intel PresentMon](https://github.com/GameTechDev/PresentMon), downloaded by the program if missing |
+| `Tracy\` | [Tracy 0.14.1](https://github.com/wolfpld/tracy), downloaded when you ask for advanced frame analysis |
 
-## Layout
+The user guide is [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
 
-    src\      the program: window (Ui\), test runner (Runner*.cs), helper, reports, agent interface
-    app\      files the program reads at run time
-    docs\     the user guide
+## Thanks
 
-## Third-party software
-
-Not included in this repository. Intel PresentMon (MIT) ships beside the program in release zips with
-its license; Tracy Profiler (BSD-3-Clause) is downloaded by the program when advanced frame analysis is
-asked for.
+To the people behind VIctory and its forks, to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon)
+(MIT) and to Bartosz Taudul for [Tracy](https://github.com/wolfpld/tracy) (BSD-3-Clause).
 
 ## License
 
