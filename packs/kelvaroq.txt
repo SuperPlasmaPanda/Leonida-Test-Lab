@@ -2,7 +2,7 @@
 name=kelvaroq
 shown=Kelvaroq
 platform=xbox
-exe=kelvaroq.exe
+exe=kelvaroq.exe,kelvaroq-engine.exe
 package=kelvaroq
 env=KELVAROQ_
 console=1
