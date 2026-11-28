@@ -376,7 +376,7 @@
           <Grid DockPanel.Dock="Right" Width="118" Height="22">
             <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#5E5470" Margin="7,0,0,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SearchHintS" Text="search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchHintS" Text="Search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchS" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
           </Grid>
           <Button x:Name="ArchS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
@@ -390,7 +390,7 @@
           <Grid DockPanel.Dock="Right" Width="118" Height="22">
             <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#5E5470" Margin="7,0,0,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SearchHintX" Text="search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchHintX" Text="Search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchX" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
           </Grid>
           <Button x:Name="ArchX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
@@ -491,7 +491,7 @@
                 </StackPanel>
                 <TextBlock Text="Compare two builds" FontSize="15" FontWeight="SemiBold" Foreground="#D9CFE3" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                 <TextBlock Text="Click a build on a leaderboard to mark it A, then another for B." Foreground="#8D839C" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                <TextBlock Text="Right-click a build for more: benchmark again, add a note, archive." Foreground="#5E5470" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                <TextBlock Text="Right-click a build for more: analysis, benchmark again, add a note, archive." Foreground="#5E5470" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
               </StackPanel>
               <StackPanel Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0">
                 <StackPanel Orientation="Horizontal">

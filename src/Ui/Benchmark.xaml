@@ -3,7 +3,7 @@
       <TextBlock Text="The runs are kept under this name (name-warm, name-r1, ...)." Foreground="#8D839C" Margin="0,4,0,0"/>
       <WrapPanel Margin="0,16,0,-12">
         <StackPanel Margin="0,0,30,12">
-          <TextBlock Text="MODE" Style="{StaticResource Lbl}"/>
+          <TextBlock Text="CONSOLE" Style="{StaticResource Lbl}"/>
           <Border Style="{StaticResource SegBox}" Margin="0,4,0,0"><StackPanel Orientation="Horizontal"><RadioButton x:Name="ModeX" GroupName="mode" Content="Series X" IsChecked="True"/><RadioButton x:Name="ModeS" GroupName="mode" Content="Series S"/></StackPanel></Border>
         </StackPanel>
         <StackPanel Margin="0,0,30,12">
@@ -12,12 +12,12 @@
         </StackPanel>
         <StackPanel Margin="0,0,30,12">
           <TextBlock Text="FIRST" Style="{StaticResource Lbl}"/>
-          <CheckBox x:Name="Warm" Content="warm-up run (not counted)" IsChecked="True" Margin="0,10,0,0"/>
+          <CheckBox x:Name="Warm" Content="Warm-up run first (not counted)" IsChecked="True" Margin="0,10,0,0"/>
         </StackPanel>
         <StackPanel Margin="0,0,30,12">
-          <TextBlock Text="PROFILE" Style="{StaticResource Lbl}"/>
+          <TextBlock Text="DEEP RUN" Style="{StaticResource Lbl}"/>
           <CheckBox x:Name="Tracy" Content="Tracy capture" Margin="0,10,0,0"
-                    ToolTip="A Tracy timeline of each whole run, loading included: CPU zones, waits, the card's time per submission, plots, with the timed seconds summed apart. Only builds with Tracy markers (added with In-depth frame analysis when the build is added). Profiled runs stay off the leaderboard."/>
+                    ToolTip="A Tracy timeline of each whole run, loading included: CPU zones, waits, the card's time per submission, plots, with the timed seconds summed apart. Only builds with Tracy markers (tick Tracy capture when adding the build). Profiled runs stay off the leaderboard."/>
         </StackPanel>
       </WrapPanel>
       <TextBlock Text="EXTRA SETTINGS" Style="{StaticResource Lbl}" Margin="0,16,0,0"/>

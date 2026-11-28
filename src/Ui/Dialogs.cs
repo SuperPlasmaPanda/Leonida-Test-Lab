@@ -57,7 +57,7 @@ namespace Ltl
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 bool deep = d.Get<CheckBox>("Deep").IsChecked == true;
-                if (deep && isExe) { err.Text = "In-depth frame analysis needs the build's source code (a link or a folder), not a ready exe."; return; }
+                if (deep && isExe) { err.Text = "A Tracy capture needs the build's source code (a link or a folder), not a ready exe."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
                 else if (isDir) lines.AddRange(new[] { "REPO=" + p, "AUTO=1" });
@@ -85,8 +85,8 @@ namespace Ltl
             bool markers = Data.TracyCapable(tree); tracy.IsEnabled = markers && AdvancedReady();
             if (tracy.IsEnabled && AdvancedMode) tracy.IsChecked = true;   // (advanced mode: the deep run is on by default)
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
-            if (markers && !tracy.IsEnabled) tracy.ToolTip = "Advanced frame analysis needs more files first: Settings (the cog) > Advanced frame analysis > Download its files.";
-            else if (!tracy.IsEnabled) tracy.ToolTip = "This build has no Tracy markers: add it again with In-depth frame analysis ticked (the + next to BUILD) to profile it.";
+            if (markers && !tracy.IsEnabled) tracy.ToolTip = "Tracy captures need more files first: Settings (the cog) > Tracy captures > Download its files.";
+            else if (!tracy.IsEnabled) tracy.ToolTip = "This build has no Tracy markers: add it again with Tracy capture ticked (the + next to BUILD) to profile it.";
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#8D839C"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();

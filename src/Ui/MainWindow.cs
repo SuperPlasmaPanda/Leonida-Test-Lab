@@ -194,7 +194,7 @@ namespace Ltl
         }
 
         // ---------------- refresh ----------------
-        class Row { public string Label, Mode, Build, Why, When, Pic, Method; public double Fps; public double? Low; public bool Ext; }
+        class Row { public string Label, Mode, Build, Why, When, Pic, Method; public double Fps; public double? Low; public bool Ext, OffSpot; }
 
         void Refresh()
         {
@@ -266,12 +266,12 @@ namespace Ltl
                 var label = r.Get("label"); var info = Data.Info(label);
                 var pmS = Data.PmStats(label); double? low = null; string method = "built-in timer";
                 if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
-                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
+                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck"), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
             }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             var idx = Data.Index();
-            var board = rows.Where(r => !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start"))
+            var board = rows.Where(r => !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start"))
                 .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label))
                 .Select(g =>
                 {
@@ -331,7 +331,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
+                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
@@ -409,7 +409,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             menuTracy.Click += (s, e) =>
             {
                 var viewer = new[] { System.IO.Path.Combine(Lab.AppDir, @"Tracy\tracy-profiler.exe"), System.IO.Path.Combine(Lab.Tools, @"Tracy\tracy-profiler.exe") }.FirstOrDefault(File.Exists);
-                if (viewer == null) { Msg("No Tracy capture yet: Add a build with \"In-depth frame analysis\" ticked (the + next to BUILD), then Benchmark it with \"Tracy capture\" ticked.", "Tracy"); return; }
+                if (viewer == null) { Msg("No Tracy capture yet: Add a build with \"Tracy capture\" ticked (the + next to BUILD), then Benchmark it with \"Tracy capture\" ticked.", "Tracy"); return; }
                 var dlg = new Microsoft.Win32.OpenFileDialog { InitialDirectory = Lab.Results, Filter = "Tracy captures (*.tracy)|*.tracy" };
                 if (dlg.ShowDialog(win) == true) U.Open(viewer, U.Quote(dlg.FileName));
             };
