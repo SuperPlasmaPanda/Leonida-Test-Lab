@@ -204,6 +204,7 @@ namespace Ltl
             }
             catch { }
             U.Write(Path.Combine(bdir, "build.md"), string.Join("\r\n", bmd) + "\r\n");
+            try { Analysis.Write(dir); } catch (Exception e) { U.Write(Path.Combine(dir, "analysis-error.txt"), e.ToString()); }
             WriteLabReport();
         }
 

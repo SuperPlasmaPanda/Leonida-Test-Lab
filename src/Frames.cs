@@ -218,7 +218,7 @@ namespace Ltl
             for (int i = 0; i < xs.Length && i < ys.Length; i++) { if (ys[i] == null) continue; pts.Add(new PointF((float)(x0 + w * xs[i] / xmax), (float)(y0 + h - h * Math.Min(ys[i].Value, ymax) / ymax))); }
             if (pts.Count > 1) using (var p = P(hex, width)) g.DrawLines(p, pts.ToArray());
         }
-        static void Axes(Graphics g, float x0, float y0, float w, float h, double xmax, double ymax, double[] marks, Func<double, string> fmt)
+        internal static void Axes(Graphics g, float x0, float y0, float w, float h, double xmax, double ymax, double[] marks, Func<double, string> fmt)
         {
             using (var grid = P("#2A2433", 1))
             {

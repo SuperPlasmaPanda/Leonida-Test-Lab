@@ -38,10 +38,11 @@ namespace Ltl
         }
         static void Record(int gamePid, int seconds, string outFile, Func<bool> stop)
         {
-            var cpuTotU = Ctr("Processor Information", "% Processor Utility", "_Total");
+            // (Busy time, not "Processor Utility": that one is scaled by the turbo clock and reads 100% on a CPU that is three quarters busy.)
+            var cpuTotU = Ctr("Processor Information", "% Processor Time", "_Total");
             var cpuPerf = Ctr("Processor Information", "% Processor Performance", "_Total");
             var cpuFreq = Ctr("Processor Information", "Processor Frequency", "_Total");
-            var perCpu = Instances("Processor Information").Where(n => !n.Contains("_Total")).Select(n => Ctr("Processor Information", "% Processor Utility", n)).Where(c => c != null).ToList();
+            var perCpu = Instances("Processor Information").Where(n => !n.Contains("_Total")).Select(n => Ctr("Processor Information", "% Processor Time", n)).Where(c => c != null).ToList();
             var memFree = Ctr("Memory", "Available MBytes", "");
             var dpc = Ctr("Processor Information", "% DPC Time", "_Total"); var intr = Ctr("Processor Information", "% Interrupt Time", "_Total");
             var ctx = Ctr("System", "Context Switches/sec", ""); var hardFaults = Ctr("Memory", "Pages/sec", ""); var softFaults = Ctr("Memory", "Page Faults/sec", "");

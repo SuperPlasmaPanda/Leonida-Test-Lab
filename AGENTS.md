@@ -122,6 +122,16 @@ What every run also records:
 - **Run log per build**: `Results\<build>\build.md` ends with a table of every run of that build (extra settings,
   how far it got, fps, memory, result).
 
+**Advanced analysis** (written for every run; shown in the Analysis window in advanced mode: Settings > Mode, then
+right-click a leaderboard row > Analysis): `analysis.md`, `analysis.json`, `analysis-*.png` and `frame-parts.csv` in the
+run's folder. Tool: `get_analysis {build, run}`. It holds memory through the run, every logical CPU, the game's
+threads, the graphics card, disk and paging, where a frame goes by the build's own log (every "N ms ..." it reports
+per frame, medians of the last 30 reports), shaders still being built (`still_warming_up`), whether the picture is like
+for like (`like_for_like`: native size, no DLSS, no frame generation), why a game closed (`closed_because`), and Tracy
+sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<folder>","show":true}}` writes it again
+for every run of a build and can open the window. Advanced mode also ticks "Tracy capture" by default; a Tracy run
+starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
+
 ## Iterating on a build
 
 1. `list_builds`: find a source build and its path. Edit its source there

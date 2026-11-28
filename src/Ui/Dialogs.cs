@@ -83,6 +83,7 @@ namespace Ltl
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
             bool markers = Data.TracyCapable(tree); tracy.IsEnabled = markers && AdvancedReady();
+            if (tracy.IsEnabled && AdvancedMode) tracy.IsChecked = true;   // (advanced mode: the deep run is on by default)
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
             if (markers && !tracy.IsEnabled) tracy.ToolTip = "Advanced frame analysis needs more files first: Settings (the cog) > Advanced frame analysis > Download its files.";
             else if (!tracy.IsEnabled) tracy.ToolTip = "This build has no Tracy markers: add it again with In-depth frame analysis ticked (the + next to BUILD) to profile it.";

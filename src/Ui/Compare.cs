@@ -38,6 +38,7 @@ namespace Ltl
                 menu.Items.Add(new Separator());
                 item("Compare as A", r => SetSlot(0, r)); item("Compare as B", r => SetSlot(1, r));
                 item("Share picture", r => { var keep = cmp; cmp = new[] { r, null }; try { ShareCard(); } finally { cmp = keep; } });
+                item("Analysis (advanced mode)…", r => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } ShowAnalysis(Report.BuildName(r.Labels.Split('|')[0])); });
                 item("Open its results folder", r => { var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(r.Labels.Split('|')[0])); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This setup has no results folder (it was measured before the Test Lab kept one).", "Results"); });
                 board.ContextMenu = menu;
                 board.PreviewMouseRightButtonDown += (s2, e2) => { menuRow = RowAt(e2); };
