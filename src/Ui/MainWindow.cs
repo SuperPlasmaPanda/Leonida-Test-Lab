@@ -579,7 +579,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     switch (Json.S(r, "action"))
                     {
                         case "skip": Skip(); note = "skipped the run going on"; break;
-                        case "restart": restarting = true; note = "restarting the window"; break;
+                        case "restart":
+                            // Never while a game started with Play is running: restarting must not end the person's game.
+                            if ((playProc != null && !playProc.HasExited) || (Runner.Current == null && U.GameRunning())) { note = "not restarted: a game is being played. Ask again when it is closed"; break; }
+                            restarting = true; note = "restarting the window"; break;
                         case "agent_test":
                             {
                                 // (Maintenance) The agent interface tried as an AI tool uses it: through pipes.

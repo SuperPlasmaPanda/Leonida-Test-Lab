@@ -42,7 +42,8 @@ namespace Ltl
         static void Sleep(int ms) { var end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Check(); Thread.Sleep((int)Math.Min(200, Math.Max(1, (end - DateTime.Now).TotalMilliseconds))); } }
         static void StopChildren()
         {
-            U.KillGame();
+            // Only a game this runner started is closed: one started with Play (no test going on) is the person's and is left alone.
+            if (Current != null) U.KillGame();
             lock (tools) { foreach (var id in tools) { try { Process.GetProcessById(id).Kill(); } catch { } } tools.Clear(); }
         }
         // The stand-in files put beside a game for its run are taken away again (a file the closing game
