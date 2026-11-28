@@ -233,8 +233,18 @@ namespace Ltl
                     sp.MouseDoubleClick += (s, e) => { foreach (var c in cols) c.Width = new GridLength(1, GridUnitType.Star); Lab.Set("ColumnWidths", ""); };
                 }
                 var sc = win.FindName("SplitCmp") as GridSplitter;
+                // The bottom panel can never take the leaderboards' room: they always keep 220 pixels of height.
+                Action cap = () =>
+                {
+                    var g = row.Parent as Grid ?? (sc != null ? sc.Parent as Grid : null); if (g == null || g.ActualHeight < 200) return;
+                    double above = g.RowDefinitions.Take(2).Sum(r0 => r0.ActualHeight); double max = Math.Max(row.MinHeight, g.ActualHeight - above - 220);
+                    if (Math.Abs(row.MaxHeight - max) > 0.5) row.MaxHeight = max; if (row.Height.Value > max) row.Height = new GridLength(max);
+                };
+                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(cap, System.Windows.Threading.DispatcherPriority.Background);
+                win.Loaded += (s, e) => cap(); win.LayoutUpdated += (s, e) => { if (double.IsInfinity(row.MaxHeight)) cap(); };
                 if (sc != null)
                 {
+                    sc.DragStarted += (s, e) => cap();
                     sc.DragCompleted += (s, e) => { Lab.Set("PanelHeight", ((int)row.ActualHeight).ToString()); FitCompare(); };
                     sc.MouseDoubleClick += (s, e) => { Lab.Set("PanelHeight", ""); FitCompare(); };
                 }
