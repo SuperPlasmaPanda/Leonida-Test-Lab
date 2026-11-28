@@ -133,8 +133,8 @@ for every run of a build and can open the window. Advanced mode also ticks "Trac
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
 **Analysis by category** (the window's left column, `# Category` headings in analysis.md, `categories[]` in
-analysis.json with each part's `title`, `text`, `chart`, `columns`, `rows`): Summary, Frames, CPU and threads, Memory,
-Graphics card, Disk, The build's own numbers, Picture, Problems, Tracy, Setup. `get_analysis {build, run, category,
+analysis.json with each part's `title`, `text`, `chart`, `columns`, `rows`): Summary, Frames, CPU, Memory and disk,
+Graphics card, Inside the frame, Picture, Problems, Tracy, Setup. `get_analysis {build, run, category,
 format: "md"|"json"}` returns one category or all. Data files per run, all plain CSV: `frametimes.csv` (PresentMon,
 every frame), `pc-activity.csv` (once a second: CPU, each logical CPU, clock, the game's CPU/threads/handles/memory,
 GPU engines and video memory, disk, context switches, DPC/interrupt time, page faults, pages read from disk and written

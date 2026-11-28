@@ -99,7 +99,7 @@ namespace Ltl
                     if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
                 }
                 if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#9A90A8"), Margin = new Thickness(0, 12, 0, 0) });
-                scroll.ScrollToTop();
+                scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle);
             };
             Action fill = () =>
             {
@@ -108,7 +108,7 @@ namespace Ltl
                 nav.Children.Clear(); var have = Analysis.Categories.Where(c => parts.Any(p => p.Category == c)).ToList(); if (!have.Contains(cat)) cat = have.FirstOrDefault() ?? "Summary";
                 foreach (var c in have)
                 {
-                    var rb = new RadioButton { Content = $"{c}   {parts.Count(p => p.Category == c)}", Style = (Style)w.FindResource("Nav"), GroupName = "cat", IsChecked = c == cat, Tag = c };
+                    var rb = new RadioButton { Content = c, Style = (Style)w.FindResource("Nav"), GroupName = "cat", IsChecked = c == cat, Tag = c };
                     rb.Checked += (s, e) => { cat = (string)((RadioButton)s).Tag; show(); }; nav.Children.Add(rb);
                 }
                 bTracy.IsEnabled = capture() != "" && File.Exists(capture()) && Tracy.Viewer() != null; bTracy.Opacity = bTracy.IsEnabled ? 1 : 0.4;
