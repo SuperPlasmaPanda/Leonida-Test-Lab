@@ -210,7 +210,9 @@ namespace Ltl
                 try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
-            env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => $"{i * 2}:Enter"));
+            // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
+            int enterFrom = 4; { var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase)); int v; if (ef != null && int.TryParse(ef.Substring(10).Trim(), out v)) enterFrom = Math.Max(4, Math.Min(140, v)); }
+            env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));
             env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
 

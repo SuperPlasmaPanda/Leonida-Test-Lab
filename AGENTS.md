@@ -211,6 +211,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `EXTERNAL=deck` | time with PresentMon from the benchmark's spot (the leaderboard's method; the default) |
 | `EXTERNAL=<seconds>` | time with PresentMon from that many seconds after the start |
 | `MAXSECONDS=<n>` | stop the run after n seconds whatever happens |
+| `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
 | `TRACY=1` | a Tracy capture of the whole run (builds with Tracy markers) |
 | `TRACY_PATCH=1` | add Tracy timing markers to the source before building |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
