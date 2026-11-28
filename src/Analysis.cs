@@ -550,7 +550,7 @@ namespace Ltl
                 var mj = J("memory") as Dictionary<string, object>; if (mj != null && Json.N(mj, "windows_commit_limit_mb") > 0 && Json.N(mj, "windows_committed_peak_mb") / Json.N(mj, "windows_commit_limit_mb") >= 0.9) pts.Add("Windows came within 10% of its memory limit: a bigger page file is needed for this build.");
                 if (mj != null && Json.N(mj, "game_growth_mb_per_min") > 300) pts.Add($"The game's memory kept growing ({Json.N(mj, "game_growth_mb_per_min") / 1024:0.0} GB a minute): a long session will run out.");
                 if (json.ContainsKey("closed_because")) pts.Add("It closed: " + json["closed_because"] + ".");
-                var tws = J("thread_waits") as List<object>; if (tws != null && tws.Count > 0) pts.Add($"Busiest thread: {Json.S(tws[0], "name")}, running {Json.S(tws[0], "running_pct")}% of the time it was looked at.");
+                var tws = J("thread_waits") as List<object>; if (tws != null && tws.Count > 0) pts.Add($"Busiest thread: {(string.IsNullOrEmpty(Json.S(tws[0], "name")) ? "thread " + Json.S(tws[0], "thread_id") + " (the game's own code)" : Json.S(tws[0], "name"))}, running {Json.S(tws[0], "running_pct")}% of the time it was looked at.");
                 if (fp.Count > 0) pts.Add($"Largest single part of the frame, by the build's log: {fp[0].Item1} ({fp[0].Item2:0.0} ms" + (frameMs > 0 ? (fp[0].Item2 >= frameMs * 0.95 ? ", about the whole frame" : $" of {frameMs:0.0}") : "") + ").");
                 var sp = new Part { Title = "Summary", Text = "", Table = pts.Select(x => "- " + x).ToList() };
                 parts.Insert(0, sp); json["summary"] = pts;
