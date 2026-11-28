@@ -542,7 +542,39 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var cache = eng.CacheDir(k.Name); psi.EnvironmentVariables["LOCALAPPDATA"] = cache;
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }
+            // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a
+            // crash while playing can be explained afterwards. Agents read it with get_play_log.
+            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object();
+            try
+            {
+                var dir = Lab.R("play"); Directory.CreateDirectory(dir);
+                foreach (var old in new DirectoryInfo(dir).GetFiles("*.log").OrderByDescending(x => x.LastWriteTimeUtc).Skip(11)) { try { old.Delete(); } catch { } }
+                logFile = System.IO.Path.Combine(dir, $"{k.Name}-{started:yyyyMMdd-HHmmss}.log"); log = new System.IO.StreamWriter(logFile, false, new UTF8Encoding(false)) { AutoFlush = true };
+                log.WriteLine($"Play: {k.Name} ({mode}), started {started:s} by Test Lab {Report.Version}"); log.WriteLine("Program: " + psi.FileName + " " + psi.Arguments);
+                log.WriteLine("Settings: " + string.Join(" ", psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]))); log.WriteLine();
+                psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
+            }
+            catch { log = null; }
             playProc = Process.Start(psi); playName = k.Name;
+            if (log != null)
+            {
+                var p = playProc; var name = k.Name; var ansi = new Regex(@"\x1b\[[0-9;]*m");
+                DataReceivedEventHandler line = (s2, e2) => { if (e2.Data != null) lock (gate) { try { log.WriteLine(ansi.Replace(e2.Data, "")); } catch { } } };
+                p.OutputDataReceived += line; p.ErrorDataReceived += line; p.EnableRaisingEvents = true;
+                p.Exited += (s2, e2) =>
+                {
+                    try
+                    {
+                        System.Threading.Thread.Sleep(300); int secs = (int)(DateTime.Now - started).TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
+                        double cm, lim, free; string mem = ZWin.Memory(out cm, out lim, out free) ? $"Windows had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
+                        string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
+                        lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
+                        Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
+                    }
+                    catch { }
+                };
+                try { p.BeginOutputReadLine(); p.BeginErrorReadLine(); } catch { }
+            }
         }
         // Does the game's program know this setting? (its name is in the file)
         static readonly Dictionary<string, bool> exeHas = new Dictionary<string, bool>();

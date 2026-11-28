@@ -237,6 +237,15 @@ namespace Ltl
                     if (outp.Length > max) outp = outp.Substring(0, max) + "\n[cut]";
                     return outp + "\nFolder: " + rd + "\nFiles: analysis.md, analysis.json, analysis-*.png, frame-parts.csv, log-metrics.csv, thread-waits.csv, memory.csv, pc-activity.csv, frametimes.csv";
                 });
+            Add("get_play_log", "The log of a game started with Play: how it was started, the game's own output, and how it ended (seconds, exit code, memory at that moment). The last 12 are kept. Use it to explain why a game closed while the person was playing.", new[] { "build:string:Only logs of this build (default: the newest of any)", "tail_lines:integer:How many lines from the end (default 120)" }, null,
+                a =>
+                {
+                    var dir = Lab.R("play"); if (!Directory.Exists(dir)) return "No game has been started with Play since logs are kept.";
+                    var f0 = new DirectoryInfo(dir).GetFiles((S(a, "build") ?? "") + "*.log").OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault(); if (f0 == null) return "No play log for that build.";
+                    string[] l; using (var fs = new FileStream(f0.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var sr = new StreamReader(fs)) l = sr.ReadToEnd().Replace("\r", "").Split('\n');
+                    int n = I(a, "tail_lines", 120); var errs = l.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"unhandled exception|panicked|^Error:|\bERROR\b|refusing|DEVICE_REMOVED|out of memory")).Take(12);
+                    return f0.FullName + "\n\n" + string.Join("\n", l.Take(4)) + "\n\nErrors in it:\n" + string.Join("\n", errs) + "\n\nLast lines:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - n)));
+                });
             Add("get_report", "The Test Lab's full report (Report.md): this PC's hardware and settings, how runs are measured, every build and run with its numbers.", new[] { "max_chars:integer:Cut after this many characters (default 60000)" }, null,
                 a => TextOf(Path.Combine(Lab.Export, "Report.md"), I(a, "max_chars", 60000)) ?? "No report yet.");
 

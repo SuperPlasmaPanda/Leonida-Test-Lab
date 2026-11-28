@@ -147,6 +147,11 @@ last third of the run). run.json also has `loading` (seconds to window, first pi
 (size and growth), `windows` (HAGS, Game Mode, power plan, VBS, page file, commit limit) and `built` (release profile,
 rustflags, Rust version, features, program size).
 
+**Play logs**: a game started with Play keeps its log in `Results\Internal\play\<build>-<time>.log` (the last 12):
+how it was started, the game's own output, and how it ended (time, exit code, Windows' memory at that moment). Tool:
+`get_play_log {build, tail_lines}`. The end of every Play is also a line in the events. Restarting the Test Lab
+(window request `restart`) is refused while a game started with Play is running, and never closes it.
+
 ## Iterating on a build
 
 1. `list_builds`: find a source build and its path. Edit its source there
