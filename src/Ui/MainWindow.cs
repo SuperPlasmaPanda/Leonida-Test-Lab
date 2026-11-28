@@ -81,7 +81,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
+            foreach (var n in new[] { "BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2]; menuTracy = (MenuItem)menu.Items[3];
@@ -383,6 +383,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             else if (current != null) storageFor = current;
             var hi = TB("HeaderInfo");
+            { var ba = E<Button>("BtnAnalysis"); var want = AdvancedMode ? Visibility.Visible : Visibility.Collapsed; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
             if (playProc != null && !playProc.HasExited) { hi.Text = $"playing {playName}"; }
             else hi.Text = needStart ? "tests waiting · press Start tests" : runnerDown && qFiles.Length > 0 ? "the test runner is not running" : $"{measured} runs{(storage != "" ? " · " + storage : "")}{(isPaused ? " · paused" : "")}";
             hi.ToolTip = $"{measured} measured runs." + (storageTip == "" ? "" : "\n\n" + storageTip);
@@ -447,6 +448,13 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("BtnClean").Click += (s, e) => CleanupDialog();
             E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
+            // Analysis (advanced mode): the build marked A, else the newest test.
+            E<Button>("BtnAnalysis").Click += (s, e) =>
+            {
+                string last = cmp[0] != null ? cmp[0].Labels.Split('|').Last() : ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels ?? "").Split('|').Last();
+                if (string.IsNullOrEmpty(last)) { Msg("No test yet: benchmark a build first.", "Analysis"); return; }
+                ShowAnalysis(Report.BuildName(last), cmp[0] != null ? null : Report.RunName(last));
+            };
             E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == ui["Tabs"]) ui["CmpBtns"].Visibility = E<TabControl>("Tabs").SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; if (E<TabControl>("Tabs").SelectedIndex == 1) FillDiffs(); };
             foreach (var m in new[] { "S", "X" })
             {

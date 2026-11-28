@@ -38,8 +38,9 @@ namespace Ltl
                 menu.Items.Add(new Separator());
                 item("Compare as A", r => SetSlot(0, r)); item("Compare as B", r => SetSlot(1, r));
                 item("Share picture", r => { var keep = cmp; cmp = new[] { r, null }; try { ShareCard(); } finally { cmp = keep; } });
-                item("Analysis (advanced mode)…", r => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } ShowAnalysis(Report.BuildName(r.Labels.Split('|')[0])); });
+                item("Analysis…", r => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } ShowAnalysis(Report.BuildName(r.Labels.Split('|')[0])); });
                 item("Open its results folder", r => { var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(r.Labels.Split('|')[0])); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This setup has no results folder (it was measured before the Test Lab kept one).", "Results"); });
+                { var an = items["Analysis…"]; menu.Items.Remove(an); menu.Items.Insert(0, an); menu.Items.Insert(1, new Separator()); }
                 board.ContextMenu = menu;
                 board.PreviewMouseRightButtonDown += (s2, e2) => { menuRow = RowAt(e2); };
                 board.ContextMenuOpening += (s2, e2) =>
@@ -76,7 +77,7 @@ namespace Ltl
                     return null;
                 };
                 Action<string, Action<RecentRow>> ritem = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s2, e2) => { if (recRow != null) act(recRow); }; rmenu.Items.Add(mi); ritems[text] = mi; };
-                ritem("Analysis (advanced mode)…", rr => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } var last = (rr.Labels ?? "").Split('|').Last(); ShowAnalysis(Report.BuildName(last), Report.RunName(last)); });
+                ritem("Analysis…", rr => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } var last = (rr.Labels ?? "").Split('|').Last(); ShowAnalysis(Report.BuildName(last), Report.RunName(last)); });
                 ritem("Open its results folder", rr => { var last = (rr.Labels ?? "").Split('|').Last(); var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(last)); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This test has no results folder.", "Results"); });
                 rmenu.Items.Add(new Separator());
                 ritem("Benchmark again", rr => { var b = boardOf(rr); if (b != null) BenchAgain(b); });

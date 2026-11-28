@@ -89,16 +89,21 @@
           <Border Background="#211B2B" BorderBrush="#3A3048" BorderThickness="1" CornerRadius="8" Padding="4"><StackPanel IsItemsHost="True"/></Border>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style TargetType="Separator">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Background="#3A3048" Margin="10,5"/></ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="MenuItem">
       <Setter Property="Foreground" Value="#EEE8F2"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="MenuItem">
-          <Border x:Name="m" Background="Transparent" CornerRadius="6" Padding="12,7">
-            <StackPanel>
-              <ContentPresenter ContentSource="Header"/>
-              <TextBlock Text="{TemplateBinding ToolTip}" Foreground="#8D839C" FontSize="11" TextWrapping="Wrap" MaxWidth="300"/>
+          <Border x:Name="m" Background="Transparent" CornerRadius="6" Padding="12,8" MinHeight="34">
+            <StackPanel VerticalAlignment="Center">
+              <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+              <TextBlock x:Name="tip" Text="{TemplateBinding ToolTip}" Foreground="#8D839C" FontSize="11" TextWrapping="Wrap" MaxWidth="300" Margin="0,2,0,0"/>
             </StackPanel></Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="ToolTip" Value="{x:Null}"><Setter TargetName="tip" Property="Visibility" Value="Collapsed"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="m" Property="Opacity" Value="0.45"/></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="m" Property="Background" Value="#2E2639"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
@@ -282,6 +287,9 @@
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE916;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
             <TextBlock Text="Benchmark" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         <Button x:Name="BtnSettings" DockPanel.Dock="Right" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
+        <Button x:Name="BtnAnalysis" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTip="Charts and breakdowns of a run: frames, CPU, memory, graphics card, inside the frame. Opens the build marked A, or the newest test.">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Foreground="#F2709C"/>
+            <TextBlock Text="Analysis" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         <Button x:Name="BtnFolder" Style="{StaticResource Tool}" ToolTip="The results: the report, every run's folder">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
             <TextBlock Text="Results" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel>
