@@ -709,15 +709,39 @@ namespace Ltl
         {
             var set = new Dictionary<string, string>(); var order = new List<string>();
             Action<string, string> put = (k, v) => { k = k.ToUpperInvariant(); if (!set.ContainsKey(k)) order.Add(k); set[k] = v; };
+            // A PowerShell launcher's options that are off unless asked for ([switch]$RayTracing, [switch]$Hooks...): what
+            // sits in "if ($RayTracing) { ... }" is NOT what a plain start sets, so it is left out. "if (-not $NoX)" is the
+            // default and stays. Only a condition made of switches is judged; anything else is read as before.
+            var whole = U.Read(f); var switches = new HashSet<string>(Regex.Matches(whole, @"(?i)\[switch\]\s*\$(\w+)").Cast<Match>().Select(x => x.Groups[1].Value), StringComparer.OrdinalIgnoreCase);
+            Func<string, bool?> offByDefault = cond =>
+            {
+                // true: the block does not run on a plain start; false: it does; null: cannot tell
+                bool all = true;
+                foreach (var part in Regex.Split(cond, @"(?i)\s+-and\s+"))
+                {
+                    var m1 = Regex.Match(part.Trim(), @"^(?i)(-not\s+|!)?\$(\w+)$"); if (!m1.Success || !switches.Contains(m1.Groups[2].Value)) return null;
+                    bool neg = m1.Groups[1].Success && m1.Groups[1].Value != ""; if (!neg) return true;   // a plain switch is false: the whole "and" is false
+                    all = all && neg;
+                }
+                return !all ? (bool?)null : false;
+            };
+            int skipDepth = 0;
             foreach (var l in U.Lines(f))
             {
                 if (Regex.IsMatch(l, @"^\s*(rem|::|#)")) continue;
+                if (skipDepth > 0) { skipDepth += l.Count(ch => ch == '{') - l.Count(ch => ch == '}'); if (skipDepth < 0) skipDepth = 0; continue; }
+                if (switches.Count > 0)
+                {
+                    var mi = Regex.Match(l, @"^\s*if\s*\((.+?)\)\s*\{(.*)$");
+                    if (mi.Success && offByDefault(mi.Groups[1].Value) == true) { int d = 1 + mi.Groups[2].Value.Count(ch => ch == '{') - mi.Groups[2].Value.Count(ch => ch == '}'); skipDepth = Math.Max(0, d); continue; }
+                }
                 if (Regex.IsMatch(l, @"(?i)\bfindstr\b|/c:""VICTORY_")) continue;   // a line that searches a settings file for names sets nothing
                 var m = Regex.Match(l, "(?i)\\bset\\s+\"?(VICTORY_[A-Z0-9_]+)=([^\"\\r\\n]*)\"?");
                 if (m.Success) { put(m.Groups[1].Value, m.Groups[2].Value.Trim()); continue; }
                 m = Regex.Match(l, "(?i)\\$env:(VICTORY_[A-Z0-9_]+)\\s*=\\s*[\"']?([^\"'\\r\\n]*)");
                 if (m.Success) { put(m.Groups[1].Value, m.Groups[2].Value.Trim()); continue; }
                 foreach (Match x in Regex.Matches(l, "(?i)\\b(VICTORY_[A-Z0-9_]+)\\s*=\\s*['\"]([^'\"]*)['\"]")) put(x.Groups[1].Value, x.Groups[2].Value);
+                foreach (Match x in Regex.Matches(l, @"(?i)\b(VICTORY_[A-Z0-9_]+)\s*=\s*(?:\[\w+\])?\$(\w+)\b(?!\s*[\.\[])")) put(x.Groups[1].Value, "$" + x.Groups[2].Value);   // = [string]$BackMaxKB: the variable's own value, found below
             }
             var dir = Path.GetDirectoryName(f).TrimEnd('\\') + "\\";
             // A PowerShell launcher's own variables in a value ($CardBuffersMB): their plain number or text, when the script
