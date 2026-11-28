@@ -88,7 +88,7 @@ namespace Ltl
                             if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); }
                             for (int c = 0; c < rows[r].Length; c++)
                             {
-                                bool head = header && r == 0; double dummy; bool num = !head && c > 0 && U.TryD(rows[r][c].Replace("+", ""), out dummy);
+                                bool head = header && r == 0; bool num = !head && c > 0 && System.Text.RegularExpressions.Regex.IsMatch(rows[r][c], @"^[+-]?\d[\d.,]*( ?(fps|ms|MB|GB|%|W|MHz|s))?( \(.*\))?$");
                                 var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
                                 Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb);
                             }
