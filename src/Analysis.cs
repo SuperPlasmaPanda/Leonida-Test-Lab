@@ -65,10 +65,10 @@ namespace Ltl
         static void BarChart(string path, string title, List<Tuple<string, double>> rows, string unit)
         {
             rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).ToList(); if (rows.Count == 0) return;
-            if (rows.Count > 11) { var rest = rows.Skip(10).ToList(); rows = rows.Take(10).ToList(); rows.Add(Tuple.Create($"{rest.Count} smaller ones together", rest.Sum(r => r.Item2))); }
+            int more = Math.Max(0, rows.Count - 10); rows = rows.Take(10).ToList();
             const int rowH = 28;
             using (var probe = new Bitmap(1, 1)) using (var pg = Graphics.FromImage(probe))
-            using (var b = new Bitmap(CW, 52 + rows.Count * rowH + 10)) using (var g = Frames.NewChart(b))
+            using (var b = new Bitmap(CW, 52 + rows.Count * rowH + (more > 0 ? 34 : 10))) using (var g = Frames.NewChart(b))
             {
                 T(g, title, 20, 10, "#EEE8F2", 18, true); double max = rows.Max(r => r.Item2);
                 float nameW = Math.Min(430, rows.Max(r => TW(pg, r.Item1, 14)) + 10), x0 = 20 + nameW + 10, w = CW - x0 - 130;
@@ -80,6 +80,7 @@ namespace Ltl
                     using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 4, bw, 13);
                     T(g, Num(rows[i].Item2) + " " + unit, x0 + bw + 10, y - 1, "#EEE8F2", 15, true);
                 }
+                if (more > 0) T(g, $"and {more} smaller ones, in the table below", 20, 52 + rows.Count * rowH + 2, "#8D839C", 13);
                 b.Save(path, ImageFormat.Png);
             }
         }
