@@ -609,21 +609,33 @@ namespace Ltl
             Directory.CreateDirectory(Lab.R("launchers"));
             U.Write(LaunchFile(tree), string.Join("\r\n", new[] { l.From, l.Exe, l.Args, l.Dir }.Concat(l.Lines)) + "\r\n");
         }
+        // The file that starts the game, among what the README names, the top folder and scripts\. Files that fetch, build
+        // or warm things (Get-NVIDIA-DLSS.cmd, setup, install, build, warm, update...) are never it. A "play" file wins over
+        // "launch / start / run", a plain one over a frame-generation or debug variant, then the README's order.
         static string PickLauncher(string tree)
         {
             if (!Directory.Exists(tree)) return null;
+            var c = new List<string>();
             var readme = Directory.GetFiles(tree, "README*").FirstOrDefault();
             if (readme != null)
                 foreach (Match m in Regex.Matches(U.Read(readme), @"(?i)[\w./\\-]*?([\w-]+\.(?:cmd|bat|ps1))"))
                 {
                     var rel = m.Value.TrimStart('.', '\\', '/').Replace('/', '\\');
-                    foreach (var c in new[] { Path.Combine(tree, rel), Path.Combine(tree, m.Groups[1].Value) })
-                        if (File.Exists(c) && !Regex.IsMatch(Path.GetFileName(c), "(?i)build|install|setup|bench|test")) return c;
+                    foreach (var p in new[] { Path.Combine(tree, rel), Path.Combine(tree, m.Groups[1].Value), Path.Combine(tree, "scripts", m.Groups[1].Value) }) if (File.Exists(p)) c.Add(p);
                 }
-            var top = Directory.GetFiles(tree).Where(f => Regex.IsMatch(f, @"(?i)\.(cmd|bat)$") && Regex.IsMatch(Path.GetFileName(f), "(?i)play|launch|run|start")).FirstOrDefault();
-            if (top != null) return top;
-            var sc = Path.Combine(tree, "scripts");
-            return Directory.Exists(sc) ? Directory.GetFiles(sc, "play*.ps1").OrderBy(f => Path.GetFileName(f).Length).FirstOrDefault() : null;
+            c.AddRange(Directory.GetFiles(tree).Where(f => Regex.IsMatch(f, @"(?i)\.(cmd|bat|ps1)$")).OrderBy(f => f));
+            var sc = Path.Combine(tree, "scripts"); if (Directory.Exists(sc)) c.AddRange(Directory.GetFiles(sc).Where(f => Regex.IsMatch(f, @"(?i)\.(cmd|bat|ps1)$")).OrderBy(f => Path.GetFileName(f).Length));
+            c = c.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
+                 .Where(p => !Regex.IsMatch(Path.GetFileNameWithoutExtension(p), @"(?i)^get[-_]|build|install|setup|bench|test|download|update|warm|precompile|shader|clean|uninstall|monitor|hud|status|package|release")).ToList();
+            Func<string, int> rank = p =>
+            {
+                var n = Path.GetFileNameWithoutExtension(p).ToLowerInvariant();
+                int r = n.Contains("play") ? 0 : Regex.IsMatch(n, "launch|start|run") ? 10 : 100;
+                if (Regex.IsMatch(n, "framegen|frame-gen|fg|debug|diag|trace|profile|safe")) r += 5;
+                if (!string.Equals(Path.GetDirectoryName(p).TrimEnd('\\'), Path.GetFullPath(tree).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) r += 2;   // the file in the top folder is the one people click
+                return r;
+            };
+            return c.Select((p, k) => new { p, k }).Where(x => rank(x.p) < 100).OrderBy(x => rank(x.p)).ThenBy(x => x.k).Select(x => x.p).FirstOrDefault();
         }
         static string[] LauncherFromText(string f)
         {
