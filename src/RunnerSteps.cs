@@ -693,7 +693,17 @@ namespace Ltl
                 if (!string.Equals(Path.GetDirectoryName(p).TrimEnd('\\'), Path.GetFullPath(tree).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) r += 2;   // the file in the top folder is the one people click
                 return r;
             };
-            return c.Select((p, k) => new { p, k }).Where(x => rank(x.p) < 100).OrderBy(x => rank(x.p)).ThenBy(x => x.k).Select(x => x.p).FirstOrDefault();
+            // A .cmd that only hands over to a script of the build (powershell -File scripts\play-x.ps1) stands for that
+            // script: the script is what sets the game's settings. Among equals, the file with more settings wins (a
+            // fork's own start file sets more than the one it inherited).
+            Func<string, string> behind = p =>
+            {
+                if (!Regex.IsMatch(p, @"(?i)\.(cmd|bat)$")) return p; var t = U.Read(p); if (Regex.Matches(t, "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count >= 2) return p;
+                var m = Regex.Match(t, @"(?i)-File\s+""?(?:%~dp0)?([\w\\./-]+\.ps1)"); if (!m.Success) return p; var q = Path.Combine(Path.GetDirectoryName(p), m.Groups[1].Value.Replace('/', '\\')); return File.Exists(q) ? q : p;
+            };
+            Func<string, int> settings = p => Regex.Matches(U.Read(p), "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count;
+            var ranked = c.Select((p, k) => new { p, k, r = rank(p) }).Where(x => x.r < 100).Select(x => { var q = behind(x.p); return new { p = q, x.k, r = q == x.p ? x.r : x.r - (x.r % 10 >= 4 ? 4 : 0) }; }).ToList();
+            return ranked.OrderBy(x => x.r).ThenByDescending(x => settings(x.p)).ThenBy(x => x.k).Select(x => x.p).FirstOrDefault();
         }
         static string[] LauncherFromText(string f)
         {
