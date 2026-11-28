@@ -202,9 +202,9 @@ namespace Ltl
             try
             {
                 var row = win.FindName("CmpRow") as RowDefinition; if (row == null) return;
-                int h = Lab.GetInt("PanelHeight", 240, 96, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
-                bool none = cmp[0] == null && cmp[1] == null, low = h < 210;
-                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = low ? Math.Max(48, h - 76) : 133; }
+                int h = Lab.GetInt("PanelHeight", 240, 200, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
+                bool none = cmp[0] == null && cmp[1] == null;
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = h < 210 ? 124 : 133; }
                 var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = none && h < 250 ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
             }
             catch { }
