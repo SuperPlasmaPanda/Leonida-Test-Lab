@@ -522,7 +522,7 @@ namespace Ltl
                 if (mj != null && Json.N(mj, "game_growth_mb_per_min") > 300) pts.Add($"The game's memory kept growing ({Json.N(mj, "game_growth_mb_per_min") / 1024:0.0} GB a minute): a long session will run out.");
                 if (json.ContainsKey("closed_because")) pts.Add("It closed: " + json["closed_because"] + ".");
                 var tws = J("thread_waits") as List<object>; if (tws != null && tws.Count > 0) pts.Add($"Busiest thread: {Json.S(tws[0], "name")}, running {Json.S(tws[0], "running_pct")}% of the time it was looked at.");
-                if (fp.Count > 0) pts.Add($"Largest single part of the frame, by the build's log: {fp[0].Item1} ({fp[0].Item2:0.0} ms" + (frameMs > 0 ? $" of {frameMs:0.0}" : "") + ").");
+                if (fp.Count > 0) pts.Add($"Largest single part of the frame, by the build's log: {fp[0].Item1} ({fp[0].Item2:0.0} ms" + (frameMs > 0 ? (fp[0].Item2 >= frameMs * 0.95 ? ", about the whole frame" : $" of {frameMs:0.0}") : "") + ").");
                 var sp = new Part { Title = "Summary", Text = "", Table = pts.Select(x => "- " + x).ToList() };
                 parts.Insert(0, sp); json["summary"] = pts;
             }
