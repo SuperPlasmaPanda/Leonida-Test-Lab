@@ -28,6 +28,13 @@ namespace Ltl
         static double Med(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[a.Length / 2]; }
         static double Nice(double max) { if (max <= 0) return 1; double p = Math.Pow(10, Math.Floor(Math.Log10(max))); foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (m * p >= max) return m * p; return 10 * p; }
 
+        // What a chart was drawn from: the Analysis window draws it again itself from this, so it can answer the mouse.
+        public class ChartSpec { public string Kind, Title, Unit = ""; public double[] Xs; public List<Tuple<string, double?[]>> Series; public double YMax; public List<Tuple<string, double>> Rows; public int More; public double[] Ms; }
+        [ThreadStatic] static Dictionary<string, ChartSpec> specs;
+        static void Keep(string path, ChartSpec c) { if (specs != null) specs[Path.GetFileName(path)] = c; }
+        public static readonly string[] Palette = { "#F2709C", "#4FD1C5", "#C6A7FF", "#FFB36B", "#7FD36B", "#6BA8FF", "#E8E06B", "#B0A6BE", "#FF8A6B", "#6BE0D0", "#D08BFF", "#9FE08A" };
+        public static string NumText(double v) => Num(v);
+
         // Charts are drawn at the size the Analysis window shows them (no shrinking), with large type.
         const int CW = 1040;
         static void T(Graphics g, string s, float x, float y, string hex, float size, bool bold = false, bool right = false)
@@ -51,6 +58,7 @@ namespace Ltl
                 using (var b = new Bitmap(CW, (int)(y0 + h + 40))) using (var g = Frames.NewChart(b))
                 {
                     double xmax = Math.Max(1, xs[xs.Length - 1]); double ymax = fixedMax ?? Nice(series.SelectMany(sr => sr.Item2).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(1).Max() * 1.05);
+                    Keep(path, new ChartSpec { Kind = "line", Title = title, Unit = unit, Xs = xs, Series = series, YMax = ymax });
                     T(g, title, 20, 10, "#EEE8F2", 18, true);
                     for (int i = 0; i < series.Count; i++) { var c = Colours[i % Colours.Length]; using (var br = new SolidBrush(ColorTranslator.FromHtml(c))) g.FillRectangle(br, pos[i].X, pos[i].Y + 5, 22, 10); T(g, legend[i], pos[i].X + 30, pos[i].Y, "#D6CEDF", 14); }
                     int div = Math.Abs(ymax - 100) < 0.01 ? 4 : 3; using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= div; k++) { float y = y0 + h - h * k / div; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / div) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#B8AEC6", 15, false, true); }
@@ -75,6 +83,7 @@ namespace Ltl
         {
             rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).ToList(); if (rows.Count == 0) return;
             int more = Math.Max(0, rows.Count - 10); rows = rows.Take(10).ToList();
+            Keep(path, new ChartSpec { Kind = "bar", Title = title, Unit = unit, Rows = rows, More = more });
             const int rowH = 28;
             using (var probe = new Bitmap(1, 1)) using (var pg = Graphics.FromImage(probe))
             using (var b = new Bitmap(CW, 52 + rows.Count * rowH + (more > 0 ? 34 : 10))) using (var g = Frames.NewChart(b))
@@ -97,7 +106,7 @@ namespace Ltl
         // A histogram: how many frames fell in each band of frame time.
         static void Histogram(string path, string title, double[] ms)
         {
-            if (ms.Length < 10) return; var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 50; var count = new int[bins];
+            if (ms.Length < 10) return; Keep(path, new ChartSpec { Kind = "hist", Title = title, Unit = "ms", Ms = ms }); var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 50; var count = new int[bins];
             foreach (var v in ms) { int i = (int)Math.Min(bins - 1, Math.Max(0, (v - lo) / Math.Max(0.001, hi - lo) * bins)); count[i]++; }
             using (var b = new Bitmap(CW, 270)) using (var g = Frames.NewChart(b))
             {
@@ -141,7 +150,7 @@ namespace Ltl
         static string Cap(string t) => string.IsNullOrEmpty(t) || !char.IsLower(t[0]) ? t : char.ToUpper(t[0]) + t.Substring(1);
         static string Val(object o) { var t = Convert.ToString(o, U.Inv) ?? ""; double d; if (U.TryD(t, out d) && t.Contains(".")) return Num(d); return t.Length > 0 && char.IsLower(t[0]) && !t.Contains("\\") && !t.Contains("=") ? char.ToUpper(t[0]) + t.Substring(1) : t; }
 
-        public class Part { public string Category = "", Title, Text; public List<string> Table = new List<string>(); public string Chart; }
+        public class Part { public string Category = "", Title, Text; public List<string> Table = new List<string>(); public string Chart; public ChartSpec Spec; }
         // The categories the parts are grouped in (the window's left column, analysis.json, the get_analysis tool), in order.
         public static readonly string[] Categories = { "Summary", "Frames", "CPU", "Memory and disk", "Graphics card", "Inside the frame", "Picture", "Problems", "Tracy", "Setup" };
         static string CategoryOf(string title)
@@ -162,7 +171,7 @@ namespace Ltl
         // Writes the analysis into the run's folder and gives its parts (for the window).
         public static List<Part> Write(string dir)
         {
-            var parts = new List<Part>(); var json = new Dictionary<string, object>();
+            var parts = new List<Part>(); var json = new Dictionary<string, object>(); specs = new Dictionary<string, ChartSpec>();
             Func<string, string> F = n => Path.Combine(dir, n);
             Action<string, string, string, List<string>, string> add = (title, text, chart, table, key) =>
             {
@@ -526,7 +535,7 @@ namespace Ltl
                 var sp = new Part { Title = "Summary", Text = "", Table = pts.Select(x => "- " + x).ToList() };
                 parts.Insert(0, sp); json["summary"] = pts;
             }
-            foreach (var p in parts) p.Category = CategoryOf(p.Title);
+            foreach (var p in parts) { p.Category = CategoryOf(p.Title); ChartSpec cs; if (p.Chart != null && specs.TryGetValue(p.Chart, out cs)) p.Spec = cs; }
             parts = Categories.SelectMany(c => parts.Where(p => p.Category == c)).ToList();
             json["categories"] = Categories.Where(c => parts.Any(p => p.Category == c)).Select(c => (object)new Dictionary<string, object>
             {

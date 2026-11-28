@@ -72,7 +72,8 @@ namespace Ltl
                     var sp = new StackPanel(); card.Child = sp; bodyP.Children.Add(card);
                     sp.Children.Add(new TextBlock { Text = p.Title, Foreground = Brush("#F2709C"), FontSize = 17, FontWeight = FontWeights.SemiBold, FontFamily = display, Margin = new Thickness(0, 0, 0, 6) });
                     if (p.Text != "") sp.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), LineHeight = 22, FontSize = 14.5, MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left });
-                    if (p.Chart != null)
+                    if (p.Spec != null) { try { sp.Children.Add(ChartView.Make(p.Spec)); } catch { p.Spec = null; } }
+                    if (p.Chart != null && p.Spec == null)
                     {
                         try
                         {
