@@ -195,18 +195,17 @@ namespace Ltl
         }
         List<RunFrames> TestFrames(BoardRow row) => row == null ? new List<RunFrames>() : row.Labels.Split('|').Where(l => l != "" && !l.EndsWith("-warm")).Select(Data.FramesOf).Where(f => f != null).ToList();
 
-        // The bottom panel is only as tall as it needs to be: a short strip while nothing is marked (Compare and What
-        // differs both need two builds), full height otherwise. Each of the two states keeps the height the person
-        // dragged it to (the line above the panel); the three top columns keep their dragged widths too.
-        bool CmpEmpty() => cmp[0] == null && cmp[1] == null && (E<TabControl>("Tabs")?.SelectedIndex ?? 0) <= 1;
+        // The bottom panel has one height, the one the person dragged it to (240 to start with), whatever tab is open and
+        // whether builds are marked or not: the line they drag never moves by itself. What is inside fits that height.
         void FitCompare()
         {
             try
             {
-                bool empty = CmpEmpty(); bool compareTab = (E<TabControl>("Tabs")?.SelectedIndex ?? 0) == 0;
-                var row = win.FindName("CmpRow") as RowDefinition; if (row != null) row.Height = new GridLength(Lab.GetInt(empty ? "CompareHeightEmpty" : "CompareHeight", empty ? 134 : 300, 96, 900));
-                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = empty && compareTab ? 64 : 133; }
-                var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = empty ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
+                var row = win.FindName("CmpRow") as RowDefinition; if (row == null) return;
+                int h = Lab.GetInt("PanelHeight", 240, 96, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
+                bool none = cmp[0] == null && cmp[1] == null, low = h < 210;
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = low ? Math.Max(48, h - 76) : 133; }
+                var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = none && h < 250 ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
             }
             catch { }
         }
@@ -236,8 +235,8 @@ namespace Ltl
                 var sc = win.FindName("SplitCmp") as GridSplitter;
                 if (sc != null)
                 {
-                    sc.DragCompleted += (s, e) => { Lab.Set(CmpEmpty() ? "CompareHeightEmpty" : "CompareHeight", ((int)row.ActualHeight).ToString()); };
-                    sc.MouseDoubleClick += (s, e) => { Lab.Set(CmpEmpty() ? "CompareHeightEmpty" : "CompareHeight", ""); FitCompare(); };
+                    sc.DragCompleted += (s, e) => { Lab.Set("PanelHeight", ((int)row.ActualHeight).ToString()); FitCompare(); };
+                    sc.MouseDoubleClick += (s, e) => { Lab.Set("PanelHeight", ""); FitCompare(); };
                 }
             }
             catch { }
