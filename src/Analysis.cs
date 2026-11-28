@@ -264,10 +264,11 @@ namespace Ltl
                 LineChart(F("analysis-memory.png"), "Memory through the run (GB)", xs,
                     new List<Tuple<string, double?[]>> { Tuple.Create("Game, committed", gb("game_committed_mb")), Tuple.Create("Game, in RAM", gb("game_in_ram_mb")), Tuple.Create("Windows, committed", gb("windows_committed_mb")), Tuple.Create("Windows' commit limit", gb("windows_commit_limit_mb")), Tuple.Create("Free RAM", gb("ram_free_mb")) }, "GB");
                 double gPeak = Col(mem, "game_committed_mb").Max() ?? 0, sPeak = Col(mem, "windows_committed_mb").Max() ?? 0, lim = Col(mem, "windows_commit_limit_mb").Max() ?? 0, freeMin = Col(mem, "ram_free_mb").Min() ?? 0;
-                double g0 = U.D(mem[Math.Min(mem.Count - 1, 6)].Get("game_committed_mb")), g1 = U.D(mem[mem.Count - 1].Get("game_committed_mb")); double mins = Math.Max(0.1, (xs[xs.Length - 1] - xs[Math.Min(xs.Length - 1, 6)]) / 60);
+                // Growth is judged over the last third of the run only (loading always grows), and only when that is half a minute or more.
+                int gi = mem.Count * 2 / 3; double g0 = U.D(mem[gi].Get("game_committed_mb")), g1 = U.D(mem[mem.Count - 1].Get("game_committed_mb")); double span = xs[xs.Length - 1] - xs[gi]; double mins = Math.Max(0.1, span / 60); if (span < 30) g1 = g0;
                 var txt = $"Game {gPeak / 1024:0.0} GB · Windows {sPeak / 1024:0.0} of {lim / 1024:0.0} GB ({(lim > 0 ? 100 * sPeak / lim : 0):0}% of its limit) · free RAM down to {freeMin / 1024:0.0} GB."
                     + (lim > 0 && sPeak / lim >= 0.9 ? " Nearly out of memory: a bigger page file gives more room." : "") + (freeMin < 1024 ? " Under 1 GB of RAM free: Windows was paging, which makes frames uneven." : "");
-                add("Memory", txt, "analysis-memory.png", new List<string> { "| | |", "|---|---|", $"| Game committed, highest | {gPeak / 1024:0.00} GB |", $"| Game committed, growth after the first 30 s | {(g1 - g0) / 1024 / mins:0.00} GB a minute |", $"| Windows committed, highest | {sPeak / 1024:0.00} GB |", $"| Windows' commit limit | {lim / 1024:0.00} GB |", $"| Free RAM, lowest | {freeMin / 1024:0.00} GB |" }, "memory");
+                add("Memory", txt, "analysis-memory.png", new List<string> { "| | |", "|---|---|", $"| Game committed, highest | {gPeak / 1024:0.00} GB |", $"| Game committed, growth in the last third of the run | {(span < 30 ? "too short to tell" : ((g1 - g0) / 1024 / mins).ToString("0.00", U.Inv) + " GB a minute")} |", $"| Windows committed, highest | {sPeak / 1024:0.00} GB |", $"| Windows' commit limit | {lim / 1024:0.00} GB |", $"| Free RAM, lowest | {freeMin / 1024:0.00} GB |" }, "memory");
                 json["memory"] = new Dictionary<string, object> { ["game_committed_peak_mb"] = gPeak, ["windows_committed_peak_mb"] = sPeak, ["windows_commit_limit_mb"] = lim, ["ram_free_min_mb"] = freeMin, ["game_growth_mb_per_min"] = Math.Round((g1 - g0) / mins) };
             }
 
@@ -286,7 +287,7 @@ namespace Ltl
                     // Runs made before 1.1's counter fix used a counter scaled by the turbo clock: every CPU reads 100% when it is about three quarters busy.
                     double clk = Col(tel, "cpu_clock_pct_of_base").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(100).Average(), gameShare = Col(tel, "game_cpu_pct_of_one_core").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average() / n;
                     bool overstated = clk > 108 && avg.Average(a => a.Item2) >= 97 && gameShare < 88;
-                    if (overstated) add("CPU, every logical CPU", $"This run was recorded with an older counter that reads 100% on every CPU whenever the CPU runs above its base clock ({clk:0}% here). The real figure is lower: the game itself used {gameShare:0}% of the whole CPU. New runs record this correctly.", null, null, "cores");
+                    if (overstated) add("CPU, every logical CPU", $"This run was recorded with an older counter that can read 100% on every CPU when the CPU runs above its base clock ({clk:0}% here), so its per-CPU numbers are not shown. The game itself used {gameShare:0}% of the whole CPU. New runs record each CPU correctly.", null, null, "cores");
                     else
                     add("CPU, every logical CPU", $"{full} of {n} logical CPUs at 90% or more." + (full >= n - 1 ? " Whole CPU busy: shaders building, another program, or work spread well." : full <= 2 ? " CPU mostly idle: the game waits on one or two threads." : ""),
                         "analysis-cores.png", new[] { "| Logical CPU | Average % |", "|---|---|" }.Concat(avg.Select(a => $"| {a.Item1} | {a.Item2:0} |")).ToList(), "cores");
@@ -472,12 +473,13 @@ namespace Ltl
             // Why a game that closed did.
             if (result.Contains("closed by itself") || result.Contains("not timed"))
             {
-                var errs = log.Where(l => Regex.IsMatch(l, @"^Error:|panicked|\bERROR\b|refusing|DEVICE_REMOVED|DEVICE_HUNG|OUTOFMEMORY|out of memory|unhandled exception")).ToList(); string last = errs.LastOrDefault() ?? ""; string all = string.Join("\n", errs);
+                var errs = log.Where(l => Regex.IsMatch(l, @"^Error:|panicked|\bERROR\b|refusing|DEVICE_REMOVED|DEVICE_HUNG|OUTOFMEMORY|out of memory|unhandled exception") && !l.Contains("BacktraceBreakpad")).ToList(); string last = errs.LastOrDefault() ?? ""; string all = string.Join("\n", errs);
                 string kind = Regex.IsMatch(all, "DEVICE_REMOVED|DEVICE_HUNG|device removed") ? "the graphics card's driver dropped the game (device removed)"
                     : Regex.IsMatch(all, "(?i)OUTOFMEMORY|out of memory|commit") || result.Contains("out of memory") ? "out of memory"
                     : Regex.IsMatch(all, "refusing to use") ? "the build refused a folder it was given (cache or game data inside its own folder)"
                     : Regex.IsMatch(all, "not a size|not a value|unknown value|invalid value|cannot parse") ? "the build refused a setting's value"
                     : Regex.IsMatch(all, "(?i)no such file|cannot find|not found") ? "a file the build needs is missing"
+                    : log.Any(l => Regex.IsMatch(l, @"unhandled exception 0x[0-9a-f]+ at victory-image")) ? "the game's own code crashed while running (not the translation layer's code). This happens now and then during loading: run it again"
                     : Regex.IsMatch(all, "panicked") ? "the build's own code stopped (a panic)" : last != "" ? "an error in its log" : "no error in its log (closed without saying why)";
                 add("Why it closed", "Reason: " + kind + ".", null, errs.Count > 0 ? new[] { "```" }.Concat(errs.Skip(Math.Max(0, errs.Count - 6)).Select(e => e.Length > 300 ? e.Substring(0, 300) + " …" : e)).Concat(new[] { "```" }).ToList() : null, "crash");
                 json["closed_because"] = kind; json["last_errors"] = errs.Skip(Math.Max(0, errs.Count - 6)).ToArray();

@@ -38,7 +38,15 @@ namespace Ltl
             var t = new double[Count];
             if (tc == null) return t;
             double scale = tc.EndsWith("Ms") ? 0.001 : 1.0; double? t0 = null;
-            for (int i = 0; i < Count; i++) { var v = (N(i, tc) ?? 0) * scale; if (t0 == null) t0 = v; t[i] = v - t0.Value; }
+            // PresentMon now and then writes a start time that wrapped below zero (1.8e15 ms): such a value is taken as
+            // missing and filled in from its neighbours, so the times stay in order.
+            var raw = new double?[Count];
+            for (int i = 0; i < Count; i++) { var v = N(i, tc); raw[i] = v == null || v.Value < 0 || v.Value > 1e11 ? (double?)null : v.Value * scale; }
+            var good = raw.Where(v => v != null).Select(v => v.Value).ToArray(); if (good.Length == 0) return t;
+            double step = good.Length > 1 ? (good[good.Length - 1] - good[0]) / (good.Length - 1) : 0;
+            for (int i = 0; i < Count; i++) if (raw[i] == null) { int j = i + 1; while (j < Count && raw[j] == null) j++; raw[i] = j < Count ? raw[j].Value - step * (j - i) : (i > 0 ? raw[i - 1].Value + step : 0); }
+            double first = raw.Min(v => v.Value);
+            for (int i = 0; i < Count; i++) t[i] = raw[i].Value - first;
             return t;
         }
     }
@@ -215,7 +223,7 @@ namespace Ltl
         internal static void Lines(Graphics g, double[] xs, double?[] ys, float x0, float y0, float w, float h, double xmax, double ymax, string hex, float width)
         {
             var pts = new List<PointF>();
-            for (int i = 0; i < xs.Length && i < ys.Length; i++) { if (ys[i] == null) continue; pts.Add(new PointF((float)(x0 + w * xs[i] / xmax), (float)(y0 + h - h * Math.Min(ys[i].Value, ymax) / ymax))); }
+            for (int i = 0; i < xs.Length && i < ys.Length; i++) { if (ys[i] == null) continue; double px = x0 + w * xs[i] / xmax, py = y0 + h - h * Math.Min(ys[i].Value, ymax) / ymax; if (double.IsNaN(px) || double.IsNaN(py)) continue; pts.Add(new PointF((float)Math.Max(-5000, Math.Min(20000, px)), (float)Math.Max(-5000, Math.Min(20000, py)))); }
             if (pts.Count > 1) using (var p = P(hex, width)) g.DrawLines(p, pts.ToArray());
         }
         internal static void Axes(Graphics g, float x0, float y0, float w, float h, double xmax, double ymax, double[] marks, Func<double, string> fmt)

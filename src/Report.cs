@@ -237,7 +237,7 @@ namespace Ltl
             {
                 if (File.Exists(exe)) { var fi = new FileInfo(exe); d["program_mb"] = Math.Round(fi.Length / 1048576.0, 1); d["program_built"] = fi.LastWriteTime.ToString("s"); if (File.Exists(exe + ".features.txt")) d["features"] = U.Read(exe + ".features.txt").Trim(); }
                 var ct = Path.Combine(tree ?? "", "Cargo.toml");
-                if (File.Exists(ct)) { var m = Regex.Match(U.Read(ct), @"\[profile\.release\]([^\[]*)"); d["release_profile"] = m.Success ? Regex.Replace(m.Groups[1].Value.Trim(), @"\s*\r?\n\s*", "; ") : "Cargo's defaults (opt-level 3, no LTO, 16 codegen units)"; }
+                if (File.Exists(ct)) { var m = Regex.Match(U.Read(ct), @"\[profile\.release\]([^\[]*)"); d["release_profile"] = m.Success && Regex.IsMatch(m.Groups[1].Value, @"(?m)^\s*[\w-]+\s*=") ? string.Join("; ", m.Groups[1].Value.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => Regex.IsMatch(l, @"^[\w-]+\s*=")).Select(l => Regex.Replace(l, @"\s+#.*$", ""))) : "Cargo's defaults (opt-level 3, no LTO, 16 codegen units)"; }
                 foreach (var cf in new[] { @".cargo\config.toml", @".cargo\config" }) { var p = Path.Combine(tree ?? "", cf); if (File.Exists(p)) { var m = Regex.Match(U.Read(p), @"rustflags\s*=\s*(\[[^\]]*\]|""[^""]*"")"); if (m.Success) d["rustflags"] = Regex.Replace(m.Groups[1].Value, @"\s+", " "); } }
                 var tc = Path.Combine(tree ?? "", "rust-toolchain.toml"); if (File.Exists(tc)) { var m = Regex.Match(U.Read(tc), @"channel\s*=\s*""([^""]+)"""); if (m.Success) d["rust_version"] = m.Groups[1].Value; }
             }
