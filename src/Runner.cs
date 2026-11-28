@@ -81,7 +81,8 @@ namespace Ltl
                 try { U.Write(Status, $"{phase} ({p}%, {DateTime.Now - Start:mm\\:ss})"); } catch { }
                 Check();
             }
-            public void Done(string s) { try { U.Write(Status, s); } catch { } }
+            // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
+            public void Done(string s) { try { U.Write(Status, s); } catch { } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({s})"); } catch { } } }
         }
 
         static void Loop()

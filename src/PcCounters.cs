@@ -133,29 +133,94 @@ namespace Ltl
             var t = new Thread(() => { try { Waits(gamePid, seconds, outFile, stop); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }
+        // Windows' own record of every thread (NtQuerySystemInformation): its state, the exact reason it waits, and its
+        // context switches. .NET's thread list folds the newer wait reasons into "Unknown", so the raw record is read.
+        [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int ret);
+        class NtThread { public int Id, State, Reason; public uint Switches; public long CpuTicks; }
+        static IntPtr ntBuf = IntPtr.Zero; static int ntLen = 0;
+        static List<NtThread> NtThreads(int pid)
+        {
+            if (IntPtr.Size != 8) return null;
+            for (int tries = 0; tries < 4; tries++)
+            {
+                if (ntBuf == IntPtr.Zero) { ntLen = Math.Max(ntLen, 1 << 20); ntBuf = Marshal.AllocHGlobal(ntLen); }
+                int need; int st = NtQuerySystemInformation(5, ntBuf, ntLen, out need);
+                if (st == unchecked((int)0xC0000004)) { Marshal.FreeHGlobal(ntBuf); ntBuf = IntPtr.Zero; ntLen = need + (1 << 18); continue; }
+                if (st != 0) return null;
+                long at = 0;
+                while (true)
+                {
+                    IntPtr p = new IntPtr(ntBuf.ToInt64() + at); int next = Marshal.ReadInt32(p, 0), n = Marshal.ReadInt32(p, 4); long upid = Marshal.ReadInt64(p, 0x50);
+                    if (upid == pid)
+                    {
+                        var l = new List<NtThread>(n);
+                        for (int k = 0; k < n; k++)
+                        {
+                            IntPtr t = new IntPtr(p.ToInt64() + 0x100 + k * 0x50);
+                            if (Marshal.ReadInt64(t, 0x28) != pid) return null;   // (the layout is not the one expected: the caller falls back)
+                            l.Add(new NtThread { CpuTicks = Marshal.ReadInt64(t, 0) + Marshal.ReadInt64(t, 8), Id = (int)Marshal.ReadInt64(t, 0x30), Switches = (uint)Marshal.ReadInt32(t, 0x40), State = Marshal.ReadInt32(t, 0x44), Reason = Marshal.ReadInt32(t, 0x48) });
+                        }
+                        return l;
+                    }
+                    if (next == 0) return new List<NtThread>(); at += next;
+                }
+            }
+            return null;
+        }
+        // What a thread was doing at one look, in plain groups.
+        static string WaitGroup(int state, int reason)
+        {
+            if (state == 2) return "running";
+            if (state == 1 || state == 3 || state == 7) return "wanting_a_cpu";
+            if (state != 5) return "other";
+            switch (reason)
+            {
+                case 30: case 31: case 32: case 33: case 38: return "wanting_a_cpu";                                 // pushed off its CPU, or gave it up
+                case 37: case 21: case 27: case 28: case 29: case 34: case 35: return "lock";                        // a lock or condition held by another thread (Rust and C++ locks)
+                case 6: case 13: return "signal";                                                                    // an event, semaphore or thread it asked to wait for
+                case 15: return "idle_no_work";                                                                      // a worker with nothing queued
+                case 4: case 11: return "sleeping";
+                case 1: case 2: case 3: case 8: case 9: case 10: case 18: case 19: case 39: return "memory";         // a page from disk, a free page, memory bookkeeping
+                case 0: case 7: case 26: case 25: return "inside_windows";                                           // a wait inside Windows itself (disk, a driver)
+                case 16: case 17: return "another_program";
+                default: return "other";
+            }
+        }
+        static readonly string[] WaitCols = { "running", "wanting_a_cpu", "lock", "signal", "idle_no_work", "sleeping", "memory", "inside_windows", "another_program", "other" };
+
         static void Waits(int gamePid, int seconds, string outFile, Func<bool> stop)
         {
-            var count = new Dictionary<int, Dictionary<string, int>>(); var names = new Dictionary<int, string>(); var cpu = new Dictionary<int, double[]>(); int samples = 0; var end = DateTime.Now.AddSeconds(seconds);
+            var count = new Dictionary<int, Dictionary<string, int>>(); var names = new Dictionary<int, string>(); var cpu = new Dictionary<int, long[]>(); var sw = new Dictionary<int, uint[]>();
+            int samples = 0; var t0 = DateTime.Now; var end = t0.AddSeconds(seconds); bool exact = true;
+            // (the layout is checked once against .NET's own thread list)
+            try { var probe = NtThreads(gamePid); var ids = new HashSet<int>(); using (var p = Process.GetProcessById(gamePid)) foreach (ProcessThread pt in p.Threads) ids.Add(pt.Id); exact = probe != null && probe.Count > 0 && probe.Count(x => ids.Contains(x.Id)) >= probe.Count * 0.8; } catch { exact = false; }
             while (DateTime.Now < end && !stop())
             {
-                Process p; try { p = Process.GetProcessById(gamePid); } catch { break; }
-                samples++;
-                foreach (ProcessThread pt in p.Threads)
+                if (!LabProc.Alive(gamePid)) break;
+                var list = exact ? NtThreads(gamePid) : null;
+                if (list == null)
                 {
-                    string key; try { var st = pt.ThreadState; key = st == System.Diagnostics.ThreadState.Running ? "running" : st == System.Diagnostics.ThreadState.Ready || st == System.Diagnostics.ThreadState.Standby ? "ready" : st == System.Diagnostics.ThreadState.Wait ? "wait:" + pt.WaitReason : st.ToString().ToLowerInvariant(); } catch { continue; }
-                    Dictionary<string, int> d; if (!count.TryGetValue(pt.Id, out d)) { count[pt.Id] = d = new Dictionary<string, int>(); names[pt.Id] = ThreadName(pt.Id); }
-                    int n; d.TryGetValue(key, out n); d[key] = n + 1;
-                    try { var c = pt.TotalProcessorTime.TotalSeconds; double[] a; if (!cpu.TryGetValue(pt.Id, out a)) cpu[pt.Id] = new[] { c, c }; else a[1] = c; } catch { }
+                    // Fallback: .NET's list (newer wait reasons come out as "other").
+                    list = new List<NtThread>();
+                    try { using (var p = Process.GetProcessById(gamePid)) foreach (ProcessThread pt in p.Threads) { try { var s0 = pt.ThreadState; int st = s0 == System.Diagnostics.ThreadState.Running ? 2 : s0 == System.Diagnostics.ThreadState.Wait ? 5 : s0 == System.Diagnostics.ThreadState.Ready || s0 == System.Diagnostics.ThreadState.Standby ? 1 : 0; int rs = 99; if (st == 5) { var wr = pt.WaitReason; rs = wr == ThreadWaitReason.UserRequest ? 6 : wr == ThreadWaitReason.Executive ? 0 : wr == ThreadWaitReason.PageIn ? 2 : wr == ThreadWaitReason.FreePage ? 1 : wr == ThreadWaitReason.ExecutionDelay ? 4 : wr == ThreadWaitReason.VirtualMemory ? 18 : 99; } list.Add(new NtThread { Id = pt.Id, State = st, Reason = rs, CpuTicks = pt.TotalProcessorTime.Ticks }); } catch { } } } catch { break; }
                 }
-                p.Dispose(); Thread.Sleep(200);
+                samples++;
+                foreach (var t in list)
+                {
+                    Dictionary<string, int> d; if (!count.TryGetValue(t.Id, out d)) { count[t.Id] = d = new Dictionary<string, int>(); names[t.Id] = ThreadName(t.Id); }
+                    var key = WaitGroup(t.State, t.Reason); int n; d.TryGetValue(key, out n); d[key] = n + 1;
+                    long[] a; if (!cpu.TryGetValue(t.Id, out a)) cpu[t.Id] = new[] { t.CpuTicks, t.CpuTicks }; else a[1] = t.CpuTicks;
+                    uint[] b; if (!sw.TryGetValue(t.Id, out b)) sw[t.Id] = new[] { t.Switches, t.Switches }; else b[1] = t.Switches;
+                }
+                Thread.Sleep(100);
             }
-            var keys = count.Values.SelectMany(d => d.Keys).Distinct().OrderBy(k => k == "running" ? "0" : k == "ready" ? "1" : k).ToList();
+            double secs = Math.Max(0.5, (DateTime.Now - t0).TotalSeconds);
             Func<string, string> q = x => "\"" + (x ?? "").Replace("\"", "'") + "\"";
-            var rows = new List<string> { "thread_id,name,cpu_seconds,looks," + string.Join(",", keys.Select(k => k.Replace("wait:", "waiting_").Replace(" ", "_") + "_pct")) };
+            var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", WaitCols.Select(k => k + "_pct")) + ",source" };
             foreach (var k in count.OrderByDescending(k => cpu.ContainsKey(k.Key) ? cpu[k.Key][1] - cpu[k.Key][0] : 0))
             {
                 int tot = k.Value.Values.Sum(); if (tot == 0) continue;
-                rows.Add($"{k.Key},{q(names[k.Key])},{(cpu.ContainsKey(k.Key) ? (cpu[k.Key][1] - cpu[k.Key][0]).ToString("0.00", U.Inv) : "")},{tot}," + string.Join(",", keys.Select(x => { int n; k.Value.TryGetValue(x, out n); return (100.0 * n / tot).ToString("0.#", U.Inv); })));
+                rows.Add($"{k.Key},{q(names[k.Key])},{((cpu[k.Key][1] - cpu[k.Key][0]) / 1e7).ToString("0.00", U.Inv)},{tot},{(exact ? ((sw[k.Key][1] - sw[k.Key][0]) / secs).ToString("0", U.Inv) : "")}," + string.Join(",", WaitCols.Select(x => { int n; k.Value.TryGetValue(x, out n); return (100.0 * n / tot).ToString("0.#", U.Inv); })) + "," + (exact ? "exact" : "approximate"));
             }
             File.WriteAllLines(outFile, rows);
         }

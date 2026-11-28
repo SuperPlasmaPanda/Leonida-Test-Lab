@@ -60,7 +60,7 @@ namespace Ltl
                     var t = Txt(Analysis.NumText(c.YMax * k / div) + U1(c.Unit), 14, "#B8AEC6"); t.Width = x0 - 10; t.TextAlignment = TextAlignment.Right; Canvas.SetLeft(t, 0); Canvas.SetTop(t, y - 10); cv.Children.Add(t);
                 }
                 int step = xmax > 600 ? 120 : xmax > 240 ? 60 : xmax > 90 ? 30 : xmax > 40 ? 10 : xmax > 12 ? 5 : 2;
-                for (int sx = 0; sx <= xmax; sx += step) { var t = Txt(sx + " s", 14, "#B8AEC6"); Canvas.SetLeft(t, x0 + w * sx / xmax - 10); Canvas.SetTop(t, top + h + 6); cv.Children.Add(t); }
+                for (int sx = 0; sx <= xmax; sx += step) { var t = Txt(sx + " s", 14, "#B8AEC6"); t.Measure(new Size(200, 40)); Canvas.SetLeft(t, Math.Min(x0 + w * sx / xmax - 10, W - t.DesiredSize.Width - 2)); Canvas.SetTop(t, top + h + 6); cv.Children.Add(t); }
                 for (int i = 0; i < c.Series.Count; i++)
                 {
                     var ys = c.Series[i].Item2; PointCollection pts = null; var stroke = B(Analysis.Palette[i % Analysis.Palette.Length]);
