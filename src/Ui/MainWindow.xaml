@@ -324,6 +324,9 @@
           <TextBlock x:Name="IdleRefName" Foreground="#C9C0D4" Margin="10,0,0,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="IdleRefFps" Foreground="#FFB36B" FontWeight="Bold" FontSize="14" Margin="10,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
+        <Button x:Name="IdleResume" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="24" Padding="10,0" Visibility="Collapsed" ToolTip="Start the tests that are waiting">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Resume" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+        <TextBlock x:Name="IdlePaused" DockPanel.Dock="Right" Foreground="#FFB36B" Margin="0,0,12,0" VerticalAlignment="Center" Visibility="Collapsed"/>
         <Ellipse Width="8" Height="8" Fill="#4A4258" VerticalAlignment="Center"/>
         <TextBlock Text="Nothing running" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
         <TextBlock Text="Pick a build and press Benchmark." Foreground="#8D839C" Margin="10,0,0,0" VerticalAlignment="Center"/>

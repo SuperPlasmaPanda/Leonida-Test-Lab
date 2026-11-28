@@ -81,7 +81,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2]; menuTracy = (MenuItem)menu.Items[3];
@@ -243,7 +243,10 @@ namespace Ltl
                 catch { }
             }
             // Nothing running, queued or paused: the two top cards fold into one thin line.
-            bool idle = current == null && qFiles.Length == 0 && pFiles.Length == 0 && playProc == null;
+            // (paused tests do not need the big cards either: the line says how many wait, with Resume beside it)
+            bool idle = current == null && qFiles.Length == 0 && (playProc == null || playProc.HasExited);
+            ui["IdlePaused"].Visibility = ui["IdleResume"].Visibility = idle && pFiles.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (pFiles.Length > 0) TB("IdlePaused").Text = $"Paused · {pFiles.Length} test{(pFiles.Length == 1 ? "" : "s")} waiting";
             ui["IdleStrip"].Visibility = idle ? Visibility.Visible : Visibility.Collapsed; ui["NowCard"].Visibility = ui["NextCard"].Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
 
             var next = qFiles.Select(f => { var l = U.Lines(f); var o = new NextRow { Name = l.Length > 0 ? l[0].Trim('﻿') : "", Why = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; if (o.Name.StartsWith("a-")) o.Name = "Maintenance"; return o; }).ToList();
@@ -393,6 +396,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // ---------------- buttons and menus ----------------
         void Wire()
         {
+            E<Button>("IdleResume").Click += (s, e) => E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             E<Button>("BtnPause").Click += (s, e) =>
             {
                 if (isPaused) MoveAll(Lab.Paused, Lab.Queue);
