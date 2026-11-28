@@ -216,12 +216,21 @@ namespace Ltl
             {
                 var cols = new[] { "ColS", "ColX", "ColR" }.Select(n => win.FindName(n) as ColumnDefinition).ToArray(); var row = win.FindName("CmpRow") as RowDefinition;
                 var w = (Lab.Get("ColumnWidths", "") ?? "").Split(';').Select(x => U.TryD(x, out var d) ? d : 0).ToArray();
-                if (w.Length == 3 && w.All(x => x > 0.05)) for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(w[i], GridUnitType.Star);
+                if (w.Length == 3 && w.All(x => x >= 0.5 && x <= 2)) for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(w[i], GridUnitType.Star);
+                // The three always fill the window and never go under their smallest width: after any drag or window resize
+                // the widths are put back in range (a panel squeezed thin, or pushed off the edge, could not be read).
+                Action tidy = () =>
+                {
+                    double tot = cols.Sum(c => c.ActualWidth); if (tot < 100) return; var share = cols.Select(c => Math.Max(c.MinWidth, c.ActualWidth)).ToArray(); double sum = share.Sum();
+                    if (sum > tot + 1) { double over = sum - tot; for (int i = 0; i < 3 && over > 0; i++) { double room = share[i] - cols[i].MinWidth; double take = Math.Min(room, over); share[i] -= take; over -= take; } sum = share.Sum(); }
+                    for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(share[i] / sum * 3, GridUnitType.Star);
+                };
+                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(tidy, System.Windows.Threading.DispatcherPriority.Background);
                 Action saveCols = () => { double tot = cols.Sum(c => c.ActualWidth); if (tot > 0) Lab.Set("ColumnWidths", string.Join(";", cols.Select(c => (c.ActualWidth / tot * 3).ToString("0.###", U.Inv)))); };
                 foreach (var n in new[] { "SplitSX", "SplitXR" })
                 {
                     var sp = win.FindName(n) as GridSplitter; if (sp == null) continue;
-                    sp.DragCompleted += (s, e) => { double tot = cols.Sum(c => c.ActualWidth); for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(cols[i].ActualWidth / tot * 3, GridUnitType.Star); saveCols(); };
+                    sp.DragCompleted += (s, e) => { tidy(); win.Dispatcher.BeginInvoke(saveCols, System.Windows.Threading.DispatcherPriority.Background); };
                     sp.MouseDoubleClick += (s, e) => { foreach (var c in cols) c.Width = new GridLength(1, GridUnitType.Star); Lab.Set("ColumnWidths", ""); };
                 }
                 var sc = win.FindName("SplitCmp") as GridSplitter;
