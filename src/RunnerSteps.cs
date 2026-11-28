@@ -781,7 +781,8 @@ namespace Ltl
         static Launch LauncherSetup(Run r, bool fresh, string cacheDir)
         {
             var cache = LaunchFile(r.Tree);
-            if (!fresh && File.Exists(cache)) { var c = U.Lines(cache); if (c.Length >= 4) return new Launch { From = c[0], Exe = c[1], Args = c[2], Dir = c[3], Lines = c.Skip(4).ToArray() }; }
+            // (What was read from a launcher's text is read again each time: it costs nothing and follows a better reader or an edited file.)
+            if (!fresh && File.Exists(cache)) { var c = U.Lines(cache); if (c.Length >= 4 && c[0].IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) < 0) return new Launch { From = c[0], Exe = c[1], Args = c[2], Dir = c[3], Lines = c.Skip(4).ToArray() }; }
             var f = PickLauncher(r.Tree); if (f == null) return null;
             Launch res = null; int lid = 0;
             try
