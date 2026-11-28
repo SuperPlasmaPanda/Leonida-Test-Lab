@@ -195,6 +195,19 @@ namespace Ltl
         }
         List<RunFrames> TestFrames(BoardRow row) => row == null ? new List<RunFrames>() : row.Labels.Split('|').Where(l => l != "" && !l.EndsWith("-warm")).Select(Data.FramesOf).Where(f => f != null).ToList();
 
+        // The bottom panel is only as tall as it needs to be: a short strip while nothing is marked on the Compare tab,
+        // full height once a build is marked or another tab is open.
+        void FitCompare()
+        {
+            try
+            {
+                bool empty = cmp[0] == null && cmp[1] == null && (E<TabControl>("Tabs")?.SelectedIndex ?? 0) == 0;
+                var row = win.FindName("CmpRow") as RowDefinition; if (row != null) row.Height = new GridLength(empty ? 134 : 300);
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = empty ? 64 : 133; }
+                var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = empty ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
+            }
+            catch { }
+        }
         void ShowCompare()
         {
             views = NewViews(); curveSet = false; curveFit = null;
@@ -215,6 +228,7 @@ namespace Ltl
             bool canAb = a != null && b != null && CanAgain(a) && CanAgain(b); ui["CmpAb"].IsEnabled = canAb;
             ui["CmpAb"].ToolTip = canAb || a == null || b == null ? "The fair way to test a change: A and B are run again in turns (A, B, A, B, ...), so heat and background work hit both the same. Compare then says if the gap is real or noise." : $"Not possible for these two: {(CanAgain(a) ? b.Key : a.Key)} can't be run again (its settings were not kept, or its build is not on this PC any more).";
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(ui["CmpAb"], true); ui["CmpShare"].IsEnabled = a != null || b != null;
+            FitCompare();
             ui["CmpHint"].Visibility = a != null || b != null ? Visibility.Collapsed : Visibility.Visible; ui["CmpCurveT"].Visibility = ui["CmpSecsT"].Visibility = a != null || b != null ? Visibility.Visible : Visibility.Hidden;
             if (a != null && b != null)
             {
