@@ -29,6 +29,7 @@ namespace Ltl
         public string Delta { get; set; } public Brush DeltaColor { get; set; }
         public string ModeText { get; set; } public string ModeTip { get; set; } public Brush ModeBg { get; set; } public Brush ModeFg { get; set; }
         public string Picture { get; set; } public Visibility PicVisible { get; set; }
+        public string Labels { get; set; } = "";   // this line's runs (labels joined by |), for its right-click menu
     }
     public class CmpRow { public string Name { get; set; } public string A { get; set; } public string B { get; set; } public string Diff { get; set; } public Brush DiffColor { get; set; } }
     public class DiffRow : CmpRow { public string Sub { get; set; } public Visibility HeadVis { get; set; } = Visibility.Collapsed; public Visibility RowVis { get; set; } = Visibility.Visible; }

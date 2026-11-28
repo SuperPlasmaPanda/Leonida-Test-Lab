@@ -336,7 +336,8 @@ namespace Ltl
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
                     DeltaColor = Brush(Math.Abs(fps - refMed0) < typicalNoise ? "#6A6078" : fps > refMed0 ? "#4FD1C5" : "#FF8A8A"),
-                    Picture = string.Join("|", withPic), PicVisible = withPic.Count > 0 ? Visibility.Visible : Visibility.Hidden
+Labels = string.Join("|", g.Select(x => x.Label)),
+                                        Picture = string.Join("|", withPic), PicVisible = withPic.Count > 0 ? Visibility.Visible : Visibility.Hidden
                 };
             }).Reverse().ToList();
             E<ItemsControl>("Recent").ItemsSource = recent;

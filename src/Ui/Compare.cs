@@ -66,6 +66,35 @@ namespace Ltl
                     DragDrop.DoDragDrop((DependencyObject)s, new DataObject("LabBoardRow", row), DragDropEffects.Copy);
                 };
             }
+            // Recent tests: right-click a line for its own menu. A line whose setup is on a leaderboard gets that row's actions too.
+            {
+                var rec = ui["Recent"]; RecentRow recRow = null; var rmenu = new ContextMenu(); var ritems = new Dictionary<string, MenuItem>();
+                Func<RecentRow, BoardRow> boardOf = rr =>
+                {
+                    var mine = new HashSet<string>((rr.Labels ?? "").Split('|'));
+                    foreach (var bn in new[] { "BoardS", "BoardX" }) { var hit = (E<ItemsControl>(bn).ItemsSource as List<BoardRow>)?.FirstOrDefault(br => (br.Labels ?? "").Split('|').Any(mine.Contains)); if (hit != null) return hit; }
+                    return null;
+                };
+                Action<string, Action<RecentRow>> ritem = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s2, e2) => { if (recRow != null) act(recRow); }; rmenu.Items.Add(mi); ritems[text] = mi; };
+                ritem("Analysis (advanced mode)…", rr => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } var last = (rr.Labels ?? "").Split('|').Last(); ShowAnalysis(Report.BuildName(last), Report.RunName(last)); });
+                ritem("Open its results folder", rr => { var last = (rr.Labels ?? "").Split('|').Last(); var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(last)); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This test has no results folder.", "Results"); });
+                rmenu.Items.Add(new Separator());
+                ritem("Benchmark again", rr => { var b = boardOf(rr); if (b != null) BenchAgain(b); });
+                ritem("Compare as A", rr => { var b = boardOf(rr); if (b != null) SetSlot(0, b); }); ritem("Compare as B", rr => { var b = boardOf(rr); if (b != null) SetSlot(1, b); });
+                rec.ContextMenu = rmenu;
+                rec.PreviewMouseRightButtonDown += (s2, e2) =>
+                {
+                    recRow = null; var el = e2.OriginalSource as DependencyObject;
+                    for (int n = 0; el != null && n < 20; n++) { if (el is FrameworkElement fe && fe.DataContext is RecentRow rr0) { recRow = rr0; break; } if (!(el is Visual)) break; el = VisualTreeHelper.GetParent(el); }
+                };
+                rec.ContextMenuOpening += (s2, e2) =>
+                {
+                    if (recRow == null) { e2.Handled = true; return; }
+                    var b = boardOf(recRow); bool again = b != null && CanAgain(b);
+                    ritems["Benchmark again"].IsEnabled = again; ritems["Compare as A"].IsEnabled = ritems["Compare as B"].IsEnabled = b != null;
+                    foreach (var k in new[] { "Benchmark again", "Compare as A", "Compare as B" }) { ritems[k].ToolTip = ritems[k].IsEnabled ? null : "Only for tests whose setup is on a leaderboard."; System.Windows.Controls.ToolTipService.SetShowOnDisabled(ritems[k], true); }
+                };
+            }
             foreach (var t in new[] { Tuple.Create("CmpASlot", "CmpAFrame", 0, ColA), Tuple.Create("CmpBSlot", "CmpBFrame", 1, ColB) })
             {
                 var slot = ui[t.Item1]; var frame = E<Border>(t.Item2); int i = t.Item3; var col = t.Item4;
