@@ -201,6 +201,14 @@ namespace Ltl
                 if (!Regex.IsMatch(l, @"^VICTORY_\w+=")) continue;
                 var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1];
             }
+            // A launcher that keeps its cache inside the build's own folder (Neptune: %~dp0cache): some builds refuse game data
+            // inside their source folder and close at once, so that cache goes to Data\Cache\<build>\<same name> instead.
+            // A test's own VICTORY_CACHE_DIR line is left as written.
+            if (env.TryGetValue("VICTORY_CACHE_DIR", out var cdir) && !r.Lines.Skip(1).Any(l => l.StartsWith("VICTORY_CACHE_DIR=", StringComparison.OrdinalIgnoreCase)))
+            {
+                var treeFull = Path.GetFullPath(r.Tree).TrimEnd('\\') + "\\";
+                try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
+            }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => $"{i * 2}:Enter"));
             env["LOCALAPPDATA"] = cacheDir;
@@ -632,6 +640,8 @@ namespace Ltl
                 var n = Path.GetFileNameWithoutExtension(p).ToLowerInvariant();
                 int r = n.Contains("play") ? 0 : Regex.IsMatch(n, "launch|start|run") ? 10 : 100;
                 if (Regex.IsMatch(n, "framegen|frame-gen|fg|debug|diag|trace|profile|safe")) r += 5;
+                var txt = U.Read(p);   // a file that only opens another program (a launcher window) sets nothing itself: the one that sets the game's settings or starts it wins
+                if (txt.IndexOf("--execute", StringComparison.OrdinalIgnoreCase) < 0 && Regex.Matches(txt, "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count < 2) r += 4;
                 if (!string.Equals(Path.GetDirectoryName(p).TrimEnd('\\'), Path.GetFullPath(tree).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) r += 2;   // the file in the top folder is the one people click
                 return r;
             };
@@ -644,6 +654,7 @@ namespace Ltl
             foreach (var l in U.Lines(f))
             {
                 if (Regex.IsMatch(l, @"^\s*(rem|::|#)")) continue;
+                if (Regex.IsMatch(l, @"(?i)\bfindstr\b|/c:""VICTORY_")) continue;   // a line that searches a settings file for names sets nothing
                 var m = Regex.Match(l, "(?i)\\bset\\s+\"?(VICTORY_[A-Z0-9_]+)=([^\"\\r\\n]*)\"?");
                 if (m.Success) { put(m.Groups[1].Value, m.Groups[2].Value.Trim()); continue; }
                 m = Regex.Match(l, "(?i)\\$env:(VICTORY_[A-Z0-9_]+)\\s*=\\s*[\"']?([^\"'\\r\\n]*)");
