@@ -31,7 +31,7 @@ namespace Ltl
             // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
             var main = Res("MainWindow.xaml");
             var extra = Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + Between(main, "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"")
-                + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#9A90A8\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"12.5\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
+                + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#9A90A8\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"14\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
                 + "<Setter Property=\"Template\"><Setter.Value><ControlTemplate TargetType=\"RadioButton\"><Border x:Name=\"s\" Background=\"Transparent\" CornerRadius=\"7\" Padding=\"12,7\"><ContentPresenter/></Border>"
                 + "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#241E2E\"/></Trigger><Trigger Property=\"IsChecked\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#2A2238\"/><Setter Property=\"Foreground\" Value=\"#F2709C\"/><Setter Property=\"FontWeight\" Value=\"SemiBold\"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
             var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"228\"/><ColumnDefinition/></Grid.ColumnDefinitions>"
@@ -41,11 +41,11 @@ namespace Ltl
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape("Analysis · " + build))
-                .Replace("Width=\"640\" SizeToContent=\"Height\"", "Width=\"1320\" Height=\"900\" MinWidth=\"900\" MinHeight=\"560\"").Replace("ResizeMode=\"NoResize\"", "ResizeMode=\"CanResize\"").Replace("ResizeBorderThickness=\"0\"", "ResizeBorderThickness=\"6\"").Replace("ShowInTaskbar=\"False\"", "ShowInTaskbar=\"True\"")
+                .Replace("Width=\"640\" SizeToContent=\"Height\"", "Width=\"1372\" Height=\"920\" MinWidth=\"900\" MinHeight=\"560\"").Replace("ResizeMode=\"NoResize\"", "ResizeMode=\"CanResize\"").Replace("ResizeBorderThickness=\"0\"", "ResizeBorderThickness=\"6\"").Replace("ShowInTaskbar=\"False\"", "ShowInTaskbar=\"True\"")
                 .Replace("</Window.Resources>", extra + "</Window.Resources>");
             int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
             xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
-            var w = (Window)XamlReader.Parse(xaml); w.Owner = win; try { w.Icon = win.Icon; } catch { }
+            var w = (Window)XamlReader.Parse(xaml); w.Owner = win; w.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); var display = new FontFamily("Segoe UI Variable Display, Segoe UI"); try { w.Icon = win.Icon; } catch { }
             ((Button)w.FindName("DlgClose")).Click += (s, e) => w.Close();
             w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
@@ -58,14 +58,14 @@ namespace Ltl
             {
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
-                bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 20, FontWeight = FontWeights.SemiBold });
-                bodyP.Children.Add(new TextBlock { Text = $"{Json.S(run, "result")}" + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
+                bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 24, FontWeight = FontWeights.SemiBold, FontFamily = display });
+                bodyP.Children.Add(new TextBlock { Text = $"{Json.S(run, "result")}" + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
                     var sp = new StackPanel(); card.Child = sp; bodyP.Children.Add(card);
-                    sp.Children.Add(new TextBlock { Text = p.Title.ToUpperInvariant(), Foreground = Brush("#9A90A8"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
-                    if (p.Text != "") sp.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), LineHeight = 18 });
+                    sp.Children.Add(new TextBlock { Text = p.Title, Foreground = Brush("#F2709C"), FontSize = 17, FontWeight = FontWeights.SemiBold, FontFamily = display, Margin = new Thickness(0, 0, 0, 6) });
+                    if (p.Text != "") sp.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), LineHeight = 22, FontSize = 14.5, MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left });
                     if (p.Chart != null)
                     {
                         try
@@ -75,7 +75,7 @@ namespace Ltl
                         }
                         catch { }
                     }
-                    foreach (var bl in p.Table.Where(l => l.StartsWith("- "))) sp.Children.Add(new TextBlock { Text = "•  " + bl.Substring(2), Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3), FontSize = 13 });
+                    foreach (var bl in p.Table.Where(l => l.StartsWith("- "))) sp.Children.Add(new TextBlock { Text = "•  " + bl.Substring(2), Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 5), FontSize = 15.5, LineHeight = 23, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left });
                     var rows = p.Table.Where(l => l.StartsWith("|") && !l.StartsWith("|---")).Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray()).ToList();
                     if (rows.Count > 0)
                     {
@@ -89,14 +89,14 @@ namespace Ltl
                             for (int c = 0; c < rows[r].Length; c++)
                             {
                                 bool head = header && r == 0; double dummy; bool num = !head && c > 0 && U.TryD(rows[r][c].Replace("+", ""), out dummy);
-                                var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 11 : 12, Margin = new Thickness(8, 4, 22, 4), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 220 : 620, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
+                                var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
                                 Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb);
                             }
                         }
                         sp.Children.Add(g);
                     }
                     var code = p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
-                    if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
+                    if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
                 }
                 if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#9A90A8"), Margin = new Thickness(0, 12, 0, 0) });
                 scroll.ScrollToTop();

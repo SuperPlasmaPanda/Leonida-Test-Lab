@@ -28,34 +28,53 @@ namespace Ltl
         static double Med(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[a.Length / 2]; }
         static double Nice(double max) { if (max <= 0) return 1; double p = Math.Pow(10, Math.Floor(Math.Log10(max))); foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (m * p >= max) return m * p; return 10 * p; }
 
-        // A line chart: several series over seconds, with a legend line.
+        // Charts are drawn at the size the Analysis window shows them (no shrinking), with large type.
+        const int CW = 1040;
+        static void T(Graphics g, string s, float x, float y, string hex, float size, bool bold = false, bool right = false)
+        {
+            using (var f = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel)) using (var b = new SolidBrush(ColorTranslator.FromHtml(hex)))
+            { if (right) x -= g.MeasureString(s, f).Width; g.DrawString(s, f, b, x, y); }
+        }
+        static float TW(Graphics g, string s, float size, bool bold = false) { using (var f = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel)) return g.MeasureString(s, f).Width; }
+        static string Num(double v) => Math.Abs(v) >= 100 ? v.ToString("0", U.Inv) : Math.Abs(v) >= 10 ? v.ToString("0.#", U.Inv) : v.ToString("0.##", U.Inv);
+
+        // A line chart: several series over seconds. Title, a legend with each line's average, big axis numbers.
         static void LineChart(string path, string title, double[] xs, List<Tuple<string, double?[]>> series, string unit, double? fixedMax = null)
         {
-            if (xs.Length < 2 || series.Count == 0) return;
-            using (var b = new Bitmap(1400, 460)) using (var g = Frames.NewChart(b))
+            series = series.Where(sr => sr.Item2.Any(v => v != null)).ToList(); if (xs.Length < 2 || series.Count == 0) return;
+            using (var probe = new Bitmap(1, 1)) using (var pg = Graphics.FromImage(probe))
             {
-                float x0 = 90, y0 = 62, w = 1280, h = 350; double xmax = Math.Max(1, xs[xs.Length - 1]);
-                double ymax = fixedMax ?? Nice(series.SelectMany(s => s.Item2).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(1).Max() * 1.05);
-                Frames.Txt(g, title, x0, 6, "#EEE8F2", 11);
-                float lx = x0; for (int i = 0; i < series.Count; i++) { var c = Colours[i % Colours.Length]; using (var p = Frames.P(c, 3)) g.DrawLine(p, lx, 42, lx + 18, 42); Frames.Txt(g, series[i].Item1, lx + 22, 33, "#B0A6BE", 8.5f); lx += 30 + g.MeasureString(series[i].Item1, new Font("Segoe UI", 8.5f)).Width; }
-                Frames.Axes(g, x0, y0, w, h, xmax, ymax, new[] { 0, ymax / 4, ymax / 2, ymax * 3 / 4, ymax }, m => m.ToString(ymax >= 20 ? "0" : "0.#", U.Inv) + " " + unit);
-                for (int i = 0; i < series.Count; i++) Frames.Lines(g, xs, series[i].Item2, x0, y0, w, h, xmax, ymax, Colours[i % Colours.Length], 1.5f);
-                b.Save(path, ImageFormat.Png);
+                // Legend rows are laid out first: they decide the chart's height.
+                var legend = series.Select((sr, i) => { var v = sr.Item2.Where(x => x != null).Select(x => x.Value).ToArray(); return sr.Item1 + (series.Count <= 8 ? "  " + Num(v.Average()) + (unit != "" ? " " + unit : "") : ""); }).ToList();
+                float lx = 84, ly = 46; var pos = new List<PointF>(); foreach (var l in legend) { float wd = 34 + TW(pg, l, 14) + 18; if (lx + wd > CW - 20) { lx = 84; ly += 26; } pos.Add(new PointF(lx, ly)); lx += wd; }
+                float y0 = ly + 38, h = 300, x0 = 84, w = CW - x0 - 28;
+                using (var b = new Bitmap(CW, (int)(y0 + h + 48))) using (var g = Frames.NewChart(b))
+                {
+                    double xmax = Math.Max(1, xs[xs.Length - 1]); double ymax = fixedMax ?? Nice(series.SelectMany(sr => sr.Item2).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(1).Max() * 1.05);
+                    T(g, title, 20, 10, "#EEE8F2", 18, true);
+                    for (int i = 0; i < series.Count; i++) { var c = Colours[i % Colours.Length]; using (var br = new SolidBrush(ColorTranslator.FromHtml(c))) g.FillRectangle(br, pos[i].X, pos[i].Y + 5, 22, 10); T(g, legend[i], pos[i].X + 30, pos[i].Y, "#D6CEDF", 14); }
+                    using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= 4; k++) { float y = y0 + h - h * k / 4; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / 4) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#B8AEC6", 15, false, true); }
+                    int step = xmax > 600 ? 120 : xmax > 240 ? 60 : xmax > 90 ? 30 : xmax > 40 ? 10 : xmax > 12 ? 5 : 2;
+                    for (int sx = 0; sx <= xmax; sx += step) { float x = (float)(x0 + w * sx / xmax); T(g, sx + " s", x - 12, y0 + h + 10, "#B8AEC6", 15); }
+                    for (int i = 0; i < series.Count; i++) Frames.Lines(g, xs, series[i].Item2, x0, y0, w, h, xmax, ymax, Colours[i % Colours.Length], series.Count > 8 ? 1.4f : 2.2f);
+                    b.Save(path, ImageFormat.Png);
+                }
             }
         }
-        // A bar chart: names with one value each, largest first.
+        // A bar chart: names with one value each, largest first. Names wrap onto the full width above each bar.
         static void BarChart(string path, string title, List<Tuple<string, double>> rows, string unit)
         {
-            rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).Take(24).ToList(); if (rows.Count == 0) return;
-            using (var b = new Bitmap(1400, 60 + rows.Count * 26)) using (var g = Frames.NewChart(b))
+            rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).Take(18).ToList(); if (rows.Count == 0) return;
+            using (var b = new Bitmap(CW, 62 + rows.Count * 46)) using (var g = Frames.NewChart(b))
             {
-                Frames.Txt(g, title, 20, 6, "#EEE8F2", 11); double max = rows[0].Item2; float x0 = 620, w = 660;
+                T(g, title, 20, 10, "#EEE8F2", 18, true); double max = rows[0].Item2; float x0 = 20, w = CW - 180;
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    float y = 40 + i * 26; var name = rows[i].Item1.Length > 86 ? rows[i].Item1.Substring(0, 86) + "…" : rows[i].Item1;
-                    Frames.Txt(g, name, 20, y + 2, "#B0A6BE", 8.5f);
-                    using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 3, (float)(w * rows[i].Item2 / max), 16);
-                    Frames.Txt(g, rows[i].Item2.ToString(rows[i].Item2 >= 100 ? "0" : "0.0#", U.Inv) + " " + unit, x0 + (float)(w * rows[i].Item2 / max) + 6, y + 2, "#EEE8F2", 8.5f);
+                    float y = 52 + i * 46; var name = rows[i].Item1; while (name.Length > 12 && TW(g, name, 14) > CW - 40) name = name.Substring(0, name.Length - 4) + "…";
+                    T(g, name, x0, y, "#D6CEDF", 14);
+                    float bw = Math.Max(3, (float)(w * rows[i].Item2 / max));
+                    using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 21, bw, 14);
+                    T(g, Num(rows[i].Item2) + " " + unit, x0 + bw + 10, y + 17, "#EEE8F2", 16, true);
                 }
                 b.Save(path, ImageFormat.Png);
             }
@@ -64,14 +83,14 @@ namespace Ltl
         // A histogram: how many frames fell in each band of frame time.
         static void Histogram(string path, string title, double[] ms)
         {
-            if (ms.Length < 10) return; var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 60; var count = new int[bins];
+            if (ms.Length < 10) return; var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 50; var count = new int[bins];
             foreach (var v in ms) { int i = (int)Math.Min(bins - 1, Math.Max(0, (v - lo) / Math.Max(0.001, hi - lo) * bins)); count[i]++; }
-            using (var b = new Bitmap(1400, 380)) using (var g = Frames.NewChart(b))
+            using (var b = new Bitmap(CW, 400)) using (var g = Frames.NewChart(b))
             {
-                Frames.Txt(g, title, 90, 6, "#EEE8F2", 11); float x0 = 90, y0 = 40, w = 1280, h = 290; int max = Math.Max(1, count.Max());
+                T(g, title, 20, 10, "#EEE8F2", 18, true); float x0 = 30, y0 = 54, w = CW - 60, h = 280; int max = Math.Max(1, count.Max());
                 using (var br = new SolidBrush(ColorTranslator.FromHtml("#F2709C"))) for (int i = 0; i < bins; i++) { float bh = h * count[i] / max; g.FillRectangle(br, x0 + w * i / bins + 1, y0 + h - bh, w / bins - 2, bh); }
                 using (var ax = Frames.P("#3A3247", 1)) g.DrawLine(ax, x0, y0 + h, x0 + w, y0 + h);
-                for (int k = 0; k <= 8; k++) { double v = lo + (hi - lo) * k / 8; Frames.Txt(g, $"{v:0.0} ms ({1000 / v:0} fps)", x0 + w * k / 8 - 30, y0 + h + 6, "#6A6078", 8); }
+                for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; T(g, $"{v:0} ms · {1000 / v:0} fps", x0 + w * k / 5 - (k == 5 ? 110 : k == 0 ? 0 : 50), y0 + h + 12, "#B8AEC6", 15); }
                 b.Save(path, ImageFormat.Png);
             }
         }
@@ -116,7 +135,7 @@ namespace Ltl
             {
                 var keys = new[] { "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_median_ms", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms_median", "gpu_busy_ms_median", "gpu_wait_ms_median", "limited_by" };
                 var tb = new List<string> { "| | |", "|---|---|" }; foreach (var k in keys) if (fr.ContainsKey(k)) tb.Add($"| {k.Replace('_', ' ')} | {Convert.ToString(fr[k], U.Inv)} |");
-                add("Frames", "Every frame of the timed seconds, from PresentMon. The higher of CPU busy and graphics card busy is what limits the fps. Every number: frames.md.", null, tb, "frames");
+                add("Frames", "Every timed frame, from PresentMon. Whichever is higher, CPU busy or card busy, limits the fps.", null, tb, "frames");
                 if (File.Exists(F("frametimes.png"))) parts[parts.Count - 1].Chart = "frametimes.png";
                 json["frames"] = fr;
             }
@@ -124,17 +143,27 @@ namespace Ltl
             if (pm != null && pm.Count > 20)
             {
                 var times = pm.Times(); var ft = Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsBetweenPresents") ?? 0).ToArray(); var ok = ft.Where(v => v > 0).ToArray(); var so = ok.OrderBy(v => v).ToArray(); double med = so[so.Length / 2];
-                Histogram(F("analysis-frame-histogram.png"), "How the frame times are spread: a narrow hill is even motion, a long tail to the right is stutter.", ok);
+                {
+                    double top = Math.Max(50, Math.Ceiling(so[Math.Min(so.Length - 1, (int)(so.Length * 0.998))] * 1.1 / 10) * 10); var tx = times.Select(t => t - times[0]).ToArray();
+                    LineChart(F("analysis-frametime.png"), "Frame time (ms, lower is better)", tx, new List<Tuple<string, double?[]>> { Tuple.Create("frame time", ft.Select(v => v > 0 ? v : (double?)null).ToArray()), Tuple.Create("median", ft.Select(v => (double?)med).ToArray()) }, "ms", top);
+                    if (parts.Count > 0 && parts[parts.Count - 1].Title == "Frames" && File.Exists(F("analysis-frametime.png"))) parts[parts.Count - 1].Chart = "analysis-frametime.png";
+                    if (pm.Has("MsCPUBusy") && pm.Has("MsGPUBusy"))
+                    {
+                        LineChart(F("analysis-cpu-gpu.png"), "CPU and card time per frame (ms)", tx, new List<Tuple<string, double?[]>> { Tuple.Create("CPU busy", Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsCPUBusy")).ToArray()), Tuple.Create("card busy", Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsGPUBusy")).ToArray()) }, "ms", top);
+                        add("Frames: CPU against the card", "The higher line is what limits the fps.", "analysis-cpu-gpu.png", null, "cpu_gpu");
+                    }
+                }
+                Histogram(F("analysis-frame-histogram.png"), "Frame time spread", ok);
                 var pt = new List<string> { "| share of frames faster than | frame time ms | fps |", "|---|---|---|" };
                 foreach (var q in new[] { 0.01, 0.05, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 0.999 }) { var v = so[Math.Min(so.Length - 1, (int)(so.Length * q))]; pt.Add($"| {q * 100:0.#}% | {v:0.00} | {1000 / v:0.0} |"); }
                 double mean = ok.Average(), sd = Math.Sqrt(ok.Select(v => (v - mean) * (v - mean)).Average());
-                add("Frame times: how they are spread", $"{ok.Length} frames. Mean {mean:0.00} ms, standard deviation {sd:0.00} ms ({100 * sd / mean:0}% of the mean: under 10% feels even, over 25% feels rough). Frame after frame the time changed by {Enumerable.Range(1, ok.Length - 1).Select(i => Math.Abs(ok[i] - ok[i - 1])).Average():0.00} ms on average.", "analysis-frame-histogram.png", pt, "spread");
+                add("Frame times: how they are spread", $"{ok.Length} frames · mean {mean:0.0} ms · spread {100 * sd / mean:0}% of the mean. Under 10% is smooth, over 25% is rough. A long tail to the right is stutter.", "analysis-frame-histogram.png", pt, "spread");
                 // fps second by second.
                 var bySec = new SortedDictionary<int, List<double>>(); for (int i = 0; i < pm.Count; i++) { if (ft[i] <= 0) continue; int sec = (int)Math.Floor(times[i]); if (!bySec.TryGetValue(sec, out var l)) bySec[sec] = l = new List<double>(); l.Add(ft[i]); }
                 if (bySec.Count > 3)
                 {
                     var xs = bySec.Keys.Select(k => (double)k).ToArray();
-                    LineChart(F("analysis-fps-by-second.png"), "fps second by second: average, and the slowest frame of each second.", xs, new List<Tuple<string, double?[]>> { Tuple.Create("average fps", bySec.Values.Select(l => (double?)(1000 / l.Average())).ToArray()), Tuple.Create("slowest frame, as fps", bySec.Values.Select(l => (double?)(1000 / l.Max())).ToArray()) }, "fps");
+                    LineChart(F("analysis-fps-by-second.png"), "fps each second", xs, new List<Tuple<string, double?[]>> { Tuple.Create("average fps", bySec.Values.Select(l => (double?)(1000 / l.Average())).ToArray()), Tuple.Create("slowest frame, as fps", bySec.Values.Select(l => (double?)(1000 / l.Max())).ToArray()) }, "fps");
                     var avg = bySec.Values.Select(l => 1000 / l.Average()).ToArray();
                     add("fps second by second", $"Best second {avg.Max():0.0} fps, worst second {avg.Min():0.0} fps.", "analysis-fps-by-second.png", null, "fps_by_second");
                 }
@@ -144,13 +173,13 @@ namespace Ltl
                     if (pm.Has(c.Item1)) { var v = Enumerable.Range(0, pm.Count).Select(i => pm.N(i, c.Item1)).Where(x => x != null).Select(x => Math.Abs(x.Value)).ToArray(); if (v.Length > 0) split.Add(Tuple.Create(c.Item2, v.Average())); }
                 if (split.Count > 0)
                 {
-                    BarChart(F("analysis-frame-split.png"), "PresentMon's split of the average frame, milliseconds (CPU and card overlap in time).", split, "ms");
-                    add("Where the frame's time goes (PresentMon)", "Measured from outside the game for every frame. 'CPU busy' close to the whole frame time with the card waiting means the CPU side limits the fps; the reverse means the card does.", "analysis-frame-split.png", new[] { "| | average ms |", "|---|---|" }.Concat(split.Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "split");
+                    BarChart(F("analysis-frame-split.png"), "Average frame split (ms)", split, "ms");
+                    add("Where the frame's time goes (PresentMon)", "CPU busy near the whole frame time: the CPU limits the fps. Card busy near it: the card does.", "analysis-frame-split.png", new[] { "| | average ms |", "|---|---|" }.Concat(split.Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "split");
                 }
                 var shown = new List<string> { "| | values (share of frames) |", "|---|---|" };
                 foreach (var c in new[] { "PresentMode", "AllowsTearing", "SyncInterval", "FrameType", "PresentRuntime", "PresentFlags", "Application" })
                     if (pm.Has(c)) { var gs = Enumerable.Range(0, pm.Count).Select(i => pm.S(i, c) ?? "").GroupBy(v => v).OrderByDescending(gp => gp.Count()).Take(5).Select(gp => $"{gp.Key} ({100.0 * gp.Count() / pm.Count:0}%)"); shown.Add($"| {c} | {string.Join(", ", gs)} |"); }
-                if (shown.Count > 2) add("How the frames were shown", "From PresentMon. 'Hardware: Independent Flip' or 'Hardware Composed' is the fast path to the screen; 'Composed: Copy' goes through Windows' compositor and costs a little. A FrameType other than the application's own means generated frames are being counted.", null, shown, "shown");
+                if (shown.Count > 2) add("How the frames were shown", "'Independent Flip' and 'Hardware Composed' are the fast paths to the screen. A FrameType other than the game's own means generated frames are counted.", null, shown, "shown");
                 // The worst frames, with what the PC was doing that second.
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
                 var worst = Enumerable.Range(0, pm.Count).Where(i => ft[i] > 2 * med).OrderByDescending(i => ft[i]).Take(12).OrderBy(i => times[i]).ToList();
@@ -158,7 +187,7 @@ namespace Ltl
                 {
                     var wt = new List<string> { "| at second | frame ms | CPU busy ms | card busy ms | free RAM MB | hard page faults /s | disk read MB/s | busiest game thread % |", "|---|---|---|---|---|---|---|---|" };
                     foreach (var i in worst) { int sec = (int)Math.Round(times[i] - t0); var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {tr?.Get("game_busiest_thread_pct")} |"); }
-                    add("The worst frames (stutters)", $"{Enumerable.Range(0, pm.Count).Count(i => ft[i] > 2 * med)} frames took more than twice the median ({med:0.0} ms). The longest, in order, with what the PC was doing in that second:", null, wt, "stutters");
+                    add("The worst frames (stutters)", $"{Enumerable.Range(0, pm.Count).Count(i => ft[i] > 2 * med)} stutters (over twice the median, {med:0.0} ms). The longest, with the PC's state that second:", null, wt, "stutters");
                 }
             }
             json["reached"] = Json.S(run, "reached"); json["result"] = result;
@@ -168,12 +197,12 @@ namespace Ltl
             if (mem.Count > 1)
             {
                 var xs = mem.Select(r => U.D(r.Get("time_s"))).ToArray(); Func<string, double?[]> gb = c => Col(mem, c).Select(v => v / 1024).ToArray();
-                LineChart(F("analysis-memory.png"), "Memory through the whole run, GB. Committed = promised to programs (RAM plus page file). At its limit, Windows closes programs.", xs,
+                LineChart(F("analysis-memory.png"), "Memory through the run (GB)", xs,
                     new List<Tuple<string, double?[]>> { Tuple.Create("game, committed", gb("game_committed_mb")), Tuple.Create("game, in RAM", gb("game_in_ram_mb")), Tuple.Create("Windows, committed", gb("windows_committed_mb")), Tuple.Create("Windows' commit limit", gb("windows_commit_limit_mb")), Tuple.Create("free RAM", gb("ram_free_mb")) }, "GB");
                 double gPeak = Col(mem, "game_committed_mb").Max() ?? 0, sPeak = Col(mem, "windows_committed_mb").Max() ?? 0, lim = Col(mem, "windows_commit_limit_mb").Max() ?? 0, freeMin = Col(mem, "ram_free_mb").Min() ?? 0;
                 double g0 = U.D(mem[Math.Min(mem.Count - 1, 6)].Get("game_committed_mb")), g1 = U.D(mem[mem.Count - 1].Get("game_committed_mb")); double mins = Math.Max(0.1, (xs[xs.Length - 1] - xs[Math.Min(xs.Length - 1, 6)]) / 60);
-                var txt = $"The game committed {gPeak / 1024:0.0} GB at most; Windows {sPeak / 1024:0.0} of {lim / 1024:0.0} GB ({(lim > 0 ? 100 * sPeak / lim : 0):0}% of its limit); free RAM fell to {freeMin / 1024:0.0} GB."
-                    + (lim > 0 && sPeak / lim >= 0.9 ? " Windows was nearly out of memory: a bigger page file gives more room." : "") + (freeMin < 1024 ? " Under 1 GB of RAM was free: Windows was paging, which makes frames uneven." : "");
+                var txt = $"Game {gPeak / 1024:0.0} GB · Windows {sPeak / 1024:0.0} of {lim / 1024:0.0} GB ({(lim > 0 ? 100 * sPeak / lim : 0):0}% of its limit) · free RAM down to {freeMin / 1024:0.0} GB."
+                    + (lim > 0 && sPeak / lim >= 0.9 ? " Nearly out of memory: a bigger page file gives more room." : "") + (freeMin < 1024 ? " Under 1 GB of RAM free: Windows was paging, which makes frames uneven." : "");
                 add("Memory", txt, "analysis-memory.png", new List<string> { "| | |", "|---|---|", $"| game committed, highest | {gPeak / 1024:0.00} GB |", $"| game committed, growth after the first 30 s | {(g1 - g0) / 1024 / mins:0.00} GB a minute |", $"| Windows committed, highest | {sPeak / 1024:0.00} GB |", $"| Windows' commit limit | {lim / 1024:0.00} GB |", $"| free RAM, lowest | {freeMin / 1024:0.00} GB |" }, "memory");
                 json["memory"] = new Dictionary<string, object> { ["game_committed_peak_mb"] = gPeak, ["windows_committed_peak_mb"] = sPeak, ["windows_commit_limit_mb"] = lim, ["ram_free_min_mb"] = freeMin, ["game_growth_mb_per_min"] = Math.Round((g1 - g0) / mins) };
             }
@@ -188,32 +217,32 @@ namespace Ltl
                 {
                     var ser = new List<Tuple<string, double?[]>>(); var avg = new List<Tuple<string, double>>();
                     for (int c = 0; c < n; c++) { var col = each.Select(e => c < e.Length && U.TryD(e[c], out var d) ? d : (double?)null).ToArray(); ser.Add(Tuple.Create("CPU " + c, col)); avg.Add(Tuple.Create("CPU " + c, col.Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average())); }
-                    LineChart(F("analysis-cores.png"), "Every logical CPU during the timed seconds, percent busy. One at 100% with the rest low: one thread limits the game.", xs, ser, "%", 100);
+                    LineChart(F("analysis-cores.png"), "Each logical CPU (% busy)", xs, ser, "%", 100);
                     int full = avg.Count(a => a.Item2 >= 90);
-                    add("CPU, every logical CPU", $"{full} of {n} logical CPUs were at 90% or more on average." + (full >= n - 1 ? " The whole CPU was busy: shaders being built, another program, or a build that spreads its work." : full <= 2 ? " Most of the CPU was idle: the game waits on one or two threads." : ""),
+                    add("CPU, every logical CPU", $"{full} of {n} logical CPUs at 90% or more." + (full >= n - 1 ? " Whole CPU busy: shaders building, another program, or work spread well." : full <= 2 ? " CPU mostly idle: the game waits on one or two threads." : ""),
                         "analysis-cores.png", new[] { "| logical CPU | average % |", "|---|---|" }.Concat(avg.Select(a => $"| {a.Item1} | {a.Item2:0} |")).ToList(), "cores");
                 }
-                LineChart(F("analysis-card.png"), "Graphics card during the timed seconds: use in percent.", xs, new List<Tuple<string, double?[]>> { Tuple.Create("3D", Col(tel, "gpu_3d_pct")), Tuple.Create("copy", Col(tel, "gpu_copy_pct")), Tuple.Create("compute", Col(tel, "gpu_compute_pct")) }, "%", 100);
+                LineChart(F("analysis-card.png"), "Graphics card use (%)", xs, new List<Tuple<string, double?[]>> { Tuple.Create("3D", Col(tel, "gpu_3d_pct")), Tuple.Create("copy", Col(tel, "gpu_copy_pct")), Tuple.Create("compute", Col(tel, "gpu_compute_pct")) }, "%", 100);
                 double g3 = Col(tel, "gpu_3d_pct").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average(), vr = Col(tel, "game_vram_mb").Max() ?? 0, vt = Col(tel, "vram_used_mb").Max() ?? 0;
-                add("Graphics card", $"3D use {g3:0}% on average; the game held {vr / 1024:0.0} GB of video memory ({vt / 1024:0.0} GB in use on the card in all)." + (g3 < 70 ? " The card had time to spare: the CPU side limits the fps." : " The card was close to full use."), "analysis-card.png", null, "card");
-                LineChart(F("analysis-disk.png"), "The game's disk traffic (MB a second) and Windows' hard page faults (pages a second, divided by 100).", xs, new List<Tuple<string, double?[]>> { Tuple.Create("disk read MB/s", Col(tel, "game_disk_read_mb_s")), Tuple.Create("disk write MB/s", Col(tel, "game_disk_write_mb_s")), Tuple.Create("hard faults /100", Col(tel, "hard_page_faults_per_s").Select(v => v / 100).ToArray()) }, "");
+                add("Graphics card", $"3D use {g3:0}% · game video memory {vr / 1024:0.0} GB · card total {vt / 1024:0.0} GB." + (g3 < 70 ? " The card has room: the CPU limits the fps." : " The card is near full use."), "analysis-card.png", null, "card");
+                LineChart(F("analysis-disk.png"), "Disk (MB/s) and hard page faults (÷100)", xs, new List<Tuple<string, double?[]>> { Tuple.Create("disk read MB/s", Col(tel, "game_disk_read_mb_s")), Tuple.Create("disk write MB/s", Col(tel, "game_disk_write_mb_s")), Tuple.Create("hard faults /100", Col(tel, "hard_page_faults_per_s").Select(v => v / 100).ToArray()) }, "");
                 double hf = Col(tel, "hard_page_faults_per_s").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average();
-                add("Disk and paging", $"Hard page faults: {hf:0} a second on average." + (hf > 500 ? " That is a lot: Windows was reading memory back from disk during the timing (the page file, or game files it maps), which happens when too little RAM is free. Threads stop while they wait for it." : ""), "analysis-disk.png", null, "disk");
-                LineChart(F("analysis-system.png"), "The system during the timed seconds: context switches (thousands a second), time in driver work (DPC + interrupts, %), disk busy (%), disk queue.", xs, new List<Tuple<string, double?[]>> { Tuple.Create("context switches, thousands/s", Col(tel, "context_switches_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("DPC %", Col(tel, "cpu_dpc_pct")), Tuple.Create("interrupt %", Col(tel, "cpu_interrupt_pct")), Tuple.Create("disk busy %", Col(tel, "disk_busy_pct")), Tuple.Create("disk queue", Col(tel, "disk_queue")) }, "");
+                add("Disk and paging", $"Hard page faults: {hf:0} a second." + (hf > 500 ? " High: Windows was reading memory back from disk, a sign of too little free RAM. Threads stop while they wait." : ""), "analysis-disk.png", null, "disk");
+                LineChart(F("analysis-system.png"), "System counters", xs, new List<Tuple<string, double?[]>> { Tuple.Create("context switches, thousands/s", Col(tel, "context_switches_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("DPC %", Col(tel, "cpu_dpc_pct")), Tuple.Create("interrupt %", Col(tel, "cpu_interrupt_pct")), Tuple.Create("disk busy %", Col(tel, "disk_busy_pct")), Tuple.Create("disk queue", Col(tel, "disk_queue")) }, "");
                 Func<string, string> av = c => { var v = Col(tel, c).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : v.Average().ToString(v.Average() >= 100 ? "0" : "0.0", U.Inv); };
                 Func<string, string> mx = c => { var v = Col(tel, c).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : v.Max().ToString(v.Max() >= 100 ? "0" : "0.0", U.Inv); };
                 var sysT = new List<string> { "| | average | highest |", "|---|---|---|" };
                 foreach (var c in new[] { "cpu_use_pct", "cpu_busiest_logical_cpu_pct", "cpu_clock_mhz", "cpu_clock_pct_of_base", "game_cpu_pct_of_one_core", "game_threads", "game_threads_over_50pct", "game_busiest_thread_pct", "game_handles", "game_ram_mb", "ram_free_mb", "game_vram_mb", "vram_used_mb", "game_shared_gpu_mb", "context_switches_per_s", "cpu_dpc_pct", "cpu_interrupt_pct", "page_faults_per_s", "hard_page_faults_per_s", "disk_busy_pct", "disk_queue", "game_disk_read_mb_s", "game_disk_write_mb_s" })
                     if (tel[0].ContainsKey(c)) sysT.Add($"| {c.Replace('_', ' ')} | {av(c)} | {mx(c)} |");
-                add("The system, every counter", "Windows' own counters, once a second while the frames were timed. A high DPC or interrupt share points at a driver; a busy disk or queue at loading during play; many context switches at threads handing work back and forth.", "analysis-system.png", sysT, "system");
+                add("The system, every counter", "High DPC or interrupt time points at a driver. A busy disk means loading during play. Many context switches mean threads handing work back and forth.", "analysis-system.png", sysT, "system");
                 var nv = U.Csv(F("nvidia.csv"));
                 if (nv.Count > 2)
                 {
                     Func<string, double?[]> nc = key => { var k = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith(key)); return k == null ? new double?[0] : nv.Select(r => U.TryD((r.Get(k) ?? "").Replace("MiB", "").Replace("W", "").Replace("%", "").Replace("MHz", "").Trim(), out var d) ? d : (double?)null).ToArray(); };
                     var nx = Enumerable.Range(0, nv.Count).Select(i => (double)i).ToArray();
-                    LineChart(F("analysis-nvidia.png"), "NVIDIA card, from its driver: power (W), temperature (°C), use (%), memory controller use (%), fan (%).", nx, new List<Tuple<string, double?[]>> { Tuple.Create("power W", nc("power.draw")), Tuple.Create("temperature °C", nc("temperature.gpu")), Tuple.Create("use %", nc("utilization.gpu")), Tuple.Create("memory controller %", nc("utilization.memory")), Tuple.Create("fan %", nc("fan.speed")) }, "");
+                    LineChart(F("analysis-nvidia.png"), "NVIDIA card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("power W", nc("power.draw")), Tuple.Create("temperature °C", nc("temperature.gpu")), Tuple.Create("use %", nc("utilization.gpu")), Tuple.Create("memory controller %", nc("utilization.memory")), Tuple.Create("fan %", nc("fan.speed")) }, "");
                     Func<string, string> na = key => { var v = nc(key).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : $"{v.Average():0} (highest {v.Max():0})"; };
-                    add("NVIDIA card", "A card held under its power limit or at a high temperature is being throttled; a low clock with low use means the card was not asked for more.", "analysis-nvidia.png", new List<string> { "| | average (highest) |", "|---|---|", "| power W | " + na("power.draw") + " |", "| power limit W | " + na("power.limit") + " |", "| temperature °C | " + na("temperature.gpu") + " |", "| core clock MHz | " + na("clocks.gr") + " |", "| memory clock MHz | " + na("clocks.mem") + " |", "| use % | " + na("utilization.gpu") + " |", "| video memory used MiB | " + na("memory.used") + " |", "| fan % | " + na("fan.speed") + " |" }, "nvidia");
+                    add("NVIDIA card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more.", "analysis-nvidia.png", new List<string> { "| | average (highest) |", "|---|---|", "| power W | " + na("power.draw") + " |", "| power limit W | " + na("power.limit") + " |", "| temperature °C | " + na("temperature.gpu") + " |", "| core clock MHz | " + na("clocks.gr") + " |", "| memory clock MHz | " + na("clocks.mem") + " |", "| use % | " + na("utilization.gpu") + " |", "| video memory used MiB | " + na("memory.used") + " |", "| fan % | " + na("fan.speed") + " |" }, "nvidia");
                 }
                 json["pc"] = new Dictionary<string, object> { ["gpu_3d_pct_avg"] = Math.Round(g3, 1), ["game_vram_peak_mb"] = vr, ["hard_page_faults_per_s_avg"] = Math.Round(hf) };
             }
@@ -221,7 +250,7 @@ namespace Ltl
             if (ths.Count > 1)
             {
                 var names = ths[0].Keys.Where(k => k != "second").Take(8).ToList(); var xs = ths.Select(r => U.D(r.Get("second"))).ToArray();
-                LineChart(F("analysis-threads.png"), "The game's busiest threads, percent of one CPU core. A thread near 100% is flat out: the frames wait for it.", xs, names.Select(nm => Tuple.Create(nm, Col(ths, nm))).ToList(), "%", 100);
+                LineChart(F("analysis-threads.png"), "Busiest game threads (% of one core)", xs, names.Select(nm => Tuple.Create(nm, Col(ths, nm))).ToList(), "%", 100);
                 var all = U.Csv(F("game-threads.csv")).Take(12).ToList();
                 add("The game's threads", all.Count > 0 ? $"Busiest: {(all[0].Get("name") != "" ? all[0].Get("name") : "thread " + all[0].Get("thread_id"))} at {all[0].Get("average_pct_of_one_core")}% of one core." : "", "analysis-threads.png",
                     new[] { "| thread | average % of one core | highest % |", "|---|---|---|" }.Concat(all.Select(t => $"| {(t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"))} | {t.Get("average_pct_of_one_core")} | {t.Get("highest_pct")} |")).ToList(), "threads");
@@ -231,9 +260,9 @@ namespace Ltl
             if (allTh.Count > 3)
             {
                 var fam = allTh.GroupBy(t => { var nme = t.Get("name") ?? ""; return nme == "" ? "(unnamed threads)" : Regex.Replace(nme, @"[-_ ]?\d+$", "") ; }).Select(gp => Tuple.Create($"{gp.Key} ({gp.Count()} thread{(gp.Count() > 1 ? "s" : "")})", gp.Sum(t => U.D(t.Get("average_pct_of_one_core"))))).ToList();
-                BarChart(F("analysis-thread-groups.png"), "The game's CPU time by kind of thread: percent of one core, summed over the threads of each kind.", fam, "%");
+                BarChart(F("analysis-thread-groups.png"), "CPU by kind of thread (% of one core)", fam, "%");
                 double tot = fam.Sum(t => t.Item2);
-                add("The game's threads by kind", $"The game used {tot / 100:0.0} cores' worth of CPU in all, on {allTh.Count} threads; {allTh.Count(t => U.D(t.Get("average_pct_of_one_core")) < 1)} of them did next to nothing.", "analysis-thread-groups.png", new[] { "| kind | % of one core |", "|---|---|" }.Concat(fam.OrderByDescending(t => t.Item2).Take(20).Select(t => $"| {t.Item1} | {t.Item2:0.0} |")).ToList(), "thread_groups");
+                add("The game's threads by kind", $"{tot / 100:0.0} cores used across {allTh.Count} threads; {allTh.Count(t => U.D(t.Get("average_pct_of_one_core")) < 1)} idle.", "analysis-thread-groups.png", new[] { "| kind | % of one core |", "|---|---|" }.Concat(fam.OrderByDescending(t => t.Item2).Take(20).Select(t => $"| {t.Item1} | {t.Item2:0.0} |")).ToList(), "thread_groups");
             }
 
             var tw = U.Csv(F("thread-waits.csv"));
@@ -245,19 +274,19 @@ namespace Ltl
                 var busiest = top[0]; Func<string, double> pc = c => U.D(busiest.Get(c));
                 string pageCol = cols.FirstOrDefault(c => c.Contains("PageIn")), freeCol = cols.FirstOrDefault(c => c.Contains("FreePage")), vmCol = cols.FirstOrDefault(c => c.Contains("VirtualMemory"));
                 double paging = tw.Take(14).Sum(t => (pageCol != null ? U.D(t.Get(pageCol)) : 0) + (freeCol != null ? U.D(t.Get(freeCol)) : 0) + (vmCol != null ? U.D(t.Get(vmCol)) : 0));
-                var txt = $"Looked at five times a second during the timing. The busiest thread ({(busiest.Get("name") != "" ? busiest.Get("name") : "thread " + busiest.Get("thread_id"))}) was running {pc("running_pct"):0}% of the looks, ready but without a CPU {pc("ready_pct"):0}%, and waiting the rest. 'waits: UserRequest' is a wait the program asked for itself (a lock, a signal from another thread, a sleep); 'waits: PageIn', 'FreePage' and 'VirtualMemory' are waits for memory; 'Executive' is a wait inside Windows (often disk or a driver)."
-                    + (paging >= 2 ? " Threads were seen waiting for memory: the PC is short of RAM for this build." : "") + (pc("ready_pct") >= 10 ? " The busiest thread often wanted a CPU and had none: too many threads are competing." : "");
-                BarChart(F("analysis-thread-waits.png"), "Share of the looks in which each of the busiest threads was actually running, percent.", top.Select(t => Tuple.Create(t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), U.D(t.Get("running_pct")))).ToList(), "% running");
+                var txt = $"Checked five times a second. Busiest thread ({(busiest.Get("name") != "" ? busiest.Get("name") : "thread " + busiest.Get("thread_id"))}): running {pc("running_pct"):0}%, wanting a CPU {pc("ready_pct"):0}%, waiting the rest. UserRequest = lock, signal or sleep. PageIn, FreePage, VirtualMemory = memory. Executive = inside Windows (disk or a driver)."
+                    + (paging >= 2 ? " Threads waited for memory: the PC is short of RAM for this build." : "") + (pc("ready_pct") >= 10 ? " The busiest thread often had no CPU free: too many threads compete." : "");
+                BarChart(F("analysis-thread-waits.png"), "Time actually running (%)", top.Select(t => Tuple.Create(t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), U.D(t.Get("running_pct")))).ToList(), "% running");
                 add("What the game's threads wait for", txt, "analysis-thread-waits.png", tt, "thread_waits");
                 json["thread_waits"] = top.Select(t => (object)t.ToDictionary(k => k.Key, k => (object)k.Value)).ToList();
             }
             if (tel.Count > 1 && tel[0].ContainsKey("pages_read_from_disk_per_s"))
             {
                 var xs = tel.Select(r => U.D(r.Get("time_s"))).ToArray();
-                LineChart(F("analysis-paging.png"), "Memory pressure during the timed seconds: pages read back from disk and written to the page file (thousands a second), page file in use (%).", xs, new List<Tuple<string, double?[]>> { Tuple.Create("read from disk, thousands/s", Col(tel, "pages_read_from_disk_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("written to the page file, thousands/s", Col(tel, "pages_written_to_page_file_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("page file in use %", Col(tel, "page_file_use_pct")), Tuple.Create("threads waiting for a CPU", Col(tel, "threads_waiting_for_a_cpu")) }, "");
+                LineChart(F("analysis-paging.png"), "Memory pressure", xs, new List<Tuple<string, double?[]>> { Tuple.Create("read from disk, thousands/s", Col(tel, "pages_read_from_disk_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("written to the page file, thousands/s", Col(tel, "pages_written_to_page_file_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("page file in use %", Col(tel, "page_file_use_pct")), Tuple.Create("threads waiting for a CPU", Col(tel, "threads_waiting_for_a_cpu")) }, "");
                 Func<string, double> a2 = c => Col(tel, c).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average();
                 double wr = a2("pages_written_to_page_file_per_s"), rd = a2("pages_read_from_disk_per_s");
-                add("Paging and memory pressure", $"On average {rd:0} pages a second were read back from disk ({rd * 4 / 1024:0.0} MB/s) and {wr:0} written to the page file ({wr * 4 / 1024:0.0} MB/s); the page file was {a2("page_file_use_pct"):0}% in use; standby cache {a2("standby_cache_mb"):0} MB." + (wr > 200 ? " Windows was pushing memory out to the page file while the game ran: there is not enough RAM for this build plus everything else that is open. Closing other programs (browsers above all) should raise the fps." : rd > 2000 ? " A lot was read from disk, but little written out: mostly game files being mapped in, not a RAM shortage." : " No sign of a RAM shortage."), "analysis-paging.png",
+                add("Paging and memory pressure", $"Read from disk {rd * 4 / 1024:0.0} MB/s · written to the page file {wr * 4 / 1024:0.0} MB/s · page file {a2("page_file_use_pct"):0}% used." + (wr > 200 ? " Short of RAM: Windows was moving memory to the page file while the game ran. Close other programs (browsers first)." : rd > 2000 ? " Mostly game files being read in, not a RAM shortage." : " No sign of a RAM shortage."), "analysis-paging.png",
                     new List<string> { "| | average |", "|---|---|", $"| pages read from disk /s | {rd:0} |", $"| pages written to the page file /s | {wr:0} |", $"| disk reads for paging /s | {a2("disk_reads_for_paging_per_s"):0} |", $"| page file in use % | {a2("page_file_use_pct"):0.0} |", $"| standby cache MB | {a2("standby_cache_mb"):0} |", $"| modified pages waiting to be written MB | {a2("modified_pages_mb"):0} |", $"| the game's page faults /s | {a2("game_page_faults_per_s"):0} |", $"| threads waiting for a CPU | {a2("threads_waiting_for_a_cpu"):0.0} |" }, "paging");
                 json["paging"] = new Dictionary<string, object> { ["pages_read_per_s"] = Math.Round(rd), ["pages_written_to_page_file_per_s"] = Math.Round(wr), ["short_of_ram"] = wr > 200 };
             }
@@ -281,8 +310,8 @@ namespace Ltl
             var fp = partsMs.Select(k => Tuple.Create(k.Key, Med(k.Value.Skip(Math.Max(0, k.Value.Count - 30))))).Where(t => t.Item2 >= 0.05).OrderByDescending(t => t.Item2).ToList();
             if (fp.Count > 0)
             {
-                BarChart(F("analysis-frame-parts.png"), "Where a frame goes, from the build's own log: milliseconds per frame (medians of its last 30 reports). Parts overlap; they do not add up.", fp, "ms");
-                add("Where a frame goes (the build's own log)", "Every time the build's log reports per frame, largest first. These are the build's own words; parts on different threads overlap, so they do not add up to the frame time. Compare two builds line by line with this table.",
+                BarChart(F("analysis-frame-parts.png"), "Frame parts from the build's log (ms)", fp, "ms");
+                add("Where a frame goes (the build's own log)", "The build's own per-frame timings, largest first. Parts on different threads overlap, so they don't add up.",
                     "analysis-frame-parts.png", new[] { "| part | ms per frame |", "|---|---|" }.Concat(fp.Take(40).Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "frame_parts");
                 U.Write(F("frame-parts.csv"), "part,ms_per_frame\r\n" + string.Join("\r\n", fp.Select(t => "\"" + t.Item1.Replace("\"", "'") + "\"," + t.Item2.ToString("0.###", U.Inv))) + "\r\n");
                 json["frame_parts_ms"] = fp.Take(40).ToDictionary(t => t.Item1, t => (object)Math.Round(t.Item2, 3));
@@ -297,8 +326,8 @@ namespace Ltl
             var mbp = mbs.Select(k => Tuple.Create(k.Key, Med(k.Value.Skip(Math.Max(0, k.Value.Count - 30))))).Where(t => t.Item2 >= 0.01).OrderByDescending(t => t.Item2).ToList();
             if (mbp.Count > 0)
             {
-                BarChart(F("analysis-data-per-frame.png"), "Data the build moves every frame, from its own log: megabytes per frame (medians of its last 30 reports).", mbp, "MB");
-                add("Data moved per frame (the build's own log)", "Copying memory is what these translation layers spend most of their time on. Fewer megabytes a frame is the most direct way to a shorter frame.", "analysis-data-per-frame.png", new[] { "| what | MB per frame |", "|---|---|" }.Concat(mbp.Take(30).Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "data_per_frame");
+                BarChart(F("analysis-data-per-frame.png"), "Data moved per frame (MB)", mbp, "MB");
+                add("Data moved per frame (the build's own log)", "Copying memory is where these layers spend most time. Fewer MB per frame means shorter frames.", "analysis-data-per-frame.png", new[] { "| what | MB per frame |", "|---|---|" }.Concat(mbp.Take(30).Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "data_per_frame");
                 json["data_mb_per_frame"] = mbp.Take(30).ToDictionary(t => t.Item1, t => (object)Math.Round(t.Item2, 3));
             }
             // Against the fastest build on this PC: the same parts side by side.
@@ -317,8 +346,8 @@ namespace Ltl
                     var both = fp.Where(t => other.ContainsKey(t.Item1)).Select(t => new { t.Item1, Mine = t.Item2, Theirs = other[t.Item1], D = t.Item2 - other[t.Item1] }).OrderByDescending(x => Math.Abs(x.D)).Take(25).ToList();
                     if (both.Count > 0)
                     {
-                        BarChart(F("analysis-vs-fastest.png"), $"Parts of the frame where this run is SLOWER than {best} ({bestFps:0.0} fps): extra milliseconds per frame.", both.Where(x => x.D > 0).Select(x => Tuple.Create(x.Item1, x.D)).ToList(), "ms more");
-                        add($"Against the fastest build on this PC ({best}, {bestFps:0.0} fps)", "The same lines of both builds' logs, largest difference first. Positive: this run spends more there. Only lines both builds report can be compared.", "analysis-vs-fastest.png",
+                        BarChart(F("analysis-vs-fastest.png"), $"Slower than {best} by (ms)", both.Where(x => x.D > 0).Select(x => Tuple.Create(x.Item1, x.D)).ToList(), "ms more");
+                        add($"Against the fastest build on this PC ({best}, {bestFps:0.0} fps)", "The same log lines in both builds, biggest difference first. Positive: this run is slower there.", "analysis-vs-fastest.png",
                             new[] { "| part | this run ms | fastest ms | difference ms |", "|---|---|---|---|" }.Concat(both.Select(x => $"| {x.Item1} | {x.Mine:0.00} | {x.Theirs:0.00} | {x.D:+0.00;-0.00} |")).ToList(), "vs_fastest");
                     }
                 }
@@ -342,7 +371,7 @@ namespace Ltl
                     for (int i = 0; i < n; i++) { var col = k.Value.Select(a => a[i]).ToArray(); int third = Math.Max(1, col.Length / 3); double mdv = Med(col), a1 = Med(col.Take(third)), a3 = Med(col.Skip(col.Length - third)); meds.Add(mdv.ToString("0.##", U.Inv)); lm.Add($"\"{k.Key.Replace("\"", "'")}\",{k.Value.Count},{i + 1},{mdv.ToString("0.###", U.Inv)},{a1.ToString("0.###", U.Inv)},{a3.ToString("0.###", U.Inv)}"); }
                     if (lt.Count < 62) lt.Add($"| {k.Key.Replace("|", "/")} | {k.Value.Count} | {string.Join(", ", meds)} |");
                 }
-                if (lm.Count > 1) { File.WriteAllLines(F("log-metrics.csv"), lm); add("Everything the build's log counts", $"Every line the build's log repeats at least 8 times, with the median of each number in it ({shapes.Count(k => k.Value.Count >= 8)} lines). The file log-metrics.csv has all of them, with the medians of the first and last third of the run to show what drifts.", null, lt, "log_metrics"); }
+                if (lm.Count > 1) { File.WriteAllLines(F("log-metrics.csv"), lm); add("Everything the build's log counts", $"{shapes.Count(k => k.Value.Count >= 8)} repeated log lines, with the median of each number. Full list with early and late values: log-metrics.csv.", null, lt, "log_metrics"); }
             }
             catch { }
             // Shaders (pipelines) made per second.
@@ -350,9 +379,9 @@ namespace Ltl
             if (pl.Count > 3)
             {
                 var xs = Enumerable.Range(0, pl.Count).Select(i => (double)i).ToArray(); var made = pl.Select(m => (double?)U.D(m.Groups[2].Value)).ToArray(); var first = pl.Select(m => (double?)U.D(m.Groups[1].Value)).ToArray();
-                LineChart(F("analysis-shaders.png"), "Shaders (pipelines) per second through the run, one point per report of the build's log.", xs, new List<Tuple<string, double?[]>> { Tuple.Create("made", made), Tuple.Create("first used by the game", first) }, "/s");
+                LineChart(F("analysis-shaders.png"), "Shaders built per second", xs, new List<Tuple<string, double?[]>> { Tuple.Create("made", made), Tuple.Create("first used by the game", first) }, "/s");
                 double late = made.Skip(Math.Max(0, made.Length - 20)).Select(v => v.Value).Average(); bool warming = late >= 1;
-                add("Shaders being built", $"In the last 20 reports {late:0.0} pipelines a second were still being made." + (warming ? " The build was still warming up while it was timed: its fps is lower than it will be once they are made. Run it again (or longer)." : " The build was warm when it was timed."), "analysis-shaders.png", null, "shaders");
+                add("Shaders being built", $"{late:0.0} shaders a second were still being built at the end." + (warming ? " Still warming up: the fps is below the build's real speed. Run it again." : " Warm when timed."), "analysis-shaders.png", null, "shaders");
                 json["shaders"] = new Dictionary<string, object> { ["made_per_s_at_the_end"] = Math.Round(late, 2), ["still_warming_up"] = warming };
             }
             // The picture: like for like?
@@ -381,12 +410,12 @@ namespace Ltl
             }
             // What the build complained about.
             var wl = File.Exists(F("game-warnings.txt")) ? File.ReadAllLines(F("game-warnings.txt")).Where(l => l.Trim() != "").Take(25).ToList() : new List<string>();
-            if (wl.Count > 0) add("The build's warnings and errors", "Most frequent first (numbers and addresses replaced by #, so the same message counts once). The whole log: game-log.txt.", null, new[] { "```" }.Concat(wl.Select(l => l.Length > 260 ? l.Substring(0, 260) + " …" : l)).Concat(new[] { "```" }).ToList(), "warnings");
+            if (wl.Count > 0) add("The build's warnings and errors", "Most frequent first. Full log: game-log.txt.", null, new[] { "```" }.Concat(wl.Select(l => l.Length > 260 ? l.Substring(0, 260) + " …" : l)).Concat(new[] { "```" }).ToList(), "warnings");
             // How it was started.
             var st = new List<string> { "| | |", "|---|---|", "| launcher | " + Json.S(run, "launcher") + " " + Json.S(run, "launcher_arguments") + " |", "| source | " + Json.S(run, "source") + " |", "| commit | " + Json.S(run, "commit") + " |", "| program | " + Json.S(run, "exe") + " |", "| other programs using the CPU | " + (Json.S(run, "background") ?? "").Replace("|", "/") + " |" };
             var ls = Json.L(run, "launcher_settings").Select(o => Convert.ToString(o)).ToList(); var es = Json.L(run, "extra_settings").Select(o => Convert.ToString(o)).ToList();
             add("How it was started", $"{ls.Count} settings from the build's own launcher, {es.Count} added by the test.", null, st.Concat(es.Select(x => "| test setting | " + x + " |")).Concat(ls.Select(x => "| launcher setting | " + x + " |")).ToList(), "started");
-            foreach (var kv in new[] { Tuple.Create("windows", "Windows settings that matter", "Read from Windows, nothing is changed. A small or fixed page file limits how much memory programs can be promised; 'Balanced' power plans can hold the CPU clock back; virtualization-based security costs a few percent of CPU."), Tuple.Create("built", "How it was built", "From the build's own Cargo files. LTO, one codegen unit and target-cpu=native usually give a few percent; debug assertions or a low opt-level cost a lot.") })
+            foreach (var kv in new[] { Tuple.Create("windows", "Windows settings that matter", "Read only. A small page file limits memory. 'Balanced' power can hold the CPU clock back. Virtualization security costs a few percent of CPU."), Tuple.Create("built", "How it was built", "From the build's Cargo files. LTO, one codegen unit and target-cpu=native usually add a few percent.") })
             {
                 var d0 = Json.At(run, kv.Item1) as Dictionary<string, object>; if (d0 != null && d0.Count > 0) add(kv.Item2, kv.Item3, null, new[] { "| | |", "|---|---|" }.Concat(d0.Select(k => $"| {k.Key.Replace('_', ' ')} | {Convert.ToString(k.Value, U.Inv).Replace("|", "/")} |")).ToList(), kv.Item1);
             }
@@ -400,9 +429,9 @@ namespace Ltl
             if (zones.Count > 0)
             {
                 var z = zones.Select(r => Tuple.Create(r.Get("name") ?? "", U.D(r.Get("total_ns")) / 1e6)).Where(t => t.Item1 != "").GroupBy(t => t.Item1).Select(gp => Tuple.Create(gp.Key, gp.Sum(t => t.Item2))).ToList();
-                BarChart(F("analysis-tracy.png"), "Tracy: total milliseconds in each marked section of the code over the capture (its own time, without the sections inside it).", z, "ms");
+                BarChart(F("analysis-tracy.png"), "Tracy sections (ms, own time)", z, "ms");
                 var zt = new[] { "| section | total ms | calls | mean ms | max ms |", "|---|---|---|---|---|" }.Concat(zones.OrderByDescending(r => U.D(r.Get("total_ns"))).Take(40).Select(r => $"| {r.Get("name")} | {U.D(r.Get("total_ns")) / 1e6:0.0} | {r.Get("counts")} | {U.D(r.Get("mean_ns")) / 1e6:0.000} | {U.D(r.Get("max_ns")) / 1e6:0.00} |")).ToList();
-                add("Tracy: marked sections", "From this run's Tracy capture. The whole timeline, the call-stack samples (which functions) and the thread waits are in the capture: open it in the Tracy profiler (the button below). Summary: tracy.md.", "analysis-tracy.png", zt, "tracy");
+                add("Tracy: marked sections", "Marked code sections from the Tracy capture. For function samples and thread waits, open the capture in the Tracy profiler.", "analysis-tracy.png", zt, "tracy");
                 var gz = U.Csv(F("tracy-gpu.csv")); if (gz.Count > 0) add("Tracy: the graphics card's sections", $"{gz.Count} card sections recorded (tracy-gpu.csv).", null, null, "tracy_gpu");
                 if (File.Exists(F("tracy.md"))) add("Tracy: the capture's own summary", "", null, new[] { "```" }.Concat(File.ReadAllLines(F("tracy.md")).Take(120)).Concat(new[] { "```" }).ToList(), "tracy_md");
             }
@@ -419,7 +448,7 @@ namespace Ltl
                 if (json.ContainsKey("closed_because")) pts.Add("It closed: " + json["closed_because"] + ".");
                 var tws = J("thread_waits") as List<object>; if (tws != null && tws.Count > 0) pts.Add($"Busiest thread: {Json.S(tws[0], "name")}, running {Json.S(tws[0], "running_pct")}% of the time it was looked at.");
                 if (fp.Count > 0) pts.Add($"Largest part of the frame by the build's log: {fp[0].Item1} ({fp[0].Item2:0.0} ms).");
-                var sp = new Part { Title = "Summary", Text = "What stands out in this run. Each point is explained under its category.", Table = pts.Select(x => "- " + x).ToList() };
+                var sp = new Part { Title = "Summary", Text = "", Table = pts.Select(x => "- " + x).ToList() };
                 parts.Insert(0, sp); json["summary"] = pts;
             }
             foreach (var p in parts) p.Category = CategoryOf(p.Title);

@@ -252,7 +252,7 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
                 + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>"
-                + row("MODE", "Simple: fps, picture and result, as it always was. Advanced: the Analysis window for every run (right-click a row on the leaderboard): charts and breakdowns of memory, every CPU thread, the graphics card, disk, where a frame goes, shaders being built, why a game closed; and Tracy captures are ticked by default for builds that can be profiled.")
+                + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run, and ticks Tracy captures by default.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
                 + row("ADVANCED FRAME ANALYSIS (TRACY)", "A full timeline of every thread and frame of a run. It needs more files than plain compiling: Microsoft's whole C++ compiler and the Tracy tools, a much larger download. Nothing is installed; they go into the Tools folder.")
                 + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
@@ -266,7 +266,7 @@ namespace Ltl
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             advMode.Click += (s, e) =>
             {
-                if (advMode.IsChecked == true && !Box("Advanced mode needs administrator access.\n\nIts deep runs (Tracy captures) start the game itself with administrator rights, so Tracy can record what every thread waits for and which functions the time goes to. Windows may ask for permission when such a run starts. Normal benchmarks and Play are started as they always were.\n\nThe deep tools (Microsoft's C++ compiler and the Tracy tools, a large download) are fetched into the Tools folder with the button under Advanced frame analysis.", "Advanced mode", "Turn it on")) { advMode.IsChecked = false; return; }
+                if (advMode.IsChecked == true && !Box("Advanced mode needs administrator access.\n\nIts Tracy runs start the game as administrator, so Tracy can record what each thread waits for. Windows may ask for permission then. Normal benchmarks and Play are unchanged.", "Advanced mode", "Turn it on")) { advMode.IsChecked = false; return; }
                 Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();
             };
             var adv = (Button)d.FindName("Adv"); var advState = (TextBlock)d.FindName("AdvState");
