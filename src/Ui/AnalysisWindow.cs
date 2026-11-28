@@ -19,6 +19,12 @@ namespace Ltl
         public static bool AdvancedMode => Lab.Get("Advanced", "0") == "1";
         class RunItem { public string Name { get; set; } public override string ToString() => Name; }
 
+        // "done (external: timed by PresentMon for 20 s from the deck (95 s), 01:56 in all)" -> "Timed for 20 s by PresentMon, from the deck (95 s) · 01:56 in all"
+        static string NiceResult(string r)
+        {
+            r = (r ?? "").Trim(); var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d\d:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value.Replace("external: ", "").Replace("timed by PresentMon for", "timed for").Replace(" s from", " s by PresentMon, from") + " · " + m.Groups[2].Value + " in all";
+            return r.Length > 0 && char.IsLower(r[0]) ? char.ToUpper(r[0]) + r.Substring(1) : r;
+        }
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
         // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest. category: opened on it.
@@ -59,7 +65,7 @@ namespace Ltl
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
                 bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 24, FontWeight = FontWeights.SemiBold, FontFamily = display });
-                bodyP.Children.Add(new TextBlock { Text = $"{Json.S(run, "result")}" + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
+                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
@@ -82,18 +88,26 @@ namespace Ltl
                         bool header = p.Table[0].Trim() != "| | |"; if (!header) rows.RemoveAt(0);
                         var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) }; int cols = rows.Count > 0 ? rows.Max(r => r.Length) : 0;
                         for (int c = 0; c < cols; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        int limit = rows.Count > 16 ? 12 + (header ? 1 : 0) : rows.Count; var hidden = new List<UIElement>();
                         for (int r = 0; r < rows.Count; r++)
                         {
                             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                            if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); }
+                            if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); if (r >= limit) { stripe.Visibility = Visibility.Collapsed; hidden.Add(stripe); } }
                             for (int c = 0; c < rows[r].Length; c++)
                             {
                                 bool head = header && r == 0; bool num = !head && c > 0 && System.Text.RegularExpressions.Regex.IsMatch(rows[r][c], @"^[+-]?\d[\d.,]*( ?(fps|ms|MB|GB|%|W|MHz|s))?( \(.*\))?$");
-                                var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
-                                Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb);
+                                var cell = rows[r][c]; if ((head || (!header && c == 0)) && cell.Length > 0 && char.IsLower(cell[0])) cell = char.ToUpper(cell[0]) + cell.Substring(1);
+                                var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
+                                Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb); if (r >= limit) { tb.Visibility = Visibility.Collapsed; hidden.Add(tb); }
                             }
                         }
                         sp.Children.Add(g);
+                        if (hidden.Count > 0)
+                        {
+                            var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#F2709C"), FontSize = 13, Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
+                            more.MouseLeftButtonUp += (s3, e3) => { foreach (var h in hidden) h.Visibility = Visibility.Visible; more.Visibility = Visibility.Collapsed; };
+                            sp.Children.Add(more);
+                        }
                     }
                     var code = p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
                     if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
