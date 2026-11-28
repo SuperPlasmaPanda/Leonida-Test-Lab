@@ -45,18 +45,27 @@ namespace Ltl
             using (var probe = new Bitmap(1, 1)) using (var pg = Graphics.FromImage(probe))
             {
                 // Legend rows are laid out first: they decide the chart's height.
-                var legend = series.Select((sr, i) => { var v = sr.Item2.Where(x => x != null).Select(x => x.Value).ToArray(); return sr.Item1 + (series.Count <= 8 ? "  " + Num(v.Average()) + (unit != "" ? " " + unit : "") : ""); }).ToList();
+                var legend = series.Select((sr, i) => { var v = sr.Item2.Where(x => x != null).Select(x => x.Value).ToArray(); return sr.Item1 + (series.Count <= 8 ? $"  {Num(v.Average())}{(unit != "" ? " " + unit : "")}  ({Num(v.Min())}–{Num(v.Max())})" : ""); }).ToList();
                 float lx = 84, ly = 46; var pos = new List<PointF>(); foreach (var l in legend) { float wd = 34 + TW(pg, l, 14) + 18; if (lx + wd > CW - 20) { lx = 84; ly += 26; } pos.Add(new PointF(lx, ly)); lx += wd; }
-                float y0 = ly + 38, h = 300, x0 = 84, w = CW - x0 - 28;
-                using (var b = new Bitmap(CW, (int)(y0 + h + 48))) using (var g = Frames.NewChart(b))
+                float y0 = ly + 36, h = 180, x0 = 84, w = CW - x0 - 28;
+                using (var b = new Bitmap(CW, (int)(y0 + h + 40))) using (var g = Frames.NewChart(b))
                 {
                     double xmax = Math.Max(1, xs[xs.Length - 1]); double ymax = fixedMax ?? Nice(series.SelectMany(sr => sr.Item2).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(1).Max() * 1.05);
                     T(g, title, 20, 10, "#EEE8F2", 18, true);
                     for (int i = 0; i < series.Count; i++) { var c = Colours[i % Colours.Length]; using (var br = new SolidBrush(ColorTranslator.FromHtml(c))) g.FillRectangle(br, pos[i].X, pos[i].Y + 5, 22, 10); T(g, legend[i], pos[i].X + 30, pos[i].Y, "#D6CEDF", 14); }
-                    using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= 4; k++) { float y = y0 + h - h * k / 4; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / 4) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#B8AEC6", 15, false, true); }
+                    using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= 3; k++) { float y = y0 + h - h * k / 3; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / 3) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#B8AEC6", 15, false, true); }
                     int step = xmax > 600 ? 120 : xmax > 240 ? 60 : xmax > 90 ? 30 : xmax > 40 ? 10 : xmax > 12 ? 5 : 2;
                     for (int sx = 0; sx <= xmax; sx += step) { float x = (float)(x0 + w * sx / xmax); T(g, sx + " s", x - 12, y0 + h + 10, "#B8AEC6", 15); }
-                    for (int i = 0; i < series.Count; i++) Frames.Lines(g, xs, series[i].Item2, x0, y0, w, h, xmax, ymax, Colours[i % Colours.Length], series.Count > 8 ? 1.4f : 2.2f);
+                    for (int i = 0; i < series.Count; i++) Frames.Lines(g, xs, series[i].Item2, x0, y0, w, h, xmax, ymax, Colours[i % Colours.Length], series.Count > 8 ? 1.4f : 2f);
+                    // The highest point of each line (up to four lines) is marked with its value and second.
+                    if (series.Count <= 4) for (int i = 0; i < series.Count; i++)
+                    {
+                        var ys = series[i].Item2; int at = -1; double top = double.MinValue, low = double.MaxValue; for (int k = 0; k < ys.Length && k < xs.Length; k++) if (ys[k] != null) { if (ys[k] > top) { top = ys[k].Value; at = k; } low = Math.Min(low, ys[k].Value); }
+                        if (at < 0 || top - low < ymax * 0.08) continue;
+                        float px = (float)(x0 + w * xs[at] / xmax), py = (float)(y0 + h - h * Math.Min(top, ymax) / ymax);
+                        using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillEllipse(br, px - 4, py - 4, 8, 8);
+                        var lab = $"{Num(top)} at {xs[at]:0.#} s"; float lw = TW(g, lab, 13); T(g, lab, Math.Min(px + 8, x0 + w - lw), Math.Max(y0, py - 8), "#EEE8F2", 13);
+                    }
                     b.Save(path, ImageFormat.Png);
                 }
             }
@@ -90,11 +99,16 @@ namespace Ltl
         {
             if (ms.Length < 10) return; var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 50; var count = new int[bins];
             foreach (var v in ms) { int i = (int)Math.Min(bins - 1, Math.Max(0, (v - lo) / Math.Max(0.001, hi - lo) * bins)); count[i]++; }
-            using (var b = new Bitmap(CW, 400)) using (var g = Frames.NewChart(b))
+            using (var b = new Bitmap(CW, 270)) using (var g = Frames.NewChart(b))
             {
-                T(g, title, 20, 10, "#EEE8F2", 18, true); float x0 = 30, y0 = 54, w = CW - 60, h = 280; int max = Math.Max(1, count.Max());
+                T(g, title, 20, 10, "#EEE8F2", 18, true); float x0 = 30, y0 = 62, w = CW - 60, h = 160; int max = Math.Max(1, count.Max());
                 using (var br = new SolidBrush(ColorTranslator.FromHtml("#F2709C"))) for (int i = 0; i < bins; i++) { float bh = h * count[i] / max; g.FillRectangle(br, x0 + w * i / bins + 1, y0 + h - bh, w / bins - 2, bh); }
                 using (var ax = Frames.P("#3A3247", 1)) g.DrawLine(ax, x0, y0 + h, x0 + w, y0 + h);
+                foreach (var mk in new[] { Tuple.Create(0.5, "Median", "#4FD1C5"), Tuple.Create(0.9, "90%", "#FFB36B"), Tuple.Create(0.99, "99%", "#C6A7FF") })
+                {
+                    double v = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * mk.Item1))]; if (v > hi) continue; float x = (float)(x0 + w * (v - lo) / Math.Max(0.001, hi - lo));
+                    using (var p = Frames.P(mk.Item3, 2)) g.DrawLine(p, x, y0 - 18, x, y0 + h); T(g, $"{mk.Item2} {v:0.0} ms", Math.Min(x + 5, x0 + w - 110), y0 - 22 + (mk.Item1 == 0.9 ? 16 : mk.Item1 == 0.99 ? 32 : 0), mk.Item3, 13, true);
+                }
                 for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; T(g, $"{v:0} ms · {1000 / v:0} fps", x0 + w * k / 5 - (k == 5 ? 110 : k == 0 ? 0 : 50), y0 + h + 12, "#B8AEC6", 15); }
                 b.Save(path, ImageFormat.Png);
             }
@@ -210,10 +224,17 @@ namespace Ltl
                     BarChart(F("analysis-frame-split.png"), "Average frame split (ms)", split, "ms");
                     add("Where the frame's time goes (PresentMon)", "CPU busy near the whole frame time: the CPU limits the fps. Card busy near it: the card does. CPU waiting is the CPU side held up by the card or a lock. Animation error is how uneven motion looks.", "analysis-frame-split.png", new[] { "| | Average (ms) |", "|---|---|" }.Concat(split.Select(t => $"| {t.Item1} | {t.Item2:0.00} |")).ToList(), "split");
                 }
-                var shown = new List<string> { "| | Values (share of frames) |", "|---|---|" };
-                foreach (var c in new[] { "PresentMode", "AllowsTearing", "SyncInterval", "FrameType", "PresentRuntime", "PresentFlags", "Application" })
-                    if (pm.Has(c)) { var gs = Enumerable.Range(0, pm.Count).Select(i => pm.S(i, c) ?? "").GroupBy(v => v).OrderByDescending(gp => gp.Count()).Take(5).Select(gp => $"{gp.Key} ({100.0 * gp.Count() / pm.Count:0}%)"); shown.Add($"| {c} | {string.Join(", ", gs)} |"); }
-                if (shown.Count > 2) add("How the frames were shown", "'Independent Flip' and 'Hardware Composed' are the fast paths to the screen. A FrameType other than the game's own means generated frames are counted.", null, shown, "shown");
+                // How frames reach the screen, in plain words (from PresentMon's own columns).
+                {
+                    Func<string, string> most = c => pm.Has(c) ? Enumerable.Range(0, pm.Count).Select(i => pm.S(i, c) ?? "").GroupBy(v => v).OrderByDescending(gp => gp.Count()).First().Key : null;
+                    string mode = most("PresentMode"), tear = most("AllowsTearing"), sync = most("SyncInterval"), ftype = most("FrameType");
+                    var shown = new List<string> { "| | |", "|---|---|" }; bool fast = mode != null && (mode.Contains("Independent Flip") || mode.Contains("Hardware Composed") || mode.Contains("Legacy Flip")); bool gen = ftype != null && ftype != "" && !Regex.IsMatch(ftype, "(?i)application|not ?set|^0$");
+                    if (mode != null) shown.Add($"| Path to the screen | {(fast ? "Direct (fast)" : "Through Windows' compositor (slower)")} |");
+                    if (sync != null) shown.Add($"| V-sync | {(sync == "0" ? "Off" : "On, every " + sync + " refresh" + (sync == "1" ? "" : "es"))} |");
+                    if (tear != null) shown.Add($"| Tearing allowed | {(tear == "1" ? "Yes" : "No")} |");
+                    if (ftype != null) shown.Add($"| Generated frames counted | {(gen ? "Yes (" + ftype + ")" : "No")} |");
+                    if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : "Frames pass through Windows' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.") + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
+                }
                 // The worst frames, with what the PC was doing that second.
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
                 var worst = Enumerable.Range(0, pm.Count).Where(i => ft[i] > 2 * med).OrderByDescending(i => ft[i]).Take(12).OrderBy(i => times[i]).ToList();
