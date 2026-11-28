@@ -216,13 +216,26 @@ namespace Ltl
                     ["note"] = "The verdict says whether the fps gap is more than the runs' own noise. For a sure answer use fair_ab_test; what_differs lists everything that is not the same." };
             });
 
-            Add("get_analysis", "The advanced analysis of one run (analysis.md): memory through the whole run, every logical CPU, the game's threads, the graphics card, disk and paging, where a frame goes by the build's own log (frame-parts.csv), shaders still being built, whether the picture is like for like (resolution, DLSS, frame generation), why a game closed, Tracy sections. Charts are analysis-*.png in the run's folder; the same numbers are in analysis.json.", new[] { "build:string:The results folder name (Results\\<build>)", "run:string:r1, r2, warm... (default: the newest)", "max_chars:integer:Cut the answer at this many characters" }, new[] { "build" },
+            Add("get_analysis", "The advanced analysis of one run (analysis.md): memory through the whole run, every logical CPU, the game's threads, the graphics card, disk and paging, where a frame goes by the build's own log (frame-parts.csv), shaders still being built, whether the picture is like for like (resolution, DLSS, frame generation), why a game closed, Tracy sections. Charts are analysis-*.png in the run's folder; the same numbers are in analysis.json.", new[] { "build:string:The results folder name (Results\\<build>)", "run:string:r1, r2, warm... (default: the newest)", "category:string:Only this category: Summary, Frames, CPU and threads, Memory, Graphics card, Disk, The build's own numbers, Picture, Problems, Tracy, Setup (default: all)", "format:string:md (default) or json (the same parts as data: columns and rows)", "max_chars:integer:Cut the answer at this many characters" }, new[] { "build" },
                 a =>
                 {
                     var bd = Path.Combine(Lab.Export, S(a, "build")); if (!Directory.Exists(bd)) return "No results folder for that build.";
                     var rn = S(a, "run"); var rd = !string.IsNullOrEmpty(rn) ? Path.Combine(bd, rn) : Directory.GetDirectories(bd).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => Directory.GetLastWriteTime(d)).FirstOrDefault();
                     if (rd == null || !File.Exists(Path.Combine(rd, "run.json"))) return "No such run.";
-                    Analysis.Write(rd); return (TextOf(Path.Combine(rd, "analysis.md"), I(a, "max_chars", 60000)) ?? "") + "\nFolder: " + rd;
+                    Analysis.Write(rd); var cat = S(a, "category"); int max = I(a, "max_chars", 60000); string outp;
+                    if (S(a, "format") == "json")
+                    {
+                        var j = Json.Parse(U.Read(Path.Combine(rd, "analysis.json"))); object pick = j;
+                        if (cat != null) pick = Json.L(j, "categories").FirstOrDefault(c => string.Equals(Json.S(c, "category"), cat, StringComparison.OrdinalIgnoreCase)) ?? (object)"No such category in this run.";
+                        outp = pick is string ps ? ps : Json.Write(pick);
+                    }
+                    else
+                    {
+                        outp = U.Read(Path.Combine(rd, "analysis.md"));
+                        if (cat != null) { var m = System.Text.RegularExpressions.Regex.Match(outp, @"(?ims)^# " + System.Text.RegularExpressions.Regex.Escape(cat) + @"\s*$(.*?)(?=^# |\z)"); outp = m.Success ? "# " + cat + m.Groups[1].Value : "No such category in this run. Categories: " + string.Join(", ", Analysis.Categories); }
+                    }
+                    if (outp.Length > max) outp = outp.Substring(0, max) + "\n[cut]";
+                    return outp + "\nFolder: " + rd + "\nFiles: analysis.md, analysis.json, analysis-*.png, frame-parts.csv, log-metrics.csv, thread-waits.csv, memory.csv, pc-activity.csv, frametimes.csv";
                 });
             Add("get_report", "The Test Lab's full report (Report.md): this PC's hardware and settings, how runs are measured, every build and run with its numbers.", new[] { "max_chars:integer:Cut after this many characters (default 60000)" }, null,
                 a => TextOf(Path.Combine(Lab.Export, "Report.md"), I(a, "max_chars", 60000)) ?? "No report yet.");

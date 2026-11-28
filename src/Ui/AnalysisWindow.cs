@@ -1,10 +1,14 @@
-// The Analysis window (advanced mode): every chart and breakdown of one run, from Analysis.Write.
+// The Analysis window (advanced mode): every chart and breakdown of one run, from Analysis.Write, in the Test
+// Lab's own window style, grouped by category (left column). The same content is analysis.md / analysis.json
+// in the run's folder and the get_analysis tool, for AI agents.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -13,75 +17,109 @@ namespace Ltl
     public partial class MainUi
     {
         public static bool AdvancedMode => Lab.Get("Advanced", "0") == "1";
+        class RunItem { public string Name { get; set; } public override string ToString() => Name; }
 
-        // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest counted one.
-        void ShowAnalysis(string build, string run = null)
+        static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
+
+        // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest. category: opened on it.
+        void ShowAnalysis(string build, string run = null, string category = null)
         {
             var bdir = Path.Combine(Lab.Export, build);
             if (!Directory.Exists(bdir)) { Msg("This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
-            var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => Directory.GetLastWriteTime(d)).Select(Path.GetFileName).ToList();
+            var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => Directory.GetLastWriteTime(d)).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
             if (runs.Count == 0) { Msg("This setup has no runs yet.", "Analysis"); return; }
-            var w = new Window { Title = "Analysis: " + build, Width = 1180, Height = 860, Background = Brush("#120F18"), Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            try { w.Icon = win.Icon; } catch { }
-            var root = new DockPanel(); w.Content = root;
-            var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 14, 18, 8) }; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
-            top.Children.Add(new TextBlock { Text = "Run", Foreground = Brush("#8D839C"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-            var pick = new ComboBox { MinWidth = 120, ItemsSource = runs }; top.Children.Add(pick);
-            Func<string, Button> btn = t => { var b = new Button { Content = t, Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) }; top.Children.Add(b); return b; };
-            var bFolder = btn("Open the run's folder"); var bTracy = btn("Open in the Tracy profiler"); var bText = btn("Open as text (analysis.md)");
-            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto }; root.Children.Add(scroll);
-            var body = new StackPanel { Margin = new Thickness(18, 4, 18, 18) }; scroll.Content = body;
-            Func<string> dirNow = () => Path.Combine(bdir, (string)pick.SelectedItem ?? runs[0]);
+            // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
+            var main = Res("MainWindow.xaml");
+            var extra = Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + Between(main, "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"")
+                + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#9A90A8\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"12.5\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
+                + "<Setter Property=\"Template\"><Setter.Value><ControlTemplate TargetType=\"RadioButton\"><Border x:Name=\"s\" Background=\"Transparent\" CornerRadius=\"7\" Padding=\"12,7\"><ContentPresenter/></Border>"
+                + "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#241E2E\"/></Trigger><Trigger Property=\"IsChecked\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#2A2238\"/><Setter Property=\"Foreground\" Value=\"#F2709C\"/><Setter Property=\"FontWeight\" Value=\"SemiBold\"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+            var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"228\"/><ColumnDefinition/></Grid.ColumnDefinitions>"
+                + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
+                + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"RUN\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"CATEGORY\" Margin=\"4,18,0,6\"/></StackPanel>"
+                + "<StackPanel DockPanel.Dock=\"Bottom\"><Button x:Name=\"BTracy\" Content=\"Open in the Tracy profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
+                + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
+                + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
+            var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape("Analysis · " + build))
+                .Replace("Width=\"640\" SizeToContent=\"Height\"", "Width=\"1320\" Height=\"900\" MinWidth=\"900\" MinHeight=\"560\"").Replace("ResizeMode=\"NoResize\"", "ResizeMode=\"CanResize\"").Replace("ResizeBorderThickness=\"0\"", "ResizeBorderThickness=\"6\"").Replace("ShowInTaskbar=\"False\"", "ShowInTaskbar=\"True\"")
+                .Replace("</Window.Resources>", extra + "</Window.Resources>");
+            int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
+            xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
+            var w = (Window)XamlReader.Parse(xaml); w.Owner = win; try { w.Icon = win.Icon; } catch { }
+            ((Button)w.FindName("DlgClose")).Click += (s, e) => w.Close();
+            w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
+            var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
+            var bTracy = (Button)w.FindName("BTracy"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
+            pick.ItemsSource = runs;
+            Func<string> dirNow = () => Path.Combine(bdir, (pick.SelectedItem as RunItem ?? runs[0]).Name);
             Func<string> capture = () => { var l = U.Read(Path.Combine(dirNow(), "tracy-capture-location.txt")).Trim(); return l.StartsWith("Tracy capture: ") ? l.Substring(15).Trim() : ""; };
-            Action fill = () =>
+            List<Analysis.Part> parts = new List<Analysis.Part>(); string cat = category ?? "Summary";
+            Action show = () =>
             {
-                body.Children.Clear(); var dir = dirNow();
-                List<Analysis.Part> parts; try { parts = Analysis.Write(dir); } catch (Exception e) { body.Children.Add(new TextBlock { Text = "The analysis could not be made: " + e.Message, Foreground = Brush("#F2709C"), TextWrapping = TextWrapping.Wrap }); return; }
-                var run = Json.Parse(U.Read(Path.Combine(dir, "run.json")));
-                body.Children.Add(new TextBlock { Text = $"{build}, {Path.GetFileName(dir)}", Foreground = Brush("#EEE8F2"), FontSize = 20, FontWeight = FontWeights.SemiBold });
-                body.Children.Add(new TextBlock { Text = $"{Json.S(run, "result")}\nGot as far as: {Json.S(run, "reached")}   Memory: {Json.S(run, "memory")}", Foreground = Brush("#B0A6BE"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) });
-                foreach (var p in parts)
+                bodyP.Children.Clear(); var dir = dirNow();
+                object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
+                bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 20, FontWeight = FontWeights.SemiBold });
+                bodyP.Children.Add(new TextBlock { Text = $"{Json.S(run, "result")}" + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
+                foreach (var p in parts.Where(x => x.Category == cat))
                 {
-                    body.Children.Add(new TextBlock { Text = p.Title, Foreground = Brush("#F2709C"), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 4) });
-                    if (p.Text != "") body.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+                    var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
+                    var sp = new StackPanel(); card.Child = sp; bodyP.Children.Add(card);
+                    sp.Children.Add(new TextBlock { Text = p.Title.ToUpperInvariant(), Foreground = Brush("#9A90A8"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+                    if (p.Text != "") sp.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), LineHeight = 18 });
                     if (p.Chart != null)
                     {
                         try
                         {
                             var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache; bi.UriSource = new Uri(Path.Combine(dir, p.Chart)); bi.EndInit(); bi.Freeze();
-                            body.Children.Add(new Image { Source = bi, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 1400, Margin = new Thickness(0, 2, 0, 6) });
+                            sp.Children.Add(new Border { CornerRadius = new CornerRadius(8), Background = Brush("#120F18"), Padding = new Thickness(4), Margin = new Thickness(0, 2, 0, 8), Child = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left } });
                         }
                         catch { }
                     }
+                    foreach (var bl in p.Table.Where(l => l.StartsWith("- "))) sp.Children.Add(new TextBlock { Text = "•  " + bl.Substring(2), Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3), FontSize = 13 });
                     var rows = p.Table.Where(l => l.StartsWith("|") && !l.StartsWith("|---")).Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray()).ToList();
                     if (rows.Count > 0)
                     {
-                        var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 4) }; int cols = rows.Max(r => r.Length);
+                        bool header = p.Table[0].Trim() != "| | |"; if (!header) rows.RemoveAt(0);
+                        var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) }; int cols = rows.Count > 0 ? rows.Max(r => r.Length) : 0;
                         for (int c = 0; c < cols; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                         for (int r = 0; r < rows.Count; r++)
                         {
                             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                            if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); }
                             for (int c = 0; c < rows[r].Length; c++)
                             {
-                                var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(r == 0 && rows[r].Any(x => x != "") && p.Table[0].Trim() != "| | |" ? "#8D839C" : c == 0 ? "#B0A6BE" : "#EEE8F2"), Margin = new Thickness(0, 2, 28, 2), TextWrapping = TextWrapping.Wrap, MaxWidth = 760 };
+                                bool head = header && r == 0; double dummy; bool num = !head && c > 0 && U.TryD(rows[r][c].Replace("+", ""), out dummy);
+                                var tb = new TextBlock { Text = rows[r][c], Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 11 : 12, Margin = new Thickness(8, 4, 22, 4), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 220 : 620, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
                                 Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb);
                             }
                         }
-                        body.Children.Add(g);
+                        sp.Children.Add(g);
                     }
-                    var code = p.Table.Where(l => !l.StartsWith("|") && l != "```").ToList();
-                    if (code.Count > 0) body.Children.Add(new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B0A6BE"), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
+                    var code = p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
+                    if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
                 }
-                if (parts.Count == 0) body.Children.Add(new TextBlock { Text = "This run left nothing to analyse (it did not get far enough).", Foreground = Brush("#B0A6BE"), Margin = new Thickness(0, 12, 0, 0) });
-                bTracy.IsEnabled = capture() != "" && File.Exists(capture()) && Tracy.Viewer() != null;
-                bTracy.ToolTip = bTracy.IsEnabled ? "The whole timeline: every thread, the call-stack samples (which functions) and the waits." : "This run has no Tracy capture. Benchmark with 'Tracy capture' ticked (advanced mode) to get one.";
+                if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#9A90A8"), Margin = new Thickness(0, 12, 0, 0) });
                 scroll.ScrollToTop();
+            };
+            Action fill = () =>
+            {
+                var dir = dirNow();
+                try { parts = Analysis.Write(dir); } catch (Exception e) { parts = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = e.Message } }; }
+                nav.Children.Clear(); var have = Analysis.Categories.Where(c => parts.Any(p => p.Category == c)).ToList(); if (!have.Contains(cat)) cat = have.FirstOrDefault() ?? "Summary";
+                foreach (var c in have)
+                {
+                    var rb = new RadioButton { Content = $"{c}   {parts.Count(p => p.Category == c)}", Style = (Style)w.FindResource("Nav"), GroupName = "cat", IsChecked = c == cat, Tag = c };
+                    rb.Checked += (s, e) => { cat = (string)((RadioButton)s).Tag; show(); }; nav.Children.Add(rb);
+                }
+                bTracy.IsEnabled = capture() != "" && File.Exists(capture()) && Tracy.Viewer() != null; bTracy.Opacity = bTracy.IsEnabled ? 1 : 0.4;
+                bTracy.ToolTip = bTracy.IsEnabled ? "The whole timeline: every thread, the call-stack samples (which functions) and the waits." : "This run has no Tracy capture. Benchmark with 'Tracy capture' ticked to get one."; ToolTipService.SetShowOnDisabled(bTracy, true);
+                show();
             };
             pick.SelectionChanged += (s, e) => fill();
             bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
             bTracy.Click += (s, e) => { var v = Tracy.Viewer(); var c = capture(); if (v != null && File.Exists(c)) U.Open(v, U.Quote(c)); };
-            pick.SelectedItem = run != null && runs.Contains(run) ? run : runs[0];
+            pick.SelectedItem = runs.FirstOrDefault(r => r.Name == run) ?? runs[0];
             w.Show();
         }
     }

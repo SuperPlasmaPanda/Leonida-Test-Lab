@@ -132,6 +132,21 @@ sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<f
 for every run of a build and can open the window. Advanced mode also ticks "Tracy capture" by default; a Tracy run
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
+**Analysis by category** (the window's left column, `# Category` headings in analysis.md, `categories[]` in
+analysis.json with each part's `title`, `text`, `chart`, `columns`, `rows`): Summary, Frames, CPU and threads, Memory,
+Graphics card, Disk, The build's own numbers, Picture, Problems, Tracy, Setup. `get_analysis {build, run, category,
+format: "md"|"json"}` returns one category or all. Data files per run, all plain CSV: `frametimes.csv` (PresentMon,
+every frame), `pc-activity.csv` (once a second: CPU, each logical CPU, clock, the game's CPU/threads/handles/memory,
+GPU engines and video memory, disk, context switches, DPC/interrupt time, page faults, pages read from disk and written
+to the page file, page file use, standby cache, threads waiting for a CPU, the game's own page faults),
+`memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at five times a second: running,
+ready, or waiting and for what: UserRequest = lock/signal/sleep, PageIn/FreePage/VirtualMemory = memory, Executive =
+inside Windows), `game-threads.csv` and `game-threads-by-second.csv`, `nvidia.csv`, `frame-parts.csv` (ms per frame
+by the build's log), `log-metrics.csv` (every repeated log line with the median of each number, and of the first and
+last third of the run). run.json also has `loading` (seconds to window, first picture, world, deck), `shader_cache`
+(size and growth), `windows` (HAGS, Game Mode, power plan, VBS, page file, commit limit) and `built` (release profile,
+rustflags, Rust version, features, program size).
+
 ## Iterating on a build
 
 1. `list_builds`: find a source build and its path. Edit its source there

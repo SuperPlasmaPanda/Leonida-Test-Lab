@@ -46,6 +46,9 @@ namespace Ltl
             var memFree = Ctr("Memory", "Available MBytes", "");
             var dpc = Ctr("Processor Information", "% DPC Time", "_Total"); var intr = Ctr("Processor Information", "% Interrupt Time", "_Total");
             var ctx = Ctr("System", "Context Switches/sec", ""); var hardFaults = Ctr("Memory", "Pages/sec", ""); var softFaults = Ctr("Memory", "Page Faults/sec", "");
+            var pgIn = Ctr("Memory", "Pages Input/sec", ""); var pgOut = Ctr("Memory", "Pages Output/sec", ""); var pgReads = Ctr("Memory", "Page Reads/sec", "");
+            var standby = new[] { "Standby Cache Normal Priority Bytes", "Standby Cache Reserve Bytes", "Standby Cache Core Bytes" }.Select(n => Ctr("Memory", n, "")).ToList(); var modified = Ctr("Memory", "Modified Page List Bytes", "");
+            var pfUse = Ctr("Paging File", "% Usage", "_Total"); var procQ = Ctr("System", "Processor Queue Length", ""); uint pf0 = 0; bool pfOk = false;
             var disk = Ctr("PhysicalDisk", "% Disk Time", "_Total"); var diskQ = Ctr("PhysicalDisk", "Current Disk Queue Length", "_Total");
             var ths = new Dictionary<int, Th>(); IO_COUNTERS io0 = new IO_COUNTERS(); bool ioOk = false;
             var tag = $"pid_{gamePid}_";
@@ -58,7 +61,8 @@ namespace Ltl
             var adMem = Instances("GPU Adapter Memory").Select(n => Ctr("GPU Adapter Memory", "Dedicated Usage", n)).Where(c => c != null).ToList();
             refreshGpu();
             Process game = null; try { game = Process.GetProcessById(gamePid); } catch { }
-            var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue" };
+            var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb" };
+            try { PMC c0; if (GetProcessMemoryInfo(game.Handle, out c0, Marshal.SizeOf(typeof(PMC)))) { pf0 = c0.PageFaultCount; pfOk = true; } } catch { }
             try { ioOk = GetProcessIoCounters(game.Handle, out io0); } catch { }
             Func<double?> gameCpuS = () => { try { game.Refresh(); return game.TotalProcessorTime.TotalSeconds; } catch { return null; } };
             var t0 = DateTime.Now; var lastCpu = gameCpuS(); var lastT = t0; var lastT2 = t0;
@@ -98,7 +102,10 @@ namespace Ltl
                     Math.Round((now - t0).TotalSeconds, 1), R1(Cap(V(cpuTotU))), R1(Cap(busiest)), R1(perf), perf > 0 && freq > 0 ? Math.Round(freq.Value * perf.Value / 100) : (double?)null,
                     R1(gameCpu), threads, ram, V(memFree), R1(eng("3D")), R1(eng("Copy")), R1(eng("Compute")),
                     Math.Round(ded / 1048576), vram != null ? Math.Round(vram.Value / 1048576) : (double?)null, Math.Round(sh / 1048576) };
-                lines.Add(string.Join(",", row.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + extra);
+                double? gpf = null, gpeak = null; try { PMC c1; if (pfOk && GetProcessMemoryInfo(game.Handle, out c1, Marshal.SizeOf(typeof(PMC)))) { gpf = Math.Round((c1.PageFaultCount - pf0) / el); pf0 = c1.PageFaultCount; gpeak = Math.Round((double)c1.PeakWorkingSetSize / 1048576); } } catch { }
+                double? sb = null; foreach (var c in standby) { var v = V(c); if (v != null) sb = (sb ?? 0) + v; }
+                var more = string.Join(",", new[] { R1(V(pgIn)), R1(V(pgOut)), R1(V(pgReads)), R1(V(pfUse)), sb == null ? (double?)null : Math.Round(sb.Value / 1048576), R0(V(modified) / 1048576), R0(V(procQ)), gpf, gpeak }.Select(x => x == null ? "" : x.Value.ToString(U.Inv)));
+                lines.Add(string.Join(",", row.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + extra + "," + more);
             }
             File.WriteAllLines(outFile, lines);
             // The game's threads over the timed seconds: <run>-threads.csv (each thread) and
@@ -114,6 +121,43 @@ namespace Ltl
                 File.WriteAllLines(baseName + "-threads-by-second.csv", bs);
             }
             catch { }
+        }
+        [StructLayout(LayoutKind.Sequential)] struct PMC { public uint cb, PageFaultCount; public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage; }
+        [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr h, out PMC c, int cb);
+
+        // What each of the game's threads is doing, looked at five times a second while the frames are timed:
+        // running, ready (wants a CPU and has none), or waiting, and for what. <run>-thread-waits.csv.
+        // Windows tells this for any program without anything being loaded into it.
+        public static Thread StartWaits(int gamePid, int seconds, string outFile, Func<bool> stop)
+        {
+            var t = new Thread(() => { try { Waits(gamePid, seconds, outFile, stop); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+            t.Start(); return t;
+        }
+        static void Waits(int gamePid, int seconds, string outFile, Func<bool> stop)
+        {
+            var count = new Dictionary<int, Dictionary<string, int>>(); var names = new Dictionary<int, string>(); var cpu = new Dictionary<int, double[]>(); int samples = 0; var end = DateTime.Now.AddSeconds(seconds);
+            while (DateTime.Now < end && !stop())
+            {
+                Process p; try { p = Process.GetProcessById(gamePid); } catch { break; }
+                samples++;
+                foreach (ProcessThread pt in p.Threads)
+                {
+                    string key; try { var st = pt.ThreadState; key = st == System.Diagnostics.ThreadState.Running ? "running" : st == System.Diagnostics.ThreadState.Ready || st == System.Diagnostics.ThreadState.Standby ? "ready" : st == System.Diagnostics.ThreadState.Wait ? "wait:" + pt.WaitReason : st.ToString().ToLowerInvariant(); } catch { continue; }
+                    Dictionary<string, int> d; if (!count.TryGetValue(pt.Id, out d)) { count[pt.Id] = d = new Dictionary<string, int>(); names[pt.Id] = ThreadName(pt.Id); }
+                    int n; d.TryGetValue(key, out n); d[key] = n + 1;
+                    try { var c = pt.TotalProcessorTime.TotalSeconds; double[] a; if (!cpu.TryGetValue(pt.Id, out a)) cpu[pt.Id] = new[] { c, c }; else a[1] = c; } catch { }
+                }
+                p.Dispose(); Thread.Sleep(200);
+            }
+            var keys = count.Values.SelectMany(d => d.Keys).Distinct().OrderBy(k => k == "running" ? "0" : k == "ready" ? "1" : k).ToList();
+            Func<string, string> q = x => "\"" + (x ?? "").Replace("\"", "'") + "\"";
+            var rows = new List<string> { "thread_id,name,cpu_seconds,looks," + string.Join(",", keys.Select(k => k.Replace("wait:", "waiting_").Replace(" ", "_") + "_pct")) };
+            foreach (var k in count.OrderByDescending(k => cpu.ContainsKey(k.Key) ? cpu[k.Key][1] - cpu[k.Key][0] : 0))
+            {
+                int tot = k.Value.Values.Sum(); if (tot == 0) continue;
+                rows.Add($"{k.Key},{q(names[k.Key])},{(cpu.ContainsKey(k.Key) ? (cpu[k.Key][1] - cpu[k.Key][0]).ToString("0.00", U.Inv) : "")},{tot}," + string.Join(",", keys.Select(x => { int n; k.Value.TryGetValue(x, out n); return (100.0 * n / tot).ToString("0.#", U.Inv); })));
+            }
+            File.WriteAllLines(outFile, rows);
         }
         static double? Cap(double? v) => v == null ? (double?)null : Math.Min(100, v.Value);
         static double? R0(double? v) => v == null ? (double?)null : Math.Round(v.Value);

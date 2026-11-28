@@ -601,7 +601,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 // Every run of a build (or of every build) analysed again; "show": the Analysis window opened on it.
                                 var b = Json.S(data, "build") ?? ""; int n = 0; var errs = new List<string>();
                                 foreach (var bd in Directory.GetDirectories(Lab.Export)) { if (b != "" && System.IO.Path.GetFileName(bd) != b) continue; foreach (var rd in Directory.GetDirectories(bd)) if (File.Exists(System.IO.Path.Combine(rd, "run.json"))) { try { Analysis.Write(rd); n++; } catch (Exception ex) { errs.Add(rd + ": " + ex.Message); } } }
-                                if (Json.B(data, "show") && b != "") ShowAnalysis(b, Json.S(data, "run"));
+                                if (Json.B(data, "show") && b != "") ShowAnalysis(b, Json.S(data, "run"), Json.S(data, "category"));
                                 note = $"analysed {n} runs" + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""); break;
                             }
                         case "set": { var k = Json.S(data, "key"); if (k == "Advanced") { Lab.Set(k, Json.S(data, "value") == "1" ? "1" : "0"); note = "set " + k; } else note = "only Advanced can be set this way"; break; }

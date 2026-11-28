@@ -16,7 +16,7 @@ namespace Ltl
     // What the runner knows about a finished run, for its folder.
     public class RunFacts
     {
-        public string Label, Tree, Exe, Background, ExternalAt, Result, Stage, Memory;
+        public string Label, Tree, Exe, Background, ExternalAt, Result, Stage, Memory, StageTimes, Cache;
         public string[] Lines = new string[0];
         public DateTime Started;
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
@@ -130,7 +130,7 @@ namespace Ltl
             {
                 ["test_lab_version"] = Version, ["build"] = b, ["run"] = rn, ["label"] = label,
                 ["kind"] = rn == "warm" ? "warm-up (shaders made; not counted)" : "measured",
-                ["counted"] = counted && rn != "warm", ["result"] = status, ["reached"] = x.Stage ?? "", ["memory"] = x.Memory ?? "",
+                ["counted"] = counted && rn != "warm", ["result"] = status, ["reached"] = x.Stage ?? "", ["memory"] = x.Memory ?? "", ["loading"] = x.StageTimes ?? "", ["shader_cache"] = x.Cache ?? "", ["windows"] = WindowsFacts(), ["built"] = BuiltFacts(x.Tree, x.Exe),
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
                 ["measured"] = status.Contains("from the deck") ? $"PresentMon, 30 s from the moment the deck was recognised ({x.ExternalAt} s after the game started)" : $"PresentMon, 30 s from {x.ExternalAt} s after the game started",
@@ -141,7 +141,7 @@ namespace Ltl
             };
             U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
             Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
-            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv");
+            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv");
             try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), In("-nvidia.csv"), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
             if (File.Exists(In("-tracy.md")))
@@ -206,6 +206,43 @@ namespace Ltl
             U.Write(Path.Combine(bdir, "build.md"), string.Join("\r\n", bmd) + "\r\n");
             try { Analysis.Write(dir); } catch (Exception e) { U.Write(Path.Combine(dir, "analysis-error.txt"), e.ToString()); }
             WriteLabReport();
+        }
+
+        // Windows settings that change how a game runs (read only; nothing is changed).
+        static Dictionary<string, object> WindowsFacts()
+        {
+            var d = new Dictionary<string, object>();
+            Func<Microsoft.Win32.RegistryKey, string, string, object> rg = (root, key, name) => { try { using (var k = root.OpenSubKey(key)) return k?.GetValue(name); } catch { return null; } };
+            try
+            {
+                var hags = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"); d["hardware_accelerated_gpu_scheduling"] = hags == null ? "not set" : Convert.ToInt32(hags) == 2 ? "on" : "off";
+                var gm = rg(Microsoft.Win32.Registry.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled"); d["game_mode"] = gm == null ? "on (default)" : Convert.ToInt32(gm) == 1 ? "on" : "off";
+                var plan = Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme"));
+                var pname = Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\" + plan, "FriendlyName")); if (pname.Contains(",")) pname = pname.Substring(pname.LastIndexOf(',') + 1);
+                d["power_plan"] = plan == "381b4222-f694-41f0-9685-ff5bb260df2e" ? "Balanced" : plan == "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" ? "High performance" : plan == "a1841308-3541-4fab-bc81-f71556f20b4a" ? "Power saver" : pname != "" ? pname : plan;
+                var vbs = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity"); d["virtualization_based_security"] = vbs != null && Convert.ToInt32(vbs) == 1 ? "on" : "off";
+                var pfs = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "PagingFiles") as string[]; d["page_file_setting"] = pfs == null ? "" : string.Join("; ", pfs);
+                double cm, lim, free; if (ZWin.Memory(out cm, out lim, out free)) { d["commit_limit_gb"] = Math.Round(lim / 1024, 1); d["committed_now_gb"] = Math.Round(cm / 1024, 1); d["ram_free_now_gb"] = Math.Round(free / 1024, 1); }
+                d["page_file_size_mb"] = Wmi("Win32_PageFileUsage", "AllocatedBaseSize"); d["page_file_peak_use_mb"] = Wmi("Win32_PageFileUsage", "PeakUsage");
+                d["windows_build"] = Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild")) + "." + Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR"));
+            }
+            catch (Exception e) { d["error"] = e.Message; }
+            return d;
+        }
+        // How the build was compiled: what its Cargo files say for the release profile, and the program's size and date.
+        static Dictionary<string, object> BuiltFacts(string tree, string exe)
+        {
+            var d = new Dictionary<string, object>();
+            try
+            {
+                if (File.Exists(exe)) { var fi = new FileInfo(exe); d["program_mb"] = Math.Round(fi.Length / 1048576.0, 1); d["program_built"] = fi.LastWriteTime.ToString("s"); if (File.Exists(exe + ".features.txt")) d["features"] = U.Read(exe + ".features.txt").Trim(); }
+                var ct = Path.Combine(tree ?? "", "Cargo.toml");
+                if (File.Exists(ct)) { var m = Regex.Match(U.Read(ct), @"\[profile\.release\]([^\[]*)"); d["release_profile"] = m.Success ? Regex.Replace(m.Groups[1].Value.Trim(), @"\s*\r?\n\s*", "; ") : "Cargo's defaults (opt-level 3, no LTO, 16 codegen units)"; }
+                foreach (var cf in new[] { @".cargo\config.toml", @".cargo\config" }) { var p = Path.Combine(tree ?? "", cf); if (File.Exists(p)) { var m = Regex.Match(U.Read(p), @"rustflags\s*=\s*(\[[^\]]*\]|""[^""]*"")"); if (m.Success) d["rustflags"] = Regex.Replace(m.Groups[1].Value, @"\s+", " "); } }
+                var tc = Path.Combine(tree ?? "", "rust-toolchain.toml"); if (File.Exists(tc)) { var m = Regex.Match(U.Read(tc), @"channel\s*=\s*""([^""]+)"""); if (m.Success) d["rust_version"] = m.Groups[1].Value; }
+            }
+            catch (Exception e) { d["error"] = e.Message; }
+            return d;
         }
 
         static string Fn(object o, string fmt) => o == null ? "" : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d.ToString(fmt, U.Inv) : "";
