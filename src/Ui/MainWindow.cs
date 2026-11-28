@@ -92,11 +92,18 @@ namespace Ltl
             if (win.Height > wa.Height) { win.Height = wa.Height; win.MinHeight = Math.Min(win.MinHeight, wa.Height); }
             win.Left = wa.Left + Math.Max(0, (wa.Width - win.Width) / 2); win.Top = wa.Top + Math.Max(0, (wa.Height - win.Height) / 2);
             Wire(); ShowCompare();
-            ui["BoardX"].SizeChanged += (s, e) =>
+            // Each leaderboard fits its own width (they can be dragged to different widths): the fps bar goes first, then
+            // the "runs" chip, so the name and the fps always have room.
+            foreach (var bn in new[] { "BoardS", "BoardX" })
             {
-                double w = ui["BoardX"].ActualWidth; var bar = new GridLength(w < 350 ? 0 : 56); var chip = w < 290 ? Visibility.Collapsed : Visibility.Visible;
-                if (!bar.Equals(win.Resources["BarW"])) win.Resources["BarW"] = bar; if (!chip.Equals(win.Resources["ChipVis"])) win.Resources["ChipVis"] = chip;
-            };
+                var board = ui[bn] as FrameworkElement; if (board == null) continue;
+                SizeChangedEventHandler fit = (s, e) =>
+                {
+                    double w = board.ActualWidth; object bar = new GridLength(w < 350 ? 0 : 56); object chip = w < 290 ? Visibility.Collapsed : Visibility.Visible;
+                    if (!bar.Equals(board.Resources["BarW"])) board.Resources["BarW"] = bar; if (!chip.Equals(board.Resources["ChipVis"])) board.Resources["ChipVis"] = chip;
+                };
+                board.SizeChanged += fit; board.Loaded += (s, e) => fit(null, null);
+            }
             SysInfo();
             try { WriteAgentFiles(); } catch { }
         }
