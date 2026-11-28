@@ -452,7 +452,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("BtnClean").Click += (s, e) => CleanupDialog();
             E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
-            E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == s) FitCompare(); }; FitCompare();
+            E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == s) FitCompare(); }; FitCompare(); WireSplitters();
             // Analysis (advanced mode): the build marked A, else the newest test.
             E<Button>("BtnAnalysis").Click += (s, e) =>
             {

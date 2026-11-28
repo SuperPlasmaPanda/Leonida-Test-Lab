@@ -195,16 +195,41 @@ namespace Ltl
         }
         List<RunFrames> TestFrames(BoardRow row) => row == null ? new List<RunFrames>() : row.Labels.Split('|').Where(l => l != "" && !l.EndsWith("-warm")).Select(Data.FramesOf).Where(f => f != null).ToList();
 
-        // The bottom panel is only as tall as it needs to be: a short strip while nothing is marked on the Compare tab,
-        // full height once a build is marked or another tab is open.
+        // The bottom panel is only as tall as it needs to be: a short strip while nothing is marked (Compare and What
+        // differs both need two builds), full height otherwise. Each of the two states keeps the height the person
+        // dragged it to (the line above the panel); the three top columns keep their dragged widths too.
+        bool CmpEmpty() => cmp[0] == null && cmp[1] == null && (E<TabControl>("Tabs")?.SelectedIndex ?? 0) <= 1;
         void FitCompare()
         {
             try
             {
-                bool empty = cmp[0] == null && cmp[1] == null && (E<TabControl>("Tabs")?.SelectedIndex ?? 0) == 0;
-                var row = win.FindName("CmpRow") as RowDefinition; if (row != null) row.Height = new GridLength(empty ? 134 : 300);
-                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = empty ? 64 : 133; }
+                bool empty = CmpEmpty(); bool compareTab = (E<TabControl>("Tabs")?.SelectedIndex ?? 0) == 0;
+                var row = win.FindName("CmpRow") as RowDefinition; if (row != null) row.Height = new GridLength(Lab.GetInt(empty ? "CompareHeightEmpty" : "CompareHeight", empty ? 134 : 300, 96, 900));
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = empty && compareTab ? 64 : 133; }
                 var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = empty ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
+            }
+            catch { }
+        }
+        void WireSplitters()
+        {
+            try
+            {
+                var cols = new[] { "ColS", "ColX", "ColR" }.Select(n => win.FindName(n) as ColumnDefinition).ToArray(); var row = win.FindName("CmpRow") as RowDefinition;
+                var w = (Lab.Get("ColumnWidths", "") ?? "").Split(';').Select(x => U.TryD(x, out var d) ? d : 0).ToArray();
+                if (w.Length == 3 && w.All(x => x > 0.05)) for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(w[i], GridUnitType.Star);
+                Action saveCols = () => { double tot = cols.Sum(c => c.ActualWidth); if (tot > 0) Lab.Set("ColumnWidths", string.Join(";", cols.Select(c => (c.ActualWidth / tot * 3).ToString("0.###", U.Inv)))); };
+                foreach (var n in new[] { "SplitSX", "SplitXR" })
+                {
+                    var sp = win.FindName(n) as GridSplitter; if (sp == null) continue;
+                    sp.DragCompleted += (s, e) => { double tot = cols.Sum(c => c.ActualWidth); for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(cols[i].ActualWidth / tot * 3, GridUnitType.Star); saveCols(); };
+                    sp.MouseDoubleClick += (s, e) => { foreach (var c in cols) c.Width = new GridLength(1, GridUnitType.Star); Lab.Set("ColumnWidths", ""); };
+                }
+                var sc = win.FindName("SplitCmp") as GridSplitter;
+                if (sc != null)
+                {
+                    sc.DragCompleted += (s, e) => { Lab.Set(CmpEmpty() ? "CompareHeightEmpty" : "CompareHeight", ((int)row.ActualHeight).ToString()); };
+                    sc.MouseDoubleClick += (s, e) => { Lab.Set(CmpEmpty() ? "CompareHeightEmpty" : "CompareHeight", ""); FitCompare(); };
+                }
             }
             catch { }
         }
