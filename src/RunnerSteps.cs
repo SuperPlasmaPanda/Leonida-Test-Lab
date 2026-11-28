@@ -759,7 +759,8 @@ namespace Ltl
                     bool printed = false;
                     if (h != IntPtr.Zero)
                     {
-                        var hdc = g.GetHdc(); try { printed = ZWin.PrintWindow(h, hdc, 2); } finally { g.ReleaseHdc(hdc); }
+                        // (a window that is not answering, a game busy compiling for one, would hold PrintWindow, and with it the whole run, until it answers: the screen is copied instead)
+                        if (!ZWin.IsHungAppWindow(h)) { var hdc = g.GetHdc(); try { printed = ZWin.PrintWindow(h, hdc, 2); } finally { g.ReleaseHdc(hdc); } }
                         if (printed)
                         {
                             // (a window that cannot be printed comes out all black or all white, XCL's for one: the screen is copied instead)
