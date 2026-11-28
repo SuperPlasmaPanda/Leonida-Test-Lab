@@ -382,6 +382,7 @@ namespace Ltl
                 var m0 = Regex.Match(l, @"INFO\s+([\w:]+):\s+(.*)$"); if (!m0.Success) continue;
                 string body = m0.Groups[2].Value; string topic = Regex.Replace(Regex.Split(body, @"[:(]")[0], @"\s+", " ").Trim(); topic = Regex.Replace(topic, @"\d+(\.\d+)?", "#"); topic = Cap(topic); if (topic.Length > 70) topic = topic.Substring(0, 70);
                 if (Regex.IsMatch(body, @"fps,? [\d.]+ ms/frame")) continue;   // (the window title repeated in the log: the frame itself, not a part of it)
+                if (Regex.IsMatch(topic, @"(?i)per second|since the start")) continue;   // (a rate or a running total, not time inside one frame)
                 foreach (Match m in Regex.Matches(body, @"(\d+(?:\.\d+)?) ms\b\s*((?:[a-z][\w'-]*\s*){0,9})"))
                 {
                     var what = m.Groups[2].Value.Trim(); if (Regex.IsMatch(what, @"^(counted of|of the clock|of its clock)")) continue;   // (a thread's own bookkeeping, not a part of the frame)
@@ -486,8 +487,10 @@ namespace Ltl
             if (result.Contains("closed by itself") || result.Contains("not timed"))
             {
                 var errs = log.Where(l => Regex.IsMatch(l, @"^Error:|panicked|\bERROR\b|refusing|DEVICE_REMOVED|DEVICE_HUNG|OUTOFMEMORY|out of memory|unhandled exception") && !l.Contains("BacktraceBreakpad")).ToList(); string last = errs.LastOrDefault() ?? ""; string all = string.Join("\n", errs);
+                double memAtEnd = 0; { var mm = U.Csv(F("memory.csv")); foreach (var r0 in mm.Skip(Math.Max(0, mm.Count - 6))) { double l0 = U.D(r0.Get("windows_commit_limit_mb")); if (l0 > 0) memAtEnd = Math.Max(memAtEnd, 100 * U.D(r0.Get("windows_committed_mb")) / l0); } }
+                if (memAtEnd >= 95 && !errs.Any(l => Regex.IsMatch(l, "unhandled exception|panicked|refusing|not a size"))) { errs.Clear(); all = "out of memory"; }
                 string kind = Regex.IsMatch(all, "DEVICE_REMOVED|DEVICE_HUNG|device removed") ? "the graphics card's driver dropped the game (device removed)"
-                    : Regex.IsMatch(all, "(?i)OUTOFMEMORY|out of memory|commit") || result.Contains("out of memory") ? "out of memory"
+                    : Regex.IsMatch(all, "(?i)OUTOFMEMORY|out of memory|commit") || result.Contains("out of memory") ? (memAtEnd >= 95 ? $"very likely out of memory: Windows had {memAtEnd:0}% of its memory limit committed in the last half minute, and the log shows no other error" : "out of memory")
                     : Regex.IsMatch(all, "refusing to use") ? "the build refused a folder it was given (cache or game data inside its own folder)"
                     : Regex.IsMatch(all, "not a size|not a value|unknown value|invalid value|cannot parse") ? "the build refused a setting's value"
                     : Regex.IsMatch(all, "(?i)no such file|cannot find|not found") ? "a file the build needs is missing"

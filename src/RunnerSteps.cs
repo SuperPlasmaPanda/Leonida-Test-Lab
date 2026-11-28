@@ -280,7 +280,7 @@ namespace Ltl
             // Memory through the whole run, every 5 s: <run>-memory.csv. "Committed" is memory Windows has promised to programs
             // (RAM plus the page file); when it reaches its limit, programs are closed. One warning at 90% of the limit.
             var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb" };
-            double memGamePeak = 0, memSysPeak = 0, memLimit = 0, memLastPct = 0; int memTick = -5; bool memWarned = false;
+            double memGamePeak = 0, memSysPeak = 0, memLimit = 0, memLastPct = 0; int memTick = -5; bool memWarned = false; var memRecent = new Queue<double>();
             // How far the game got: started -> window -> drawing -> in the world -> on the deck -> timed.
             int stage = 0; var draws = new List<double>(); double drawsMax = 0; var stageAt = new double[6]; Thread waitsT = null;
             long cache0 = 0; int cacheN0 = 0; try { if (Directory.Exists(cacheDir)) { var fi = new DirectoryInfo(cacheDir).GetFiles("*", SearchOption.AllDirectories); cache0 = fi.Sum(x => x.Length); cacheN0 = fi.Length; } } catch { }
@@ -302,7 +302,9 @@ namespace Ltl
                         if (ZWin.Memory(out var sysUsed, out var sysLimit, out var ramFree))
                         {
                             memRows.Add($"{(int)secs},{gc:0},{gws:0},{sysUsed:0},{sysLimit:0},{ramFree:0}");
-                            memGamePeak = Math.Max(memGamePeak, gc); memSysPeak = Math.Max(memSysPeak, sysUsed); memLimit = sysLimit; memLastPct = sysLimit > 0 ? 100 * sysUsed / sysLimit : 0;
+                            memGamePeak = Math.Max(memGamePeak, gc); memSysPeak = Math.Max(memSysPeak, sysUsed); memLimit = sysLimit;
+                            // (the highest of the last half minute: the sample after a game has died is already low again)
+                            memRecent.Enqueue(sysLimit > 0 ? 100 * sysUsed / sysLimit : 0); while (memRecent.Count > 6) memRecent.Dequeue(); memLastPct = memRecent.Max();
                             if (!memWarned && memLastPct >= 90) { memWarned = true; Event($"{r.Label}: Windows is nearly out of memory at {(int)secs} s: {sysUsed / 1024:0.0} of {sysLimit / 1024:0.0} GB committed (the game holds {gc / 1024:0.0} GB). A bigger page file gives more room"); }
                         }
                     }
