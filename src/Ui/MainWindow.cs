@@ -266,7 +266,7 @@ namespace Ltl
                 var label = r.Get("label"); var info = Data.Info(label);
                 var pmS = Data.PmStats(label); double? low = null; string method = "built-in timer";
                 if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
-                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")),   // (older runs timed at a fixed second, before the deck was recognised by picture, were checked by eye and stay) Pic = vis.TryGetValue(label, out var pv) ? pv : null });
+                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
             }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
