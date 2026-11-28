@@ -61,20 +61,24 @@ namespace Ltl
                 }
             }
         }
-        // A bar chart: names with one value each, largest first. Names wrap onto the full width above each bar.
+        // A bar chart: one compact line per name (name, bar, value), largest first; the ten largest, the rest as one line.
         static void BarChart(string path, string title, List<Tuple<string, double>> rows, string unit)
         {
-            rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).Take(18).ToList(); if (rows.Count == 0) return;
-            using (var b = new Bitmap(CW, 62 + rows.Count * 46)) using (var g = Frames.NewChart(b))
+            rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).ToList(); if (rows.Count == 0) return;
+            if (rows.Count > 11) { var rest = rows.Skip(10).ToList(); rows = rows.Take(10).ToList(); rows.Add(Tuple.Create($"{rest.Count} smaller ones together", rest.Sum(r => r.Item2))); }
+            const int rowH = 28;
+            using (var probe = new Bitmap(1, 1)) using (var pg = Graphics.FromImage(probe))
+            using (var b = new Bitmap(CW, 52 + rows.Count * rowH + 10)) using (var g = Frames.NewChart(b))
             {
-                T(g, title, 20, 10, "#EEE8F2", 18, true); double max = rows[0].Item2; float x0 = 20, w = CW - 180;
+                T(g, title, 20, 10, "#EEE8F2", 18, true); double max = rows.Max(r => r.Item2);
+                float nameW = Math.Min(430, rows.Max(r => TW(pg, r.Item1, 14)) + 10), x0 = 20 + nameW + 10, w = CW - x0 - 130;
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    float y = 52 + i * 46; var name = rows[i].Item1; while (name.Length > 12 && TW(g, name, 14) > CW - 40) name = name.Substring(0, name.Length - 4) + "…";
-                    T(g, name, x0, y, "#D6CEDF", 14);
+                    float y = 50 + i * rowH; var name = rows[i].Item1; while (name.Length > 12 && TW(g, name, 14) > nameW) name = name.Substring(0, name.Length - 4) + "…";
+                    T(g, name, 20, y, "#D6CEDF", 14);
                     float bw = Math.Max(3, (float)(w * rows[i].Item2 / max));
-                    using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 21, bw, 14);
-                    T(g, Num(rows[i].Item2) + " " + unit, x0 + bw + 10, y + 17, "#EEE8F2", 16, true);
+                    using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 4, bw, 13);
+                    T(g, Num(rows[i].Item2) + " " + unit, x0 + bw + 10, y - 1, "#EEE8F2", 15, true);
                 }
                 b.Save(path, ImageFormat.Png);
             }
