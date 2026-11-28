@@ -277,15 +277,42 @@ namespace Ltl
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
             bool ownKeys = !r.Has("PRESS=0") && eng.PressEnter; int lastPress = 0;
+            // Memory through the whole run, every 5 s: <run>-memory.csv. "Committed" is memory Windows has promised to programs
+            // (RAM plus the page file); when it reaches its limit, programs are closed. One warning at 90% of the limit.
+            var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb" };
+            double memGamePeak = 0, memSysPeak = 0, memLimit = 0, memLastPct = 0; int memTick = -5; bool memWarned = false;
+            // How far the game got: started -> window -> drawing -> in the world -> on the deck -> timed.
+            int stage = 0; var draws = new List<double>(); double drawsMax = 0;
             if (ownKeys) Event($"{r.Label}: this build has no scripted key presses, so Enter is sent to its window through the start screens");
             while (true)
             {
                 Sleep(1000);
                 double secs = (DateTime.Now - started).TotalSeconds;
-                if (!LabProc.Alive(pid)) { why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s"; break; }
+                if (!LabProc.Alive(pid)) { why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
                 if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
                 else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                 var gw = ZWin.Largest((uint)pid);
+                if ((int)secs - memTick >= 5)
+                {
+                    memTick = (int)secs;
+                    try
+                    {
+                        var gp = Process.GetProcessById(pid); double gc = gp.PrivateMemorySize64 / 1048576.0, gws = gp.WorkingSet64 / 1048576.0;
+                        if (ZWin.Memory(out var sysUsed, out var sysLimit, out var ramFree))
+                        {
+                            memRows.Add($"{(int)secs},{gc:0},{gws:0},{sysUsed:0},{sysLimit:0},{ramFree:0}");
+                            memGamePeak = Math.Max(memGamePeak, gc); memSysPeak = Math.Max(memSysPeak, sysUsed); memLimit = sysLimit; memLastPct = sysLimit > 0 ? 100 * sysUsed / sysLimit : 0;
+                            if (!memWarned && memLastPct >= 90) { memWarned = true; Event($"{r.Label}: Windows is nearly out of memory at {(int)secs} s: {sysUsed / 1024:0.0} of {sysLimit / 1024:0.0} GB committed (the game holds {gc / 1024:0.0} GB). A bigger page file gives more room"); }
+                        }
+                    }
+                    catch { }
+                }
+                {
+                    var cap0 = ZWin.Caption(gw); var dm = Regex.Match(cap0, @"(\d+)\s*draws/frame"); double dv = 0;
+                    if (dm.Success && double.TryParse(dm.Groups[1].Value, out dv)) { drawsMax = Math.Max(drawsMax, dv); if (timedFrom >= 0 && secs <= timingStart + timedSecs) draws.Add(dv); }
+                    int st = gw == IntPtr.Zero ? 0 : 1; if (dm.Success && dv > 0 || Regex.IsMatch(cap0, @"\d\s*fps")) st = 2; if (drawsMax >= 1000) st = 3; if (deckSeen != null) st = 4; if (timedFrom >= 0 && deckSeen != null) st = 5;
+                    stage = Math.Max(stage, st);
+                }
                 // A build whose program is a launcher (AnyXboxX builds and starts a VIctory of its own): the game is then
                 // another process. The one with a window, started after this run began, from the Builds folder, is followed instead.
                 if (gw == IntPtr.Zero && timedFrom < 0 && secs >= 6 && !adopted)
@@ -363,6 +390,17 @@ namespace Ltl
                         Event($"{r.Label}: PresentMon saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
                     }
                     else if (ms.Length == 0) why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)";
+                    // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
+                    // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
+                    if (ms != null && ms.Length > 0 && deckSeen == null)
+                    {
+                        double medMs = ms[ms.Length / 2]; double dmed = draws.Count > 0 ? draws.OrderBy(v => v).ElementAt(draws.Count / 2) : -1;
+                        if (medMs >= 32.8 && medMs <= 33.9 && dmed < 500)
+                        {
+                            why = "not counted: this was a start screen or menu, not the game (a flat 30 fps" + (dmed >= 0 ? $" with {dmed:0} draws a frame" : ", and the deck was never seen") + ")";
+                            Event($"{r.Label}: {why}"); ms = null;
+                        }
+                    }
                     break;
                 }
                 if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
@@ -380,6 +418,9 @@ namespace Ltl
             // The loading pictures of a timed run go (the deck, the timed ones and the end are kept).
             if (timedFrom >= 0 && File.Exists(Lab.R(r.Label + "-deck.jpg")))
                 foreach (var t in shots.Where(t => t < timedFrom)) { try { File.Delete(Lab.R($"{r.Label}-shot-t{t:D4}.jpg")); } catch { } }
+            try { if (memRows.Count > 1) File.WriteAllLines(Lab.R(r.Label + "-memory.csv"), memRows); } catch { }
+            facts.Stage = new[] { "started, no window", "window opened, nothing drawn", "start screens or loading", "in the world", "on the deck", "on the deck and timed" }[stage];
+            if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
             Event($"done: {r.Label} ({why})");
             return facts;

@@ -109,6 +109,19 @@ Codex (`~/.codex/config.toml`):
 Noise between runs is about 2-3%. Use 3 runs per setup to decide; compare on this PC only.
 Heavy programs running at the same time lower the numbers (each run lists the ones that did).
 
+What every run also records:
+
+- **How far it got** (`reached` in run.json, "Got as far as" in run.md, build.md and Report.md): started with no
+  window, window opened, start screens or loading, in the world, on the deck, on the deck and timed. Read this for a
+  build that was not timed.
+- **Memory through the whole run** (`memory.csv`, every 5 s; `memory` in run.json): the game's committed memory and
+  the part in RAM, Windows' committed memory and its limit (RAM plus page file), free RAM. At 90% of the limit one
+  warning goes to the events, and a game that then closes by itself has that in its result.
+- **Start screens are not counted**: a run whose deck was never recognised and that sits at a flat 30 fps with under
+  500 draws a frame (or with no draw count in the window title) gets "not counted: this was a start screen or menu".
+- **Run log per build**: `Results\<build>\build.md` ends with a table of every run of that build (extra settings,
+  how far it got, fps, memory, result).
+
 ## Iterating on a build
 
 1. `list_builds`: find a source build and its path. Edit its source there

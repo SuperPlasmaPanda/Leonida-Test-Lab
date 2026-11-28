@@ -97,6 +97,16 @@ namespace Ltl
 
     public static class ZWin
     {
+        [StructLayout(LayoutKind.Sequential)] struct MEMSTAT { public uint Len, Load; public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExt; }
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMSTAT m);
+        // Windows' committed memory, its limit (RAM plus page file) and free RAM, in MB.
+        public static bool Memory(out double committedMb, out double limitMb, out double ramFreeMb)
+        {
+            var m = new MEMSTAT { Len = 64 }; committedMb = limitMb = ramFreeMb = 0;
+            if (!GlobalMemoryStatusEx(ref m)) return false;
+            limitMb = m.TotalPageFile / 1048576.0; committedMb = (m.TotalPageFile - m.AvailPageFile) / 1048576.0; ramFreeMb = m.AvailPhys / 1048576.0; return true;
+        }
+
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);

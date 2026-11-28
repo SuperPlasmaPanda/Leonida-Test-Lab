@@ -16,7 +16,7 @@ namespace Ltl
     // What the runner knows about a finished run, for its folder.
     public class RunFacts
     {
-        public string Label, Tree, Exe, Background, ExternalAt, Result;
+        public string Label, Tree, Exe, Background, ExternalAt, Result, Stage, Memory;
         public string[] Lines = new string[0];
         public DateTime Started;
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
@@ -130,7 +130,7 @@ namespace Ltl
             {
                 ["test_lab_version"] = Version, ["build"] = b, ["run"] = rn, ["label"] = label,
                 ["kind"] = rn == "warm" ? "warm-up (shaders made; not counted)" : "measured",
-                ["counted"] = counted && rn != "warm", ["result"] = status,
+                ["counted"] = counted && rn != "warm", ["result"] = status, ["reached"] = x.Stage ?? "", ["memory"] = x.Memory ?? "",
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
                 ["measured"] = status.Contains("from the deck") ? $"PresentMon, 30 s from the moment the deck was recognised ({x.ExternalAt} s after the game started)" : $"PresentMon, 30 s from {x.ExternalAt} s after the game started",
@@ -141,7 +141,7 @@ namespace Ltl
             };
             U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
             Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
-            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv");
+            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv");
             try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), In("-nvidia.csv"), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
             if (File.Exists(In("-tracy.md")))
@@ -170,7 +170,7 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
-            var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
+            var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
                 "- Source: " + src, "- Commit: " + commit, $"- Started: {run["started"]}, {run["minutes"]} min in all", "- Measured: " + run["measured"] };
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
             md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
@@ -190,6 +190,19 @@ namespace Ltl
             U.Write(Path.Combine(dir, "run.md"), string.Join("\r\n", md) + "\r\n");
             var bmd = new List<string> { "# " + b, "", "- Source: " + src, "- Commit: " + commit, $"- Started by: {run["launcher"]} {run["launcher_arguments"]}", "", "## Settings its launcher gives the game", "" };
             bmd.AddRange(x.LaunchLines.Select(l => "- " + l));
+            // Every run of this build, oldest first: what was different, how far it got, what it gave.
+            try
+            {
+                var mine = new List<object>();
+                foreach (var rd in Directory.GetDirectories(bdir)) { var jf = Path.Combine(rd, "run.json"); if (File.Exists(jf)) { try { var o = Json.Parse(U.Read(jf)); if (o is Dictionary<string, object>) mine.Add(o); } catch { } } }
+                bmd.AddRange(new[] { "", "## Run log", "", "| Run | Started | Extra settings | Got as far as | fps | 1% low | Counted | Memory | Result |", "|---|---|---|---|---|---|---|---|---|" });
+                foreach (var o in mine.OrderBy(o => Json.S(o, "started")))
+                {
+                    var fr = Json.At(o, "frames"); bool c = Json.B(o, "counted");
+                    bmd.Add($"| {Json.S(o, "run")} | {Json.S(o, "started")} | {string.Join(" ", Json.L(o, "extra_settings").Select(v => Convert.ToString(v)))} | {Json.S(o, "reached")} | {(c ? Fn(Json.At(fr, "fps_median"), "0.0") : "")} | {(c ? Fn(Json.At(fr, "fps_1pct_low"), "0.0") : "")} | {(c ? "yes" : "no")} | {Json.S(o, "memory")} | {(Json.S(o, "result") ?? "").Replace("|", "/")} |");
+                }
+            }
+            catch { }
             U.Write(Path.Combine(bdir, "build.md"), string.Join("\r\n", bmd) + "\r\n");
             WriteLabReport();
         }
@@ -255,11 +268,11 @@ namespace Ltl
                 var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
                 md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
             }
-            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Started | fps | 1% low | p99 ms | stutters | Counted | Result |", "|---|---|---|---|---|---|---|---|---|---|" });
+            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Started | fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|" });
             foreach (var r in runs)
             {
                 var f = Json.At(r, "frames");
-                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
+                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {Json.S(r, "reached")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
             }
             md.AddRange(new[] { "", "## Builds: where they came from and how they are started", "" });
             foreach (var g in runs.GroupBy(r => Json.S(r, "build")))
