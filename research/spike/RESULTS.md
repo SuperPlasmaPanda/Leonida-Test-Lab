@@ -115,3 +115,17 @@ switches), VICTORY_SPIKE_GAP_SMALL=1 (new, needs the patch), the watchdog title 
 On a single-cache 6-core, VIctory gives the submitting thread only above-normal priority; highest
 looks worth about +0.9 fps. Giving it a whole core costs the rest more than it gains. Confirming
 priority with 4 more pairs.
+
+Confirmed over 7 pairs: highest priority 20.5, 20.2, 19.8, 19.8, 19.8, 20.5, 20.0 (avg 20.1) vs reference
+20.0, 19.1, 18.7, 19.2, 19.4, 18.8, 19.8 (avg 19.3): +0.8 fps, better in 6 of 7 pairs. Kept.
+
+## Best settings so far (plain build of the spike tree): about 20.1 fps vs 18.6 for the shipped launcher (+8%)
+
+    VICTORY_COPY_BESIDE=1
+    VICTORY_STORE_BESIDE=1
+    VICTORY_WIDE_THREADS=6
+    VICTORY_SUBMIT_PRIORITY=2
+    VICTORY_SPIKE_GAP_SMALL=1          (needs the spike patch)
+    VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090   (watchdog off; this game build only)
+
+Next: helper threads at priority 2 (launcher has 1); 5 refresh helpers instead of 6.
