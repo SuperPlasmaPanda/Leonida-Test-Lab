@@ -1,0 +1,272 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 9a656d8..f1095b1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -248,6 +248,15 @@ version = "0.2.191"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+ 
++[[package]]
++name = "libmimalloc-sys"
++version = "0.1.49"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
++dependencies = [
++ "cc",
++]
++
+ [[package]]
+ name = "linux-raw-sys"
+ version = "0.12.1"
+@@ -275,6 +284,15 @@ version = "2.8.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+ 
++[[package]]
++name = "mimalloc"
++version = "0.1.52"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
++dependencies = [
++ "libmimalloc-sys",
++]
++
+ [[package]]
+ name = "nu-ansi-term"
+ version = "0.50.3"
+@@ -676,6 +694,7 @@ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+  "blake3",
++ "mimalloc",
+  "tempfile",
+  "tracing",
+  "victory-formats",
+diff --git a/crates/victory-gpu/Cargo.toml b/crates/victory-gpu/Cargo.toml
+index dd4510b..dd8e633 100644
+--- a/crates/victory-gpu/Cargo.toml
++++ b/crates/victory-gpu/Cargo.toml
+@@ -8,6 +8,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [dependencies]
++mimalloc = { version = "0.1", default-features = false }
+ blake3.workspace = true
+ zlib-rs.workspace = true
+ tracing.workspace = true
+@@ -30,7 +31,7 @@ diagnostics = []
+ workspace = true
+ 
+ [target.'cfg(windows)'.dependencies]
+-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
++windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+ windows = { workspace = true, features = [
+     "Win32_Graphics_Direct3D",
+     "Win32_Graphics_Direct3D_Dxc",
+diff --git a/crates/victory-gpu/build.rs b/crates/victory-gpu/build.rs
+index 0f2b018..f325419 100644
+--- a/crates/victory-gpu/build.rs
++++ b/crates/victory-gpu/build.rs
+@@ -35,7 +35,12 @@ fn main() {
+         println!("cargo:rerun-if-changed={}", path.display());
+         // Names and line endings as they are in every checkout.
+         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+-        let bytes: Vec<u8> = std::fs::read(path).unwrap_or_default().into_iter().filter(|&b| b != 13).collect();
++        // (spike: the lock as it was before the spike's allocator was added, so that
++        // cached translations stay valid; the translator itself is unchanged)
++        let orig = root.join("Cargo.lock.spike-orig");
++        let read = if name == "Cargo.lock" && orig.is_file() { orig.clone() } else { path.clone() };
++        println!("cargo:rerun-if-changed={}", orig.display());
++        let bytes: Vec<u8> = std::fs::read(&read).unwrap_or_default().into_iter().filter(|&b| b != 13).collect();
+         hash.update(name.as_bytes());
+         hash.update(&(bytes.len() as u64).to_le_bytes());
+         hash.update(&bytes);
+diff --git a/crates/victory-gpu/src/copystat.rs b/crates/victory-gpu/src/copystat.rs
+index cfc65e1..40bbdde 100644
+--- a/crates/victory-gpu/src/copystat.rs
++++ b/crates/victory-gpu/src/copystat.rs
+@@ -421,12 +421,37 @@ fn big_blocks() -> String {
+ /// additions per allocation and per release: diagnostics builds only).
+ struct Counting;
+ 
+-// SAFETY: every call goes to the system's allocator unchanged; only
+-// counters are kept beside it.
++/// (spike) Which allocator serves the process: 0 not decided yet, 1 the system's, 2 mimalloc
++/// (`VICTORY_SPIKE_MIMALLOC=1`, read once, before the first block, without allocating).
++static ALLOC_KIND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++fn alloc_kind() -> u8 {
++    let k = ALLOC_KIND.load(Relaxed);
++    if k != 0 {
++        return k;
++    }
++    let mut buf = [0u8; 8];
++    // SAFETY: a NUL-terminated name and a buffer of the size given.
++    let n = unsafe {
++        windows_sys::Win32::System::Environment::GetEnvironmentVariableA(
++            b"VICTORY_SPIKE_MIMALLOC\0".as_ptr(),
++            buf.as_mut_ptr(),
++            buf.len() as u32,
++        )
++    };
++    let want = if n == 1 && buf[0] == b'1' { 2 } else { 1 };
++    let _ = ALLOC_KIND.compare_exchange(0, want, Relaxed, Relaxed);
++    ALLOC_KIND.load(Relaxed)
++}
++
++static MI: mimalloc::MiMalloc = mimalloc::MiMalloc;
++
++// SAFETY: every call goes to one allocator, the same for the whole run
++// (decided before the first block); only counters are kept beside it.
+ unsafe impl std::alloc::GlobalAlloc for Counting {
+     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+         // SAFETY: the caller's contract, passed on.
+-        let at = unsafe { std::alloc::System.alloc(layout) };
++        let at = unsafe { if alloc_kind() == 2 { MI.alloc(layout) } else { std::alloc::System.alloc(layout) } };
+         if !at.is_null() {
+             own(layout.size(), true);
+             big(at, layout.size(), true);
+@@ -436,7 +461,7 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
+ 
+     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+         // SAFETY: the caller's contract, passed on.
+-        let at = unsafe { std::alloc::System.alloc_zeroed(layout) };
++        let at = unsafe { if alloc_kind() == 2 { MI.alloc_zeroed(layout) } else { std::alloc::System.alloc_zeroed(layout) } };
+         if !at.is_null() {
+             own(layout.size(), true);
+             big(at, layout.size(), true);
+@@ -448,12 +473,12 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
+         own(layout.size(), false);
+         big(at, layout.size(), false);
+         // SAFETY: the caller's contract, passed on.
+-        unsafe { std::alloc::System.dealloc(at, layout) };
++        unsafe { if alloc_kind() == 2 { MI.dealloc(at, layout) } else { std::alloc::System.dealloc(at, layout) } };
+     }
+ 
+     unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+         // SAFETY: the caller's contract, passed on.
+-        let moved = unsafe { std::alloc::System.realloc(at, layout, size) };
++        let moved = unsafe { if alloc_kind() == 2 { MI.realloc(at, layout, size) } else { std::alloc::System.realloc(at, layout, size) } };
+         if !moved.is_null() {
+             own(layout.size(), false);
+             own(size, true);
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+index 823bc0e..222d691 100644
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -115,6 +115,40 @@ pub(crate) fn coarse_ms() -> u64 {
+ /// frames begun so far (high half, `crate::frame::current`) and tenths of a
+ /// second since the start. Host copies of title memory, staging buffers and
+ /// host textures note when they were last used with it.
++/// (spike) `VICTORY_SPIKE_NO_REFRESH=1`: no copy of title buffers is brought up to date
++/// before a submission. Wrong pictures on purpose: it measures what the refreshes cost the frame.
++pub(crate) fn spike_no_refresh() -> bool {
++    crate::asked_for!("VICTORY_SPIKE_NO_REFRESH")
++}
++
++/// (spike) A line on the CPU sides of card copies and how long the title left them unwritten.
++pub(crate) fn spike_line() {
++    let copies = crate::shadow::carded_copies();
++    let (mut all, mut idle5, mut idle30, mut n) = (0u64, 0u64, 0u64, 0u64);
++    for c in &copies {
++        let side = c.spike_cpu_side();
++        if side == 0 {
++            continue;
++        }
++        n += 1;
++        all += side;
++        let at = c.spike_new.load(Ordering::Relaxed);
++        if long_ago(at, 5_000, 10) {
++            idle5 += side;
++        }
++        if long_ago(at, 30_000, 60) {
++            idle30 += side;
++        }
++    }
++    tracing::info!(
++        "spike: CPU sides of card copies: {} copies, {} MB; the title wrote nothing new into {} MB of them for 5 s, {} MB for 30 s",
++        n,
++        all >> 20,
++        idle5 >> 20,
++        idle30 >> 20
++    );
++}
++
+ pub(crate) fn moment() -> u64 {
+     (crate::frame::current() << 32) | ((coarse_ms() / 100) & 0xffff_ffff)
+ }
+@@ -9378,7 +9412,7 @@ impl Batch {
+             self.index.insert(std::sync::Arc::as_ptr(&moved.0) as usize, at);
+         }
+         let started = std::time::Instant::now();
+-        if !(crate::watch::light() && shadow.nothing_new(from, to - from)) {
++        if !spike_no_refresh() && !(crate::watch::light() && shadow.nothing_new(from, to - from)) {
+             Self::update(&shadow, from, to);
+         }
+         let ns = started.elapsed().as_nanos() as u64;
+@@ -9392,6 +9426,9 @@ impl Batch {
+         let started = std::time::Instant::now();
+         let _one = crate::timeline::span("a copy's refresh");
+         let copied = shadow.update(from, to - from);
++        if copied > 0 {
++            shadow.spike_new.store(moment(), Ordering::Relaxed);
++        }
+         let us = started.elapsed().as_micros() as u64;
+         #[cfg(feature = "diagnostics")]
+         crate::copystat::range(from, to - from, us, 0);
+@@ -9480,6 +9517,9 @@ impl Batch {
+                 return;
+             };
+             let (shadow, from, to) = &spans[i];
++            if spike_no_refresh() {
++                return;
++            }
+             if many && shadow.nothing_new(*from, *to - *from) {
+                 FLUSHES[2].fetch_add(1, Ordering::Relaxed);
+                 return;
+@@ -9529,7 +9569,7 @@ impl Batch {
+         let before = PREPARING[0].load(Ordering::Relaxed);
+         crate::shadow::wide_each(due.len(), move |i| {
+             let (shadow, from, to) = &due[i];
+-            if !shadow.nothing_new(*from, *to - *from) {
++            if !spike_no_refresh() && !shadow.nothing_new(*from, *to - *from) {
+                 Self::update(shadow, *from, *to);
+             }
+         });
+@@ -10752,6 +10792,7 @@ impl Meter {
+                     if mode & 2 != 0 { "made due again" } else { "left as they were" }
+                 );
+             }
++            spike_line();
+             #[cfg(feature = "diagnostics")]
+             tracing::info!(
+                 "write-watch askings of a millisecond or more: {:.1} a frame, {:.1} ms a frame; the longest asking {:.1} ms",
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index c3299f3..f3a97c3 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -117,6 +117,8 @@ pub(crate) struct Shadow {
+     /// and the bytes from the buffer's first byte to `start` (the heap
+     /// begins on a 64 KiB line; a title buffer need not).
+     place: Option<(windows::Win32::Graphics::Direct3D12::ID3D12Heap, u64)>,
++    /// (spike) When a refresh last found new bytes of the title's in this copy ([`crate::host::moment`]).
++    pub(crate) spike_new: AtomicU64,
+ }
+ 
+ /// What a copy in the card's memory ([`cards`]) has beside the buffer
+@@ -3661,9 +3663,15 @@ impl Shadow {
+             wc: AtomicU8::new(0),
+             mapped: false,
+             place: None,
++            spike_new: AtomicU64::new(crate::host::moment()),
+         }
+     }
+ 
++    /// (spike) The bytes of this copy's CPU side when it has a card side (0 otherwise).
++    pub(crate) fn spike_cpu_side(&self) -> u64 {
++        self.card.as_ref().map_or(0, |c| c.size)
++    }
++
+     /// `[address, address + len)` cut to the buffer, as offsets in the copy.
+     fn inside(&self, address: usize, len: usize) -> (usize, usize) {
+         let (start, end) = (self.start as usize, (self.start + self.len) as usize);
