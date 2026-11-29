@@ -121,6 +121,8 @@ The Test Lab then, by itself:
   settings it gives the game, and uses those for every run;
 - starts every run from the benchmark save;
 - does a warm-up run first (shaders get made; not counted);
+- runs a test once more when the game closes by itself before it was timed (a crash while loading
+  often does not come back);
 - presses Enter through the start screens itself, times 20 seconds with PresentMon, takes
   screenshots and closes the game.
 
@@ -219,6 +221,9 @@ Settings (the cog)
 - Compiling: off unless you turn it on. On: source code is compiled when it is new or was changed.
 - Advanced frame analysis (Tracy): downloads the extra files it needs (Microsoft's whole C++
   compiler and the Tracy tools) into the Tools folder. Only for Tracy captures.
+  "Add Tracy markers to the VIctory builds it compiles" (on): turn it off to leave builds' source
+  files as they are. A build that does not compile with the markers gets its files back and is
+  compiled without them by itself.
 - Playing: skip the intro videos.
 - Timed seconds: 20 (the usual), 30, 60 or 90. Only compare runs timed the same length.
 - Fair A/B test: how many rounds.

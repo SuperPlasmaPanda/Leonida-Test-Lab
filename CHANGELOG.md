@@ -14,10 +14,14 @@ New
 - Test keys: `ENTERFROM`, `RUN` for a build's own commands (for example a shader precompile).
 - Every VIctory build compiled by the Test Lab gets Tracy timing markers, including named sections for the main
   work (submit, heap pass, translate, present, pipelines, waits). They cost nothing in normal runs; any such build
-  can take a Tracy capture. The "Tracy capture" box on the + window is gone.
+  can take a Tracy capture. The "Tracy capture" box on the + window is gone. Settings has a switch to turn the markers off; a build
+  that does not compile with them gets its original files back and is compiled again without them.
+- A game that closes by itself before it was timed (often a crash while loading) is run once more.
 
 Changed
 - Smaller top bars and Compare panel.
+- Advanced mode no longer ticks "Tracy capture" by default: Tracy runs are slower and stay off the
+  leaderboard, so they are a choice per run.
 - The Analysis button opens the build or test clicked last; one Analysis window at a time.
 - Tracy captures are opened from the Analysis window ("Open in the Tracy profiler"), not the Results menu.
 - Runs that stayed on a start screen (a steady 30 fps, few draws) are not counted.
@@ -39,6 +43,7 @@ Fixed
 - The Compare panel's pictures shrink with the panel, so the build names under them are never cut off.
 - An older run's leftover loading line is replaced by its real result in the Analysis window.
 - The deck pictures in the repository now match the ones the release uses.
+- Analysis on a setup whose runs are older than the Analysis window says so, instead of "benchmark it first".
 
 ## 1.0
 

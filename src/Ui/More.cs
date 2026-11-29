@@ -252,9 +252,10 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
                 + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>"
-                + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run, and ticks Tracy captures by default.")
+                + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
                 + row("TRACY CAPTURES", "A full timeline of every thread and frame. Needs Microsoft's C++ compiler and the Tracy tools: a large download into the Tools folder. Nothing is installed.")
+                + "<CheckBox x:Name=\"Markers\" Content=\"Add Tracy markers to the VIctory builds it compiles\" Margin=\"0,0,0,8\" ToolTip=\"They cost nothing in normal runs, and let any run take a Tracy capture. The build's source files are changed (originals kept in .ltl-tracy-backup).\"/>"
                 + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
                 + "</StackPanel></Grid>"
                 + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#6A6078\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
@@ -262,6 +263,7 @@ namespace Ltl
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = Lab.Get("SkipIntros", "0") == "1";
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
+            var markersBox = (CheckBox)d.FindName("Markers"); markersBox.IsChecked = Lab.Get("TracyMarkers", "1") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             advMode.Click += (s, e) =>
@@ -301,7 +303,7 @@ namespace Ltl
             ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };
             Action save = () =>
             {
-                try { Lab.Set("DefaultRuns", (SegIndex(runs) + 1).ToString()); Lab.Set("AbRounds", (SegIndex(rounds) + 2).ToString()); Lab.Set("WarmUp", warm.IsChecked == true ? "1" : "0"); Lab.Set("BusyCheck", busy.IsChecked == true ? "1" : "0"); Lab.Set("Compile", compBox.IsChecked == true ? "1" : "0"); Lab.Set("SkipIntros", intro.IsChecked == true ? "1" : "0"); Lab.Set("TimedSeconds", new[] { "20", "30", "60", "90" }[Math.Max(0, SegIndex(timed))]); Lab.Set("DoneFlash", flash.IsChecked == true ? "1" : "0"); Lab.Set("DoneSound", sound.IsChecked == true ? "1" : "0"); } catch { }
+                try { Lab.Set("DefaultRuns", (SegIndex(runs) + 1).ToString()); Lab.Set("AbRounds", (SegIndex(rounds) + 2).ToString()); Lab.Set("WarmUp", warm.IsChecked == true ? "1" : "0"); Lab.Set("BusyCheck", busy.IsChecked == true ? "1" : "0"); Lab.Set("Compile", compBox.IsChecked == true ? "1" : "0"); Lab.Set("TracyMarkers", markersBox.IsChecked == true ? "1" : "0"); Lab.Set("SkipIntros", intro.IsChecked == true ? "1" : "0"); Lab.Set("TimedSeconds", new[] { "20", "30", "60", "90" }[Math.Max(0, SegIndex(timed))]); Lab.Set("DoneFlash", flash.IsChecked == true ? "1" : "0"); Lab.Set("DoneSound", sound.IsChecked == true ? "1" : "0"); } catch { }
             };
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();

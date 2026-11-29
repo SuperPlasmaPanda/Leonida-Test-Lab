@@ -182,6 +182,44 @@ namespace Ltl
         // Tracy timing markers added to a VIctory-family build's source: the edits in App\tracy-patch.json.
         // The files changed are copied to <tree>\.ltl-tracy-backup first; if a needed anchor is missing,
         // they are put back and the build stays as it was.
+        // Puts back the files the Test Lab changed for its markers (the first copies kept in .ltl-tracy-backup) and
+        // deletes the ones it made. Only for a tree it patched itself (tracy-added.txt).
+        public static bool RemoveMarkers(string tree, List<string> log)
+        {
+            if (!File.Exists(Path.Combine(tree, "tracy-added.txt"))) { log.Add("no markers of the Test Lab's in it"); return false; }
+            var backup = Path.Combine(tree, ".ltl-tracy-backup");
+            var edits = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object> ?? new List<object>();
+            var added = File.GetLastWriteTimeUtc(Path.Combine(tree, "tracy-added.txt"));
+            var markerLines = new HashSet<string>(edits.Where(e => Json.B(e, "zone")).Select(e => (Json.S(e, "text") ?? "").Trim())) { "victory_core::frame_mark!();" };
+            foreach (var file in edits.Select(e => Json.S(e, "file")).Where(x => !string.IsNullOrEmpty(x)).Distinct())
+            {
+                var p = Path.Combine(tree, file.Replace('/', '\\')); var b = Path.Combine(backup, Regex.Replace(file, @"[\\/]", "_"));
+                try
+                {
+                    if (File.Exists(b) && File.Exists(p) && File.GetLastWriteTimeUtc(p) > added.AddSeconds(5))
+                    {
+                        // Changed by someone after the markers went in: those changes stay; only the marker lines come out.
+                        var text = File.ReadAllText(p); var lines = Regex.Split(text, "(?<=\n)");
+                        var kept = lines.Where(l => !markerLines.Contains(l.Trim())).ToArray();
+                        if (kept.Length != lines.Length) { File.WriteAllText(p, string.Concat(kept), new UTF8Encoding(false)); log.Add("took the marker lines out of " + file + " (it was changed after they went in; the rest is kept)"); }
+                        else log.Add("left " + file + " as it is (changed after the markers went in)");
+                    }
+                    else if (File.Exists(b)) { File.Copy(b, p, true); log.Add("put back " + file); }
+
+                }
+                catch (Exception e) { log.Add($"could not put back {file}: {e.Message}"); }
+            }
+            // prof.rs (made by the Test Lab) goes only when nothing points at it any more.
+            try
+            {
+                var prof = Path.Combine(tree, @"crates\victory-core\src\prof.rs"); var lib = Path.Combine(tree, @"crates\victory-core\src\lib.rs");
+                if (File.Exists(prof) && !File.Exists(Path.Combine(backup, "crates_victory-core_src_prof.rs")) && !Regex.IsMatch(U.Read(lib), @"(?m)^\s*pub mod prof;")) { File.Delete(prof); log.Add("deleted crates/victory-core/src/prof.rs"); }
+            }
+            catch (Exception e) { log.Add("could not delete prof.rs: " + e.Message); }
+            try { File.Delete(Path.Combine(tree, "tracy-added.txt")); } catch { }
+            return true;
+        }
+
         public static bool AddMarkers(string tree, List<string> log) { bool c; return AddMarkers(tree, log, out c); }
         // The timing markers of app\tracy-patch.json: the Tracy client, its logging layer, a frame mark, and "zone" entries that
         // mark the main sections (submit, heap pass, translate, present, pipelines, waits...) where the fork has them. A tree

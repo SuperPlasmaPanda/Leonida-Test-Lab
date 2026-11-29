@@ -106,6 +106,9 @@ Codex (`~/.codex/config.toml`):
 5. fps = median of the 30 s (1000 / median frame time). The 1% low is from the 99th percentile
    frame time. A warm-up run (shaders and pipelines made) is never counted.
 
+A game that closes by itself before it was timed (often a crash while loading that does not come back) is run
+once more (`RETRY=1`); the first try stays in the list with "run once more" in its result.
+
 Noise between runs is about 2-3%. Use 3 runs per setup to decide; compare on this PC only.
 Heavy programs running at the same time lower the numbers (each run lists the ones that did).
 
@@ -129,7 +132,7 @@ threads, the graphics card, disk and paging, where a frame goes by the build's o
 per frame, medians of the last 30 reports), shaders still being built (`still_warming_up`), whether the picture is like
 for like (`like_for_like`: native size, no DLSS, no frame generation), why a game closed (`closed_because`), and Tracy
 sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<folder or leaderboard name>","show":true}}` writes it again
-for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen). Advanced mode also ticks "Tracy capture" by default; a Tracy run
+for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen). "Tracy capture" is a choice per run (never on by default); a Tracy run
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
@@ -184,7 +187,11 @@ mark per frame, named zones on the main sections where the fork has them (host: 
 held lists, heap pass, wide jobs, translate, present, pipeline: make, title: ExecuteCommandLists / queue and fence
 signals and waits, wait: ..., audio: XMA decode), and the fix that lets the title start with Tracy in the process.
 Without the feature they compile to nothing, so normal runs are unchanged. A tree patched before gets the zones
-it is missing; a fork with its own Tracy markers is left alone. More markers can be added
+it is missing; a fork with its own Tracy markers is left alone. Settings > Tracy captures > "Add Tracy markers to
+the VIctory builds it compiles" (`TracyMarkers=0` in Settings.txt) turns this off. If a build does not compile with
+the markers, the Test Lab puts the original files back (files changed after the markers went in keep those changes;
+only the marker lines come out), leaves `.ltl-no-tracy` in the build's folder so they are not added again, and
+compiles it again without them (the failed log: `<run>-build-with-markers.txt`). More markers can be added
 in its code (below). `TRACY=1` builds the tree with
 the feature (into `target-tracy\`, the plain build is kept) and records the whole run, from the
 game's start (loading included) to its end, with Tracy 0.14.1's `tracy-capture` (included in
@@ -224,6 +231,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
 | `TRACY=1` | a Tracy capture of the whole run (builds with Tracy markers) |
 | `TRACY_PATCH=0` | do not add Tracy timing markers to this build (they are added to VIctory-family source builds by default) |
+| `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |

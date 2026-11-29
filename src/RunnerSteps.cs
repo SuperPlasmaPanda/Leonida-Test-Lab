@@ -86,7 +86,7 @@ namespace Ltl
             // Every VIctory-family build with source code gets Tracy timing markers (TRACY_PATCH=0: not this one). Without the
             // "tracy" feature they compile to nothing, so the normal game is the same; a Tracy run builds its own copy with them
             // (target-tracy). When the normal game was up to date before the markers went in, it is kept as built.
-            if (hasSource && !prebuilt && eng == Engine.Victory && !r.Has("TRACY_PATCH=0") && Data.MarkersPossible(r.Tree))
+            if (hasSource && !prebuilt && eng == Engine.Victory && !r.Has("TRACY_PATCH=0") && Lab.Get("TracyMarkers", "1") == "1" && Data.MarkersPossible(r.Tree))
             {
                 var log = new List<string>(); bool ok = false, changed = false;
                 var normal = eng.Built(r.Tree); bool fresh = File.Exists(normal) && ChangedSince(r.Tree, normal) == null;
@@ -151,7 +151,19 @@ namespace Ltl
                     if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), tracy, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: Rust could not be installed (see toolchain-install.txt)"); return null; }
                     Toolchain.RustFor(r.Tree);
                     var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
-                    if (Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r) != 0) { r.Done("build failed"); Event($"done: {r.Label} (build failed: see its build log)"); return null; }
+                    int rc = Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r);
+                    if (rc != 0 && File.Exists(Path.Combine(r.Tree, "tracy-added.txt")))
+                    {
+                        // The Test Lab's markers may be what broke it: the original files go back, the build is marked
+                        // "no markers" (.ltl-no-tracy) and built again as it was. A build that compiled before never fails because of them.
+                        var rl = new List<string>(); Tracy.RemoveMarkers(r.Tree, rl); U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", rl) + "\r\n");
+                        U.Write(Path.Combine(r.Tree, ".ltl-no-tracy"), $"The Test Lab took its Tracy markers out of this build ({DateTime.Now:s}): it did not compile with them. Delete this file to try again.\r\n");
+                        Event($"{r.Label}: it did not compile with the Test Lab's Tracy markers: they were taken out and it is compiled again without them" + (tracy ? " (no Tracy capture this run)" : ""));
+                        if (tracy) { tracy = false; tracyTarget = null; features = (r.Key("FEATURES") ?? "").Trim(); builtExe = eng.Built(r.Tree); builtNote = builtExe + ".features.txt"; cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : ""); }
+                        try { File.Copy(buildLog, Lab.R(r.Label + "-build-with-markers.txt"), true); } catch { }
+                        rc = Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r);
+                    }
+                    if (rc != 0) { r.Done("build failed"); Event($"done: {r.Label} (build failed: see its build log)"); return null; }
                     // (so "nothing changed" holds from now: the built game is at least as new as its source)
                     try { if (File.Exists(builtExe)) { File.SetLastWriteTimeUtc(builtExe, DateTime.UtcNow); U.Write(builtNote, features); } } catch { }
                 }
@@ -433,6 +445,13 @@ namespace Ltl
             facts.StageTimes = string.Join(", ", new[] { "", "window", "first picture", "in the world", "on the deck", "timing" }.Select((nm, i) => i > 0 && i <= stage ? $"{nm} at {stageAt[i]:0} s" : null).Where(x => x != null));
             try { string cd = env.TryGetValue("VICTORY_CACHE_DIR", out var cdx) && Directory.Exists(cdx) ? cdx : cacheDir; if (Directory.Exists(cd)) { var fi = new DirectoryInfo(cd).GetFiles("*", SearchOption.AllDirectories); long c1 = fi.Sum(x => x.Length); facts.Cache = $"{c1 / 1048576.0:0} MB in {fi.Length} files at the end" + (cd == cacheDir ? $"; this run added {(c1 - cache0) / 1048576.0:0.#} MB and {fi.Length - cacheN0} files" : "") + $" ({cd})"; } } catch { }
             if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
+            // The game closed by itself before it was timed (often a crash while loading that does not come back on the
+            // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
+            if (why.StartsWith("the game closed by itself") && timedFrom < 0 && !r.Has("RETRY=1") && !r.Has("PREPARE=1"))
+            {
+                Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "RETRY=1" }));
+                why += "; run once more"; Event($"{r.Label}: the game closed by itself before it was timed: it is run once more");
+            }
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
             Event($"done: {r.Label} ({why})");
             return facts;

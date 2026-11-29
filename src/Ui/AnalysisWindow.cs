@@ -36,7 +36,7 @@ namespace Ltl
         void ShowAnalysis(string build, string run = null, string category = null, Action<string> fail = null)
         {
             var bdir = Path.Combine(Lab.Export, build);
-            if (!Directory.Exists(bdir)) { if (fail != null) fail($"no results folder {build}"); else Msg("This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
+            if (!Directory.Exists(bdir)) { if (fail != null) fail($"no results folder {build}"); else Msg(U.Lines(Lab.R("summary.csv")).Any(l => l.StartsWith(build + "-")) ? "This setup's runs are older than the Analysis window: they have no results folder to analyse. Benchmark it again (right-click > Benchmark again) to get one." : "This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
             var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "run.json"))).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
             if (runs.Count == 0) { if (fail != null) fail($"no runs in {build}"); else Msg("This setup has no runs yet.", "Analysis"); return; }
             // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.

@@ -81,11 +81,10 @@ namespace Ltl
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
             // A VIctory-family build with source code gets its Tracy markers on the run itself (it is then compiled with them).
             bool src = File.Exists(System.IO.Path.Combine(tree, "Cargo.toml")), canCompile = Lab.Get("Compile", "0") == "1";
-            bool markers = Data.TracyCapable(tree) || (src && canCompile && Data.MarkersPossible(tree)); tracy.IsEnabled = markers && AdvancedReady();
-            if (tracy.IsEnabled && AdvancedMode) tracy.IsChecked = true;   // (advanced mode: the deep run is on by default)
+            bool markers = Data.TracyCapable(tree) || (src && canCompile && Lab.Get("TracyMarkers", "1") == "1" && Data.MarkersPossible(tree)); tracy.IsEnabled = markers && AdvancedReady();
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
             if (markers && !tracy.IsEnabled) tracy.ToolTip = "Tracy captures need more files first: Settings (the cog) > Tracy captures > Download its files.";
-            else if (!tracy.IsEnabled) tracy.ToolTip = !src ? "A Tracy capture needs the build's source code: this one is a ready game." : !canCompile ? "A Tracy capture compiles the build with its markers: turn on compiling in Settings (the cog) > Compiling." : "This build's code is not VIctory's: the Tracy markers do not fit it.";
+            else if (!tracy.IsEnabled) tracy.ToolTip = !src ? "A Tracy capture needs the build's source code: this one is a ready game." : !canCompile ? "A Tracy capture compiles the build with its markers: turn on compiling in Settings (the cog) > Compiling." : Lab.Get("TracyMarkers", "1") != "1" ? "Tracy markers are turned off in Settings (the cog) > Tracy captures." : File.Exists(System.IO.Path.Combine(tree, ".ltl-no-tracy")) ? "This build did not compile with the Tracy markers, so they were taken out (delete .ltl-no-tracy in its folder to try again)." : "This build's code is not VIctory's: the Tracy markers do not fit it.";
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#8D839C"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
