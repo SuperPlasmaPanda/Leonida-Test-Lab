@@ -82,3 +82,13 @@ build of the game, image b99f876b74d4a77f; the patch refuses any other).
 
 Final comparison queued: the shipped launcher 1.2.2 (your settings) vs the test build with all
 winners and the watchdog patch, 4 runs each, alternated.
+
+### Final comparison 1 (test build with diagnostics, so slightly handicapped)
+
+| | runs | average fps | CPU busy | game commit peak | Windows commit peak |
+|---|---|---|---|---|---|
+| launcher 1.2.2 as shipped | 18.4, 18.8, 17.9, 18.9 | 18.5 | 90.6% | 26.2 GB | 47.9 GB |
+| test build, winners + watchdog patch | 19.0, 19.0, 18.6, 18.7 | 18.8 | 93.8% | 26.5 GB | 48.2 GB |
+
+The diagnostics build costs about 0.7 fps by itself (its own reference ran 17.8), so a plain
+build of the same is being compared next (4 runs each, alternated).
