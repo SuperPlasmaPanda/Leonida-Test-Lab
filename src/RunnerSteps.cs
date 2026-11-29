@@ -201,6 +201,11 @@ namespace Ltl
                 Event(launch != null ? $"{r.Label}: runs as {launch.From} runs it: {launch.Lines.Length} settings{(launch.Args != "" ? ", arguments " + launch.Args : "")}" : $"{r.Label}: no launcher found, run with the build's own defaults");
             }
 
+            // 3b. PRELOAD=1: `victory preload` first, as the build's own launcher does with "PRELOAD SHADERS": every shader
+            // translated and the pipelines made into the driver's cache, so the timed run does not make them on the spot.
+            // By the same victory.exe the run starts (the driver keeps pipelines by program path), in the same home.
+            if (r.Has("PRELOAD=1")) Preload(r, launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : builtExe, cacheDir, userHome);
+
             // 4. The game, from a fresh copy of the benchmark save.
             var saveCopies = Path.Combine(Lab.Cache, "Save copy");
             try { if (Directory.Exists(saveCopies)) foreach (var d in Directory.GetDirectories(saveCopies)) Directory.Delete(d, true); } catch { }
@@ -867,6 +872,29 @@ namespace Ltl
             if (res == null) res = new Launch { From = Path.GetFileName(f) + " (its text)", Lines = LauncherFromText(f) };
             SaveLaunch(r.Tree, res);
             return res;
+        }
+
+        // `victory preload <game folder>` with no window, up to PRELOAD_MINUTES (default 120); its output in
+        // Results\Internal\<run>-preload.log/.err. A build without the command ends at once and says so there.
+        static void Preload(Run r, string exe, string cacheDir, bool userHome)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) { Event($"{r.Label}: no preload: no victory.exe to run it with"); return; }
+            r.Progress("Preloading shaders and pipelines (victory preload)", 7);
+            U.KillGame();
+            var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
+            if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
+            int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 120;
+            var t0 = DateTime.Now; int lid = 0;
+            try
+            {
+                Event($"{r.Label}: preloading shaders and pipelines with {exe} (at most {limit} min)");
+                lid = LabProc.Start(exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(exe), Lab.R(r.Label + "-preload.log"), Lab.R(r.Label + "-preload.err"), LabProc.EnvBlock(e0));
+                while (LabProc.Alive(lid) && (DateTime.Now - t0).TotalMinutes < limit) Sleep(2000);
+                if (LabProc.Alive(lid)) { U.Run("taskkill.exe", $"/T /F /PID {lid}", null, 10000); Event($"{r.Label}: preload stopped at {limit} min (it goes on where it was next time)"); }
+                else Event($"{r.Label}: preload done in {(DateTime.Now - t0).TotalMinutes:0.0} min");
+            }
+            catch (StopRunner) { if (lid != 0 && LabProc.Alive(lid)) U.Run("taskkill.exe", $"/T /F /PID {lid}", null, 10000); throw; }
+            catch (Exception e) { Event($"{r.Label}: preload failed: {e.Message}"); }
         }
 
         // `victory play` (apps\victory\src\play.rs with its own SETTINGS): the program is its own launcher.
