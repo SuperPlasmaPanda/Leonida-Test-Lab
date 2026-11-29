@@ -53,3 +53,15 @@ The launcher's defaults hold up: JOIN_PARTS=8 (vs 1: about 5 ms faster), HELPER_
 SPANS_QUICK/SAME_RECORDS, READY_ONCE/LIST_VIEWS, TAKE_PARTS/UNDER_WIDE: differences within
 noise (1-2 ms either way, not the same in both runs). Since joining parts helps so much, next:
 joining more (16 or 32 parts, 96 or 192 lists; new switch VICTORY_SPIKE_JOIN_MORE).
+
+More joining (16 or 32 parts): 0.1-0.6 ms, within noise. Not kept.
+
+## The crash about 35 s after starting (about 1 start in 4: 17 of 68 today)
+
+Every one is at the same place: victory-image-b99f876b74d4a77f.dll+0x2215c35, `mov dword ptr [0], 0`
+right after an optional hook: the game's own hang watchdog. Its thread walks a table of
+heartbeats (`now - last`, scaled) and crashes on purpose when one is older than a limit
+(`vucomiss xmm8, xmm7; jae` at +0x2215bdc). Something the watchdog watches stalls during
+loading under translation. Test: the 2-byte title patch
+`VICTORY_TITLE_PATCH=2215bdc:732e:9090` (the base's own title-patch switch; it checks the old
+bytes, so another build of the game is refused), 8 runs with the winners on.
