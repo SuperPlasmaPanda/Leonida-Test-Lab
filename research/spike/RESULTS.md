@@ -24,7 +24,13 @@ for our one submitting thread, which spends about 50 ms a frame preparing.
 | both (A/B) | 56.0 -> 52.8, 57.2 -> 52.9 ms (about -3.7 ms, +7% fps); picture unchanged in all 8 shots | yes |
 | 6 helper threads, 4 runs each | 17.9 avg vs reference 17.55; 8 threads 17.55 | small yes |
 
-Stacked test queued: COPY_BESIDE=1, STORE_BESIDE=1, SPIKE_GAP_SMALL=1 (1 MB), WIDE_THREADS=6, alternated with references.
+Stacked (COPY_BESIDE=1, STORE_BESIDE=1, SPIKE_GAP_SMALL=1, WIDE_THREADS=6), alternated with references:
+18.7, 18.9, 17.9 fps (avg 18.5) vs 17.9, 17.9, 17.6 (avg 17.8): about +0.7 fps (+4%). CPU 93% vs 91%.
+Write faults per frame 471 -> 326; guards' lock waits 29 -> 25 ms (all threads).
+
+Next: A/B of the base's own tuning switches with the winners on (pairs, 2 runs each):
+SYNC_FINE/SYNC_IN_PLACE, SPANS_QUICK/SAME_RECORDS, READY_ONCE/LIST_VIEWS, JOIN_PARTS/UPLOAD_AHEAD,
+TAKE_PARTS/UNDER_WIDE, HELPER_PRIORITY/FAULT_UNLOCKED.
 
 Memory: CPU-side copies of card buffers total about 2.2 GB; 0.75-1.1 GB untouched for 5-30 s,
 so "no RAM side for card-only pieces" frees about 1 GB of the game's ~25 GB.
