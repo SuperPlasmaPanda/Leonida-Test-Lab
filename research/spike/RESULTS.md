@@ -229,3 +229,15 @@ the log still showing ~1,200 pipelines being made in the world. Main translates 
 differently from 1.2.2, so your warmed cache does not cover it and each run is still building them
 (probably not saved when the Test Lab ends the game). It needs a full warm-up of its own (its launcher's
 "warm up shaders") before it can be compared. Test build 2 meanwhile: 19.8, 19.6, 20.4 fps.
+
+## Pooled, final (plain builds, 30 s timed runs at the benchmark spot)
+
+| | runs | avg fps | 1% low | 0.1% low | p99 frame | worst frame | stutters |
+|---|---|---|---|---|---|---|---|
+| launcher 1.2.2 shipped | 16 | 18.08 | 13.49 | 10.24 | 74.3 ms | 99.5 ms | 3 |
+| current best (test build 2 + all winners) | 9 | 19.89 | 15.52 | 14.09 | 65.5 ms | 73.3 ms | 4 (all in the first run after building) |
+
++10% average, +15% 1% low, +38% 0.1% low.
+
+The Test Lab's new PRELOAD=1 worked for upstream main: 25,789 shaders translated in 12 min,
+3,413 pipelines made in 7.5 min, then the pipeline library; its comparison runs follow.
