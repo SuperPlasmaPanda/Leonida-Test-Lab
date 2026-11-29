@@ -308,3 +308,29 @@ host-address mappings 32.9 GB mapped / 13.3 GB in memory; write-combined (shared
 heaps 4.8 / 2.0 GB; views of title pages 4.8 / 2.6 GB; page pool 6.2 / 0 GB; process heap 1.2 / 1.0 GB.
 Windows: 4,862 MB of them over 3,560 MB of title memory (1.3 GB copied twice or more). A second map naming each
 mapping (file or paging-file section) is running (`memmap-diag2`, copystat.rs grouped by mapping).
+
+## Night, 29 Nov: window grid / BAR room (no), test build 3 with the submit split (small)
+
+Window and BAR settings on test build 2 + best-1 (2 runs each): ref 20.24 / 20.87 fps, game RAM 25.5 GB;
+`VICTORY_WINDOW_KB=256 VICTORY_WINDOW_TAILS=1` 19.0 / 18.3 (windows 4,040 MB over only 2,186 MB of title memory:
+more overlap, not less); `VICTORY_WINDOWS_BAR_ROOM=95` (new, spike3) + `WINDOWS_BAR_MB=8192` 20.0 / 20.0, shared
+-0.8 GB but game RAM the same, 3-4 stutters; both 18.8 / 18.7. None adopted. The game's working set follows what
+Windows leaves free (19-25.5 GB), so settings alone do not give RAM back.
+
+Test build 3 (`onehome-spike3`, branch spike3-split, `onehome-spike3-split.patch` from 556a98b): test build 2 + the
+VIctory-NVIDIA main fixes (FAULT_ASK/OPEN_DONE, NEW_BATCH, AVX2 word runs, SNAP/SEND_BESIDE, MEMORY_NO_WAIT; all
+new switches off) + the submit split (ebcb7ce6, 680586d2, e4a9e1c6, 290ce3d3, b3b35639, 5b091e7c, 608332a3; merged
+with #1925's SUBMIT_FAST_2: the split's sender records the card list itself, the line keeps the joined sync list
+when not split) + `VICTORY_WINDOWS_BAR_ROOM` + the named memory map. best-1 settings, 4 pairs, alternating:
+
+| | avg fps | 1% low | stutters |
+|---|---|---|---|
+| s3base (split off) | 20.56, 19.28, 20.64, 20.50 | 16.8, 10.0, 16.7, 16.4 | 0, 4, 1, 0 |
+| s3split (`VICTORY_SUBMIT_SPLIT=1 VICTORY_OFF_LINE=1`) | 20.91, 20.56, 20.51, 20.74 | 11.2, 11.1, 15.5, 16.2 | 4, 5, 0, 1 |
+
+(s3split-a: a computer-use screenshot hid the game window during its timing; may be disturbed.)
+The split works (the sender takes 3.1 + 0.9 + 2.4 ms a frame; the submitting thread's own work 45.3 -> ~41.5 ms,
+"sending the lists" 4.4 -> 0.1 ms) but the frame moves ~2 %: the submitting thread is still the wall (card idle
+~20 ms a frame behind it). Remaining on it: list steps 21-23 ms (refreshes 11.6-12.8 ms in ~5,600 flushes, 5,000 of
+them known to copy nothing), write-watch asking ~7 ms. Not adopted into best-1 (no clear fps gain); kept as the
+base for the next CPU work.
