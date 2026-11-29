@@ -818,6 +818,9 @@ namespace Ltl
             var cache = LaunchFile(r.Tree);
             // (What was read from a launcher's text is read again each time: it costs nothing and follows a better reader or an edited file.)
             if (!fresh && File.Exists(cache)) { var c = U.Lines(cache); if (c.Length >= 4 && c[0].IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) < 0) return new Launch { From = c[0], Exe = c[1], Args = c[2], Dir = c[3], Lines = c.Skip(4).ToArray() }; }
+            // A fork whose launcher is built into victory.exe (`victory play`, VIctory-NVIDIA and its launchers): that is what
+            // its players start, so it is started the same way once, and the settings it puts into its own environment are read.
+            if (PlayLauncher(r.Tree)) { var p = CapturePlay(r, cacheDir); if (p != null) { SaveLaunch(r.Tree, p); return p; } }
             var f = PickLauncher(r.Tree); if (f == null) return null;
             Launch res = null; int lid = 0;
             try
@@ -859,6 +862,47 @@ namespace Ltl
             }
             if (res == null) res = new Launch { From = Path.GetFileName(f) + " (its text)", Lines = LauncherFromText(f) };
             SaveLaunch(r.Tree, res);
+            return res;
+        }
+
+        // `victory play` (apps\victory\src\play.rs with its own SETTINGS): the program is its own launcher.
+        static bool PlayLauncher(string tree)
+        {
+            try { var p = Path.Combine(tree, @"apps\victory\src\play.rs"); if (!File.Exists(p)) return false; var t = U.Read(p); return t.Contains("fn prepare(") && t.Contains("const SETTINGS"); }
+            catch { return false; }
+        }
+        // Starts `victory.exe play <game> --dlss off` (the Test Lab's picture: no DLSS) as its players would, waits until it
+        // has put its settings into its own environment (the log file it names is the last one set), reads them and ends it.
+        // Its own bookkeeping (menu file, log file, restart, warm-up mark) is left out: the Test Lab runs the game itself.
+        static Launch CapturePlay(Run r, string cacheDir)
+        {
+            var exe = Engine.Victory.Built(r.Tree); if (!File.Exists(exe)) return null;
+            int lid = 0; Launch res = null;
+            try
+            {
+                r.Progress("Reading how `victory play` starts the game", 6);
+                U.KillGame();
+                var env = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir });
+                var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\" --dlss off";
+                lid = LabProc.Start(exe, args, r.Tree, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
+                var t0 = DateTime.Now; string[] envs = null;
+                while ((DateTime.Now - t0).TotalSeconds < 60 && LabProc.Alive(lid))
+                {
+                    Sleep(500);
+                    var e = LabProcEnv.Get(lid); if (e != null && e.Any(x => x.StartsWith("VICTORY_LOG_FILE=", StringComparison.OrdinalIgnoreCase))) { envs = e; break; }
+                }
+                if (envs != null)
+                    res = new Launch { From = "victory play (as it ran)", Exe = "", Args = "", Dir = "",
+                        Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^VICTORY_[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^VICTORY_(GAME_DIR|DATA_DIR|MENU_[A-Z_]+|LOG_FILE|WARMUP_[A-Z_]+|HOME|CACHE_DIR)=", RegexOptions.IgnoreCase)).ToArray() };
+                else Event($"{r.Label}: `victory play` did not get as far as its settings ({(LabProc.Alive(lid) ? "60 s" : "it ended")}); its launcher scripts are read instead");
+            }
+            catch (StopRunner) { throw; }
+            catch (Exception e) { Event($"{r.Label}: reading `victory play` failed: {e.Message}"); }
+            finally
+            {
+                if (lid != 0 && LabProc.Alive(lid)) U.Run("taskkill.exe", $"/T /F /PID {lid}", null, 10000);
+                U.KillGame(); Thread.Sleep(1500);
+            }
             return res;
         }
 
