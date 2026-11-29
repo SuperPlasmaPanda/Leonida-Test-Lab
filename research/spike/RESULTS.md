@@ -179,3 +179,10 @@ Next round: rebase onto current main, add #1925 (guard lock shards, async sweep)
   has room). Picture fine. Added to the recommended set.
 - WC_BAR: faster, but the picture is wrong: dim, flat lighting in every timed shot and an over-bright deck
   shot, with ~1,100 fewer draws a frame. Rejected.
+
+## Spike 2: + PR #1925
+
+Our base (launcher-v1.2.2, 3a950d7) has the same watch.rs/shadow.rs/host.rs as trustno1-coder f9dfb76,
+which is #1925's base, so the PR applies cleanly (one conflict in refresh_front, kept both). Build:
+Data\Builds\onehome-spike2, patch research/spike/onehome-spike2.patch. On by default in it:
+SUBMIT_FAST, SUBMIT_FAST_2, AHEAD_SEARCH, thin LTO. Switches tested by A/B: GUARDS_SHARD, SWEEP_ASYNC.
