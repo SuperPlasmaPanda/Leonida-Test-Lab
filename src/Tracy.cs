@@ -182,37 +182,46 @@ namespace Ltl
         // Tracy timing markers added to a VIctory-family build's source: the edits in App\tracy-patch.json.
         // The files changed are copied to <tree>\.ltl-tracy-backup first; if a needed anchor is missing,
         // they are put back and the build stays as it was.
-        public static bool AddMarkers(string tree, List<string> log)
+        public static bool AddMarkers(string tree, List<string> log) { bool c; return AddMarkers(tree, log, out c); }
+        // The timing markers of app\tracy-patch.json: the Tracy client, its logging layer, a frame mark, and "zone" entries that
+        // mark the main sections (submit, heap pass, translate, present, pipelines, waits...) where the fork has them. A tree
+        // patched before gets the zones it does not have yet; a fork with its own Tracy markers is left alone.
+        // changed: whether any file was changed. Originals are kept in .ltl-tracy-backup (the first copy only).
+        public static bool AddMarkers(string tree, List<string> log, out bool changed)
         {
-            if (Data.TracyCapable(tree)) { log.Add("already has Tracy markers"); return true; }
+            changed = false;
+            bool ours = File.Exists(Path.Combine(tree, "tracy-added.txt"));
+            if (Data.TracyCapable(tree) && !ours) { log.Add("has its own Tracy markers: left as it is"); return true; }
+            bool zonesOnly = Data.TracyCapable(tree);
             var edits = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object> ?? new List<object>();
             var backup = Path.Combine(tree, ".ltl-tracy-backup"); Directory.CreateDirectory(backup);
-            var touched = new Dictionary<string, string>(); var utf8 = new UTF8Encoding(false);
-            Action restore = () => { foreach (var kv in touched) { try { if (kv.Value != null) File.Copy(kv.Value, kv.Key, true); else File.Delete(kv.Key); } catch { } } };
+            var texts = new Dictionary<string, string>(); var before = new Dictionary<string, string>(); var utf8 = new UTF8Encoding(false);
             foreach (var e in edits)
             {
                 string file = Json.S(e, "file"), op = Json.S(e, "op"), text = Json.S(e, "text") ?? "", match = Json.S(e, "match"), unless = Json.S(e, "unless"), fallback = Json.S(e, "fallback");
-                bool required = Json.B(e, "required"), unlessExists = Json.B(e, "unless_exists");
+                bool required = Json.B(e, "required"), unlessExists = Json.B(e, "unless_exists"), zone = Json.B(e, "zone");
+                if (zonesOnly && !zone) continue;
                 var p = Path.Combine(tree, file.Replace('/', '\\'));
-                if (!touched.ContainsKey(p))
-                {
-                    if (File.Exists(p)) { var b = Path.Combine(backup, Regex.Replace(file, @"[\\/]", "_")); File.Copy(p, b, true); touched[p] = b; } else touched[p] = null;
-                }
                 if (op == "write")
                 {
                     if (File.Exists(p) && unlessExists) { log.Add("kept " + file); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(p)); File.WriteAllText(p, Regex.Replace(text, "\r?\n", "\n"), utf8); log.Add("wrote " + file); continue;
+                    if (!texts.ContainsKey(p)) { before[p] = File.Exists(p) ? File.ReadAllText(p) : null; }
+                    texts[p] = Regex.Replace(text, "\r?\n", "\n"); continue;
                 }
-                if (!File.Exists(p)) { if (required) { restore(); log.Add("missing " + file); return false; } continue; }
-                var s = File.ReadAllText(p);
-                if (!string.IsNullOrEmpty(unless) && Regex.IsMatch(s, unless)) { log.Add("already " + file); continue; }
+                if (!texts.ContainsKey(p))
+                {
+                    if (!File.Exists(p)) { if (required) { log.Add("missing " + file); return false; } continue; }
+                    texts[p] = before[p] = File.ReadAllText(p);
+                }
+                var s = texts[p];
+                if (!string.IsNullOrEmpty(unless) && Regex.IsMatch(s, unless)) { continue; }
                 var nl = s.Contains("\r\n") ? "\r\n" : "\n";
                 var t = Regex.Replace(text, "\r?\n", nl);
                 if (op == "append") s += t;
                 else if (op == "replace")
                 {
                     int i = s.IndexOf(match ?? "\u0000", StringComparison.Ordinal);
-                    if (i < 0) { if (required) { restore(); log.Add("no anchor in " + file); return false; } continue; }
+                    if (i < 0) { if (required) { log.Add("no anchor in " + file); return false; } continue; }
                     s = s.Substring(0, i) + t + s.Substring(i + match.Length);
                 }
                 else
@@ -221,15 +230,24 @@ namespace Ltl
                     if (!m.Success)
                     {
                         if (!string.IsNullOrEmpty(fallback)) s += Regex.Replace(fallback, "\r?\n", nl);
-                        else if (required) { restore(); log.Add($"no anchor in {file}: {match}"); return false; }
-                        else continue;
+                        else if (required) { log.Add($"no anchor in {file}: {match}"); return false; }
+                        else { if (zone) log.Add("no place for " + Regex.Match(text, "\"([^\"]+)\"").Groups[1].Value + " in " + file); continue; }
                     }
                     else if (op == "after") s = s.Substring(0, m.Index + m.Length) + nl + t + s.Substring(m.Index + m.Length);
                     else s = s.Substring(0, m.Index) + t + s.Substring(m.Index);
                 }
-                File.WriteAllText(p, s, utf8); log.Add("edited " + file);
+                if (zone) log.Add("zone " + Regex.Match(text, "\"([^\"]+)\"").Groups[1].Value + " in " + file);
+                texts[p] = s;
             }
-            U.Write(Path.Combine(tree, "tracy-added.txt"), $"Tracy timing markers added by the Leonida Test Lab ({DateTime.Now:s}). Originals of the changed files: .ltl-tracy-backup\\\r\n");
+            // Nothing is written unless every required edit fitted.
+            foreach (var kv in texts)
+            {
+                if (before.ContainsKey(kv.Key) && before[kv.Key] == kv.Value) continue;
+                var b = Path.Combine(backup, Regex.Replace(kv.Key.Substring(tree.Length).TrimStart('\\'), @"[\\/]", "_"));
+                if (before.ContainsKey(kv.Key) && before[kv.Key] != null && !File.Exists(b)) File.WriteAllText(b, before[kv.Key], utf8);
+                Directory.CreateDirectory(Path.GetDirectoryName(kv.Key)); File.WriteAllText(kv.Key, kv.Value, utf8); log.Add("edited " + kv.Key.Substring(tree.Length).TrimStart('\\')); changed = true;
+            }
+            if (changed) U.Append(Path.Combine(tree, "tracy-added.txt"), $"Tracy timing markers added by the Leonida Test Lab ({DateTime.Now:s}). Originals of the changed files: .ltl-tracy-backup\\");
             return true;
         }
     }

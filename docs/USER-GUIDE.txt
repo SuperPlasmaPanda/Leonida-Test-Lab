@@ -105,8 +105,8 @@ Builds that come as source code (a GitHub page or branch, or a folder of code) n
 from source code" ticked. Compiling is never done unless you ask for it: what it needs is downloaded
 into the Tools folder once (about 1.2 GB, nothing is installed) and the first build takes a few
 minutes. A build is compiled once, and again only when its source code changes.
-Tick "In-depth frame analysis" to have Tracy timing markers added to its source code (it is then
-compiled), so its runs can record a full Tracy timeline.
+VIctory builds that are compiled also get Tracy timing markers in their source code. They cost
+nothing in normal runs; a run with "Tracy capture" ticked builds its own copy with them switched on.
 
 
 Testing a build
@@ -133,8 +133,8 @@ game shows when nobody plays. Heavy programs running at the same time lower the 
 
 Profiling with Tracy
 --------------------
-Builds added with "In-depth frame analysis" ticked have Tracy timing markers and can be profiled:
-tick "Tracy capture" in the Benchmark window. Each measured run then records a timeline with the Tracy profiler
+Any VIctory build with source code can be profiled (compiling must be on): tick "Tracy capture" in
+the Benchmark window. The first Tracy run of a build compiles its Tracy copy, a few minutes. Each measured run then records a timeline with the Tracy profiler
 (open source, BSD license; downloaded when you ask for it in Settings): CPU work and waits on
 every thread of the translation layer, the graphics card's time per submission, fps and other
 values over time. A summary is written next to the run (tracy.md and tables). In the Analysis window, "Open in the Tracy

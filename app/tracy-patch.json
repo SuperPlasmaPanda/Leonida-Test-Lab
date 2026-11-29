@@ -103,5 +103,230 @@
   "unless": "(?m)^tracy\\s*=",
   "fallback": "\n[features]\ntracy = [\"victory-core/tracy\", \"victory-hle/tracy\"]\n",
   "required": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn settle_now\\(why[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wait: settle now\");",
+  "unless": "victory_core::zone!\\(\"wait: settle now\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn relay_wait\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wait: relay\");",
+  "unless": "victory_core::zone!\\(\"wait: relay\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn card_before\\(&self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"heap pass: card copies\");",
+  "unless": "victory_core::zone!\\(\"heap pass: card copies\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn settle\\(&self, submitted[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wait: settle flights\");",
+  "unless": "victory_core::zone!\\(\"wait: settle flights\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn submit<'a>\\(&'a self, runs[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"host: submit\");",
+  "unless": "victory_core::zone!\\(\"host: submit\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn submit_cut\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"submit: cut\");",
+  "unless": "victory_core::zone!\\(\"submit: cut\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn submit_split\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"submit: split\");",
+  "unless": "victory_core::zone!\\(\"submit: split\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn release_held\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"submit: release held lists\");",
+  "unless": "victory_core::zone!\\(\"submit: release held lists\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn ahead_of_frame\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"ahead: of frame\");",
+  "unless": "victory_core::zone!\\(\"ahead: of frame\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn execute\\(this: This, count[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"title: ExecuteCommandLists\");",
+  "unless": "victory_core::zone!\\(\"title: ExecuteCommandLists\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn signal\\(this: This, fence[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"title: queue signal\");",
+  "unless": "victory_core::zone!\\(\"title: queue signal\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn wait\\(this: This, fence[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"title: queue wait\");",
+  "unless": "victory_core::zone!\\(\"title: queue wait\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/queue.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn present_now\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"present: to the window\");",
+  "unless": "victory_core::zone!\\(\"present: to the window\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shader_cache.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn host_shader\\(container[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"shader: host shader\");",
+  "unless": "victory_core::zone!\\(\"shader: host shader\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/fence.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn set_event_on_completion\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"title: fence event\");",
+  "unless": "victory_core::zone!\\(\"title: fence event\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/fence.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn signal\\(this: This, value[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"title: fence signal (CPU)\");",
+  "unless": "victory_core::zone!\\(\"title: fence signal \\(CPU\\)\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn card_dirty\\([^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"heap pass: find changed memory\");",
+  "unless": "victory_core::zone!\\(\"heap pass: find changed memory\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn wide\\(jobs[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wide: run jobs\");",
+  "unless": "victory_core::zone!\\(\"wide: run jobs\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn wide_run\\(jobs[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wide: run boxed jobs\");",
+  "unless": "victory_core::zone!\\(\"wide: run boxed jobs\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn take_snapshots\\(\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"heap pass: snapshots\");",
+  "unless": "victory_core::zone!\\(\"heap pass: snapshots\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/pipeline/make.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn make\\(&self\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"pipeline: make\");",
+  "unless": "victory_core::zone!\\(\"pipeline: make\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/pipeline/make.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn wait\\(p: &Pending[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wait: pipeline being made\");",
+  "unless": "victory_core::zone!\\(\"wait: pipeline being made\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/list/thin.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn submitted\\(lists[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"translate: lists submitted\");",
+  "unless": "victory_core::zone!\\(\"translate: lists submitted\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-gpu/src/list/thin.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn translate\\(list: This, stream[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"translate: title list\");",
+  "unless": "victory_core::zone!\\(\"translate: title list\"",
+  "required": false,
+  "zone": true
+ },
+ {
+  "file": "crates/victory-hle/src/modules/audio.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn decode\\(context: Context, voice[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"audio: XMA decode\");",
+  "unless": "victory_core::zone!\\(\"audio: XMA decode\"",
+  "required": false,
+  "zone": true
  }
 ]

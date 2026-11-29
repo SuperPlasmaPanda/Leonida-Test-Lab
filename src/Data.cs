@@ -217,6 +217,8 @@ namespace Ltl
             try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
             try { return Directory.GetFiles(Lab.Queue, "*.txt").Any(f => U.First(f).StartsWith(name + "-")); } catch { return false; }
         }
+        // A VIctory-family source tree the Test Lab's Tracy markers fit (app\tracy-patch.json).
+        public static bool MarkersPossible(string tree) => TracyCapable(tree) || (File.Exists(Path.Combine(tree ?? "", "Cargo.toml")) && File.Exists(Path.Combine(tree ?? "", @"apps\victory\Cargo.toml")) && Directory.Exists(Path.Combine(tree ?? "", @"crates\victory-core\src")));
         public static bool TracyCapable(string tree) => U.Lines(Path.Combine(tree ?? "", @"apps\victory\Cargo.toml")).Any(l => Regex.IsMatch(l, @"^\s*tracy\s*="));
         public static string TreeOf(string dir) => Regex.Replace((dir ?? "").TrimEnd('\\'), @"\\target\\(release|debug)$", "");
 

@@ -8,10 +8,7 @@
       <TextBlock Text="NAME" Style="{StaticResource Lbl}" Margin="0,14,0,0"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
       <CheckBox x:Name="Compile" Margin="0,16,0,0">
-        <TextBlock TextWrapping="Wrap"><Run Text="Compile it from source code" FontWeight="SemiBold"/><Run Text=": for builds that come as code, not as a ready game. What compiling needs is downloaded into the Tools folder once (about 1.2 GB, nothing is installed), and the first build takes a few minutes." Foreground="#8D839C"/></TextBlock>
-      </CheckBox>
-      <CheckBox x:Name="Deep" Margin="0,12,0,0" Foreground="#EEE8F2">
-        <TextBlock TextWrapping="Wrap"><Run Text="Tracy capture" FontWeight="SemiBold"/><Run Text=": timing markers are added to its source code, so its runs can record a full timeline of every thread and frame. Needs Compile; VIctory-family source only." Foreground="#8D839C"/></TextBlock>
+        <TextBlock TextWrapping="Wrap"><Run Text="Compile it from source code" FontWeight="SemiBold"/><Run Text=": for builds that come as code, not as a ready game. What compiling needs is downloaded into the Tools folder once (about 1.2 GB, nothing is installed), and the first build takes a few minutes. VIctory builds also get Tracy timing markers, so any run can take a Tracy capture; they cost nothing otherwise." Foreground="#8D839C"/></TextBlock>
       </CheckBox>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button x:Name="Cancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,0"/>

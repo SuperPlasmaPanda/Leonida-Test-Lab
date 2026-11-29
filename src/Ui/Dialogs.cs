@@ -30,8 +30,8 @@ namespace Ltl
         static void SegSet(Panel p, int i) { var l = p.Children.OfType<RadioButton>().ToList(); if (i >= 0 && i < l.Count) l[i].IsChecked = true; }
         void AddBuildDialog()
         {
-            var d = OpenDialog("Add a build", "AddBuild.xaml", new[] { "Browse", "BrowseExe", "Path", "Name", "Deep", "Compile", "Cancel", "Ok", "Err" });
-            var comp = d.Get<CheckBox>("Compile"); comp.IsChecked = Lab.Get("Compile", "0") == "1"; d.Get<CheckBox>("Deep").Checked += (s, e) => comp.IsChecked = true;
+            var d = OpenDialog("Add a build", "AddBuild.xaml", new[] { "Browse", "BrowseExe", "Path", "Name", "Compile", "Cancel", "Ok", "Err" });
+            var comp = d.Get<CheckBox>("Compile"); comp.IsChecked = Lab.Get("Compile", "0") == "1";
             var path = d.Get<TextBox>("Path"); var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
             path.LostFocus += (s, e) => { if (name.Text == "" && path.Text.Trim('"', ' ') != "") name.Text = Data.NameFrom(path.Text.Trim('"', ' ')); };
             d.Get<Button>("Browse").Click += (s, e) =>
@@ -56,15 +56,12 @@ namespace Ltl
                 if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or the build's exe."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
-                bool deep = d.Get<CheckBox>("Deep").IsChecked == true;
-                if (deep && isExe) { err.Text = "A Tracy capture needs the build's source code (a link or a folder), not a ready exe."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
                 else if (isDir) lines.AddRange(new[] { "REPO=" + p, "AUTO=1" });
                 else lines.AddRange(new[] { "REPO=" + System.IO.Path.GetDirectoryName(p), "PREBUILT=1", "EXE=" + p });
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x" });
-                if (deep) lines.Add("TRACY_PATCH=1");
-                if (!isExe) lines.Add(comp.IsChecked == true || deep ? "COMPILE=1" : "COMPILE=0");
+                if (!isExe) lines.Add(comp.IsChecked == true ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
                 selectWhenAdded = isExe ? U.Leaf(System.IO.Path.GetDirectoryName(p)) : isDir ? U.Leaf(p) : n;
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
@@ -82,11 +79,13 @@ namespace Ltl
             name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
-            bool markers = Data.TracyCapable(tree); tracy.IsEnabled = markers && AdvancedReady();
+            // A VIctory-family build with source code gets its Tracy markers on the run itself (it is then compiled with them).
+            bool src = File.Exists(System.IO.Path.Combine(tree, "Cargo.toml")), canCompile = Lab.Get("Compile", "0") == "1";
+            bool markers = Data.TracyCapable(tree) || (src && canCompile && Data.MarkersPossible(tree)); tracy.IsEnabled = markers && AdvancedReady();
             if (tracy.IsEnabled && AdvancedMode) tracy.IsChecked = true;   // (advanced mode: the deep run is on by default)
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
             if (markers && !tracy.IsEnabled) tracy.ToolTip = "Tracy captures need more files first: Settings (the cog) > Tracy captures > Download its files.";
-            else if (!tracy.IsEnabled) tracy.ToolTip = "This build has no Tracy markers: add it again with Tracy capture ticked (the + next to BUILD) to profile it.";
+            else if (!tracy.IsEnabled) tracy.ToolTip = !src ? "A Tracy capture needs the build's source code: this one is a ready game." : !canCompile ? "A Tracy capture compiles the build with its markers: turn on compiling in Settings (the cog) > Compiling." : "This build's code is not VIctory's: the Tracy markers do not fit it.";
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#8D839C"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();

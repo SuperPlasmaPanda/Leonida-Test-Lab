@@ -300,17 +300,16 @@ namespace Ltl
                     ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_tracy_summary." };
             });
 
-            Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. tracy_markers: also add Tracy timing markers to its source (VIctory-family source builds). Needs no Windows permission.",
-                new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once, about 1.2 GB)", "tracy_markers:boolean:Add Tracy timing markers to its source (compiles it)" }, null, a =>
+            Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. VIctory-family source builds get Tracy timing markers (they cost nothing unless a Tracy capture is taken); tracy_markers: false leaves them out. Needs no Windows permission.",
+                new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once, about 1.2 GB)", "tracy_markers:boolean:false: leave out the Tracy timing markers (default: added to VIctory-family source builds)" }, null, a =>
             {
                 var kinds = new[] { "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of link, folder or exe.";
                 var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v));
-                if (B(a, "tracy_markers") && kinds[0] == "exe") return "Tracy markers need source code (a link or a folder), not an exe.";
                 var lines = new List<string> { $"add-{name}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {name} (asked by an agent)" };
                 if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
                 else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
-                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (B(a, "tracy_markers")) lines.Add("TRACY_PATCH=1"); if (kinds[0] != "exe") lines.Add(B(a, "compile") || B(a, "tracy_markers") ? "COMPILE=1" : "COMPILE=0");
+                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (Json.At(a, "tracy_markers") is bool tm && !tm) lines.Add("TRACY_PATCH=0"); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
                 return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
             });

@@ -88,8 +88,9 @@ administrators. The same breakdown is written next to the run as `analysis.md` a
 - The panels can be resized by dragging the bars between them; the sizes are remembered.
 - Search and archive on the leaderboards.
 - A warning before a benchmark when something heavy is running in the background.
-- Optional Tracy captures for a full timeline of every thread. The files for that are a separate
-  download you ask for in Settings.
+- Optional Tracy captures for a full timeline of every thread, with the main sections of the frame
+  named. Every VIctory build the Test Lab compiles gets the markers; they cost nothing in normal runs.
+  The Tracy files are a separate download you ask for in Settings.
 
 ![Settings](docs/img/settings.png)
 

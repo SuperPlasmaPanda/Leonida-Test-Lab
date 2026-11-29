@@ -177,10 +177,14 @@ how it was started, the game's own output, and how it ended (time, exit code, Wi
 
 ## Tracy
 
-Builds with a `tracy` cargo feature have Tracy timing markers. Any VIctory-family source build can
-get them when it is added (`add_build` with `tracy_markers`, or the + window's "In-depth frame
-analysis": `TRACY_PATCH=1`, the edits in `App\tracy-patch.json`): its log lines and tracing spans as
-zones, a frame mark per frame where the build has a frame counter, and the fix that lets the title start with Tracy in the process. More markers can be added
+Builds with a `tracy` cargo feature have Tracy timing markers. Every VIctory-family source build gets
+them on its first run (the edits in `App\tracy-patch.json`; `TRACY_PATCH=0` on a test, or `add_build` with
+`tracy_markers: false`, leaves them out): the Tracy client, its log lines and tracing spans as zones, a frame
+mark per frame, named zones on the main sections where the fork has them (host: submit, submit: cut/split/release
+held lists, heap pass, wide jobs, translate, present, pipeline: make, title: ExecuteCommandLists / queue and fence
+signals and waits, wait: ..., audio: XMA decode), and the fix that lets the title start with Tracy in the process.
+Without the feature they compile to nothing, so normal runs are unchanged. A tree patched before gets the zones
+it is missing; a fork with its own Tracy markers is left alone. More markers can be added
 in its code (below). `TRACY=1` builds the tree with
 the feature (into `target-tracy\`, the plain build is kept) and records the whole run, from the
 game's start (loading included) to its end, with Tracy 0.14.1's `tracy-capture` (included in
@@ -219,7 +223,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `MAXSECONDS=<n>` | stop the run after n seconds whatever happens |
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
 | `TRACY=1` | a Tracy capture of the whole run (builds with Tracy markers) |
-| `TRACY_PATCH=1` | add Tracy timing markers to the source before building |
+| `TRACY_PATCH=0` | do not add Tracy timing markers to this build (they are added to VIctory-family source builds by default) |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |

@@ -12,6 +12,9 @@ New
 - Right-click menus on the leaderboards and on Recent tests, with Analysis first.
 - Panels are resizable (columns and the bottom panel); sizes are remembered.
 - Test keys: `ENTERFROM`, `RUN` for a build's own commands (for example a shader precompile).
+- Every VIctory build compiled by the Test Lab gets Tracy timing markers, including named sections for the main
+  work (submit, heap pass, translate, present, pipelines, waits). They cost nothing in normal runs; any such build
+  can take a Tracy capture. The "Tracy capture" box on the + window is gone.
 
 Changed
 - Smaller top bars and Compare panel.

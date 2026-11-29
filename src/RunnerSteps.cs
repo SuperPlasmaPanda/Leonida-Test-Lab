@@ -83,12 +83,21 @@ namespace Ltl
             }
             if (!prepare && !eng.GameOk) { r.Done("not run: " + eng.Missing); return null; }
             if (eng != Engine.Victory) Event($"{r.Label}: this build is {eng.Shown}");
-            if (r.Has("TRACY_PATCH=1") && hasSource)
+            // Every VIctory-family build with source code gets Tracy timing markers (TRACY_PATCH=0: not this one). Without the
+            // "tracy" feature they compile to nothing, so the normal game is the same; a Tracy run builds its own copy with them
+            // (target-tracy). When the normal game was up to date before the markers went in, it is kept as built.
+            if (hasSource && !prebuilt && eng == Engine.Victory && !r.Has("TRACY_PATCH=0") && Data.MarkersPossible(r.Tree))
             {
-                var log = new List<string>(); bool ok = false;
-                try { ok = Tracy.AddMarkers(r.Tree, log); } catch (Exception e) { log.Add("failed: " + e.Message); }
-                U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", log) + "\r\n");
-                Event(ok ? $"{r.Label}: Tracy timing markers added to its source" : $"{r.Label}: Tracy markers could not be added (this build's code differs too much; see {r.Label}-tracy-patch.txt). It is added without them.");
+                var log = new List<string>(); bool ok = false, changed = false;
+                var normal = eng.Built(r.Tree); bool fresh = File.Exists(normal) && ChangedSince(r.Tree, normal) == null;
+                try { ok = Tracy.AddMarkers(r.Tree, log, out changed); } catch (Exception e) { log.Add("failed: " + e.Message); }
+                if (changed || !ok)
+                {
+                    U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", log) + "\r\n");
+                    Event(ok ? $"{r.Label}: Tracy timing markers added to its source ({log.Count(l => l.StartsWith("zone "))} sections marked; they cost nothing unless a Tracy capture is taken)"
+                             : $"{r.Label}: Tracy markers could not be added (this build's code differs too much; see {r.Label}-tracy-patch.txt). It runs without them.");
+                    if (ok && changed && fresh) try { File.SetLastWriteTimeUtc(normal, DateTime.UtcNow); } catch { }
+                }
             }
 
             // 2. Build it.
@@ -115,15 +124,8 @@ namespace Ltl
                 else if ((File.Exists(builtNote) ? U.Read(builtNote).Trim() : "") != features && (File.Exists(builtNote) || features != "")) need = "its features changed";
                 else
                 {
-                    try
-                    {
-                        var built = File.GetLastWriteTimeUtc(builtExe);
-                        var files = new[] { "src", "crates", "apps", "xtask" }.Select(d => Path.Combine(r.Tree, d)).Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".rs") || f.EndsWith(".toml")))
-                            .Concat(new[] { "Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml" }.Select(f => Path.Combine(r.Tree, f)).Where(File.Exists));
-                        var changed = files.FirstOrDefault(f => File.GetLastWriteTimeUtc(f) > built);
-                        if (changed != null) need = "its source code changed (" + Path.GetFileName(changed) + ")";
-                    }
-                    catch { }
+                    var changed = ChangedSince(r.Tree, builtExe);
+                    if (changed != null) need = "its source code changed (" + Path.GetFileName(changed) + ")";
                 }
                 if (need == null) U.Write(buildLog, "not compiled: nothing changed since it was built");
                 else if (!mayCompile)
@@ -481,6 +483,19 @@ namespace Ltl
                 lock (sb) U.Write(log, sb.ToString());
                 return p.ExitCode;
             }
+        }
+
+        // The first source file (.rs, .toml, Cargo.lock, build.rs) newer than this built exe, or null.
+        static string ChangedSince(string tree, string exe)
+        {
+            try
+            {
+                var built = File.GetLastWriteTimeUtc(exe);
+                var files = new[] { "src", "crates", "apps", "xtask" }.Select(d => Path.Combine(tree, d)).Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".rs") || f.EndsWith(".toml")))
+                    .Concat(new[] { "Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml" }.Select(f => Path.Combine(tree, f)).Where(File.Exists));
+                return files.FirstOrDefault(f => File.GetLastWriteTimeUtc(f) > built);
+            }
+            catch { return null; }
         }
 
         // FETCH=<link>: a GitHub repo page, a branch (/tree/<branch>), a release page, or a direct link to
