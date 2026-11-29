@@ -71,6 +71,8 @@ Results
       game-log.txt             the game's own log
       game-warnings.txt        its warnings and errors, each once, most frequent first
       build-log.txt            the build's compile log
+      analysis.md, .json       the full breakdown (see "Advanced mode and Analysis"), with
+      analysis-*.png           its charts, thread-waits.csv, memory.csv, frame-parts.csv
   Results\Comparisons\     the full comparisons you made (Compare.md and compare.png each)
   Results\Internal\        the Test Lab's working files (no need to open)
 
@@ -83,7 +85,8 @@ Playing
 The build starts exactly as its own launcher starts it, with your controller and keyboard. You play
 on your own save (My save, in the Test Lab's folder; it starts as a copy of the benchmark save, so
 your progress never touches the benchmark). Nothing is timed. Queued benchmarks wait until you
-close the game.
+close the game. Each session's log is kept in Data\Results\Internal\play, so a crash can be
+looked up afterwards. The Test Lab will not restart itself while a game started with Play runs.
 
 The BUILD menu lists every build added on this PC (the + next to it).
 
@@ -155,7 +158,7 @@ Reading the window
   the fps: "±" is the noise (how much the setup's own runs differ, once it has two) and "low" is
   the 1% low (the slowest 1% of frames: stutter). The small tag is the number of runs. Each board
   has its own search box.
-- Right-click a setup: benchmark it again (one more run with the same settings), add a note (what
+- Right-click a setup or a recent test: Analysis (advanced mode), benchmark it again (one more run with the same settings), add a note (what
   it changes; shown on the board, in Compare and on share pictures), archive it (hidden from the
   board, results kept), share a picture, open its results folder.
 - Recent tests: the latest tests, newest first; runs of one setup made in a row are one line.
@@ -177,8 +180,40 @@ Reading the window
   is what the Test Lab keeps on the disk; the bin frees space.
 
 
+Advanced mode and Analysis
+--------------------------
+Settings > Mode > "Advanced mode". Windows asks for administrator rights once (the extra data is
+only shown to administrators). Simple mode stays exactly as it is.
+
+With it on, the Analysis button at the top (or right-click a setup or a recent test > Analysis)
+opens a run's full breakdown. Pick the run and a category on the left:
+  Summary            the result, how far the run got, what limited it
+  Frames             frame times, how they spread, fps second by second, stutters
+  CPU                use per core, each thread, and what threads waited for (a CPU, a lock, Windows)
+  Memory and disk    the game's and the PC's memory through the run, paging, disk reads
+  Graphics card      use, video memory, and on NVIDIA cards power, temperature and clocks
+  Inside the frame   the parts of a frame the build itself reports
+  Picture            the screenshots and the picture check
+  Problems           why the run closed, the game's warnings grouped
+  Tracy              the timeline's busiest zones (runs with a Tracy capture)
+  Setup              the build, its settings, Windows' settings, loading times
+Hover a chart to read the exact value at that point. Long tables show 12 rows with "Show all".
+The same content is written next to the run: analysis.md, analysis.json and the chart pictures.
+
+If a run says Windows was nearly out of memory: close browsers and other heavy programs, or give
+Windows a bigger page file. Builds often close while loading for this reason.
+
+
+Resizing the window's parts
+---------------------------
+Drag the bar between the Series S board, the Series X board and Recent tests to change their
+widths, and the bar above the bottom panel to change its height. The sizes are remembered. The
+bottom panel keeps one height whichever tab is open.
+
+
 Settings (the cog)
 ------------------
+- Mode: Simple or Advanced (see "Advanced mode and Analysis").
 - Game folder.
 - Benchmark: how many runs the Benchmark window starts with, and the warm-up run.
 - Compiling: off unless you turn it on. On: source code is compiled when it is new or was changed.

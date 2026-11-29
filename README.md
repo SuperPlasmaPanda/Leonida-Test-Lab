@@ -28,7 +28,8 @@ You need your own dump of the game. No game files are in here. Windows 10 or 11.
 Add a build with the + button (a release link, a folder, or a `victory.exe`), press Benchmark, and
 go do something else. The Test Lab starts the build the way its own launcher would, loads the
 benchmark save, presses Enter through the start screens, and waits for the game to reach the deck.
-Then it times 20 seconds of frames and closes the game. You get the median fps, the 1% low, and a
+Then it times 20 seconds of frames and closes the game. A run that never got past the start
+screens is not counted. You get the median fps, the 1% low, and a
 folder with every frame time, charts, screenshots and the game's log.
 
 Each setup also shows how much its own runs differ from each other. If two builds are 0.4 fps
@@ -62,9 +63,29 @@ One click makes a card with the result, your PC and the settings, ready to paste
 
 ![A share card](docs/img/share-pair.png)
 
+### Advanced mode and Analysis
+
+Simple mode is the window above. Turn on Advanced mode in Settings and every run also gets a full
+breakdown, opened with the Analysis button or by right-clicking a run:
+
+- Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems,
+  Tracy and Setup, each with charts you can hover for the exact value.
+- What every thread of the game was doing ten times a second: running, waiting for a CPU, waiting
+  on a lock, idle, or stuck inside Windows.
+- Memory through the whole run, with a warning when Windows was close to running out, which is
+  the usual reason a build dies while loading.
+- How far the run got (window, first picture, in the world, on the deck, timed) and why it closed.
+
+Advanced mode asks for administrator rights once, because Windows only shows that data to
+administrators. The same breakdown is written next to the run as `analysis.md` and
+`analysis.json`.
+
 ### The rest
 
 - Notes on a setup, so you remember next week what `mopt3-early-wide6` was for.
+- A run log per build: every run with its settings, how far it got and its result.
+- Play keeps a log of each session, so a crash while playing can be looked up afterwards.
+- The panels can be resized by dragging the bars between them; the sizes are remembered.
 - Search and archive on the leaderboards.
 - A warning before a benchmark when something heavy is running in the background.
 - Optional Tracy captures for a full timeline of every thread. The files for that are a separate

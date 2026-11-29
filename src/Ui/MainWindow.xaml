@@ -494,7 +494,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock x:Name="CmpCurveT" Text="FRAME TIMES (ms)" Foreground="#8D839C" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Every frame's time, fastest to slowest. Wheel: zoom. Drag: move. Double click: fit."/>
-              <TextBlock x:Name="CmpSecsT" Grid.Column="1" Text="FPS, SECOND BY SECOND" Foreground="#8D839C" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="fps second by second: the line is the middle of the runs, the band how far they spread. Wheel: zoom. Drag: move. Double click: fit."/>
+              <TextBlock x:Name="CmpSecsT" Grid.Column="1" Text="FPS, SECOND BY SECOND" Foreground="#8D839C" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Fps second by second: the line is the middle of the runs, the band how far they spread. Wheel: zoom. Drag: move. Double click: fit."/>
               <Canvas x:Name="CmpCurve" Grid.Row="1" ClipToBounds="True" Background="Transparent" Margin="0,0,10,0"/>
               <Canvas x:Name="CmpSecs" Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="Transparent" Margin="0,0,10,0"/>
               <StackPanel x:Name="CmpHint" Grid.RowSpan="2" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
