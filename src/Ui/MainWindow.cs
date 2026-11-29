@@ -555,7 +555,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 if (ExeHas(k.Exe, "VICTORY_SKIP_BINK")) psi.EnvironmentVariables["VICTORY_SKIP_BINK"] = "1";
                 else if (!psi.EnvironmentVariables.ContainsKey("VICTORY_KEYS")) psi.EnvironmentVariables["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 19).Select(i => $"{i * 2}:Enter"));
             }
-            var cache = eng.CacheDir(k.Name); psi.EnvironmentVariables["LOCALAPPDATA"] = cache;
+            // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
+            if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = eng.CacheDir(k.Name); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a

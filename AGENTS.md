@@ -240,6 +240,13 @@ writes these for you; `queue_test` takes your own. The keys:
 
 Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`) are ignored or refused.
 
+## Presets (play a build with settings of its own)
+
+`Data\Presets\<name>.txt` adds `<name>` to the Play menu: line 1 is a build's folder name (as in `Data\Builds`, a
+build tested before, so its launcher's settings are known); then `KEY=value` lines (`#` lines are notes). The
+`VICTORY_` lines go on top of the build's launcher settings; `HOME=user` plays in the player's own
+`%LOCALAPPDATA%\victory` (warmed shaders of a launcher release) instead of `Data\Cache\<name>`.
+
 ## Folders
 
 - `Builds\<name>\`: every build (source trees and ready exes). Yours to edit.

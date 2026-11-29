@@ -197,6 +197,26 @@ namespace Ltl
                 foreach (var l in U.Lines(Path.Combine(d, "downloaded-from.txt"))) if (l.StartsWith("link: ")) src = Regex.Replace(l, @"^link: (https?://)?(github\.com/)?", "");
                 list.Add(new KnownBuild { Name = name, Label = $"{name}   ({Regex.Replace(c[0], @" \(.*$", "")})", Info = src != "" ? src : "local build", Dir = d, Exe = exe, Args = c[2], Settings = c.Skip(4).ToArray() });
             }
+            // Presets (Data\Presets\<name>.txt): a build tested before, played with settings of its own on top of its
+            // launcher's. Line 1: the build's folder name (as in Data\Builds); then KEY=value lines (VICTORY_ settings;
+            // HOME=user plays in the player's own victory folder, where a launcher release keeps its warmed shaders).
+            var pdir = Path.Combine(Lab.Data, "Presets");
+            if (Directory.Exists(pdir))
+                foreach (var f in Directory.GetFiles(pdir, "*.txt"))
+                {
+                    var c = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.StartsWith("#")).ToArray(); if (c.Length < 1) continue;
+                    // The build's folder and its saved launcher (exe line empty: `victory play` builds run their own victory.exe).
+                    var tree = Path.Combine(Lab.Data, "Builds", c[0]);
+                    var lf = Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
+                    if (!File.Exists(lf)) continue;
+                    var lc = U.Lines(lf); if (lc.Length < 4) continue;
+                    var exe = lc[1]; if (string.IsNullOrEmpty(exe)) exe = Engine.Victory.Built(tree);
+                    if (!File.Exists(exe)) continue;
+                    var keys = new HashSet<string>(c.Skip(1).Select(l => l.Split('=')[0]), StringComparer.OrdinalIgnoreCase);
+                    var name = Path.GetFileNameWithoutExtension(f);
+                    list.Add(new KnownBuild { Name = name, Label = $"{name}   (preset: {c[0]} + {c.Length - 1} settings)", Info = "preset of " + c[0], Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "",
+                        Settings = lc.Skip(4).Where(l => !keys.Contains(l.Split('=')[0])).Concat(c.Skip(1)).ToArray() });
+                }
             return list.OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
