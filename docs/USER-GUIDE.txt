@@ -137,8 +137,8 @@ Builds added with "In-depth frame analysis" ticked have Tracy timing markers and
 tick "Tracy capture" in the Benchmark window. Each measured run then records a timeline with the Tracy profiler
 (open source, BSD license; downloaded when you ask for it in Settings): CPU work and waits on
 every thread of the translation layer, the graphics card's time per submission, fps and other
-values over time. A summary is written next to the run (tracy.md and tables). Results > "Open a
-Tracy capture..." opens the full timeline. Profiled runs are a little slower and are kept off
+values over time. A summary is written next to the run (tracy.md and tables). In the Analysis window, "Open in the Tracy
+profiler" opens the run's full timeline. Profiled runs are a little slower and are kept off
 the leaderboards.
 
 

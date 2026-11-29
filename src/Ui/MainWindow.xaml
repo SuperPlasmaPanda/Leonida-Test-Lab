@@ -298,7 +298,6 @@
               <MenuItem x:Name="MenuOpen" Header="Open the Results folder" ToolTip="Report.md, results.csv, a folder per build and run with its logs, frame times and screenshots"/>
               <MenuItem x:Name="BtnCopy" Header="Copy the report" ToolTip="Report.md: this PC, how runs are measured, every build and run, problems. Paste it into a chat or an AI"/>
               <MenuItem x:Name="MenuReport" Header="Open the report" ToolTip="Report.md in your text editor"/>
-              <MenuItem x:Name="MenuTracy" Header="Open a Tracy capture..." ToolTip="A run's Tracy timeline, in the Tracy profiler (Tools\Tracy)"/>
             </ContextMenu>
           </Button.ContextMenu>
         </Button>

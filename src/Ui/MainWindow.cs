@@ -42,7 +42,7 @@ namespace Ltl
             catch { return false; }
         }
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
-        MenuItem menuOpen, menuCopy, menuReport, menuTracy;
+        MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
         bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
         string playName; Process playProc; bool playPaused;
@@ -84,7 +84,7 @@ namespace Ltl
             foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
-            menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2]; menuTracy = (MenuItem)menu.Items[3];
+            menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
             try { win.Icon = BitmapFrame.Create(typeof(MainUi).Assembly.GetManifestResourceStream("Ltl.ltl.ico")); } catch { }
             // It opens in the middle of the main screen (the one with the taskbar's Start button).
             var wa = SystemParameters.WorkArea;
@@ -418,13 +418,6 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             };
             E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
             menuOpen.Click += (s, e) => { Directory.CreateDirectory(Lab.Export); U.Open("explorer.exe", U.Quote(Lab.Export)); };
-            menuTracy.Click += (s, e) =>
-            {
-                var viewer = new[] { System.IO.Path.Combine(Lab.AppDir, @"Tracy\tracy-profiler.exe"), System.IO.Path.Combine(Lab.Tools, @"Tracy\tracy-profiler.exe") }.FirstOrDefault(File.Exists);
-                if (viewer == null) { Msg("No Tracy capture yet: Add a build with \"Tracy capture\" ticked (the + next to BUILD), then Benchmark it with \"Tracy capture\" ticked.", "Tracy"); return; }
-                var dlg = new Microsoft.Win32.OpenFileDialog { InitialDirectory = Lab.Results, Filter = "Tracy captures (*.tracy)|*.tracy" };
-                if (dlg.ShowDialog(win) == true) U.Open(viewer, U.Quote(dlg.FileName));
-            };
             menuReport.Click += (s, e) => { var rep = System.IO.Path.Combine(Lab.Export, "Report.md"); if (File.Exists(rep)) U.Open("notepad.exe", U.Quote(rep)); else Msg("No report yet: it is written after the first run.", "Report"); };
             menuCopy.Click += (s, e) => CopyReport();
             E<Button>("WinMin").Click += (s, e) => win.WindowState = WindowState.Minimized;
