@@ -188,7 +188,7 @@ game's start (loading included) to its end, with Tracy 0.14.1's `tracy-capture` 
 so the capture also has every thread's context switches and call-stack samples: waits and time in
 code without markers show up too. The seconds PresentMon timed are also summed apart. Results, in `Results\Internal\`:
 
-- `<run>.tracy`: open it in `App\Tracy\tracy-profiler.exe` (the window's Results menu does).
+- `<run>.tracy`: open it in `App\Tracy\tracy-profiler.exe` (the Analysis window's "Open in the Tracy profiler" button does).
 - `<run>-tracy.md`: the summary: the timed seconds (every zone's total, ms per second, count,
   mean, max, busiest thread) and the whole run (zones, own time, waits, the card, plots with
   their means while timed, log lines). Tables: `<run>-tracy-timed.csv`, `-zones.csv` (whole run,
