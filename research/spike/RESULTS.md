@@ -1,0 +1,28 @@
+# Spike results (RTX 5070 Ti, Ryzen 5 5600X3D, 32 GB, Series X, DLSS Quality, launcher 1.2.2 settings)
+
+Normal build: about 18.2 fps (55 ms a frame). The card is idle about 27 ms a frame waiting
+for our one submitting thread, which spends about 50 ms a frame preparing.
+
+| test | result | keep? |
+|---|---|---|
+| 4 list threads (THIN_THREADS=4) | 16.4, 16.9 fps (slower) | no |
+| 6 list threads | crash, 18.7 | no gain |
+| test build (diagnostics) no change | 17.9, 18.4 | reference |
+| descriptor mirroring off (HEAP_SYNC=0) | 18.2 (one other run unreliable); CPU 84% vs 86% | no fps |
+| mimalloc for the game's allocations | 18.4, 18.1; +1.1 GB RAM | no |
+| copy step of refreshes skipped (A/B, picture wrong on purpose) | 56.7 -> 52.0 ms, 57.7 -> 52.8 ms | ceiling: ~5 ms |
+| GUARD_HOT (leave rewritten blocks open 50 ms) (A/B) | 56.8 -> 59.4 ms, 60.2 -> 62.7 ms (worse) | no |
+
+Memory: CPU-side copies of card buffers total about 2.2 GB; 0.75-1.1 GB untouched for 5-30 s,
+so "no RAM side for card-only pieces" frees about 1 GB of the game's ~25 GB.
+
+Where the refresh step's ~21 ms goes (per frame, refreshes on): spread over the 4 helper
+threads ~15.5 ms wall (≈1000 real copies + ≈310 textures, 5300 copies looked at), flush ~2.7,
+planning ~1.2, asking ahead ~0.2. The base already copies only pages written (69 MB a frame),
+but checking costs: 444 write-watch askings a frame scan 12.9 GB (60 MB changed), 27.7 ms of
+thread time; 471 write faults a frame on the game's threads (~18 ms) plus ~29 ms waiting on
+the guards' lock (all threads).
+
+Strata (HyperExtendedReality/strata): its zero-copy tier = VIctory's INPLACE (no gain here);
+its mirrors = what VIctory does. Idea taken for later: shader feedback on which textures
+are read (evict unread ones).
