@@ -1,4 +1,4 @@
-// The steps of one test (see Runner.cs).
+﻿// The steps of one test (see Runner.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -181,6 +181,10 @@ namespace Ltl
             if (r.Has("BUILD_ONLY=1")) { r.Done(File.Exists(builtExe) ? "done (built: " + builtExe + ")" : "not done: no game was built"); Event("done: " + r.Label); return null; }
             // 3. How its launcher starts the game.
             var cacheDir = eng.CacheDir(CurrentBuild, o => Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {o}"));
+            // A launcher that keeps its shaders in the player's own %LOCALAPPDATA%\victory (VIctoryLauncher): run with that
+            // home, so the shaders and pipelines its players already warmed are used, as its launcher would.
+            bool userHome = UserHome(r);
+            if (userHome) { cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory"); Event($"{r.Label}: uses the player's own victory folder ({cacheDir}), where its launcher keeps the warmed shaders"); }
             if (prepare)
             {
                 var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
@@ -228,7 +232,7 @@ namespace Ltl
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
             int enterFrom = 4; { var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase)); int v; if (ef != null && int.TryParse(ef.Substring(10).Trim(), out v)) enterFrom = Math.Max(4, Math.Min(140, v)); }
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));
-            env["LOCALAPPDATA"] = cacheDir;
+            if (!userHome) env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
 
             var exe = eng.Built(r.Tree, tracyTarget);
@@ -820,7 +824,7 @@ namespace Ltl
             if (!fresh && File.Exists(cache)) { var c = U.Lines(cache); if (c.Length >= 4 && c[0].IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) < 0) return new Launch { From = c[0], Exe = c[1], Args = c[2], Dir = c[3], Lines = c.Skip(4).ToArray() }; }
             // A fork whose launcher is built into victory.exe (`victory play`, VIctory-NVIDIA and its launchers): that is what
             // its players start, so it is started the same way once, and the settings it puts into its own environment are read.
-            if (PlayLauncher(r.Tree)) { var p = CapturePlay(r, cacheDir); if (p != null) { SaveLaunch(r.Tree, p); return p; } }
+            if (PlayExe(r.Tree) != null) { var p = CapturePlay(r, cacheDir); if (p != null) { SaveLaunch(r.Tree, p); return p; } }
             var f = PickLauncher(r.Tree); if (f == null) return null;
             Launch res = null; int lid = 0;
             try
@@ -874,17 +878,32 @@ namespace Ltl
         // Starts `victory.exe play <game> --dlss off` (the Test Lab's picture: no DLSS) as its players would, waits until it
         // has put its settings into its own environment (the log file it names is the last one set), reads them and ends it.
         // Its own bookkeeping (menu file, log file, restart, warm-up mark) is left out: the Test Lab runs the game itself.
+        // The victory.exe that is its own launcher: one built from source with `victory play`, or the one shipped beside
+        // VIctoryLauncher.exe (a launcher release: VIctoryLauncher runs that victory.exe as `victory play`).
+        static string PlayExe(string tree)
+        {
+            if (PlayLauncher(tree)) { var b = Engine.Victory.Built(tree); return File.Exists(b) ? b : null; }
+            var v = Path.Combine(tree, "victory.exe");
+            return File.Exists(v) && File.Exists(Path.Combine(tree, "VIctoryLauncher.exe")) ? v : null;
+        }
+        // HOME=user: the player's own %LOCALAPPDATA%\victory (its warmed shaders, its F1 settings); HOME=lab: the Test Lab's
+        // own cache for the build. A launcher release (VIctoryLauncher.exe in the folder) uses the player's by default.
+        static bool UserHome(Run r) => r.Has("HOME=user") || (!r.Has("HOME=lab") && File.Exists(Path.Combine(r.Tree, "VIctoryLauncher.exe")));
         static Launch CapturePlay(Run r, string cacheDir)
         {
-            var exe = Engine.Victory.Built(r.Tree); if (!File.Exists(exe)) return null;
+            var exe = PlayExe(r.Tree); if (exe == null) return null;
+            bool userHome = UserHome(r);
             int lid = 0; Launch res = null;
             try
             {
                 r.Progress("Reading how `victory play` starts the game", 6);
                 U.KillGame();
-                var env = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir });
-                var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\" --dlss off";
-                lid = LabProc.Start(exe, args, r.Tree, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
+                var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
+                if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
+                var env = LabProc.EnvBlock(e0);
+                // (In the player's own home its F1 settings decide, DLSS included, as its launcher starts it.)
+                var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\"" + (userHome ? "" : " --dlss off");
+                lid = LabProc.Start(exe, args, Path.GetDirectoryName(exe), Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
                 var t0 = DateTime.Now; string[] envs = null;
                 while ((DateTime.Now - t0).TotalSeconds < 60 && LabProc.Alive(lid))
                 {
@@ -892,7 +911,9 @@ namespace Ltl
                     var e = LabProcEnv.Get(lid); if (e != null && e.Any(x => x.StartsWith("VICTORY_LOG_FILE=", StringComparison.OrdinalIgnoreCase))) { envs = e; break; }
                 }
                 if (envs != null)
-                    res = new Launch { From = "victory play (as it ran)", Exe = "", Args = "", Dir = "",
+                    res = new Launch { From = userHome ? "victory play (as it ran, with the player's own shaders and settings)" : "victory play (as it ran)", Exe = PlayLauncher(r.Tree) ? "" : exe,
+                        // (the console its settings picked, Series X or S, as `victory play` passes it on)
+                        Args = envs.Where(x => x.StartsWith("VICTORY_MENU_CONSOLE=", StringComparison.OrdinalIgnoreCase)).Select(x => "--console " + x.Substring(21)).FirstOrDefault() ?? "", Dir = "",
                         Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^VICTORY_[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^VICTORY_(GAME_DIR|DATA_DIR|MENU_[A-Z_]+|LOG_FILE|WARMUP_[A-Z_]+|HOME|CACHE_DIR)=", RegexOptions.IgnoreCase)).ToArray() };
                 else Event($"{r.Label}: `victory play` did not get as far as its settings ({(LabProc.Alive(lid) ? "60 s" : "it ended")}); its launcher scripts are read instead");
             }
