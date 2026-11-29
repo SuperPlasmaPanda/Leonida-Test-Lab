@@ -210,7 +210,12 @@ namespace Ltl
                 var row = win.FindName("CmpRow") as RowDefinition; if (row == null) return;
                 int h = Lab.GetInt("PanelHeight", 240, 200, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
                 bool none = cmp[0] == null && cmp[1] == null;
-                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) g.Height = h < 210 ? 124 : 133; }
+                // The pictures keep 16:9 and leave room for the build's name under them at every panel height.
+                double ph = Math.Max(90, Math.Min(133, h - 132)), pw = Math.Round(ph * 16 / 9);
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) { g.Height = ph; g.Width = pw; } }
+                foreach (var n in new[] { "CmpAName", "CmpBName" }) { var t = ui[n] as FrameworkElement; if (t != null) t.MaxWidth = pw; }
+                // (the big fps under each picture only when the panel is tall enough for it; the table has the same number)
+                foreach (var n in new[] { "CmpAFps", "CmpBFps" }) { var t = ui[n] as FrameworkElement; if (t != null) t.Visibility = h >= 290 ? Visibility.Visible : Visibility.Collapsed; }
                 var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = none && h < 250 ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
             }
             catch { }

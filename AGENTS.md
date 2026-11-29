@@ -65,7 +65,7 @@ Codex (`~/.codex/config.toml`):
 | `compare` | two setups or runs: every number (frames, CPU/GPU busy, PC activity), the difference in %, which is better, settings that differ |
 | `get_report` | Report.md: the PC, the method, every build and run |
 | `read_log` | a run's game log, warnings, build log, status, settings, Tracy output; the runner's errors |
-| `add_build` | the window's +: add a build (link, folder or exe); optionally add Tracy timing markers to its source |
+| `add_build` | the window's +: add a build (link, folder or exe); VIctory-family source builds get Tracy timing markers |
 | `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
@@ -128,8 +128,8 @@ run's folder. Tool: `get_analysis {build, run}`. It holds memory through the run
 threads, the graphics card, disk and paging, where a frame goes by the build's own log (every "N ms ..." it reports
 per frame, medians of the last 30 reports), shaders still being built (`still_warming_up`), whether the picture is like
 for like (`like_for_like`: native size, no DLSS, no frame generation), why a game closed (`closed_because`), and Tracy
-sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<folder>","show":true}}` writes it again
-for every run of a build and can open the window. Advanced mode also ticks "Tracy capture" by default; a Tracy run
+sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<folder or leaderboard name>","show":true}}` writes it again
+for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen). Advanced mode also ticks "Tracy capture" by default; a Tracy run
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`

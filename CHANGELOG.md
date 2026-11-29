@@ -18,6 +18,8 @@ New
 
 Changed
 - Smaller top bars and Compare panel.
+- The Analysis button opens the build or test clicked last; one Analysis window at a time.
+- Tracy captures are opened from the Analysis window ("Open in the Tracy profiler"), not the Results menu.
 - Runs that stayed on a start screen (a steady 30 fps, few draws) are not counted.
 - Runs timed away from the benchmark spot stay off the leaderboards.
 - CPU use is read from Windows' "% Processor Time" (the old counter could read 100% wrongly).
@@ -31,6 +33,12 @@ Fixed
 - A wrapped PresentMon start time no longer breaks the charts.
 - Restarting the Test Lab no longer closes a game started with Play.
 - Lines that only search for a setting name are no longer read as setting it.
+- Tracy builds pin tracy-client 0.19.0 / tracy-client-sys 0.30.1: a newer client speaks a protocol the bundled
+  Tracy 0.14.1 tools cannot read, and the capture came out empty.
+- Checkbox text in the + and Free up space windows wraps instead of running off the edge.
+- The Compare panel's pictures shrink with the panel, so the build names under them are never cut off.
+- An older run's leftover loading line is replaced by its real result in the Analysis window.
+- The deck pictures in the repository now match the ones the release uses.
 
 ## 1.0
 

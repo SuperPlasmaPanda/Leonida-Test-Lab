@@ -33,12 +33,12 @@ namespace Ltl
 
         // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest. category: opened on it.
         Window analysisWin;   // one Analysis window: opening another replaces it
-        void ShowAnalysis(string build, string run = null, string category = null)
+        void ShowAnalysis(string build, string run = null, string category = null, Action<string> fail = null)
         {
             var bdir = Path.Combine(Lab.Export, build);
-            if (!Directory.Exists(bdir)) { Msg("This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
+            if (!Directory.Exists(bdir)) { if (fail != null) fail($"no results folder {build}"); else Msg("This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
             var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "run.json"))).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
-            if (runs.Count == 0) { Msg("This setup has no runs yet.", "Analysis"); return; }
+            if (runs.Count == 0) { if (fail != null) fail($"no runs in {build}"); else Msg("This setup has no runs yet.", "Analysis"); return; }
             // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
             var main = Res("MainWindow.xaml");
             var extra = Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + Between(main, "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"")

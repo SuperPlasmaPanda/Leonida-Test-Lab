@@ -76,6 +76,8 @@ breakdown, opened with the Analysis button or by right-clicking a run:
   the usual reason a build dies while loading.
 - How far the run got (window, first picture, in the world, on the deck, timed) and why it closed.
 
+![The Analysis window](docs/img/analysis.png)
+
 Advanced mode asks for administrator rights once, because Windows only shows that data to
 administrators. The same breakdown is written next to the run as `analysis.md` and
 `analysis.json`.
