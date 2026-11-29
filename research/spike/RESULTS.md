@@ -65,3 +65,12 @@ heartbeats (`now - last`, scaled) and crashes on purpose when one is older than 
 loading under translation. Test: the 2-byte title patch
 `VICTORY_TITLE_PATCH=2215bdc:732e:9090` (the base's own title-patch switch; it checks the old
 bytes, so another build of the game is refused), 8 runs with the winners on.
+
+First patch (+0x2215bdc only): still 4 crashes in 12 starts. The watchdog has a second check:
+when the main heartbeat (written by +0x22159f0) has not moved, a 30-second countdown (one tick
+a second) ends in the same deliberate crash; that is the one ~35 s in. Its two copies are at
++0x2215c70 and +0x2215d84 (`dec ebp; je` -> the je removed). Now testing all three:
+`VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090`.
+
+The 8 runs with the winners on (and the first patch): 18.9, 19.1, 19.2, 18.9, 18.6, 18.7, 19.1,
+18.7 fps, average 18.9, against 17.8 for the references earlier: about +6%.
