@@ -23,7 +23,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        Window win; public static MainUi Current;
+        Window win; public static MainUi Current; string lastPicked; bool lastPickedRun;
         // Asked by the runner before a build pack is downloaded (from the window's own thread; no window: not agreed).
         internal static bool AskPack(Engine e)
         {
@@ -463,9 +463,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             // Analysis (advanced mode): the build marked A, else the newest test.
             E<Button>("BtnAnalysis").Click += (s, e) =>
             {
-                string last = cmp[0] != null ? cmp[0].Labels.Split('|').Last() : ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels ?? "").Split('|').Last();
+                // The build or test clicked last (on a leaderboard or in Recent tests); else A; else the newest test.
+                bool run = true; string last = (lastPicked ?? "").Split('|').Last(); if (last != "") run = lastPickedRun;
+                if (last == "" && cmp[0] != null) { last = cmp[0].Labels.Split('|').Last(); run = false; }
+                if (last == "") last = ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels ?? "").Split('|').Last();
                 if (string.IsNullOrEmpty(last)) { Msg("No test yet: benchmark a build first.", "Analysis"); return; }
-                ShowAnalysis(Report.BuildName(last), cmp[0] != null ? null : Report.RunName(last));
+                ShowAnalysis(Report.BuildName(last), run ? Report.RunName(last) : null);
             };
             E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == ui["Tabs"]) ui["CmpBtns"].Visibility = E<TabControl>("Tabs").SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; if (E<TabControl>("Tabs").SelectedIndex == 1) FillDiffs(); };
             foreach (var m in new[] { "S", "X" })
@@ -662,6 +665,37 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "set": { var k = Json.S(data, "key"); if (k == "Advanced") { Lab.Set(k, Json.S(data, "value") == "1" ? "1" : "0"); note = "set " + k; } else note = "only Advanced can be set this way"; break; }
                         case "selftest": Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--selftest") { UseShellExecute = false, WorkingDirectory = Lab.Root }); note = "self-check started (selftest.txt)"; break;
                         case "start_tests": EnsureRunner(true); note = "tests started"; break;
+                        // For documentation and for an agent that wants to see the window: mark A and B, open a window, save pictures, close.
+                        case "compare":
+                            {
+                                var all = ((E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
+                                Func<string, BoardRow> find = n => string.IsNullOrEmpty(n) ? null : all.FirstOrDefault(x => string.Equals(x.Key, n, StringComparison.OrdinalIgnoreCase));
+                                cmp[0] = find(Json.S(data, "a")); cmp[1] = find(Json.S(data, "b")); MarkSlots(); E<TabControl>("Tabs").SelectedIndex = 0; ShowCompare();
+                                note = $"A: {cmp[0]?.Key ?? "(none)"}, B: {cmp[1]?.Key ?? "(none)"}"; break;
+                            }
+                        case "tab": { int ti; if (int.TryParse(Json.S(data, "index"), out ti)) { E<TabControl>("Tabs").SelectedIndex = ti; if (ti == 1) FillDiffs(); } note = "tab " + E<TabControl>("Tabs").SelectedIndex; break; }
+                        case "open":
+                            {
+                                var what = Json.S(data, "what") ?? ""; Action act = null;
+                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; }
+                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share or pictures"; break; }
+                                win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
+                            }
+                        case "close": { int n = 0; foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) if (w != win && w.IsVisible) { try { w.Close(); n++; } catch { } } note = $"closed {n} windows"; break; }
+                        case "picture":
+                            {
+                                var dir = Lab.R("ui-shots"); Directory.CreateDirectory(dir); var name = Regex.Replace(Json.S(data, "name") ?? "window", @"[^A-Za-z0-9_-]", ""); int n = 0; var made = new List<string>();
+                                foreach (Window w in Application.Current.Windows.Cast<Window>().ToList())
+                                {
+                                    if (!w.IsVisible || w.ActualWidth < 50) continue;
+                                    var root = w.Content as FrameworkElement; if (root == null) continue;
+                                    double sc = 1.5; var bmp = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * sc), (int)Math.Ceiling(root.ActualHeight * sc), 96 * sc, 96 * sc, PixelFormats.Pbgra32);
+                                    var dv = new DrawingVisual(); using (var dc = dv.RenderOpen()) { dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x10, 0x12, 0x16)), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight)); dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight)); }
+                                    bmp.Render(dv);
+                                    var p = System.IO.Path.Combine(dir, name + (w == win ? "-main" : "-" + (++n)) + ".png"); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp)); using (var fs = File.Create(p)) enc.Save(fs); made.Add(System.IO.Path.GetFileName(p) + " (" + w.Title + ")");
+                                }
+                                note = "pictures: " + string.Join(", ", made); break;
+                            }
                         case "select":
                             {
                                 var b = Json.S(data, "build"); var box = E<ComboBox>("BuildBox");

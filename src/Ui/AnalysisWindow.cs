@@ -20,19 +20,24 @@ namespace Ltl
         class RunItem { public string Name { get; set; } public override string ToString() => Name; }
 
         // "done (external: timed by PresentMon for 20 s from the deck (95 s), 01:56 in all)" -> "Timed for 20 s by PresentMon, from the deck (95 s) · 01:56 in all"
-        static string NiceResult(string r)
+        static string NiceResult(string r, string label = null)
         {
-            r = (r ?? "").Trim(); var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d\d:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value.Replace("external: ", "").Replace("timed by PresentMon for", "timed for").Replace(" s from", " s by PresentMon, from") + " · " + m.Groups[2].Value + " in all";
+            r = (r ?? "").Trim();
+            // An older run whose folder was written while it still ran holds a progress line; its end is in the results list.
+            if (System.Text.RegularExpressions.Regex.IsMatch(r, @"\(\d+%, \d\d:\d\d\)$") && label != null) { var line = U.Lines(Lab.R("summary.csv")).LastOrDefault(l => l.StartsWith(label + ",")); if (line != null) { var c = line.Split(','); if (c.Length >= 12) r = string.Join(",", c.Skip(11)).Trim(); } }
+            var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d\d:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value;
+            r = r.Replace("external: ", "").Replace("timed by PresentMon for", "timed for").Replace(" s from", " s by PresentMon, from"); if (m.Success) r += " · " + m.Groups[2].Value + " in all";
             return r.Length > 0 && char.IsLower(r[0]) ? char.ToUpper(r[0]) + r.Substring(1) : r;
         }
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
         // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest. category: opened on it.
+        Window analysisWin;   // one Analysis window: opening another replaces it
         void ShowAnalysis(string build, string run = null, string category = null)
         {
             var bdir = Path.Combine(Lab.Export, build);
             if (!Directory.Exists(bdir)) { Msg("This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
-            var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => Directory.GetLastWriteTime(d)).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
+            var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "run.json"))).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
             if (runs.Count == 0) { Msg("This setup has no runs yet.", "Analysis"); return; }
             // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
             var main = Res("MainWindow.xaml");
@@ -51,7 +56,7 @@ namespace Ltl
                 .Replace("</Window.Resources>", extra + "</Window.Resources>");
             int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
             xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
-            var w = (Window)XamlReader.Parse(xaml); w.Owner = win; w.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); var display = new FontFamily("Segoe UI Variable Display, Segoe UI"); try { w.Icon = win.Icon; } catch { }
+            try { analysisWin?.Close(); } catch { } var w = (Window)XamlReader.Parse(xaml); analysisWin = w; w.Owner = win; w.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); var display = new FontFamily("Segoe UI Variable Display, Segoe UI"); try { w.Icon = win.Icon; } catch { }
             ((Button)w.FindName("DlgClose")).Click += (s, e) => w.Close();
             w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
@@ -65,7 +70,7 @@ namespace Ltl
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
                 bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 24, FontWeight = FontWeights.SemiBold, FontFamily = display });
-                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
+                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result"), Json.S(run, "label")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };

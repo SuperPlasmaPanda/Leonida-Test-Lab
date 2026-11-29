@@ -55,7 +55,7 @@ namespace Ltl
                 board.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler((s, e) =>
                 {
                     if (dragged) { dragged = false; return; }
-                    var row = RowAt(e); if (row != null) ToggleRow(row);
+                    var row = RowAt(e); if (row != null) { lastPicked = row.Labels; lastPickedRun = false; ToggleRow(row); }
                 }), true);
                 board.PreviewMouseLeftButtonDown += (s, e) => { dragRow = RowAt(e); dragFrom = e.GetPosition(null); dragged = false; };
                 board.PreviewMouseMove += (s, e) =>
@@ -83,6 +83,12 @@ namespace Ltl
                 ritem("Benchmark again", rr => { var b = boardOf(rr); if (b != null) BenchAgain(b); });
                 ritem("Compare as A", rr => { var b = boardOf(rr); if (b != null) SetSlot(0, b); }); ritem("Compare as B", rr => { var b = boardOf(rr); if (b != null) SetSlot(1, b); });
                 rec.ContextMenu = rmenu;
+                // A click on a recent test makes it the one the Analysis button opens.
+                rec.PreviewMouseLeftButtonUp += (s2, e2) =>
+                {
+                    var el = e2.OriginalSource as DependencyObject;
+                    for (int n = 0; el != null && n < 20; n++) { if (el is FrameworkElement fe && fe.DataContext is RecentRow rr1) { lastPicked = rr1.Labels; lastPickedRun = true; break; } if (!(el is Visual)) break; el = VisualTreeHelper.GetParent(el); }
+                };
                 rec.PreviewMouseRightButtonDown += (s2, e2) =>
                 {
                     recRow = null; var el = e2.OriginalSource as DependencyObject;

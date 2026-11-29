@@ -132,6 +132,12 @@ sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<f
 for every run of a build and can open the window. Advanced mode also ticks "Tracy capture" by default; a Tracy run
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
+**Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
+marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures"}}`
+opens a window; `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
+(`x-main.png`, `x-1.png`, ...); `{"action":"close"}` closes everything but the main window. The outcome of each request is a
+line in `agent-log.txt`.
+
 **Analysis by category** (the window's left column, `# Category` headings in analysis.md, `categories[]` in
 analysis.json with each part's `title`, `text`, `chart`, `columns`, `rows`): Summary, Frames, CPU, Memory and disk,
 Graphics card, Inside the frame, Picture, Problems, Tracy, Setup. `get_analysis {build, run, category,
