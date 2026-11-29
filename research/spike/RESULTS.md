@@ -256,3 +256,29 @@ Side effect to know about: main's preload ran in the player's own victory folder
 pipeline library there (cache\pipelines\host-pipelines.bin) is shared by every build using that folder.
 Afterwards test build 2 rebuilt a few hundred pipelines for two runs (stutters) and was back to normal on
 the third. Launcher 1.2.2 will do the same on its next start. Other builds should be tested with HOME=lab.
+
+## Fluxer finds, 29 Nov afternoon (studied, tests queued)
+
+- **Pablo's `VIctory-NVIDIA-unified-memory.patch`** (Nvidia Modding, 12:07 PM; 7 commits on VIctory-NVIDIA
+  main 829188e; checked: code and a measurement doc only, no SDK files). It sorts the title's memory into
+  classes by the protection the title asked for (GPU read-only, write-combined, coherent, non-coherent,
+  CPU only) and stops copying shader writes back for classes and sizes the title does not read. His RTX 5090
+  numbers: the copy-back of shader writes ~5 ms and page-pool refreshes ~6 ms of a 31.75 ms frame; his
+  safe set S3 (`VICTORY_UNIFIED_BACK=wc,coherent,cpu-only,unknown VICTORY_WC_PIECES=2
+  VICTORY_WC_NO_BACK_PC=1 VICTORY_WC_NO_BACK_MIN_BYTES=1024`) gave 31.75 -> 27.0 ms in the opening with
+  the picture right; the exposure the title reads back lives in copies of 64-256 bytes. He also found
+  `GUARD_AHEAD` cut lock waits but not the frame, as we did. It needs main's GPU-read-only tracking, so it
+  does not apply to test build 2 as is. Queued: build `pablo-unified` (main + patch, HOME=lab, own
+  preload), baseline vs S3 twice. Quick version on test build 2: `VICTORY_WC_NO_BACK_MIN_KB=4` and `=1`
+  (we run 1024).
+- **Dissolve, `DissolveDZ/VIctory-Coolfox-Fast8gb` branch `dfm-plus-nv3`** (picture fixes): most of its
+  NVIDIA picture fixes are already in our base (f9dfb76). Missing from our base and in VIctory-NVIDIA main:
+  8b1399cd waterfall mask, f9de61c5 BC7 dictionary indices, 10597ed8 NaNs/half-float rounding,
+  7cc0d153, 59dd62e7 (perf), ba0cbb7c (conflicts). Unique to Dissolve's tree (cool_fox lineage): ambient
+  raise NaN scrub, heap samplers' point mips, faces' blend-shape map at pipeline creation, moved-texture
+  check, ambient probe colour filter (foliage), BC7 channel order, raw buffer twin offset, and more.
+  Branch `spike3-pic` has the 5 that apply (shader cache key changes: needs its own preload).
+- **stas, `victory-stas-src.zip`** (pinned, XBOX Private): VIctory-NVIDIA daily-driver + `--low-memory`
+  (`VICTORY_VRAM_BUDGET_RAM_PERCENT=30`, floor 6400 MiB): -3.8 GB commit, -3.2 GB VRAM, no fps loss on an
+  RTX 5080 / 32 GB; resident RAM barely moves. Our base has `VICTORY_VRAM_BUDGET_MB`: queued
+  `lowmem-a/b` = best-1 + `VICTORY_VRAM_BUDGET_MB=9728` (30 % of 32 GB).
