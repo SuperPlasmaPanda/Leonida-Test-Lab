@@ -17,6 +17,14 @@ for our one submitting thread, which spends about 50 ms a frame preparing.
 | write-watch askings merged across 64 MB gaps (A/B) | 57.2 -> 59.0, 58.6 -> 61.0 ms (worse) | no |
 | write-watch askings merged across 1 MB gaps instead of 8 MB (A/B) | 55.7 -> 54.7, 57.6 -> 56.0 ms (better) | yes; trying 256 KB and 0 |
 | COPY_BESIDE/STORE_BESIDE (A/B, 3 min) | no result: the benchmark moves the player after ~3 min; redone at 2 min | - |
+| write-watch gap 256 KB (A/B) | 59.0 -> 59.8, 53.3 -> 60.1 ms (worse/odd) | no |
+| write-watch gap 0 (A/B) | 58.5 -> 57.8, 58.5 -> 57.5 ms | about as good as 1 MB; keep 1 MB |
+| COPY_BESIDE (game memcpy into watched memory done beside the trap) (A/B) | 56.0 -> 55.3, 57.2 -> 56.0 ms | yes |
+| STORE_BESIDE (faulting single stores done beside the trap) (A/B) | 56.0 -> 53.2, 57.2 -> 54.2 ms | yes, the biggest so far |
+| both (A/B) | 56.0 -> 52.8, 57.2 -> 52.9 ms (about -3.7 ms, +7% fps); picture unchanged in all 8 shots | yes |
+| 6 helper threads, 4 runs each | 17.9 avg vs reference 17.55; 8 threads 17.55 | small yes |
+
+Stacked test queued: COPY_BESIDE=1, STORE_BESIDE=1, SPIKE_GAP_SMALL=1 (1 MB), WIDE_THREADS=6, alternated with references.
 
 Memory: CPU-side copies of card buffers total about 2.2 GB; 0.75-1.1 GB untouched for 5-30 s,
 so "no RAM side for card-only pieces" frees about 1 GB of the game's ~25 GB.
