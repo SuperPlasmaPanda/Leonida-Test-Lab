@@ -241,3 +241,18 @@ differently from 1.2.2, so your warmed cache does not cover it and each run is s
 
 The Test Lab's new PRELOAD=1 worked for upstream main: 25,789 shaders translated in 12 min,
 3,413 pipelines made in 7.5 min, then the pipeline library; its comparison runs follow.
+
+## Newest main after its own preload (38.8 min): not better
+
+| run | main 829188e + recommended settings | test build 2 best (alternated) |
+|---|---|---|
+| 1 | 7.7 fps (still making pipelines) | 16.7 (rebuilding pipelines, see below) |
+| 2 | 16.5, 1% low 10.1 | 19.0 |
+| 3 | 16.9, 1% low 9.9, 3 stutters | 19.0, 1% low 14.9, 0 stutters |
+
+Main stays behind with these settings (and below the shipped launcher's 18.1). Not adopted.
+
+Side effect to know about: main's preload ran in the player's own victory folder (HOME=user), and the
+pipeline library there (cache\pipelines\host-pipelines.bin) is shared by every build using that folder.
+Afterwards test build 2 rebuilt a few hundred pipelines for two runs (stutters) and was back to normal on
+the third. Launcher 1.2.2 will do the same on its next start. Other builds should be tested with HOME=lab.
