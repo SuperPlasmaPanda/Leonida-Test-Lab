@@ -92,3 +92,14 @@ winners and the watchdog patch, 4 runs each, alternated.
 
 The diagnostics build costs about 0.7 fps by itself (its own reference ran 17.8), so a plain
 build of the same is being compared next (4 runs each, alternated).
+
+### Final comparison 2 (plain build, as players would run it)
+
+| | runs | average fps | crashes at ~35 s |
+|---|---|---|---|
+| launcher 1.2.2 as shipped | 19.3, 19.5, 18.0, 17.8 | 18.65 | 1 of 5 starts |
+| test build, winners + watchdog patch | 19.5, 19.8, 19.8, 19.5 | 19.65 | 0 of 4 |
+
+About +1 fps (+5%), steadier (the launcher swung 17.8-19.5), and no watchdog crashes.
+The settings: VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1, VICTORY_WIDE_THREADS=6 (existing
+switches), VICTORY_SPIKE_GAP_SMALL=1 (new, needs the patch), the watchdog title patch.
