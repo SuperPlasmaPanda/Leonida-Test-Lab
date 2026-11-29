@@ -680,6 +680,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 if (act == null) { note = "open: add, benchmark, settings, cleanup, share or pictures"; break; }
                                 win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
                             }
+                        case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }
                         case "close": { int n = 0; foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) if (w != win && w.IsVisible) { try { w.Close(); n++; } catch { } } note = $"closed {n} windows"; break; }
                         case "picture":
                             {

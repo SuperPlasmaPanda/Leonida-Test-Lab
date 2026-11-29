@@ -48,6 +48,7 @@ namespace Ltl
             d.ShowDialog();
         }
 
+        Action<double> sliderAt;   // (window request "slider": the divider at a share of the width)
         void PictureSlider()
         {
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
@@ -73,7 +74,7 @@ namespace Ltl
                 x = Math.Max(0, Math.Min(w, x));
                 clip.Rect = new Rect(x, 0, Math.Max(0, w - x), h); line.Margin = new Thickness(x - 1, 0, 0, 0); knob.Margin = new Thickness(x - 17, 0, 0, 0);
             };
-            set(w / 2);
+            set(w / 2); sliderAt = f => set(f * w); d.Closed += (s, e) => sliderAt = null;
             host.MouseLeftButtonDown += (s, e) => { host.CaptureMouse(); set(e.GetPosition(host).X); };
             host.MouseMove += (s, e) => { if (e.LeftButton == MouseButtonState.Pressed) set(e.GetPosition(host).X); };
             host.MouseLeftButtonUp += (s, e) => host.ReleaseMouseCapture();
