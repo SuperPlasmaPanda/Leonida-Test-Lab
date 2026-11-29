@@ -525,13 +525,13 @@ namespace Ltl
             foreach (var shot in new[] { "screenshot-deck.jpg", "screenshot-end.jpg" }) if (File.Exists(F(shot))) { add(shot == "screenshot-deck.jpg" ? "The picture when the timing started" : "The picture when the timing ended", "", null, null, "shot"); parts[parts.Count - 1].Chart = shot; }
 
             // Tracy (deep runs).
-            var zones = U.Csv(F("tracy-self.csv")); if (zones.Count == 0) zones = U.Csv(F("tracy-zones.csv"));
+            var zones = U.Csv(F("tracy-self.csv")); bool own = zones.Count > 0; if (!own) zones = U.Csv(F("tracy-zones.csv"));
             if (zones.Count > 0)
             {
                 var z = zones.Select(r => Tuple.Create(r.Get("name") ?? "", U.D(r.Get("total_ns")) / 1e6)).Where(t => t.Item1 != "").GroupBy(t => t.Item1).Select(gp => Tuple.Create(gp.Key, gp.Sum(t => t.Item2))).ToList();
-                BarChart(F("analysis-tracy.png"), "Tracy sections (ms, own time)", z, "ms");
-                var zt = new[] { "| Section | Total (ms) | Calls | Mean (ms) | Longest (ms) |", "|---|---|---|---|---|" }.Concat(zones.OrderByDescending(r => U.D(r.Get("total_ns"))).Take(40).Select(r => $"| {r.Get("name")} | {U.D(r.Get("total_ns")) / 1e6:0.0} | {r.Get("counts")} | {U.D(r.Get("mean_ns")) / 1e6:0.000} | {U.D(r.Get("max_ns")) / 1e6:0.00} |")).ToList();
-                add("Tracy: marked sections", "Marked code sections from the Tracy capture. For function samples and thread waits, open the capture in the Tracy profiler.", "analysis-tracy.png", zt, "tracy");
+                BarChart(F("analysis-tracy.png"), own ? "Tracy sections (ms, own time)" : "Tracy sections (ms, total time)", z, "ms");
+                var zt = new[] { (own ? "| Section | Own time (ms) | Calls | Mean own (ms) | Longest own (ms) |" : "| Section | Total (ms) | Calls | Mean (ms) | Longest (ms) |"), "|---|---|---|---|---|" }.Concat(zones.OrderByDescending(r => U.D(r.Get("total_ns"))).Take(40).Select(r => $"| {r.Get("name")} | {U.D(r.Get("total_ns")) / 1e6:0.0} | {r.Get("counts")} | {U.D(r.Get("mean_ns")) / 1e6:0.000} | {U.D(r.Get("max_ns")) / 1e6:0.00} |")).ToList();
+                add("Tracy: marked sections", "Marked code sections from the Tracy capture, over the whole run (loading included). " + (own ? "Own time: the time spent in the section itself, without the sections inside it, so the rows do not overlap. " : "Total time: a section includes the sections inside it, so rows overlap. ") + "For function samples and thread waits, open the capture in the Tracy profiler.", "analysis-tracy.png", zt, "tracy");
                 var gz = U.Csv(F("tracy-gpu.csv")); if (gz.Count > 0) add("Tracy: the graphics card's sections", $"{gz.Count} card sections recorded (tracy-gpu.csv).", null, null, "tracy_gpu");
                 if (File.Exists(F("tracy.md"))) add("Tracy: the capture's own summary", "", null, new[] { "```" }.Concat(File.ReadAllLines(F("tracy.md")).Take(120)).Concat(new[] { "```" }).ToList(), "tracy_md");
             }
