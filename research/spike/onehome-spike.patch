@@ -64,10 +64,10 @@ index dd4510b..dd8e633 100644
      "Win32_Graphics_Direct3D",
      "Win32_Graphics_Direct3D_Dxc",
 diff --git a/crates/victory-gpu/build.rs b/crates/victory-gpu/build.rs
-index 0f2b018..f325419 100644
+index 0f2b018..c24f5cd 100644
 --- a/crates/victory-gpu/build.rs
 +++ b/crates/victory-gpu/build.rs
-@@ -35,7 +35,12 @@ fn main() {
+@@ -35,7 +35,22 @@ fn main() {
          println!("cargo:rerun-if-changed={}", path.display());
          // Names and line endings as they are in every checkout.
          let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -75,7 +75,17 @@ index 0f2b018..f325419 100644
 +        // (spike: the lock as it was before the spike's allocator was added, so that
 +        // cached translations stay valid; the translator itself is unchanged)
 +        let orig = root.join("Cargo.lock.spike-orig");
-+        let read = if name == "Cargo.lock" && orig.is_file() { orig.clone() } else { path.clone() };
++        // (spike: the Test Lab's Tracy markers change shader_cache.rs; its original, kept
++        // in .ltl-tracy-backup, is what the translator was, so warmed shaders stay valid)
++        let tracy_orig = root.join(".ltl-tracy-backup/crates_victory-gpu_src_shader_cache.rs");
++        let read = if name == "Cargo.lock" && orig.is_file() {
++            orig.clone()
++        } else if name == "shader_cache.rs" && tracy_orig.is_file() {
++            tracy_orig.clone()
++        } else {
++            path.clone()
++        };
++        println!("cargo:rerun-if-changed={}", tracy_orig.display());
 +        println!("cargo:rerun-if-changed={}", orig.display());
 +        let bytes: Vec<u8> = std::fs::read(&read).unwrap_or_default().into_iter().filter(|&b| b != 13).collect();
          hash.update(name.as_bytes());
@@ -151,10 +161,10 @@ index cfc65e1..40bbdde 100644
              own(layout.size(), false);
              own(size, true);
 diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
-index 823bc0e..222d691 100644
+index 823bc0e..ad07a78 100644
 --- a/crates/victory-gpu/src/host.rs
 +++ b/crates/victory-gpu/src/host.rs
-@@ -115,6 +115,40 @@ pub(crate) fn coarse_ms() -> u64 {
+@@ -115,6 +115,67 @@ pub(crate) fn coarse_ms() -> u64 {
  /// frames begun so far (high half, `crate::frame::current`) and tenths of a
  /// second since the start. Host copies of title memory, staging buffers and
  /// host textures note when they were last used with it.
@@ -165,7 +175,34 @@ index 823bc0e..222d691 100644
 +}
 +
 +/// (spike) A line on the CPU sides of card copies and how long the title left them unwritten.
-+pub(crate) fn spike_line() {
++/// Spike: where the refreshes' time goes, ns summed since the last line:
++/// 0 planning in refresh_front, 1 its textures (all threads), 2 its texture count,
++/// 3 asking ahead, 4 its spread over the threads (wall), 5 its copies looked at,
++/// 6 flush(): textures, 7 flush(): copies, 8 refresh_ahead (wall), 9 refresh_front calls.
++pub(crate) static SPIKE_T: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
++
++fn spike_add(i: usize, since: std::time::Instant) {
++    SPIKE_T[i].fetch_add(since.elapsed().as_nanos() as u64, Ordering::Relaxed);
++}
++
++pub(crate) fn spike_line(frames: f64) {
++    let t = SPIKE_T.each_ref().map(|a| a.swap(0, Ordering::Relaxed));
++    let ms = |ns: u64| ns as f64 / 1e6 / frames.max(1.0);
++    tracing::info!(
++        "spike: refreshes per frame: front {:.2} calls: planning {:.2} ms, asking ahead {:.2} ms, spread over threads {:.2} ms \
++         ({:.0} copies looked at, {:.0} textures taking {:.2} ms on all threads); flush: textures {:.2} ms, copies {:.2} ms; \
++         ahead of writes {:.2} ms",
++        t[9] as f64 / frames.max(1.0),
++        ms(t[0]),
++        ms(t[3]),
++        ms(t[4]),
++        t[5] as f64 / frames.max(1.0),
++        t[2] as f64 / frames.max(1.0),
++        ms(t[1]),
++        ms(t[6]),
++        ms(t[7]),
++        ms(t[8])
++    );
 +    let copies = crate::shadow::carded_copies();
 +    let (mut all, mut idle5, mut idle30, mut n) = (0u64, 0u64, 0u64, 0u64);
 +    for c in &copies {
@@ -195,7 +232,7 @@ index 823bc0e..222d691 100644
  pub(crate) fn moment() -> u64 {
      (crate::frame::current() << 32) | ((coarse_ms() / 100) & 0xffff_ffff)
  }
-@@ -9378,7 +9412,7 @@ impl Batch {
+@@ -9378,7 +9439,7 @@ impl Batch {
              self.index.insert(std::sync::Arc::as_ptr(&moved.0) as usize, at);
          }
          let started = std::time::Instant::now();
@@ -204,7 +241,7 @@ index 823bc0e..222d691 100644
              Self::update(&shadow, from, to);
          }
          let ns = started.elapsed().as_nanos() as u64;
-@@ -9392,6 +9426,9 @@ impl Batch {
+@@ -9392,6 +9453,9 @@ impl Batch {
          let started = std::time::Instant::now();
          let _one = crate::timeline::span("a copy's refresh");
          let copied = shadow.update(from, to - from);
@@ -214,7 +251,38 @@ index 823bc0e..222d691 100644
          let us = started.elapsed().as_micros() as u64;
          #[cfg(feature = "diagnostics")]
          crate::copystat::range(from, to - from, us, 0);
-@@ -9480,6 +9517,9 @@ impl Batch {
+@@ -9416,6 +9480,8 @@ impl Batch {
+     /// Before the steps of `runs` ([`refresh_front`]), a new part of the
+     /// submission beginning at each of `parts`.
+     fn refresh_front(&mut self, runs: &[&HostList], parts: &[usize]) {
++        let spike_began = std::time::Instant::now();
++        SPIKE_T[9].fetch_add(1, Ordering::Relaxed);
+         // The copies refreshed, by address: as the submission's one asking
+         // found them, or found here.
+         if self.spans.is_empty() {
+@@ -9466,26 +9532,38 @@ impl Batch {
+             spans.retain(|(shadow, from, to)| !shadow.nothing_new(*from, *to - *from));
+             FLUSHES[2].fetch_add((all - spans.len()) as u64, Ordering::Relaxed);
+         }
++        spike_add(0, spike_began);
+         let ahead = spans.len() > 1;
++        let spike_ask = std::time::Instant::now();
+         if ahead {
+             let ranges: Vec<(usize, usize)> = spans.iter().filter(|r| r.0.asked_ahead()).map(|r| (r.1, r.2)).collect();
+             crate::watch::ask_ahead(&ranges);
+         }
++        spike_add(3, spike_ask);
++        SPIKE_T[5].fetch_add(spans.len() as u64, Ordering::Relaxed);
++        SPIKE_T[2].fetch_add(due.len() as u64, Ordering::Relaxed);
++        let spike_wide = std::time::Instant::now();
+         FLUSHES[3].fetch_add(spans.len() as u64, Ordering::Relaxed);
+         // (The textures one to a thread; the copies as `VICTORY_WIDE_CHUNK` says.)
+         crate::shadow::wide_each_from(spans.len() + due.len(), due.len(), crate::shadow::wide_chunk(), move |i| {
+             // The textures first: they are the longer pieces.
+             let Some(i) = i.checked_sub(due.len()) else {
++                let spike_tex = std::time::Instant::now();
+                 due[i].refresh();
++                spike_add(1, spike_tex);
                  return;
              };
              let (shadow, from, to) = &spans[i];
@@ -224,7 +292,14 @@ index 823bc0e..222d691 100644
              if many && shadow.nothing_new(*from, *to - *from) {
                  FLUSHES[2].fetch_add(1, Ordering::Relaxed);
                  return;
-@@ -9529,7 +9569,7 @@ impl Batch {
+             }
+             Self::update(shadow, *from, *to);
+         });
++        spike_add(4, spike_wide);
+         if ahead {
+             crate::watch::ask_ahead_done();
+         }
+@@ -9529,10 +9607,11 @@ impl Batch {
          let before = PREPARING[0].load(Ordering::Relaxed);
          crate::shadow::wide_each(due.len(), move |i| {
              let (shadow, from, to) = &due[i];
@@ -233,11 +308,33 @@ index 823bc0e..222d691 100644
                  Self::update(shadow, *from, *to);
              }
          });
-@@ -10752,6 +10792,7 @@ impl Meter {
++        spike_add(8, started);
+         // The time counted is the time it took, not the threads' sum.
+         let summed = PREPARING[0].load(Ordering::Relaxed).saturating_sub(before);
+         PREPARING[0].fetch_sub(summed.saturating_sub(started.elapsed().as_micros() as u64), Ordering::Relaxed);
+@@ -9584,7 +9663,9 @@ impl Batch {
+     }
+ 
+     fn flush(&mut self) {
++        let spike_tex = std::time::Instant::now();
+         self.refresh_textures();
++        spike_add(6, spike_tex);
+         self.index.clear();
+         if self.refreshes.is_empty() {
+             return;
+@@ -9592,6 +9673,7 @@ impl Batch {
+         let (began, all) = (std::time::Instant::now(), self.refreshes.len());
+         let _flush = crate::timeline::span("refreshes of copies");
+         self.flush_all();
++        spike_add(7, began);
+         SPLIT[6].fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
+         FLUSHES[0].fetch_add(1, Ordering::Relaxed);
+         FLUSHES[1].fetch_add(all as u64, Ordering::Relaxed);
+@@ -10752,6 +10834,7 @@ impl Meter {
                      if mode & 2 != 0 { "made due again" } else { "left as they were" }
                  );
              }
-+            spike_line();
++            spike_line(frames as f64);
              #[cfg(feature = "diagnostics")]
              tracing::info!(
                  "write-watch askings of a millisecond or more: {:.1} a frame, {:.1} ms a frame; the longest asking {:.1} ms",
@@ -270,3 +367,41 @@ index c3299f3..f3a97c3 100644
      /// `[address, address + len)` cut to the buffer, as offsets in the copy.
      fn inside(&self, address: usize, len: usize) -> (usize, usize) {
          let (start, end) = (self.start as usize, (self.start + self.len) as usize);
+diff --git a/crates/victory-gpu/src/watch.rs b/crates/victory-gpu/src/watch.rs
+index 14bad64..f02a74d 100644
+--- a/crates/victory-gpu/src/watch.rs
++++ b/crates/victory-gpu/src/watch.rs
+@@ -471,6 +471,24 @@ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
+ /// call that resets written pages costs 30-70 microseconds whatever the
+ /// range).
+ const AHEAD_GAP: usize = (8 << 20) / PAGE;
++
++/// Spike: [`AHEAD_GAP`], or 1 MB with `VICTORY_SPIKE_GAP_SMALL=1`, 64 MB with
++/// `VICTORY_SPIKE_GAP_BIG=1` (both A/B switches): fewer pages walked against
++/// fewer kernel calls.
++fn ahead_gap() -> usize {
++    if crate::asked_for!("VICTORY_SPIKE_GAP_BIG") {
++        (64 << 20) / PAGE
++    } else if crate::asked_for!("VICTORY_SPIKE_GAP_SMALL") {
++        // (`VICTORY_SPIKE_GAP_SMALL_KB=<n>`: that gap instead of 1 MB)
++        static KB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++        let kb = *KB.get_or_init(|| {
++            std::env::var("VICTORY_SPIKE_GAP_SMALL_KB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024)
++        });
++        (kb << 10) / PAGE
++    } else {
++        AHEAD_GAP
++    }
++}
+ /// The most one asking covers (its answer needs 8 bytes per 4 KiB page).
+ const AHEAD_MAX: usize = (1 << 30) / PAGE;
+ 
+@@ -508,7 +526,7 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
+         let mut last = pieces[i].1;
+         let mut k = i + 1;
+         while k < pieces.len()
+-            && pieces[k].0 <= last + AHEAD_GAP
++            && pieces[k].0 <= last + ahead_gap()
+             && last.max(pieces[k].1) - first <= AHEAD_MAX
+         {
+             last = last.max(pieces[k].1);
