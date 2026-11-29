@@ -74,3 +74,11 @@ a second) ends in the same deliberate crash; that is the one ~35 s in. Its two c
 
 The 8 runs with the winners on (and the first patch): 18.9, 19.1, 19.2, 18.9, 18.6, 18.7, 19.1,
 18.7 fps, average 18.9, against 17.8 for the references earlier: about +6%.
+
+All three watchdog places patched: 0 crashes in 8 starts (unpatched: about 1 in 4). fps 18.8, 19.5,
+18.8, 18.1, 19.1, 19.2, 19.3, 18.7 (average 18.9). Recommended launcher setting:
+`VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090` (only for this
+build of the game, image b99f876b74d4a77f; the patch refuses any other).
+
+Final comparison queued: the shipped launcher 1.2.2 (your settings) vs the test build with all
+winners and the watchdog patch, 4 runs each, alternated.
