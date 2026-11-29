@@ -14,6 +14,9 @@ for our one submitting thread, which spends about 50 ms a frame preparing.
 | GUARD_HOT (leave rewritten blocks open 50 ms) (A/B) | 56.8 -> 59.4 ms, 60.2 -> 62.7 ms (worse) | no |
 | 6 refresh helper threads (WIDE_THREADS=6, default 4 here) | 17.9, 18.0 vs reference 17.2, 17.4 | likely; confirming |
 | helpers spin 50 us (WIDE_SPIN=50) | 17.4, 17.6 vs 17.2, 17.4 | noise |
+| write-watch askings merged across 64 MB gaps (A/B) | 57.2 -> 59.0, 58.6 -> 61.0 ms (worse) | no |
+| write-watch askings merged across 1 MB gaps instead of 8 MB (A/B) | 55.7 -> 54.7, 57.6 -> 56.0 ms (better) | yes; trying 256 KB and 0 |
+| COPY_BESIDE/STORE_BESIDE (A/B, 3 min) | no result: the benchmark moves the player after ~3 min; redone at 2 min | - |
 
 Memory: CPU-side copies of card buffers total about 2.2 GB; 0.75-1.1 GB untouched for 5-30 s,
 so "no RAM side for card-only pieces" frees about 1 GB of the game's ~25 GB.
