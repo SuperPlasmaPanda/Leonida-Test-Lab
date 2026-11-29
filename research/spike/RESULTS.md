@@ -129,3 +129,22 @@ Confirmed over 7 pairs: highest priority 20.5, 20.2, 19.8, 19.8, 19.8, 20.5, 20.
     VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090   (watchdog off; this game build only)
 
 Next: helper threads at priority 2 (launcher has 1); 5 refresh helpers instead of 6.
+
+## Frame times, not just averages (per 30 s run, from the Test Lab's run.md)
+
+| | avg fps | 1% low | 0.1% low | p99 frame | worst frame | stutters (>2x median) |
+|---|---|---|---|---|---|---|
+| launcher 1.2.2 shipped (8 runs) | 18.3 | 13.7 | 10.7 | 73.2 ms | 95 ms | 1 in 8 runs |
+| best set without SUBMIT_PRIORITY (7) | 18.8 | 14.2 | 11.0 | 70.4 ms | 91 ms | 0 |
+| best set with SUBMIT_PRIORITY=2 (10) | 19.6 | 13.8 | 10.1 | 72 ms | 100 ms | 9 in 10 runs |
+
+SUBMIT_PRIORITY=2 raises the average but brings ~100 ms spikes: not in the recommended set.
+Helper threads at priority 2: worse (17.4, 19.2, 18.8). 5 refresh helpers: no gain (19.6, 19.7).
+
+## Recommended (smooth) set
+
+    VICTORY_COPY_BESIDE=1
+    VICTORY_STORE_BESIDE=1
+    VICTORY_WIDE_THREADS=6
+    VICTORY_SPIKE_GAP_SMALL=1          (needs the spike patch)
+    VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090
