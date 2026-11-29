@@ -282,3 +282,29 @@ the third. Launcher 1.2.2 will do the same on its next start. Other builds shoul
   (`VICTORY_VRAM_BUDGET_RAM_PERCENT=30`, floor 6400 MiB): -3.8 GB commit, -3.2 GB VRAM, no fps loss on an
   RTX 5080 / 32 GB; resident RAM barely moves. Our base has `VICTORY_VRAM_BUDGET_MB`: queued
   `lowmem-a/b` = best-1 + `VICTORY_VRAM_BUDGET_MB=9728` (30 % of 32 GB).
+
+## Evening, 29 Nov: Pablo's idea on test build 2, low-memory cap, BAR size, memory map
+
+Test build 2 with best-1, 2 runs each (30 s from the deck, alternating):
+
+| Setting | avg fps | 1% low | Picture |
+|---|---|---|---|
+| best-1 | 20.08, 19.79 | 16.5, 15.7 | reference |
+| + `VICTORY_WC_NO_BACK_MIN_KB=4` | 20.84, 20.36 | 16.9, 16.5 | same (end shots match, brightness equal) |
+| + `VICTORY_WC_NO_BACK_MIN_KB=1` | 20.73, 20.54 | 16.6, 16.2 | same |
+| + `VICTORY_VRAM_BUDGET_MB=9728` (stas's low-memory idea) | 19.59, 19.55 | 10.7, 10.7, 3 stutters each | same; the game still held ~25 GB |
+
+Adopted: `WC_NO_BACK_MIN_KB=4` (added to preset best-1; 1 KiB is as fast but nearer Pablo's 64 B overexposure).
+Dropped: the VRAM budget cap. `VICTORY_WINDOWS_BAR_MB` 6144 / 8192 vs 4096 (2 runs each): no change in game RAM
+(~25 GB) or card memory; runs noisy (free RAM 0.7-7 GB run to run). Dropped.
+
+Pablo's own build (main 829188e + his 7 commits) in a lab home: 0.2-0.3 fps, broken picture, with and without S3:
+hundreds of pipelines refused with E_OUTOFMEMORY (Windows at 46 of 50.7 GB committed). No result on his switches.
+
+Every run on this PC: the game holds ~25 GB, all of it in RAM; 300-1,500 MB free; ~4,000 pages a second read
+back from disk while playing. Memory map (diagnostics build, best-1, at the deck): 25.4 GB private, in memory:
+host-address mappings 32.9 GB mapped / 13.3 GB in memory; write-combined (shared with the card) 14.0 / 5.8 GB
+(windows: 657 of 6 MB; 92 of 64 MB; 61 of 32 MB); other private >= 1 MB 5.1 / 4.9 GB (3 of 1,024 MB); title
+heaps 4.8 / 2.0 GB; views of title pages 4.8 / 2.6 GB; page pool 6.2 / 0 GB; process heap 1.2 / 1.0 GB.
+Windows: 4,862 MB of them over 3,560 MB of title memory (1.3 GB copied twice or more). A second map naming each
+mapping (file or paging-file section) is running (`memmap-diag2`, copystat.rs grouped by mapping).
