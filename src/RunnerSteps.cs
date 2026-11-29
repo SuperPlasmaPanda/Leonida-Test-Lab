@@ -94,7 +94,8 @@ namespace Ltl
                 if (changed || !ok)
                 {
                     U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", log) + "\r\n");
-                    Event(ok ? $"{r.Label}: Tracy timing markers added to its source ({log.Count(l => l.StartsWith("zone "))} sections marked; they cost nothing unless a Tracy capture is taken)"
+                    int zn = log.Count(l => l.StartsWith("zone "));
+                    Event(ok ? (zn > 0 ? $"{r.Label}: Tracy timing markers added to its source ({zn} sections marked; they cost nothing unless a Tracy capture is taken)" : $"{r.Label}: its Tracy markers were brought up to date")
                              : $"{r.Label}: Tracy markers could not be added (this build's code differs too much; see {r.Label}-tracy-patch.txt). It runs without them.");
                     if (ok && changed && fresh) try { File.SetLastWriteTimeUtc(normal, DateTime.UtcNow); } catch { }
                 }

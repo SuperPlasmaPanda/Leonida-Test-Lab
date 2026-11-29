@@ -3,7 +3,7 @@
   "file": "Cargo.toml",
   "op": "after",
   "match": "(?m)^tracing-subscriber\\s*=.*$",
-  "text": "# Tracy profiler client (added by the Leonida Test Lab; Tracy 0.14.1 protocol).\ntracy-client = { version = \"0.19.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\", \"system-tracing\", \"context-switch-tracing\", \"sampling\", \"code-transfer\", \"callstack-inlines\", \"wait-stacks\"] }\ntracing-tracy = { version = \"0.12.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\"] }",
+  "text": "# Tracy profiler client (added by the Leonida Test Lab; Tracy 0.14.1 protocol: the versions are pinned, a newer\n# tracy-client-sys speaks a protocol the Test Lab's Tracy tools cannot read).\ntracy-client-sys = { version = \"=0.30.1\", default-features = false }\ntracy-client = { version = \"=0.19.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\", \"system-tracing\", \"context-switch-tracing\", \"sampling\", \"code-transfer\", \"callstack-inlines\", \"wait-stacks\"] }\ntracing-tracy = { version = \"=0.12.0\", default-features = false, features = [\"enable\", \"manual-lifetime\", \"ondemand\", \"only-localhost\"] }",
   "unless": "(?m)^tracy-client\\s*=",
   "required": true
  },
@@ -11,7 +11,7 @@
   "file": "crates/victory-core/Cargo.toml",
   "op": "after",
   "match": "(?m)^\\[dependencies\\][ \\t]*$",
-  "text": "tracy-client = { workspace = true, optional = true }\ntracing-tracy = { workspace = true, optional = true }",
+  "text": "tracy-client = { workspace = true, optional = true }\ntracing-tracy = { workspace = true, optional = true }\ntracy-client-sys = { workspace = true, optional = true }",
   "unless": "tracy-client",
   "required": true
  },
@@ -19,9 +19,9 @@
   "file": "crates/victory-core/Cargo.toml",
   "op": "after",
   "match": "(?m)^\\[features\\][ \\t]*$",
-  "text": "# Tracy timing markers (added by the Leonida Test Lab).\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\"]",
+  "text": "# Tracy timing markers (added by the Leonida Test Lab).\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\", \"dep:tracy-client-sys\"]",
   "unless": "(?m)^tracy\\s*=",
-  "fallback": "\n[features]\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\"]\n",
+  "fallback": "\n[features]\ntracy = [\"dep:tracy-client\", \"dep:tracing-tracy\", \"dep:tracy-client-sys\"]\n",
   "required": true
  },
  {
@@ -103,6 +103,51 @@
   "unless": "(?m)^tracy\\s*=",
   "fallback": "\n[features]\ntracy = [\"victory-core/tracy\", \"victory-hle/tracy\"]\n",
   "required": true
+ },
+ {
+  "file": "Cargo.toml",
+  "op": "replace",
+  "match": "tracing-tracy = { version = \"0.12.0\"",
+  "text": "tracing-tracy = { version = \"=0.12.0\"",
+  "unless": "tracing-tracy = \\{ version = \"=",
+  "required": false,
+  "always": true
+ },
+ {
+  "file": "Cargo.toml",
+  "op": "replace",
+  "match": "tracy-client = { version = \"0.19.0\"",
+  "text": "tracy-client = { version = \"=0.19.0\"",
+  "unless": "tracy-client = \\{ version = \"=",
+  "required": false,
+  "always": true
+ },
+ {
+  "file": "Cargo.toml",
+  "op": "before",
+  "match": "(?m)^tracy-client = \\{ version = \"=0\\.19\\.0\"",
+  "text": "tracy-client-sys = { version = \"=0.30.1\", default-features = false }\n",
+  "unless": "(?m)^tracy-client-sys\\s*=",
+  "required": false,
+  "always": true
+ },
+ {
+  "file": "crates/victory-core/Cargo.toml",
+  "op": "before",
+  "match": "(?m)^tracing-tracy = \\{ workspace = true, optional = true \\}",
+  "text": "tracy-client-sys = { workspace = true, optional = true }\n",
+  "unless": "tracy-client-sys",
+  "required": false,
+  "always": true
+ },
+ {
+  "file": "crates/victory-core/Cargo.toml",
+  "op": "replace",
+  "match": "tracy = [\"dep:tracy-client\", \"dep:tracing-tracy\"]",
+  "text": "tracy = [\"dep:tracy-client\", \"dep:tracing-tracy\", \"dep:tracy-client-sys\"]",
+  "unless": "dep:tracy-client-sys",
+  "required": false,
+  "always": true
  },
  {
   "file": "crates/victory-gpu/src/host.rs",

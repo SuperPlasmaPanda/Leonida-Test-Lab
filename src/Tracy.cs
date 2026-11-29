@@ -199,8 +199,8 @@ namespace Ltl
             foreach (var e in edits)
             {
                 string file = Json.S(e, "file"), op = Json.S(e, "op"), text = Json.S(e, "text") ?? "", match = Json.S(e, "match"), unless = Json.S(e, "unless"), fallback = Json.S(e, "fallback");
-                bool required = Json.B(e, "required"), unlessExists = Json.B(e, "unless_exists"), zone = Json.B(e, "zone");
-                if (zonesOnly && !zone) continue;
+                bool required = Json.B(e, "required"), unlessExists = Json.B(e, "unless_exists"), zone = Json.B(e, "zone"), always = Json.B(e, "always");
+                if (zonesOnly && !zone && !always) continue;   // (always: fixes for trees patched by an older Test Lab)
                 var p = Path.Combine(tree, file.Replace('/', '\\'));
                 if (op == "write")
                 {
