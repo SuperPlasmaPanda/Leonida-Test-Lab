@@ -103,3 +103,15 @@ build of the same is being compared next (4 runs each, alternated).
 About +1 fps (+5%), steadier (the launcher swung 17.8-19.5), and no watchdog crashes.
 The settings: VICTORY_COPY_BESIDE=1, VICTORY_STORE_BESIDE=1, VICTORY_WIDE_THREADS=6 (existing
 switches), VICTORY_SPIKE_GAP_SMALL=1 (new, needs the patch), the watchdog title patch.
+
+### The submitting thread's core and priority (plain build, winners + watchdog patch)
+
+| | fps | average |
+|---|---|---|
+| reference | 20.0, 19.1, 18.7 | 19.3 |
+| own physical core + highest priority (new VICTORY_SPIKE_SUBMIT_OWN=1) | 18.7, 19.7, 18.7 | 19.0 |
+| highest priority only (existing VICTORY_SUBMIT_PRIORITY=2) | 20.5, 20.2, 19.8 | 20.2 |
+
+On a single-cache 6-core, VIctory gives the submitting thread only above-normal priority; highest
+looks worth about +0.9 fps. Giving it a whole core costs the rest more than it gains. Confirming
+priority with 4 more pairs.

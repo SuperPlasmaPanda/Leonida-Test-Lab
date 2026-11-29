@@ -160,8 +160,51 @@ index cfc65e1..40bbdde 100644
          if !moved.is_null() {
              own(layout.size(), false);
              own(size, true);
+diff --git a/crates/victory-gpu/src/cores.rs b/crates/victory-gpu/src/cores.rs
+index ae502af..0ab8b43 100644
+--- a/crates/victory-gpu/src/cores.rs
++++ b/crates/victory-gpu/src/cores.rs
+@@ -152,6 +152,7 @@ pub(crate) fn place_process() {
+     ONCE.call_once(|| {
+         let Some((big, rest)) = halves() else {
+             tracing::info!("no larger cache on a part of 16 logical processors or more: the process is not placed");
++            spike_submit_own();
+             return;
+         };
+         let sets = cpu_sets();
+@@ -207,6 +208,30 @@ pub(crate) fn place_process() {
+     });
+ }
+ 
++/// Spike (`VICTORY_SPIKE_SUBMIT_OWN=1`; one kind of core, one cache): the
++/// submitting thread gets the last physical core to itself (both its logical
++/// processors out of the process's default sets), as dual-CCD processors do.
++fn spike_submit_own() {
++    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessDefaultCpuSets};
++    if std::env::var_os("VICTORY_SPIKE_SUBMIT_OWN").is_none_or(|v| v != "1") {
++        return;
++    }
++    let sets = cpu_sets();
++    let Some(&(_, _, _, last_core)) = sets.iter().max_by_key(|s| s.3) else { return };
++    let Some(&(primary, ..)) = sets.iter().filter(|s| s.3 == last_core).min_by_key(|s| s.2) else { return };
++    let others: Vec<u32> = sets.iter().filter(|s| s.3 != last_core).map(|s| s.0).collect();
++    if others.is_empty() {
++        return;
++    }
++    // SAFETY: our own process and a list of the system's own set ids.
++    if unsafe { SetProcessDefaultCpuSets(GetCurrentProcess(), others.as_ptr(), others.len() as u32) } == 0 {
++        tracing::warn!(error = %std::io::Error::last_os_error(), "spike: the process's default sets could not be set");
++        return;
++    }
++    SUBMIT_SET.store(primary, std::sync::atomic::Ordering::Release);
++    tracing::info!(core = last_core, set = primary, others = others.len(), "spike: the submitting thread has a physical core to itself (VICTORY_SPIKE_SUBMIT_OWN)");
++}
++
+ /// The runtime's "D3D Background Thread"s (shaders compiled again, for minutes after pipelines are
+ /// made or loaded) on the other half too: as threads of the process they take its default sets.
+ fn keep_runtime_compiles_off_the_frames_cores() {
 diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
-index 823bc0e..ad07a78 100644
+index 823bc0e..5b4f48d 100644
 --- a/crates/victory-gpu/src/host.rs
 +++ b/crates/victory-gpu/src/host.rs
 @@ -115,6 +115,67 @@ pub(crate) fn coarse_ms() -> u64 {
@@ -232,7 +275,20 @@ index 823bc0e..ad07a78 100644
  pub(crate) fn moment() -> u64 {
      (crate::frame::current() << 32) | ((coarse_ms() / 100) & 0xffff_ffff)
  }
-@@ -9378,7 +9439,7 @@ impl Batch {
+@@ -3770,6 +3831,12 @@ fn joins_asked() -> (usize, usize) {
+     if let Some(on) = crate::ab::pick("VICTORY_JOIN_PARTS") {
+         return (if on { 8 } else { 1 }, lists);
+     }
++    // Spike: more parts and lists joined (`VICTORY_SPIKE_JOIN_MORE=1`, an A/B
++    // switch): `VICTORY_SPIKE_JOIN_N` parts (32) and `VICTORY_SPIKE_JOIN_L` lists (192).
++    if crate::asked_for!("VICTORY_SPIKE_JOIN_MORE") {
++        static MORE: OnceLock<(usize, usize)> = OnceLock::new();
++        return *MORE.get_or_init(|| (of("VICTORY_SPIKE_JOIN_N").unwrap_or(32).max(1), of("VICTORY_SPIKE_JOIN_L").unwrap_or(192).max(1)));
++    }
+     (parts, lists)
+ }
+ 
+@@ -9378,7 +9445,7 @@ impl Batch {
              self.index.insert(std::sync::Arc::as_ptr(&moved.0) as usize, at);
          }
          let started = std::time::Instant::now();
@@ -241,7 +297,7 @@ index 823bc0e..ad07a78 100644
              Self::update(&shadow, from, to);
          }
          let ns = started.elapsed().as_nanos() as u64;
-@@ -9392,6 +9453,9 @@ impl Batch {
+@@ -9392,6 +9459,9 @@ impl Batch {
          let started = std::time::Instant::now();
          let _one = crate::timeline::span("a copy's refresh");
          let copied = shadow.update(from, to - from);
@@ -251,7 +307,7 @@ index 823bc0e..ad07a78 100644
          let us = started.elapsed().as_micros() as u64;
          #[cfg(feature = "diagnostics")]
          crate::copystat::range(from, to - from, us, 0);
-@@ -9416,6 +9480,8 @@ impl Batch {
+@@ -9416,6 +9486,8 @@ impl Batch {
      /// Before the steps of `runs` ([`refresh_front`]), a new part of the
      /// submission beginning at each of `parts`.
      fn refresh_front(&mut self, runs: &[&HostList], parts: &[usize]) {
@@ -260,7 +316,7 @@ index 823bc0e..ad07a78 100644
          // The copies refreshed, by address: as the submission's one asking
          // found them, or found here.
          if self.spans.is_empty() {
-@@ -9466,26 +9532,38 @@ impl Batch {
+@@ -9466,26 +9538,38 @@ impl Batch {
              spans.retain(|(shadow, from, to)| !shadow.nothing_new(*from, *to - *from));
              FLUSHES[2].fetch_add((all - spans.len()) as u64, Ordering::Relaxed);
          }
@@ -299,7 +355,7 @@ index 823bc0e..ad07a78 100644
          if ahead {
              crate::watch::ask_ahead_done();
          }
-@@ -9529,10 +9607,11 @@ impl Batch {
+@@ -9529,10 +9613,11 @@ impl Batch {
          let before = PREPARING[0].load(Ordering::Relaxed);
          crate::shadow::wide_each(due.len(), move |i| {
              let (shadow, from, to) = &due[i];
@@ -312,7 +368,7 @@ index 823bc0e..ad07a78 100644
          // The time counted is the time it took, not the threads' sum.
          let summed = PREPARING[0].load(Ordering::Relaxed).saturating_sub(before);
          PREPARING[0].fetch_sub(summed.saturating_sub(started.elapsed().as_micros() as u64), Ordering::Relaxed);
-@@ -9584,7 +9663,9 @@ impl Batch {
+@@ -9584,7 +9669,9 @@ impl Batch {
      }
  
      fn flush(&mut self) {
@@ -322,7 +378,7 @@ index 823bc0e..ad07a78 100644
          self.index.clear();
          if self.refreshes.is_empty() {
              return;
-@@ -9592,6 +9673,7 @@ impl Batch {
+@@ -9592,6 +9679,7 @@ impl Batch {
          let (began, all) = (std::time::Instant::now(), self.refreshes.len());
          let _flush = crate::timeline::span("refreshes of copies");
          self.flush_all();
@@ -330,7 +386,7 @@ index 823bc0e..ad07a78 100644
          SPLIT[6].fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
          FLUSHES[0].fetch_add(1, Ordering::Relaxed);
          FLUSHES[1].fetch_add(all as u64, Ordering::Relaxed);
-@@ -10752,6 +10834,7 @@ impl Meter {
+@@ -10752,6 +10840,7 @@ impl Meter {
                      if mode & 2 != 0 { "made due again" } else { "left as they were" }
                  );
              }
