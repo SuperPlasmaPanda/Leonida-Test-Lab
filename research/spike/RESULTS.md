@@ -45,3 +45,11 @@ the guards' lock (all threads).
 Strata (HyperExtendedReality/strata): its zero-copy tier = VIctory's INPLACE (no gain here);
 its mirrors = what VIctory does. Idea taken for later: shader feedback on which textures
 are read (evict unread ones).
+
+## Base tuning switches on this PC (A/B, winners on; ms per frame by combination, 2 runs)
+
+The launcher's defaults hold up: JOIN_PARTS=8 (vs 1: about 5 ms faster), HELPER_PRIORITY on
+(vs off: about 6 ms faster), FAULT_UNLOCKED on (about 1 ms). SYNC_FINE/SYNC_IN_PLACE,
+SPANS_QUICK/SAME_RECORDS, READY_ONCE/LIST_VIEWS, TAKE_PARTS/UNDER_WIDE: differences within
+noise (1-2 ms either way, not the same in both runs). Since joining parts helps so much, next:
+joining more (16 or 32 parts, 96 or 192 lists; new switch VICTORY_SPIKE_JOIN_MORE).
