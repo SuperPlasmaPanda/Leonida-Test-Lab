@@ -12,6 +12,8 @@ for our one submitting thread, which spends about 50 ms a frame preparing.
 | mimalloc for the game's allocations | 18.4, 18.1; +1.1 GB RAM | no |
 | copy step of refreshes skipped (A/B, picture wrong on purpose) | 56.7 -> 52.0 ms, 57.7 -> 52.8 ms | ceiling: ~5 ms |
 | GUARD_HOT (leave rewritten blocks open 50 ms) (A/B) | 56.8 -> 59.4 ms, 60.2 -> 62.7 ms (worse) | no |
+| 6 refresh helper threads (WIDE_THREADS=6, default 4 here) | 17.9, 18.0 vs reference 17.2, 17.4 | likely; confirming |
+| helpers spin 50 us (WIDE_SPIN=50) | 17.4, 17.6 vs 17.2, 17.4 | noise |
 
 Memory: CPU-side copies of card buffers total about 2.2 GB; 0.75-1.1 GB untouched for 5-30 s,
 so "no RAM side for card-only pieces" frees about 1 GB of the game's ~25 GB.
