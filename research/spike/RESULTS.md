@@ -221,3 +221,11 @@ Picture unchanged (shots compared; no black shorelines at the benchmark spot). K
 vs the shipped launcher 1.2.2 (12 runs): 19.9 vs 18.1 fps (+10%), 1% low 16.0 vs 13.5 (+18%),
 0.1% low 14.3 vs 10.3 (+39%), p99 frame 62.7 vs 74.2 ms, worst frame 70 vs 100 ms, no watchdog
 crashes, ~3 GB less system RAM used by the card.
+
+## Newest VIctory-NVIDIA main (829188e) with the recommended settings: not comparable yet
+
+4 runs (one warm-up): the deck was not recognised in 3, and the one timed run gave 5.6 fps with 46 stutters,
+the log still showing ~1,200 pipelines being made in the world. Main translates and builds pipelines
+differently from 1.2.2, so your warmed cache does not cover it and each run is still building them
+(probably not saved when the Test Lab ends the game). It needs a full warm-up of its own (its launcher's
+"warm up shaders") before it can be compared. Test build 2 meanwhile: 19.8, 19.6, 20.4 fps.
