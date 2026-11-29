@@ -186,3 +186,14 @@ Our base (launcher-v1.2.2, 3a950d7) has the same watch.rs/shadow.rs/host.rs as t
 which is #1925's base, so the PR applies cleanly (one conflict in refresh_front, kept both). Build:
 Data\Builds\onehome-spike2, patch research/spike/onehome-spike2.patch. On by default in it:
 SUBMIT_FAST, SUBMIT_FAST_2, AHEAD_SEARCH, thin LTO. Switches tested by A/B: GUARDS_SHARD, SWEEP_ASYNC.
+
+| plain, recommended set (incl. WINDOWS_BAR_MB=4096) | fps | 1% low | 0.1% low | p99 frame | worst |
+|---|---|---|---|---|---|
+| test build 1 (rec-plain-1..3) | 18.6, 19.1, 19.5 (19.1) | 14.5 | 12.2 | 69.1 ms | 82 ms |
+| test build 2, #1925 defaults + thin LTO (pr1925-plain-1..3) | 19.7, 19.8, 19.7 (19.7) | 15.9 | 14.1* | 63.1 ms | 72 ms* |
+
+\* run 1 (first after the build) had one 813 ms frame; runs 2-3 had none. Steadier frames across the board.
+
+A/B of #1925's switches on test build 2 (ms a frame, 2 runs, 1-2 phases each, noisy): GUARDS_SHARD
+1.1-1.5 ms faster; SWEEP_ASYNC mixed alone; both together the fastest in both runs (52.8, 52.9 vs
+53.8, 55.7 with neither). Confirming with plain runs, both on vs off.
