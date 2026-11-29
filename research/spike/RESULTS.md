@@ -197,3 +197,27 @@ SUBMIT_FAST, SUBMIT_FAST_2, AHEAD_SEARCH, thin LTO. Switches tested by A/B: GUAR
 A/B of #1925's switches on test build 2 (ms a frame, 2 runs, 1-2 phases each, noisy): GUARDS_SHARD
 1.1-1.5 ms faster; SWEEP_ASYNC mixed alone; both together the fastest in both runs (52.8, 52.9 vs
 53.8, 55.7 with neither). Confirming with plain runs, both on vs off.
+
+### #1925's switches confirmed (plain test build 2, recommended set, 3 runs each)
+
+| | fps | 1% low | 0.1% low | p99 frame | worst | stutters |
+|---|---|---|---|---|---|---|
+| without (pr1925-plain/r1-3) | 19.3, 19.1, 19.8 (19.4) | 14.0 | 13.0 | 73.7 ms | 79.5 ms | 0 |
+| GUARDS_SHARD=1 + SWEEP_ASYNC=1 (pr1925-full-1..3) | 19.9, 19.7, 20.0 (19.9) | 16.0 | 14.3 | 62.7 ms | 69.9 ms | 0 |
+
+Picture unchanged (shots compared; no black shorelines at the benchmark spot). Kept.
+
+## Current best: test build 2 (onehome-spike2) with
+
+    VICTORY_GUARDS_SHARD=1
+    VICTORY_SWEEP_ASYNC=1
+    VICTORY_WINDOWS_BAR_MB=4096
+    VICTORY_COPY_BESIDE=1
+    VICTORY_STORE_BESIDE=1
+    VICTORY_WIDE_THREADS=6
+    VICTORY_SPIKE_GAP_SMALL=1
+    VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090
+
+vs the shipped launcher 1.2.2 (12 runs): 19.9 vs 18.1 fps (+10%), 1% low 16.0 vs 13.5 (+18%),
+0.1% low 14.3 vs 10.3 (+39%), p99 frame 62.7 vs 74.2 ms, worst frame 70 vs 100 ms, no watchdog
+crashes, ~3 GB less system RAM used by the card.
