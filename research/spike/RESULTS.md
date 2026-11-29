@@ -148,3 +148,17 @@ Helper threads at priority 2: worse (17.4, 19.2, 18.8). 5 refresh helpers: no ga
     VICTORY_WIDE_THREADS=6
     VICTORY_SPIKE_GAP_SMALL=1          (needs the spike patch)
     VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090
+
+## Pooled frame times (all comparable plain-build runs so far)
+
+| | runs | avg fps | 1% low | 0.1% low | p99 frame | worst frame | stutters |
+|---|---|---|---|---|---|---|---|
+| launcher 1.2.2 shipped | 12 | 18.12 | 13.51 | 10.25 | 74.2 ms | 99.5 ms | 2 |
+| recommended smooth set | 11 | 18.97 | 14.26 | 11.17 | 70.1 ms | 90.3 ms | 1 |
+
++4.7% average, +5.6% 1% low, +9% 0.1% low, 4 ms lower p99, 9 ms lower worst frame.
+
+Sanity check notes: the base (launcher-v1.2.2) is behind trustno1-coder/VIctory-NVIDIA main (829188e,
+2026-11-29), which has VICTORY_WATCH_LARGE_XMEM (#1038) and VICTORY_GPU_RO_SKIP (#1014) on by default.
+A control run (test build, nothing set) vs the launcher and PR #2313 (VICTORY_WINDOWS_BAR_MB=4096) are queued.
+Next round: rebase onto current main, add #1925 (guard lock shards, async sweep).
