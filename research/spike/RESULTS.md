@@ -143,6 +143,7 @@ Helper threads at priority 2: worse (17.4, 19.2, 18.8). 5 refresh helpers: no ga
 
 ## Recommended (smooth) set
 
+    VICTORY_WINDOWS_BAR_MB=4096        (16 GB card with resizable BAR; saves ~3 GB of system RAM)
     VICTORY_COPY_BESIDE=1
     VICTORY_STORE_BESIDE=1
     VICTORY_WIDE_THREADS=6
@@ -162,3 +163,19 @@ Sanity check notes: the base (launcher-v1.2.2) is behind trustno1-coder/VIctory-
 2026-11-29), which has VICTORY_WATCH_LARGE_XMEM (#1038) and VICTORY_GPU_RO_SKIP (#1014) on by default.
 A control run (test build, nothing set) vs the launcher and PR #2313 (VICTORY_WINDOWS_BAR_MB=4096) are queued.
 Next round: rebase onto current main, add #1925 (guard lock shards, async sweep).
+
+## Control, PR #2313 and WC_BAR (plain build)
+
+| | runs (fps avg) | 1% low | 0.1% low | shared GPU memory (system RAM) | card memory |
+|---|---|---|---|---|---|
+| control: test build, nothing set | 17.9, 18.0 (one run timed a menu, dropped) | 13.5 | 10.9 | 6.6 GB | 10.4 GB |
+| launcher shipped (pooled) | 18.1 | 13.5 | 10.3 | 6.7 GB | 10.8 GB |
+| recommended set | 19.7, 19.4, 18.9 | 14.5 | 11.0 | 6.7 GB | 10.3 GB |
+| + VICTORY_WINDOWS_BAR_MB=4096 (#2313) | 19.9, 19.2, 19.3 | 14.5 | 12.0 | 3.7 GB | 12.6 GB |
+| + VICTORY_WC_BAR=1 | 20.5, 20.2, 20.8 | 14.8 | 13.3 | 7.0 GB | 9.4 GB |
+
+- The control matches the shipped launcher: the gains come from the settings, not from compiling it ourselves.
+- WINDOWS_BAR_MB=4096: same fps, 3 GB less system RAM used by the card (moved to its own memory, 16 GB card
+  has room). Picture fine. Added to the recommended set.
+- WC_BAR: faster, but the picture is wrong: dim, flat lighting in every timed shot and an over-bright deck
+  shot, with ~1,100 fewer draws a frame. Rejected.
