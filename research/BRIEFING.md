@@ -127,6 +127,10 @@ VICTORY_SPIKE_GAP_SMALL=1
 VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090
 ```
 
+Preset **best-2** (test build 3, the current best): the above plus `VICTORY_SUBMIT_SPLIT=1 VICTORY_OFF_LINE=1
+VICTORY_HOST_TEXTURE_MAPPED_S=60 VICTORY_IDLE_RECLAIM=1 VICTORY_SCRATCH_AT_LANDING=1` (texture leak fix: -2.8 GB after
+20 minutes; list trimming: +0.5 fps). Never add `VICTORY_WC_NO_BACK_MIN_KB` below 1024 (it breaks the face).
+
 - **The title patch** turns off the game's own hang watchdog. It caused about 1 crash in 4
   starts, about 35 s in. It only works on game image b99f876b74d4a77f and refuses any other.
 - **Result:** about 20–20.8 fps, against 18.1 for the shipped launcher 1.2.2: **+10–15%**.
