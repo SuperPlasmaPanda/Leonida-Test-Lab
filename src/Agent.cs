@@ -317,12 +317,14 @@ namespace Ltl
             Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, TRACY, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
-                if (File.Exists(Lab.R(label + "-status.txt"))) return $"The name '{label}' was used before.";
+                if (File.Exists(Lab.R(label + "-status.txt")) && !U.Read(Lab.R(label + "-status.txt")).StartsWith("not run: queue file refused")) return $"The name '{label}' was used before.";
                 var lines = Json.L(a, "lines").Select(Convert.ToString).ToList();
                 var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
                 var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
-                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmss}.txt", all);
-                return new D { ["queued"] = label, ["lines"] = all };
+                var problems = QueueCheck.Problems(all, out var notes); if (problems.Count > 0) return new D { ["refused"] = label, ["problems"] = problems, ["lines"] = all };
+                // (milliseconds in the file's name: two tests queued in the same second are two files, in order)
+                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
+                return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes };
             });
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
@@ -434,7 +436,8 @@ namespace Ltl
                 var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
                 var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmm}");
                 var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
-                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmss}.txt", all);
+                var problems = QueueCheck.Problems(all); if (problems.Count > 0) return new D { ["refused"] = nw, ["problems"] = problems, ["lines"] = all };
+                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
                 return new D { ["queued"] = nw, ["lines"] = all };
             });
             Add("prioritize", "Moves queued tests to the front of the queue (by run name or setup name).", new[] { "label:string:A run name, or a setup name (all its runs, in their order)" }, new[] { "label" }, a =>

@@ -231,6 +231,8 @@ namespace Ltl
             return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
         }
         public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");
+        // A run's name that a finished run has (its status "done ..."): its files would be written over by another run.
+        public static bool LabelTaken(string label) { try { return U.Read(Lab.R(label + "-status.txt")).TrimStart().StartsWith("done"); } catch { return false; } }
         public static bool NameUsed(string name)
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
@@ -246,7 +248,7 @@ namespace Ltl
         public static string Enqueue(string fileName, IEnumerable<string> lines)
         {
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
-            var f = Path.Combine(staging, fileName); File.WriteAllLines(f, lines.ToArray());
+            var f = Path.Combine(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
             var dest = Path.Combine(Lab.Queue, fileName); if (File.Exists(dest)) File.Delete(dest);
             File.Move(f, dest); return dest;
         }

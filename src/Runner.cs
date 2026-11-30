@@ -31,8 +31,58 @@ namespace Ltl
             stop = false;
             thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); } finally { Current = null; } }) { IsBackground = true, Name = "runner" };
             thread.Start();
+            if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
         }
         public static void Stop() { stop = true; StopChildren(); }
+
+        // ---- queue files are checked when they come in (QueueCheck.cs) ----
+        // Every 3 s while the runner is on, each new or changed file in queue\ (2 s after its last change, so a file
+        // being written is left alone) is checked; the runner checks a file again when it takes it. A refused file
+        // goes to queue-refused\ with an event line and "not run: queue file refused: ..." as its status.
+        static readonly object admitLock = new object();
+        static readonly Dictionary<string, DateTime> admitted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        static Timer scanTimer;
+        static void ScanQueue()
+        {
+            if (!Monitor.TryEnter(admitLock)) return;
+            try
+            {
+                if (!Directory.Exists(Lab.Queue)) return;
+                foreach (var f in Directory.GetFiles(Lab.Queue, "*.txt"))
+                {
+                    DateTime w; try { w = File.GetLastWriteTimeUtc(f); } catch { continue; }
+                    if ((DateTime.UtcNow - w).TotalSeconds < 2 || (admitted.TryGetValue(f, out var was) && was == w)) continue;
+                    List<string> lines; try { lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "").ToList(); } catch { continue; }
+                    Admit(f, lines);
+                }
+            }
+            catch (Exception e) { Err("queue check: " + e.Message); }
+            finally { Monitor.Exit(admitLock); }
+        }
+        // True: the file may run (its notes, once, as event lines). False: refused and moved aside.
+        static bool Admit(string file, List<string> lines)
+        {
+            DateTime w = DateTime.MinValue; try { w = File.GetLastWriteTimeUtc(file); } catch { }
+            if (admitted.TryGetValue(file, out var was) && was == w) return true;
+            var bad = QueueCheck.Problems(lines, out var notes);
+            var label = lines.Count > 0 ? lines[0] : Path.GetFileNameWithoutExtension(file);
+            // A name a finished run has: running it again would write over that run's results (a redo or a retry is meant to).
+            bool taken = Data.LabelTaken(label) && !lines.Any(l => l.StartsWith("REDO=") || l.StartsWith("RETRY="));
+            if (taken) bad.Add($"the name {label} was used by a finished run: pick another (its results would be written over)");
+            if (bad.Count == 0)
+            {
+                admitted[file] = w; if (admitted.Count > 500) admitted.Clear();
+                foreach (var n in notes) Event($"{label}: {n}");
+                return true;
+            }
+            var dir = Lab.R("queue-refused"); Directory.CreateDirectory(dir);
+            var to = Path.Combine(dir, Path.GetFileName(file)); if (File.Exists(to)) to = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(file)}-{DateTime.Now:yyyyMMddHHmmss}.txt");
+            try { File.Move(file, to); } catch (Exception e) { Err($"queue file {Path.GetFileName(file)} refused but not moved: {e.Message}"); return false; }
+            var why = string.Join("; ", bad);
+            Event($"refused: {label} (queue file {Path.GetFileName(file)}, now in queue-refused): {why}");
+            if (!taken && !Regex.IsMatch(label, "[\\\\/:*?\"<>|=]")) { try { U.Write(Lab.R(label + "-status.txt"), "not run: queue file refused: " + why); } catch { } }
+            return false;
+        }
         public static void AllowAdmin() { NeedsAdmin = false; }
         public static void Skip() { Interlocked.Increment(ref skipAsked); U.KillGame(); }
 
@@ -100,9 +150,17 @@ namespace Ltl
                 Check();
                 var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
                 if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
+                // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
+                try { if ((DateTime.Now - File.GetLastWriteTime(item)).TotalSeconds < 2) { Sleep(1000); continue; } } catch { }
                 List<string> lines;
-                try { lines = U.Lines(item).Select(l => l.Trim()).Where(l => l != "").ToList(); File.Copy(item, cur, true); File.Delete(item); }
-                catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }
+                lock (admitLock)
+                {
+                    try { lines = U.Lines(item).Select(l => l.Trim()).Where(l => l != "").ToList(); }
+                    catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }
+                    if (!Admit(item, lines)) continue;
+                    try { File.Copy(item, cur, true); File.Delete(item); }
+                    catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }
+                }
                 if (lines.Count == 0) { try { File.Delete(cur); } catch { } continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
                 CurrentBuild = U.Leaf(r.Key("REPO") ?? ""); CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;

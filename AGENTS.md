@@ -215,8 +215,23 @@ the start of a block, `victory_core::plot!("name", value)`, `victory_core::frame
 
 ## Queue keys (queue_test)
 
-A queued test is a text file: line 1 the run's name, then `KEY=value` lines. `queue_benchmark`
-writes these for you; `queue_test` takes your own. The keys:
+A queued test is a text file: line 1 the run's name, then `KEY=value` lines (`#` lines are notes; CRLF line
+ends). `queue_benchmark` and `queue_ab` write these for you; `queue_test` takes your own.
+
+**Queue files are checked when they come in** (`src/QueueCheck.cs`): every few seconds while the window is open,
+and again when the runner takes one. A file that cannot run as meant is not run: it goes to
+`Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
+(so `wait_for_runs` returns), and the events get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
+Refused: line 1 missing or a `KEY=value` line; a line that is not `KEY=value`; a key in small letters (`home=user`
+is not read); a key not in the table below (`VICTORY_` and the packs' prefixes are settings: any name); the same key
+twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file);
+`LAUNCHER` not `1`/`capture`/`0`, `HOME` not `user`/`lab`, `EXTERNAL` not `deck` or seconds, `MAXSECONDS`/`TIMED`/
+`ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`; the name of a finished run (its
+results would be written over; a redo or retry may). Only noted, in the events: `ARGS=--console` with `LAUNCHER=1`.
+`queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
+queueing. A file written by hand straight into `queue\` is taken 2 s after its last change.
+
+The keys:
 
 | key | meaning |
 |---|---|
@@ -241,6 +256,10 @@ writes these for you; `queue_test` takes your own. The keys:
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err` |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
+| `HOME=user` / `HOME=lab` | the player's own `%LOCALAPPDATA%\victory` (its warmed shaders and pipelines) / the Test Lab's cache for the build (`Data\Cache\<build>`). Default: user for a launcher release (`VIctoryLauncher.exe` in the folder), else lab |
+| `TARGET=<folder>` | build into `<REPO>\<folder>` instead of `target` (e.g. `TARGET=target-diag` with `FEATURES=diagnostics`, so the plain build is kept) |
+| `COMPILE=1` / `COMPILE=0` | compile the source when it changed / never, whatever the cog's Compile option says |
+| `TIMED=<n>` | seconds timed (10 to 180; default 30). Compare only runs timed the same length |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |
 

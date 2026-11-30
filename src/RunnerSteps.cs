@@ -55,7 +55,7 @@ namespace Ltl
                 else
                 {
                     var found = Engine.FindExe(r.Tree, Engine.Named(r.Key("KIND")));
-                    if (found != null) { r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + found); r.Tree = Path.GetDirectoryName(found); }
+                    if (found != null) { r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + found); r.Tree = Path.GetDirectoryName(found); }   // (once: a redo of a redo carries them already)
                 }
             }
             CurrentBuild = U.Leaf(Data.TreeOf(r.Tree));
