@@ -431,3 +431,15 @@ CPU and memory changes on test build 3 + best-2's settings (30 s at the deck, al
 Not adopted: flush skip (=1). Queued: `=2` (the page array alone), the audio change (`VICTORY_XMA_FAST=1`), both
 texture fixes together (soak), and the idle buffer-copy release (`VICTORY_BUFFER_COPY_IDLE_S=30`, PR #3500 ported,
 reviewed twice: soak + speed pairs).
+
+## Correction (29 Nov, 9:40 PM): `VICTORY_WC_NO_BACK_MIN_KB=4` breaks the player's face
+
+The owner saw the player's face and hair stretched into spikes on one side in the Test Lab's pictures. Zoomed end
+shots of 16 runs: all 7 runs with the default (1024) are clean; every run with `WC_NO_BACK_MIN_KB=4` (wc4, bar6g,
+s3base, s3split, nref, iref, tref, xref) or `=1` (wc1) shows it. Pablo warned that what the title reads back lives
+in small copies; a face's blend shapes are evidently among them. It was adopted on "end shots match, brightness
+equal" without zooming on the head: the check missed it.
+
+Taken out of presets best-1 and best-2 (old copies in Data\Presets\old) and out of every queued test. Its +0.7 fps
+is gone with it. All comparisons since were made with it on both sides, so they still hold relative to each other.
+New picture check: zoom on the player's head in the end shot.
