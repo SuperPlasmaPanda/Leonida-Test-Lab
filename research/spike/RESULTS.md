@@ -500,3 +500,15 @@ Speed pairs (best-2 base): `VICTORY_IDLE_RECLAIM=1 VICTORY_SCRATCH_AT_LANDING=1`
 memory the same in the soak (no saving). `VICTORY_ASK_FIRST=1`: 20.28, 19.91 vs 19.22 (13.77 an outlier); commit
 +0.7 GB. `VICTORY_WRITTEN_INDEX=1`: 19.73, 19.2 vs 18.82: dropped (rarely used). Three more pairs of lists and
 ask-first queued.
+
+## 30 Nov, 12:30 AM: list trimming adopted into best-2; ask-first dropped
+
+- `VICTORY_IDLE_RECLAIM=1 VICTORY_SCRATCH_AT_LANDING=1`: 20.51, 20.46, 20.27, 20.37, 20.64 (avg 20.45) vs references
+  19.84, 20.07, 19.22, 20.36, 20.20 (avg 19.94; one more at 13.77 left out as an outlier); same 1 % lows; heads clean.
+  No memory saving in the soak. **Adopted into best-2.**
+- `VICTORY_ASK_FIRST=1`: 20.28, 19.91, 19.87, 19.86 (avg 19.98) vs 19.94; lows a little worse; commit +0.2-0.8 GB.
+  Dropped.
+- Built and on test build 3 (off by default), queued: `VICTORY_STALE_PUSH=check` runs (stale flags pushed by writes,
+  two independent brainstorms' top idea; check mode uses the old answers and counts disagreements; =1 only after a
+  review and zero disagreements), the memory-owner diagnostics and tile probe, the texture staging/spare/pool
+  soaks (`VICTORY_STAGING_SPARES=1`, `VICTORY_STAGING_SHORT=1`, `VICTORY_POOL_CLASSES=fit`).
