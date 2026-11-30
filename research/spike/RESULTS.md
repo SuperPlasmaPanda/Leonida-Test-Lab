@@ -534,3 +534,16 @@ ask-first queued.
   1 and 2 lines (=1 each), which the reviewer showed can be races; the fixed build splits races from misses
   (stalecheck2-a/b queued). `stale-rc` (=1 with VICTORY_REFRESH_CHECK=1) and `staleref-rc`: 0 'stale after its
   refresh' warnings each. =1 told 3,775 of 7,113 checks a frame clean by the generations. Speed pairs queued.
+
+## 30 Nov, ~2 AM: skipping sound fixed (VICTORY_XMA_PRIORITY=2), adopted into best-2
+
+The person heard sound skipping. `VICTORY_XMA_STATS=1` (new) logs, every 10 s, the gaps between the XMA decoding
+thread's passes. Base (best-2): longest gap 35-76 ms, 65-156 gaps of 10 ms or more and 1-11 of 30 ms or more every
+10 s; the thread normal priority under our above-normal/highest GPU threads. `VICTORY_XMA_PRIORITY=2` (new, the thread
+at THREAD_PRIORITY_HIGHEST): longest gap 5.4-13 ms, 0 gaps of 30 ms (one 13 ms gap in 60 s); its passes' wall time
+fell from 250-580 to 28-160 ms a second (it had been preempted mid-pass). `VICTORY_XMA_FAST=1` alone: no change in
+gaps. fps (deck, PresentMon): base 18.74 / 19.39, prio 18.85, both 18.87 / 19.26, fast 20.77: the same.
+The "left the ring with nothing decoded ahead" counter reads ~99 % in every run: the title takes blocks as soon as
+they are there, so it does not measure skips; the gap counter does.
+Also read: small placement (POOL_SMALL=1) 19.83 / 18.62 vs 19.49 / 19.34: no fps change (memory and picture still to
+read); stale push 20.29 / 20.31 vs 20.90 / 20.23: no fps change.
