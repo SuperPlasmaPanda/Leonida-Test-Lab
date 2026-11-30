@@ -73,7 +73,8 @@ namespace Ltl
 
         public static D Run(List<string> labels, ISet<string> refs, string switchCheck, double refTol, double lightTol, IList<string> changeKeys, bool detail)
         {
-            var rows = labels.Select(l => One(l, refs.Contains(l) ? "ref" : "test", switchCheck)).ToList();
+            var reads = new Reads { Going = File.Exists(Lab.R("current-run.txt")) };
+            var rows = labels.Select(l => One(l, refs.Contains(l) ? "ref" : "test", switchCheck, reads)).ToList();
             var setFlags = new List<string>();
             // The picture's brightness against the references' (dim, flat lighting shows here first).
             var refLuma = Mean(rows.Where(r => r.Group == "ref" && r.Usable).Select(r => r.Luma));
@@ -157,7 +158,14 @@ namespace Ltl
             return sb.ToString();
         }
 
-        static Row One(string label, string group, string switchCheck)
+        // What one call may read: while a run is going, 64 MB of game logs in all (not per log: a set of 16 runs could
+        // otherwise read about 1 GB from the game's drive during a timed window); the events file once per call.
+        class Reads
+        {
+            public bool Going; public long Left = 64L << 20; string[] events;
+            public string[] Events => events ?? (events = U.Lines(Lab.R("runner-events.txt")));
+        }
+        static Row One(string label, string group, string switchCheck, Reads reads)
         {
             var r = new Row { Label = label, Group = group, Status = Status(label) };
             bool queued = new[] { Lab.Queue, Lab.Paused }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.txt")).Any(q => U.First(q) == label);
@@ -218,7 +226,7 @@ namespace Ltl
                 if (peak >= 90) r.Flags.Add($"memory: Windows nearly out of memory while timed ({peak:0}% of the commit limit committed)");
                 else
                 {
-                    var ev = U.Lines(Lab.R("runner-events.txt")); int s0 = Array.FindLastIndex(ev, x => x.EndsWith("] started: " + label));
+                    var ev = reads.Events; int s0 = Array.FindLastIndex(ev, x => x.EndsWith("] started: " + label));
                     for (int i = Math.Max(0, s0); i < ev.Length; i++)
                     {
                         var em = Regex.Match(ev[i], Regex.Escape(label) + @": Windows is nearly out of memory at (\d+) s"); if (!em.Success) continue;
@@ -230,9 +238,14 @@ namespace Ltl
             // The game's log: copystat lines, switch_check, what happened while timed.
             bool found = string.IsNullOrEmpty(switchCheck); int made = 0; double madeRate = 0; bool pressure = false, pressureTimed = false;
             var log = Lab.R(label + "-ztrx.err");
-            // (no heavy reading on the game's drive while a run is timed: a big log waits for a gap between runs)
-            bool busy = File.Exists(Lab.R("current-run.txt")) && File.Exists(log) && new FileInfo(log).Length > 64L << 20;
-            if (busy) { r.Flags.Add($"log: not read ({new FileInfo(log).Length >> 20} MB, and a run is going): ask again between runs"); log = ""; found = true; }
+            // (no heavy reading on the game's drive while a run is going: once this call has read 64 MB of logs, the
+            //  rest wait for a gap between runs)
+            long size = 0; bool logSkipped = false; try { if (File.Exists(log)) size = new FileInfo(log).Length; } catch { }
+            if (reads.Going && size > 0)
+            {
+                if (size > reads.Left) { logSkipped = true; r.Flags.Add($"log: not read ({size >> 20} MB, and a run is going: this call reads at most 64 MB of logs then): ask again between runs"); log = ""; found = true; }
+                else reads.Left -= size;
+            }
             foreach (var l in ReadLines(log))
             {
                 if (!found && l.IndexOf(switchCheck, StringComparison.OrdinalIgnoreCase) >= 0) found = true;
@@ -251,7 +264,7 @@ namespace Ltl
             if (made > 0 || madeRate >= 1) r.Flags.Add($"pipelines: {(made > 0 ? made + " shaders/pipelines made" : $"{madeRate:0} pipelines made (per-second lines)")} while timed: stutters from warming, not the change");
             var tz = Lab.R(label + "-tracy-timed.csv");
             if (File.Exists(tz)) { var pz = U.Csv(tz).FirstOrDefault(z => z.Get("zone") == "pipeline: make"); if (pz != null && U.D(pz.Get("count")) > 0 && made == 0) r.Flags.Add($"pipelines: Tracy's \"pipeline: make\" ran {U.D(pz.Get("count")):0} times while timed"); }
-            if (!string.IsNullOrEmpty(switchCheck))
+            if (!string.IsNullOrEmpty(switchCheck) && !logSkipped)   // (a log not read says so in its own flag)
             {
                 if (!File.Exists(log)) { if (group == "test") r.Flags.Add("switch: no game log to look for the switch_check text in"); }
                 else if (group == "test" && !found) r.Flags.Add($"switch: \"{switchCheck}\" is not in its log: did the setting take effect?");
