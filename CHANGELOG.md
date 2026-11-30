@@ -1,5 +1,28 @@
 # Changes
 
+## 1.2
+
+New
+- The first time it opens, the Test Lab asks whether to turn on Advanced mode and download its tools (Tracy from
+  its GitHub release; Microsoft's C++ compiler and Windows SDK from Microsoft; nothing installed).
+- Fair A/B tests for agents: `queue_ab` queues a change and its reference in turns; `ab_summary` puts the set in one
+  table (fps, lows, stutters, RAM, VRAM, commit, the build's memory lines, the picture) with flags for runs not to trust.
+- Deep runs: `DEEP=1` (Tracy with big heap blocks and GPU zones, the diagnostics build, nvidia-smi's every useful
+  field ten times a second), or `TRACY_ALLOC=1` / `TRACY_GPU=1` alone. Finer Tracy sections on the submitting thread.
+- `WPR=<profiles>`: a Windows Performance Recorder trace of a run (wpr.exe comes with Windows), with a CSV beside it.
+- Presets (`Data\Presets\<name>.txt`): play a tested build with settings of its own.
+- `PRELOAD=1`: the build's own shader and pipeline preload before the run; `PRELOAD_SETTINGS=1` passes the run's
+  settings to it.
+- Launcher releases (VIctoryLauncher) run with the player's own victory folder (warmed shaders, F1 settings);
+  `HOME=user|lab` chooses.
+- Queue files are checked when they come in; a file that cannot run as meant is set aside with the reason.
+
+Changed
+- While you play, queued tests wait; the Test Lab only ever closes games it started itself.
+- Queue files are written as `.tmp` and renamed; a file that cannot be read is passed over and tried again later;
+  a queued file is never deleted or written over; finished runs' names are never handed out again.
+- One `--console` only (the test's own wins over its launcher's).
+
 ## 1.1
 
 New

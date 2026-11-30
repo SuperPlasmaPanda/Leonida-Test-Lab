@@ -70,7 +70,7 @@ namespace Ltl
             Build();
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
-            win.ContentRendered += (s, e) => { SafeRefresh(); timer.Start(); win.Activate(); EnsureRunner(false); };
+            win.ContentRendered += (s, e) => { SafeRefresh(); timer.Start(); win.Activate(); EnsureRunner(false); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.

@@ -82,6 +82,27 @@ Advanced mode asks for administrator rights once, because Windows only shows tha
 administrators. The same breakdown is written next to the run as `analysis.md` and
 `analysis.json`.
 
+The first time the Test Lab opens, it asks whether to turn on Advanced mode and download its tools.
+Open-source tools come with it ([PresentMon](https://github.com/GameTechDev/PresentMon)) or from their
+own release page ([Tracy](https://github.com/wolfpld/tracy), checked against its known checksum).
+Microsoft's C++ compiler and the Windows SDK, which are not open source, are downloaded from
+Microsoft's own servers. Windows Performance Recorder (part of Windows) and nvidia-smi (part of
+NVIDIA's driver) need no download. Nothing is installed: it all goes into `Data\Tools`. Say no and
+the same choice is in Settings later.
+
+### For people working on builds
+
+- **Fair A/B tests** (`queue_ab`, `ab_summary` for agents): a change against its reference in turns,
+  with one table of fps, lows, memory and the picture, and flags for anything that makes a run
+  untrustworthy.
+- **Deep runs** (`DEEP=1`): a Tracy capture with the program's big memory blocks and the graphics
+  card's time per submission, the diagnostics build, and nvidia-smi ten times a second.
+  `TRACY_ALLOC=1`, `TRACY_GPU=1` and `WPR=<profiles>` (a Windows Performance Recorder trace) on their own.
+- **Presets** (`Data\Presets`): play a tested build with settings of your own.
+- **Shader preload** before a run (`PRELOAD=1`, `PRELOAD_SETTINGS=1` to pass the run's settings to it).
+- **Your game comes first**: while you play, queued tests wait, and the Test Lab only ever closes
+  games it started itself.
+
 ### The rest
 
 - Notes on a setup, so you remember next week what `mopt3-early-wide6` was for.
