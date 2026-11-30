@@ -103,13 +103,18 @@ namespace Ltl
             if (repo == null || !Directory.Exists(repo)) { problem = $"The build of {r.Key} is not on this PC any more ({repo ?? "no folder kept"})."; return null; }
             if (!lines.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=deck");
             if (!lines.Any(l => l.StartsWith("MAXSECONDS="))) lines.Add("MAXSECONDS=300");
+            // (the runner refuses a name a finished run has: said here, not queued to be refused)
+            if (Data.LabelTaken(lines[0])) { problem = $"The run name {lines[0]} was used by a finished run already: nothing was queued."; return null; }
             return lines;
         }
         public static int NextRun(BoardRow r)
         {
             int n = 0; Action<string> see = l => { var m = Regex.Match(l ?? "", "^" + Regex.Escape(r.Key) + @"-r(\d+)$"); if (m.Success) n = Math.Max(n, int.Parse(m.Groups[1].Value)); };
             foreach (var l in r.Labels.Split('|')) see(l);
-            foreach (var dir in new[] { Lab.Queue, Lab.Paused }) if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.txt")) see(U.First(f).Trim('﻿').Trim());
+            // Runs that finished without a leaderboard row (crashed twice, not timed, the player moved, Tracy or DEEP
+            // runs) still have their name: their status files count too.
+            try { foreach (var f in Directory.GetFiles(Lab.Results, r.Key + "-r*-status.txt")) { var b = Path.GetFileName(f); see(b.Substring(0, b.Length - "-status.txt".Length)); } } catch { }
+            foreach (var dir in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.txt")) see(U.First(f).Trim('﻿').Trim());
             return n + 1;
         }
 
