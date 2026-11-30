@@ -225,7 +225,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `AUTO=1` | find the source (Cargo.toml) or a victory.exe inside REPO |
 | `PREBUILT=1`, `EXE=<path>` | no build: run this victory.exe as it is |
 | `FEATURES=<a,b>` | extra cargo features |
-| `ARGS=--console series-x` | the game's command line (series-x or series-s) |
+| `ARGS=--console series-x` | the game's command line (series-x or series-s). Not needed with `LAUNCHER=1`: a `victory play` build's launcher passes `--console` itself. When both do, the test's own is used and the launcher's left out (VIctory stops at once on a second `--console`); the events say so |
 | `VICTORY_<NAME>=<value>` | a setting for the build (empty value: unset). See `build_settings` |
 | `LAUNCHER=capture` / `LAUNCHER=1` | read the build's launcher's settings fresh / from the last capture |
 | `EXTERNAL=deck` | time with PresentMon from the benchmark's spot (the leaderboard's method; the default) |

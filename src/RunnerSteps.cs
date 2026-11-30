@@ -258,7 +258,15 @@ namespace Ltl
             {
                 if (launch.Exe != "" && File.Exists(launch.Exe) && !tracy && exeLine == "") exe = launch.Exe;
                 if (launch.Dir != "" && Directory.Exists(launch.Dir)) workDir = launch.Dir.TrimEnd('\\');
-                extraArgs.AddRange(launch.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+                // One --console only: VIctory stops at once when it is given twice (`victory play` builds' launchers pass
+                // their console, and a test's ARGS=--console ... came on top). The test's own wins: it is what the run is named for.
+                var lArgs = launch.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                if (ConsoleArg(extraArgs) != null && ConsoleArg(lArgs) != null)
+                {
+                    Event($"{r.Label}: its ARGS has --console {ConsoleArg(extraArgs)} and its launcher passes --console {ConsoleArg(lArgs)}: the launcher's is left out (a second --console stops the game)");
+                    lArgs = DropConsole(lArgs);
+                }
+                extraArgs.AddRange(lArgs);
             }
             if (!File.Exists(exe)) { r.Done($"not run: no {eng.Exe} at {exe}"); return null; }
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
@@ -741,6 +749,28 @@ namespace Ltl
         }
 
         // ---------------- the build's launcher ----------------
+        // The value of the first --console in a list of arguments ("--console series-x" or "--console=series-x"), or null.
+        internal static string ConsoleArg(IList<string> a)
+        {
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i] == "--console") return i + 1 < a.Count ? a[i + 1] : "";
+                if (a[i].StartsWith("--console=")) return a[i].Substring(10);
+            }
+            return null;
+        }
+        // The arguments without any --console (and its value).
+        internal static List<string> DropConsole(IList<string> a)
+        {
+            var o = new List<string>();
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i] == "--console") { i++; continue; }
+                if (a[i].StartsWith("--console=")) continue;
+                o.Add(a[i]);
+            }
+            return o;
+        }
         static string LaunchFile(string tree) => Path.Combine(Lab.R("launchers"), Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
         static void SaveLaunch(string tree, Launch l)
         {
