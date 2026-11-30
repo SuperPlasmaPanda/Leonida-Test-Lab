@@ -1,11 +1,10 @@
 // Tools in runs: which tools a run uses, and the leaderboard each run goes on.
 //   Settings.txt ToolOn.<id>=1|0: a tool used in every run (Settings > Tools in every run, the Tools window, set_tool).
 //   presentmon is always on (the leaderboards are its numbers); nvidia-smi is on unless turned off; the capture tools
-//   (tracy, wpr, pix, nsight-systems) are off unless turned on. WprProfiles=<profiles> is the WPR trace's profiles.
-//   A queue file's own key always wins (TRACY=, WPR=, PIX=, NSYS=, NVSMI=); TOOLS=0 in a queue file: Settings' choices
+//   (tracy, wpr, pix) are off unless turned on. WprProfiles=<profiles> is the WPR trace's profiles.
+//   A queue file's own key always wins (TRACY=, WPR=, PIX=, NVSMI=); TOOLS=0 in a queue file: Settings' choices
 //   are not used for that run (only what the file says, with the defaults: nvidia-smi on, every capture off).
-// Captures cost frames, so a run's "tool set" (the capture tools it used: Tracy and its variants, WPR, PIX, Nsight
-// Systems) decides its leaderboard: plain runs ("" = no capture tools) on today's boards, "Tracy + PIX" runs on their
+// Captures cost frames, so a run's "tool set" (the capture tools it used: Tracy and its variants, WPR, PIX) decides its leaderboard: plain runs ("" = no capture tools) on today's boards, "Tracy + PIX" runs on their
 // own. Only like is compared with like. The runner writes Results\Internal\<run>-tools.txt (set=..., then each tool's
 // state and why); older runs' sets are read from their settings file and result.
 using System;
@@ -19,9 +18,9 @@ namespace Ltl
     public static class RunTools
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
-        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "tracy", "wpr", "pix", "nsight-systems" };
+        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "tracy", "wpr", "pix" };
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
-        public static readonly string[] Captures = { "tracy", "wpr", "pix", "nsight-systems" };
+        public static readonly string[] Captures = { "tracy", "wpr", "pix" };
         public const string DefaultWpr = "CPU,VirtualAllocation";
         // One honest line on the cost (the Tools window, the pop-up after an install, Settings).
         public const string CostLine = "Captures make runs slower, so runs with them go on a leaderboard of their own (one per set of tools), never mixed with plain runs.";
@@ -43,13 +42,12 @@ namespace Ltl
                 case "tracy": return "a Tracy capture of the whole run (the game starts with administrator rights; builds with Tracy markers)";
                 case "wpr": return "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";
-                case "nsight-systems": return "an Nsight Systems report of the timed seconds (it starts the game itself)";
             }
             return "";
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems" };
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems" };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -66,15 +64,13 @@ namespace Ltl
             if (alloc && gpu) return "Tracy (heap, GPU)";
             return alloc ? "Tracy (heap)" : gpu ? "Tracy (GPU)" : "Tracy";
         }
-        // The set a run gets when its queue file says nothing about tools (what Settings has on now). Tracy and Nsight
-        // Systems both start the game themselves, so only one of them is used in a run (Tracy, as the runner does).
+        // The set a run gets when its queue file says nothing about tools (what Settings has on now).
         public static string GlobalSet()
         {
             var p = new List<string>();
             if (On("tracy")) p.Add("Tracy");
             if (On("wpr")) p.Add("WPR");
             if (On("pix")) p.Add("PIX");
-            if (On("nsight-systems") && !On("tracy")) p.Add("Nsight Systems");
             return SetName(p);
         }
 
@@ -125,7 +121,6 @@ namespace Ltl
                 else if (part == "Tracy (deep)" || part == "Deep") l.Add("DEEP=1");
                 else if (part == "WPR") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
                 else if (part == "PIX") l.Add("PIX=1");
-                else if (part == "Nsight Systems") l.Add("NSYS=1");
             }
             if (l.Any(x => x.StartsWith("TRACY") || x == "DEEP=1")) l.Add("COMPILE=1");   // (a Tracy run builds its own copy, as the Benchmark window's tick does)
             return l;

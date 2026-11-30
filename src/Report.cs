@@ -117,15 +117,15 @@ namespace Ltl
             foreach (var l in lines ?? new string[0]) { var i = l.IndexOf('='); if (i > 0 && !l.StartsWith("set=")) d[l.Substring(0, i)] = l.Substring(i + 1); }
             return d;
         }
-        // The capture files a run left in Results\Internal (kind -> path): tracy, wpr (.etl), pix (.wpix), nsys (.nsys-rep).
+        // The capture files a run left in Results\Internal (kind -> path): tracy, wpr (.etl), pix (.wpix).
         public static Dictionary<string, object> Captures(string label)
         {
             var d = new Dictionary<string, object>();
-            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("nsys", ".nsys-rep") })
+            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix") })
                 if (File.Exists(Lab.R(label + k.Item2))) d[k.Item1] = Lab.R(label + k.Item2);
             return d;
         }
-        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "nsys" ? "Nsight Systems report" : kind;
+        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind;
 
         // One run's folder (after the run, from its files in Results\Internal).
         public static void ExportRun(RunFacts x)
@@ -190,7 +190,7 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
-            // Where its captures are, for the Analysis window's buttons (PIX, Nsight Systems, Windows Performance Analyzer).
+            // Where its captures are, for the Analysis window's buttons (PIX, Windows Performance Analyzer).
             var caps = Captures(label);
             if (caps.Count > 0) U.Write(Path.Combine(dir, "captures.txt"), string.Join("\r\n", caps.Select(k => k.Key + ": " + k.Value)) + "\r\n");
             var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,

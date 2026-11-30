@@ -558,11 +558,11 @@ namespace Ltl
                 bool ready = MainUi.AdvancedReady(); if (ready || !B(a, "download")) return new D { ["ready"] = ready };
                 return new D { ["ready"] = false, ["queued"] = MainUi.QueueAdvanced(), ["window_open"] = WindowOpen() };
             });
-            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX, NVIDIA Nsight Systems): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
+            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
                 a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path,
                     ["usable_in_runs"] = RunTools.IsUsable(t.Id), ["on_in_runs"] = RunTools.IsUsable(t.Id) ? (object)RunTools.On(t.Id) : null, ["in_a_run"] = RunTools.IsUsable(t.Id) ? RunTools.InRuns(t.Id) : null,
                     ["capture"] = RunTools.IsCapture(t.Id), ["wpr_profiles"] = t.Id == "wpr" ? RunTools.WprProfiles : null }).ToList());
-            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), tracy, wpr, pix, nsight-systems (off by default); presentmon is always on. A queue file's own key (TRACY=, WPR=, PIX=, NSYS=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
+            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), tracy, wpr, pix (off by default); presentmon is always on. A queue file's own key (TRACY=, WPR=, PIX=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
             {
                 var id = (S(a, "id") ?? "").Trim().ToLowerInvariant(); var t = global::Ltl.Tools.Get(id);
                 if (t == null) return "Unknown tool: use an id from list_tools.";
@@ -582,7 +582,7 @@ namespace Ltl
                 return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here, ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
                     ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
             });
-            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX and NVIDIA Nsight Systems (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Tracy and Microsoft's compiler: use get_advanced_files. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Tracy and Microsoft's compiler: use get_advanced_files. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
                 if (t.Here) return new D { ["on_this_pc"] = true, ["path"] = t.Path };
@@ -616,7 +616,7 @@ namespace Ltl
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
                 Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
-            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, an Nsight Systems report in Nsight Systems, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, nsys, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, nsys, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, nsys, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
                 var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
                 switch (S(a, "what"))
@@ -627,9 +627,9 @@ namespace Ltl
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
                     case "tracy": { var f = Lab.R(lb + ".tracy"); var v = Tracy.Viewer(); if (!File.Exists(f)) return $"No Tracy capture for {lb}."; if (v == null) return "The Tracy profiler is missing."; U.Open(v, U.Quote(f)); return $"opened {f} in the Tracy profiler"; }
-                    case "pix": case "nsys": case "wpr": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
+                    case "pix": case "wpr": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
                 }
-                return "what: results_folder, report, run_folder, comparison_folder, tracy, pix, nsys, wpr, build_folder";
+                return "what: results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder";
             });
             DefineAb();   // queue_ab, ab_summary (AgentAb.cs)
         }

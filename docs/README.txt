@@ -194,10 +194,15 @@ Windows Performance Recorder (part of Windows) and nvidia-smi (part of NVIDIA's 
 download; PresentMon comes with the Test Lab. Nothing is installed: it all goes into Data\Tools.
 
 Settings > All tools lists every tool it uses or works beside, where each comes from and whether it
-is on this PC. PIX on Windows, Windows Performance Analyzer and NVIDIA Nsight Systems are not open
-source: "Get it" downloads the newest installer straight from Microsoft's or NVIDIA's servers,
-checks its signature and installs it (Windows asks for administrator rights); Windows Performance
-Analyzer comes from the Microsoft Store. Only if you want them.
+is on this PC. PIX on Windows and Windows Performance Analyzer are not open source: "Get it"
+downloads PIX's newest installer straight from Microsoft's servers, checks its signature and
+installs it (Windows asks for administrator rights); Windows Performance Analyzer comes from the
+Microsoft Store. Only if you want them.
+
+Tools can be used in every run: tick "Use in every run" in the Tools window or in Settings > Tools
+in every run (after "Get it" installs one, you are asked). nvidia-smi is on by default; Tracy,
+Windows Performance Recorder and PIX are off. Captures make runs slower, so runs with them go on a
+leaderboard of their own, one per set of tools, picked with the switch on the leaderboard's header.
 
 With it on, the Analysis button at the top (or right-click a setup or a recent test > Analysis)
 opens a run's full breakdown. Pick the run and a category on the left:

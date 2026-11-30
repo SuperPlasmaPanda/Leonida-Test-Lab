@@ -9,7 +9,7 @@
 //   switch    the switch_check text (a line the changed setting logs when it is on) missing from a test run's log
 //   picture   the deck seen; like for like; the deck picture's brightness against the references'
 //   set       references disagreeing by more than 0.5 fps; runs that differ in more than the change; runs with
-//             different capture tools (RunTools: Tracy, WPR, PIX, Nsight Systems; only like is compared with like)
+//             different capture tools (RunTools: Tracy, WPR, PIX; only like is compared with like)
 // Where the numbers come from (all per run, Results\Internal\<run>-* or Results\<build>\<run>\):
 //   fps (average), 1% and 0.1% low, stutters   run.json "frames" (else <run>-presentmon.csv)
 //   RAM, VRAM (the card's, and the game's), shared GPU memory   pc-activity.csv (= <run>-telemetry.csv), mean of the timed seconds
@@ -101,7 +101,7 @@ namespace Ltl
             }
             if (differ.Count > 0 && changeKeys != null) setFlags.Add("set: the runs differ in more than the change: " + string.Join("; ", differ.Take(8)));
             int open = rows.Count(r => !r.Finished); if (open > 0) setFlags.Add($"set: {open} of {rows.Count} runs not finished");
-            // Only like with like: every run with the same capture tools (Tracy, WPR, PIX, Nsight Systems cost frames).
+            // Only like with like: every run with the same capture tools (Tracy, WPR and PIX cost frames).
             var sets = rows.Where(r => r.Finished && r.Fps != null).GroupBy(r => r.ToolSet).ToList();
             if (sets.Count > 1) setFlags.Add("set: the runs used different capture tools, so their fps are not like for like: " + string.Join("; ", sets.Select(g => $"{RunTools.Shown(g.Key)} ({string.Join(", ", g.Select(r => r.Label).Take(4))}{(g.Count() > 4 ? ", ..." : "")})")) + ". Queue them again with the same tools (TOOLS=0 and the same TRACY/WPR/PIX/NSYS keys)");
 

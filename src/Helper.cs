@@ -10,9 +10,6 @@
 //         Windows and needs administrator rights; the trace is Results\Internal\<run>-wpr.etl
 //   pix   a PIX timing capture of the running game for the timed seconds (PIX=1): pixtool.exe (signed by Microsoft)
 //         attaches to the game; the capture is Results\Internal\<run>.wpix
-//   nsys  NVIDIA Nsight Systems (NSYS=1): nsys.exe (signed by NVIDIA; NVIDIA: "run the CLI on Windows as
-//         administrator") starts the game in a session (launch), records the timed seconds (start, stop) into
-//         Results\Internal\<run>.nsys-rep, and ends the session (shutdown)
 // It ends with the window.
 using System;
 using System.Collections.Generic;
@@ -163,7 +160,7 @@ namespace Ltl
                             using (var p = Process.Start(psi))
                             {
                                 var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
-                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } U.Append(Lab.R(l[1] + "-nsys.txt"), $"{DateTime.Now:s} nsys {args}\r\ntimeout: no answer in {ms / 60000} min"); return "timeout"; }
+                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return "timeout"; }
                                 return $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
                             }
                         }
@@ -205,64 +202,6 @@ namespace Ltl
                         kids.Add(Tuple.Create(Process.GetProcessById(id), done));
                         return "ok " + id;
                     }
-                case "nsys":
-                    {
-                        // launch, run name, exe, folder, arguments, then NAME=value settings | start|stop|shutdown, run name
-                        if (l.Length < 2 || !SafeName.IsMatch(l[1])) return "error: bad request";
-                        var ns = Tools.Nsys(); if (ns == null) return "error: nsys.exe was not found (NVIDIA Nsight Systems is not installed)";
-                        if (!Signed.By(ns, "NVIDIA")) return "error: nsys.exe is not signed by NVIDIA: not run";
-                        var session = "ltl-" + Regex.Replace(l[1], "[^A-Za-z0-9_-]", "_");
-                        string Run(string args, int ms)
-                        {
-                            var psi = new ProcessStartInfo(ns, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Lab.Results };
-                            using (var p = Process.Start(psi))
-                            {
-                                var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
-                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return "timeout"; }
-                                var text = $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
-                                U.Append(Lab.R(l[1] + "-nsys.txt"), $"{DateTime.Now:s} nsys {args}\r\n{text}");
-                                return text;
-                            }
-                        }
-                        switch (l[0])
-                        {
-                            case "launch":
-                                {
-                                    if (l.Length < 5) return "error: bad request";
-                                    if (!Engine.IsGameExe(l[2]) || !File.Exists(l[2])) return "error: not a game exe the Test Lab knows";
-                                    var env = l.Skip(5).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2).Select(x => new KeyValuePair<string, string>(x[0], x[1]));
-                                    try { File.Delete(Lab.R(l[1] + "-nsys.txt")); } catch { }
-                                    // (the game gets the run's settings from nsys's own environment: NVIDIA's launch inherits it by default)
-                                    int id = LabProc.Start(ns, $"launch --session-new={session} {NsysLaunch} \"{l[2]}\" {l[4]}", l[3], Lab.R(l[1] + "-ztrx.log"), Lab.R(l[1] + "-ztrx.err"), LabProc.EnvBlock(env), own: true);
-                                    return "ok " + id;
-                                }
-                            case "start":
-                                {
-                                    var rep = Lab.R(l[1] + ".nsys-rep"); try { File.Delete(rep); } catch { }
-                                    // ("metrics=0": a run's NSYS_METRICS=0, without the card's metrics: far less to save)
-                                    bool metrics = !(l.Length > 2 && l[2] == "metrics=0");
-                                    var a = metrics ? Run($"start --session={session} --output=\"{rep}\" --force-overwrite=true {NsysGpuMetrics}", 120000) : "";
-                                    if (a.StartsWith("exit 0")) return "ok with the card's metrics";
-                                    // (no GPU metrics on this card or driver: the rest is still recorded)
-                                    a = Run($"start --session={session} --output=\"{rep}\" --force-overwrite=true", 120000);
-                                    return a.StartsWith("exit 0") ? "ok without the card's metrics" : "error: nsys " + a;
-                                }
-                            case "stop":
-                                {
-                                    var a = Run($"stop --session={session}", 1200000);
-                                    var rep = Lab.R(l[1] + ".nsys-rep");
-                                    // (in case nsys adds its own extension to the name it was given)
-                                    var other = Directory.GetFiles(Lab.Results, l[1] + ".nsys-rep*").FirstOrDefault(f => f != rep && f.EndsWith(".nsys-rep"));
-                                    if (!File.Exists(rep) && other != null) { try { File.Move(other, rep); } catch { } }
-                                    // (a report of 0 bytes is one nsys had not finished writing)
-                                    if (a == "timeout") return "error: Nsight Systems did not finish saving its report in 20 minutes";
-                                    return File.Exists(rep) && new FileInfo(rep).Length > 0 ? "ok " + new FileInfo(rep).Length : "error: no report (nsys " + a + ")";
-                                }
-                            case "shutdown":
-                                return "ok " + Run($"shutdown --session={session} --kill=true", 60000);
-                        }
-                        return "error: launch, start, stop or shutdown";
-                    }
             }
             return "error: unknown request";
         }
@@ -270,11 +209,5 @@ namespace Ltl
         // PIX, https://learn.microsoft.com/windows/pix/gpu-captures/pixtool : "attach <targetProcessId>" then
         //   "take-new-timing-capture <filename> --duration=<n>" (milliseconds; the folder must exist).
         const string PixArgs = "attach {0} take-new-timing-capture \"{1}\" --duration={2}";
-        // Nsight Systems, https://docs.nvidia.com/nsight-systems/UserGuide/index.html (CLI: launch, start, stop, shutdown):
-        //   launch --session-new=<name> --trace=<apis> <application> [arguments]. dx12 and wddm are the Windows traces;
-        //   (osrt, OS runtime calls, is Linux only: the Windows nsys refuses it.) --dx12-gpu-workload=individual is its default, so not given.
-        const string NsysLaunch = "--trace=dx12,wddm";
-        //   start --gpu-metrics-devices=all: the card's metrics (default none); retried without it when nsys refuses it.
-        const string NsysGpuMetrics = "--gpu-metrics-devices=all";
     }
 }

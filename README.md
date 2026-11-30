@@ -94,11 +94,10 @@ the same choice is in Settings later.
 
 Settings > All tools lists every tool the Test Lab uses or works beside, with where each comes from and
 whether it is on your PC. The ones that open what it records but are not open source, such as
-[PIX on Windows](https://devblogs.microsoft.com/pix/download/),
-[Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz) and
-[NVIDIA Nsight Systems](https://developer.nvidia.com/nsight-systems/get-started), are got from their
-maker: "Get it" finds the newest installer on the maker's own download page, downloads it from the
-maker's servers, checks its digital signature (valid, and signed by Microsoft or NVIDIA) and installs it
+[PIX on Windows](https://devblogs.microsoft.com/pix/download/) and
+[Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz), are got from their
+maker: "Get it" finds PIX's newest installer on Microsoft's own download page, downloads it from
+Microsoft's servers, checks its digital signature (valid, and signed by Microsoft) and installs it
 (Windows asks for administrator rights). Windows Performance Analyzer comes from the Microsoft Store
 through Windows' own winget. Only if you want them.
 
@@ -106,7 +105,7 @@ through Windows' own winget. Only if you want them.
 
 Tools can be used in every run: tick "Use in every run" in the Tools window or in Settings > Tools in every
 run (after "Get it" installs one, you are asked). nvidia-smi is on by default; Tracy, Windows Performance
-Recorder, PIX (a timing capture of the timed seconds) and Nsight Systems (a report of the timed seconds) are off.
+Recorder and PIX (a timing capture of the timed seconds) are off.
 Captures make runs slower, so runs with them go on a leaderboard of their own, one per set of tools
 ("Series X · Tracy + PIX"), picked with the switch on the leaderboard's header; plain runs keep the usual
 boards, and only like is compared with like. The Analysis window opens each capture in its own viewer.
@@ -143,7 +142,7 @@ boards, and only like is compared with like. The Analysis window opens each capt
 Windows asks for permission once. The window itself runs as a normal program, but when the first
 benchmark of a session starts you get one prompt. It starts a small helper whose only jobs are
 running PresentMon (Windows only lets administrators read frame events), starting the game for
-Tracy runs, and running WPR, PIX and Nsight Systems for runs that use them. Adding builds, Play, the leaderboards and Compare never ask.
+Tracy runs, and running WPR and PIX for runs that use them. Adding builds, Play, the leaderboards and Compare never ask.
 
 Everything it downloads or makes goes into the `Data` folder next to the program: builds, results,
 caches, tools. No user groups, services or system settings are changed.

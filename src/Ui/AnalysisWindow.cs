@@ -31,22 +31,22 @@ namespace Ltl
         }
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
-        // The viewer of a capture kind (pix: WinPix.exe, nsys: nsys-ui.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "nsys" ? Tools.NsysUi() : kind == "wpr" ? Tools.Wpa() : kind == "tracy" ? Tracy.Viewer() : null;
+        // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
+        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : kind == "tracy" ? Tracy.Viewer() : null;
         // Opens a capture file in its viewer: "opened ..." or why not.
         public static string OpenFile(string kind, string file)
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = CaptureViewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "nsys" ? "NVIDIA Nsight Systems" : kind == "wpr" ? "Windows Performance Analyzer" : "The Tracy profiler") + " is not on this PC.";
-            // (WPA: -i <trace>, as Microsoft's answers show; PIX and Nsight Systems' viewer take the file as their argument)
+            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "wpr" ? "Windows Performance Analyzer" : "The Tracy profiler") + " is not on this PC.";
+            // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
             U.Open(v, (kind == "wpr" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
-        // A run's capture (agents' show_to_user): pix (.wpix), nsys (.nsys-rep), wpr (-wpr.etl).
+        // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
         public static string OpenCapture(string kind, string label)
         {
-            var f = Lab.R(label + (kind == "pix" ? ".wpix" : kind == "nsys" ? ".nsys-rep" : "-wpr.etl"));
-            if (!File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "nsys" ? "Nsight Systems report" : "WPR trace")} for {label}.";
+            var f = Lab.R(label + (kind == "pix" ? ".wpix" : "-wpr.etl"));
+            if (!File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : "WPR trace")} for {label}.";
             return OpenFile(kind, f);
         }
 
@@ -68,7 +68,7 @@ namespace Ltl
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
                 + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"RUN\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"CATEGORY\" Margin=\"4,18,0,6\"/></StackPanel>"
                 + "<StackPanel DockPanel.Dock=\"Bottom\"><Button x:Name=\"BTracy\" Content=\"Open in the Tracy profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/>"
-                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BNsys\" Content=\"Open in Nsight Systems\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
+                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
                 + "<Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
@@ -81,7 +81,7 @@ namespace Ltl
             ((Button)w.FindName("DlgClose")).Click += (s, e) => w.Close();
             w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
-            var bTracy = (Button)w.FindName("BTracy"); var bPix = (Button)w.FindName("BPix"); var bNsys = (Button)w.FindName("BNsys"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
+            var bTracy = (Button)w.FindName("BTracy"); var bPix = (Button)w.FindName("BPix"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
             pick.ItemsSource = runs;
             Func<string> dirNow = () => Path.Combine(bdir, (pick.SelectedItem as RunItem ?? runs[0]).Name);
             Func<string> capture = () => { var l = U.Read(Path.Combine(dirNow(), "tracy-capture-location.txt")).Trim(); return l.StartsWith("Tracy capture: ") ? l.Substring(15).Trim() : ""; };
@@ -156,7 +156,7 @@ namespace Ltl
                 bTracy.ToolTip = bTracy.IsEnabled ? "The whole timeline: every thread, the call-stack samples (which functions) and the waits." : "This run has no Tracy capture. Benchmark with 'Tracy capture' ticked to get one."; ToolTipService.SetShowOnDisabled(bTracy, true);
                 // The other captures a run can have (captures.txt in its folder): a button each, only when the run has one.
                 var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
-                foreach (var bc in new[] { Tuple.Create(bPix, "pix", "The PIX timing capture of the timed seconds: every thread, the card's work and the waits."), Tuple.Create(bNsys, "nsys", "The Nsight Systems report of the timed seconds: the CPU, the card and NVIDIA's driver on one timeline."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
+                foreach (var bc in new[] { Tuple.Create(bPix, "pix", "The PIX timing capture of the timed seconds: every thread, the card's work and the waits."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
                 {
                     bool has = caps.TryGetValue(bc.Item2, out var cf) && File.Exists(cf);
                     bc.Item1.Visibility = has ? Visibility.Visible : Visibility.Collapsed; bc.Item1.Tag = bc.Item2;
@@ -168,7 +168,7 @@ namespace Ltl
             bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
             bTracy.Click += (s, e) => { var v = Tracy.Viewer(); var c = capture(); if (v != null && File.Exists(c)) U.Open(v, U.Quote(c)); };
-            foreach (var bc in new[] { bPix, bNsys, bWpa })
+            foreach (var bc in new[] { bPix, bWpa })
                 bc.Click += (s, e) =>
                 {
                     var kind = (string)((Button)s).Tag; var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);

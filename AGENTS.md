@@ -18,7 +18,7 @@ Neither needs administrator rights. The Test Lab window must be open for tests t
 runner is part of it); `lab_status` says whether it is. When the first benchmark of a session
 starts, Windows shows the person one permission prompt: it starts the Test Lab's helper, the only
 part with administrator rights, which runs Intel PresentMon (Windows lets only administrators read
-its frame events), starts the game for Tracy runs, and runs WPR, PIX's pixtool and Nsight Systems' nsys for runs that use them. If the person declines, tests wait
+its frame events), starts the game for Tracy runs, and runs WPR and PIX's pixtool for runs that use them. If the person declines, tests wait
 (`start_tests` asks again). Adding a build needs no prompt.
 
 Everything the window offers has a tool: the leaderboards, the run going on, the queue (pause,
@@ -89,10 +89,10 @@ Codex (`~/.codex/config.toml`):
 | `prioritize` | move queued tests to the front |
 | `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
-| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's compiler, WPR, nvidia-smi, Windows Performance Analyzer, PIX, Nsight Systems): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
+| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's compiler, WPR, nvidia-smi, Windows Performance Analyzer, PIX): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
 | `set_tool` | turn a tool on or off for every run (`{id, on}`; `wpr_profiles` for wpr): Settings.txt `ToolOn.<id>` (below). Answers the set of capture tools new runs get |
-| `get_tool` | get PIX, Nsight Systems or Windows Performance Analyzer straight from its maker and install it (signature checked; Windows asks the person for administrator rights) |
-| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a Tracy capture in the profiler, a PIX capture in PIX (`pix`), an Nsight Systems report (`nsys`), a WPR trace in Windows Performance Analyzer (`wpr`); or copy the report |
+| `get_tool` | get PIX or Windows Performance Analyzer straight from its maker and install it (signature checked; Windows asks the person for administrator rights) |
+| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a Tracy capture in the profiler, a PIX capture in PIX (`pix`), a WPR trace in Windows Performance Analyzer (`wpr`); or copy the report |
 
 ## How a benchmark is run and measured
 
@@ -323,8 +323,6 @@ The keys:
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
 | `PIX=1` / `PIX=0` | a PIX timing capture of the timed seconds (below) / none, whatever Settings says |
-| `NSYS=1` / `NSYS=0` | an NVIDIA Nsight Systems report of the timed seconds (below) / none, whatever Settings says |
-| `NSYS_METRICS=0` | the Nsight Systems report without the card's metrics (smaller, quicker to save) |
 | `NVSMI=1` / `NVSMI=0` | nvidia-smi while timed (on by default) / not |
 | `TOOLS=0` | Settings' tools are not used for this run (`ToolOn.<id>`): only what this file says, with the defaults (nvidia-smi on, every capture off). Put it in queue files for speed tests, so a capture turned on in Settings never slows them |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
@@ -335,7 +333,8 @@ The keys:
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |
 
-Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`) are ignored or refused. `PIX`, `NSYS`, `NVSMI` and `TOOLS`
+Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`, `NSYS`, `NSYS_METRICS`) are ignored or refused (`NSYS=1`:
+Nsight Systems is not in this version). `PIX`, `NVSMI` and `TOOLS`
 take `1` or `0` (anything else is refused).
 
 ## Tools in runs, and a leaderboard per set of tools
@@ -350,21 +349,18 @@ Settings.txt keeps it as `ToolOn.<id>=1|0`:
 | `tracy` | off | a Tracy capture of the whole run, as `TRACY=1` (it compiles the Tracy copy, as the Benchmark window's tick does) |
 | `wpr` | off | a WPR trace of the whole run, as `WPR=<profiles>`; the profiles are `WprProfiles=` (default `CPU,VirtualAllocation`; Settings has a choice, `set_tool` takes `wpr_profiles`) |
 | `pix` | off | a PIX timing capture of the timed seconds, as `PIX=1` |
-| `nsight-systems` | off | an Nsight Systems report of the timed seconds, as `NSYS=1` |
 
 Windows Performance Analyzer and Microsoft's compiler are not used in runs (WPA opens WPR traces: the Analysis
 window's "Open in Windows Performance Analyzer"; the compiler is what Tracy runs need).
 
-Which wins: a queue file's own key always (`TRACY=0`, `WPR=0`, `PIX=0`, `NSYS=0`, `NVSMI=0` turn a tool off for that run;
-`TRACY=1`, `PIX=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). Tracy and Nsight
-Systems both start the game themselves, so a run has one of them: the one its queue file asked for, else Tracy (the
-events say so). A tool that is not on this PC is left out of the run with one event line. When the person installs a
+Which wins: a queue file's own key always (`TRACY=0`, `WPR=0`, `PIX=0`, `NVSMI=0` turn a tool off for that run;
+`TRACY=1`, `PIX=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). A tool that is not on this PC is left out of the run with one event line. When the person installs a
 tool from the Tools window ("Get it"), a box asks "<name> is installed. Use it in every run?".
 
 **Captures cost frames, so each set of capture tools has its own leaderboard.** A run's tool set is the capture tools
 it really used: Tracy (with its variants as their own names: `Tracy (heap)` for `TRACY_ALLOC`, `Tracy (GPU)` for
 `TRACY_GPU`, `Tracy (heap, GPU)`, `Tracy (deep)` for `DEEP=1`, and `Deep` for a `DEEP=1` run without Tracy), `WPR`, `PIX`,
-`Nsight Systems`, joined with ` + ` (`Tracy + PIX`). PresentMon and nvidia-smi are always there and make no board of
+joined with ` + ` (`Tracy + PIX`). PresentMon and nvidia-smi are always there and make no board of
 their own. Plain runs (no capture tools) are on the usual boards; the window's leaderboard header has a switcher
 (Settings.txt `BoardTools=`, empty for plain runs) that lists the sets with runs, and turning a capture on switches
 the boards to the set new runs go on. Only like is compared with like: Compare's verdict and `compare`/`what_differs`
@@ -385,17 +381,8 @@ checked). The game is started as usual (not by PIX). Saved as `Results\Internal\
 `<run>-pix.log` / `-pix.err`); the runner waits for pixtool to finish writing it (up to 3 min with the game still
 open, then up to 10 min more). The Analysis window's "Open in PIX" opens it.
 
-**Nsight Systems** (`NSYS=1`; NVIDIA Nsight Systems, "Get it" in the Tools window): NVIDIA's command line must run
-as administrator on Windows, so the helper runs it (nsys.exe in `target-windows-x64`, its NVIDIA signature checked):
-`nsys launch --session-new=ltl-<run> --trace=dx12,wddm <game> <arguments>` starts the game (with the run's
-settings in its environment, which `nsys launch` passes on), `nsys start --session=... --output="<run>.nsys-rep"
---force-overwrite=true --gpu-metrics-devices=all` when the timing starts (again without the card's metrics if nsys
-refuses them; `NSYS_METRICS=0` leaves the card's metrics out), `nsys stop --session=...` when it ends (the report is
-written then; at most 20 min, else the run says the report was not saved), `nsys shutdown --session=... --kill=true`
-when the run is over. Saved as `Results\Internal\<run>.nsys-rep`; every nsys command and its answer in
-`<run>-nsys.txt`. The game's own output does not come through nsys: `<run>-ztrx.log/.err` stay empty in these runs.
-The first time, Windows Firewall may ask about nsys: that is the player's choice.
-"Open in Nsight Systems" opens it in nsys-ui.exe.
+NVIDIA Nsight Systems is not in this version: it was tried, and on the test PC its report never finished saving.
+`NSYS=1` is refused (use `PIX=1`); `NSYS=0` and `NSYS_METRICS` in old files are ignored.
 
 ## Presets (play a build with settings of its own)
 
@@ -410,7 +397,7 @@ build tested before, so its launcher's settings are known); then `KEY=value` lin
 - `Results\`: Report.md, results.csv, a folder per build and run (run.md, run.json, frames.md,
   frametimes.csv, pc-activity.csv, nvidia.csv, screenshots, game-log.txt, game-warnings.txt,
   build-log.txt, tracy.md, captures.txt), Comparisons\. The captures themselves stay in `Results\Internal\`
-  (`<run>.tracy`, `<run>-wpr.etl`, `<run>.wpix`, `<run>.nsys-rep`).
+  (`<run>.tracy`, `<run>-wpr.etl`, `<run>.wpix`).
 - `Results\Internal\`: the runner's working files (queue\, summary.csv, `<run>-*` files,
   runner-events.txt, runner-errors.txt, window-errors.txt, agent-log.txt). Read freely; only add to `queue\` (via
   the tools).
