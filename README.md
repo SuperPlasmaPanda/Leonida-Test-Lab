@@ -90,6 +90,8 @@ Microsoft's own servers. Windows Performance Recorder (part of Windows) and nvid
 NVIDIA's driver) need no download. Nothing is installed: it all goes into `Data\Tools`. Say no and
 the same choice is in Settings later.
 
+![The first-run question](docs/img/first-run.png)
+
 Settings > All tools lists every tool the Test Lab uses or works beside, with where each comes from and
 whether it is on your PC. The ones that open what it records but are not open source, such as
 [PIX on Windows](https://devblogs.microsoft.com/pix/download/),
@@ -99,6 +101,8 @@ maker: "Get it" finds the newest installer on the maker's own download page, dow
 maker's servers, checks its digital signature (valid, and signed by Microsoft or NVIDIA) and installs it
 (Windows asks for administrator rights). Windows Performance Analyzer comes from the Microsoft Store
 through Windows' own winget. Only if you want them.
+
+![All tools](docs/img/tools.png)
 
 ### For people working on builds
 
