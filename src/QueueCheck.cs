@@ -20,7 +20,7 @@ namespace Ltl
         public static readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
             "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
-            "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP", "TRACY_PATCH", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "WPR",
+            "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP", "TRACY_PATCH", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR",
             "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files

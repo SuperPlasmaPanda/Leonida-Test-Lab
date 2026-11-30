@@ -982,6 +982,16 @@ namespace Ltl
             WaitForThePlayer(r, 7); U.KillGame();
             var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
             if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
+            // PRELOAD_SETTINGS=1: the run's own VICTORY_* lines go to the preload too (a switch that changes what the
+            // preload writes, such as VICTORY_PRECOMPILED's index, then takes effect in the same run). Off: as before.
+            if (r.Has("PRELOAD_SETTINGS=1"))
+                foreach (var l in r.Lines)
+                {
+                    var t = l.Trim();
+                    var mm = Regex.Match(t, "^(VICTORY_[A-Za-z0-9_]+)=(.*)$");
+                    if (mm.Success && !Regex.IsMatch(mm.Groups[1].Value, "^VICTORY_(GAME_DIR|HOME|CACHE_DIR|DATA_DIR|LOG_FILE)$", RegexOptions.IgnoreCase))
+                        e0[mm.Groups[1].Value] = mm.Groups[2].Value;
+                }
             int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 120;
             var t0 = DateTime.Now; int lid = 0;
             try
