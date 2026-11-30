@@ -383,13 +383,13 @@
     <Border Grid.Row="2" Style="{StaticResource Card}">
       <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4">
-          <Grid DockPanel.Dock="Right" Width="118" Height="22">
+          <Grid DockPanel.Dock="Right" Width="104" Height="22">
             <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#5E5470" Margin="7,0,0,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="SearchHintS" Text="Search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchS" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
           </Grid>
-          <Button x:Name="SetS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
+          <Button x:Name="SetS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
           <Button x:Name="ArchS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
           <TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES S" VerticalAlignment="Center" Margin="0"/></DockPanel>
         <ListView x:Name="BoardS" ItemTemplate="{StaticResource BoardRow}"/>
@@ -398,13 +398,13 @@
     <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource Card}">
       <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4">
-          <Grid DockPanel.Dock="Right" Width="118" Height="22">
+          <Grid DockPanel.Dock="Right" Width="104" Height="22">
             <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#5E5470" Margin="7,0,0,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="SearchHintX" Text="Search" Foreground="#5E5470" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchX" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
           </Grid>
-          <Button x:Name="SetX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
+          <Button x:Name="SetX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
           <Button x:Name="ArchX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#8D839C" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
           <TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES X" VerticalAlignment="Center" Margin="0"/></DockPanel>
         <ListView x:Name="BoardX" ItemTemplate="{StaticResource BoardRow}"/>
