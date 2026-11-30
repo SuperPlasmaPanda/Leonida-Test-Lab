@@ -717,8 +717,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "open":
                             {
                                 var what = Json.S(data, "what") ?? ""; Action act = null;
-                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; }
-                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share or pictures"; break; }
+                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; }
+                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools or first-run"; break; }
                                 win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }

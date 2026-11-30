@@ -247,13 +247,17 @@ namespace Ltl
         // come from Microsoft's own servers. Windows' own tools (Performance Recorder) and nvidia-smi (with NVIDIA's
         // driver) need no download. Nothing is installed: everything goes into the Tools folder. Not now: the cog has
         // the same choice later.
-        void FirstRunOffer()
+        // preview: shown as it is on a first start, for a picture (window request open first-run); its answer changes nothing.
+        void FirstRunOffer(bool preview = false)
         {
             try
             {
-                if (Lab.Get("FirstRunAsked", "0") == "1") return;
-                Lab.Set("FirstRunAsked", "1");
-                if (AdvancedMode && AdvancedReady()) return;
+                if (!preview)
+                {
+                    if (Lab.Get("FirstRunAsked", "0") == "1") return;
+                    Lab.Set("FirstRunAsked", "1");
+                    if (AdvancedMode && AdvancedReady()) return;
+                }
                 var text = "Turn on advanced mode and download its tools?\n\n"
                     + "Advanced mode adds the Analysis window (charts and breakdowns of every run) and Tracy captures (a timeline of every thread and frame).\n\n"
                     + "What it downloads, into the Test Lab's Tools folder (nothing is installed):\n"
@@ -263,7 +267,7 @@ namespace Ltl
                     + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n"
                     + "Tracy runs start the game with administrator access, so Windows may ask for permission then. Normal benchmarks and Play are unchanged.\n\n"
                     + "You can change this later in Settings (the cog).";
-                if (!Box(text, "Advanced mode", "Turn on and download")) return;
+                if (!Box(text, "Advanced mode", "Turn on and download") || preview) return;
                 Lab.Set("Advanced", "1");
                 if (!AdvancedReady()) { QueueAdvanced(); offerTracy = true; EnsureRunner(false); }
                 SafeRefresh();

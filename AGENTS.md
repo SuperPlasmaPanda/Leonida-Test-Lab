@@ -143,8 +143,8 @@ for every run of a build and can open the window (a problem goes to `agent-log.t
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
-marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures"}}`
-opens a window; `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
+marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|first-run"}}`
+opens a window (`first-run`: the first-start question as a preview; its answer changes nothing); `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
 (`x-main.png`, `x-1.png`, ...); `{"action":"slider","data":{"at":"0.5"}}` moves the Compare pictures divider (0 = left edge, 1 = right edge);
 `{"action":"close"}` closes everything but the main window. The outcome of each request is a
 line in `agent-log.txt`.
