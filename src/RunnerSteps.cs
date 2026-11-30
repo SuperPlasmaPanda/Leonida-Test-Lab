@@ -291,8 +291,6 @@ namespace Ltl
             TracyTools tt = null;
             if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
             plan.Tracy = tracy; if (tracy && plan.Nsys) { plan.Nsys = false; plan.Why["nsight-systems"] = "off (Tracy starts the game in this run: Nsight Systems needs a run of its own)"; Event($"{r.Label}: Tracy and Nsight Systems both start the game themselves: this run has Tracy only"); }
-            if (plan.Pix && Tools.PixTool() == null) { plan.Pix = false; plan.Why["pix"] = "off (PIX is not on this PC)"; Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
-            if (plan.Nsys && Tools.Nsys() == null) { plan.Nsys = false; plan.Why["nsight-systems"] = "off (Nsight Systems is not on this PC)"; Event($"{r.Label}: an Nsight Systems report was asked for, but Nsight Systems is not on this PC (Settings > All tools > Get it): run without it"); }
             WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy, plan.Wpr != "", plan.Pix, plan.Nsys);
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
@@ -618,6 +616,10 @@ namespace Ltl
             };
             one("PIX", "pix", v => p.Pix = v); one("NSYS", "nsight-systems", v => p.Nsys = v); one("NVSMI", "nvidia-smi", v => p.Smi = v);
             if (r.Has("DEEP=1") && !p.Smi) { p.Smi = true; p.Why["nvidia-smi"] = "on (DEEP=1: every field, 10 times a second)"; }
+            // A capture that is not on this PC is left out here, before Tracy and Nsight Systems are weighed and the game's exe
+            // is chosen: such a run is then what it would be without it.
+            if (p.Pix && Tools.PixTool() == null) { p.Pix = false; p.Why["pix"] = "off (PIX is not on this PC)"; Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
+            if (p.Nsys && Tools.Nsys() == null) { p.Nsys = false; p.Why["nsight-systems"] = "off (Nsight Systems is not on this PC)"; Event($"{r.Label}: an Nsight Systems report was asked for, but Nsight Systems is not on this PC (Settings > All tools > Get it): run without it"); }
             // Tracy and Nsight Systems both start the game themselves: the one the queue file asked for wins; else Tracy.
             if (p.Tracy && p.Nsys)
             {
