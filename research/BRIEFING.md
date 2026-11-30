@@ -123,7 +123,7 @@ x86_64-pc-windows-msvc` with a stub for mimalloc. The tests don't build on Linux
 ```
 VICTORY_GUARDS_SHARD=1  VICTORY_SWEEP_ASYNC=1  VICTORY_WINDOWS_BAR_MB=4096
 VICTORY_COPY_BESIDE=1   VICTORY_STORE_BESIDE=1 VICTORY_WIDE_THREADS=6
-VICTORY_SPIKE_GAP_SMALL=1  VICTORY_WC_NO_BACK_MIN_KB=4
+VICTORY_SPIKE_GAP_SMALL=1
 VICTORY_TITLE_PATCH=2215bdc:732e:9090,2215c70:7404:9090,2215d84:7404:9090
 ```
 
@@ -201,7 +201,6 @@ don't give RAM back. The layout itself has to change.
 | watchdog title patch | no crashes |
 | WINDOWS_BAR_MB=4096 | −3 GB system RAM, same fps |
 | PR #1925 (GUARDS_SHARD + SWEEP_ASYNC) | +0.5 fps, much better lows |
-| WC_NO_BACK_MIN_KB=4 (Pablo's idea) | +0.7 fps, same picture |
 
 ### Tried and dropped (slower, no change, or a broken picture)
 
@@ -284,7 +283,9 @@ don't give RAM back. The layout itself has to change.
     `<run>-ztrx.err`.
   - Timed by PresentMon from the deck, not by the window title or a fallback.
   - No "nearly out of memory" trouble or pipeline building inside the timed 30 s.
-  - The picture check passed, and someone looked at the end screenshots.
+  - The picture check passed, and someone looked at the end screenshots, **zoomed on the player's
+    head** (end shot crop x 780-1140, y 190-420). `VICTORY_WC_NO_BACK_MIN_KB` below 1024 stretched the
+    face and hair into spikes and was missed for hours because nobody zoomed in.
   - References in the same batch agree within 0.5 fps. If not, the batch is flagged.
   - Every number goes into RESULTS.md.
 - **Batches:** queue an evening's or a night's tests at once, alternating test and reference
