@@ -71,6 +71,7 @@ Codex (`~/.codex/config.toml`):
 | `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
 | `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
+| `ab_summary` | one table for an A/B set (a stem or labels): fps, lows, stutters, RAM, VRAM, shared, commit, copystat memory/windows, picture; means of test and reference and the difference; sanity flags (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
 | `cancel_queued` | take queued tests out (by run, by setup, or all) |
 | `pause_queue` | pause or resume the queue |
@@ -199,6 +200,32 @@ background work hit both the same. Noise is about ±0.5 fps: run at least 2 pair
 - Refused, with the reason: `ARGS` with `--console` when `LAUNCHER=1` (the launcher passes it); a key twice in one list;
   a change already in the base; a name in use; a build folder that is not there; anything the queue check refuses.
 - `dry_run: true` shows the files without queueing. `first: true` puts the set at the front.
+
+Then `wait_for_runs` with the labels, and `ab_summary {"stem":"inplace"}` (or `{"labels":[...], "references":[...]}`;
+`detail: true` adds every run as data with the copystat lines in full and the timed window). It returns `table`
+(markdown: a row per run, then mean test, mean ref, test - ref), `verdict` (the gap against the references' spread,
+at least ±0.5 fps), `means`, `flags` and `trusted` (true when nothing is flagged). Columns: fps = average of the
+timed seconds (run.json `fps_average`), 1% and 0.1% lows, stutters; RAM = the game's (`pc-activity.csv`
+`game_ram_mb`), VRAM = the card's used (`vram_used_mb`; `vram_game_mb` in `means` is the game's own), shared =
+`game_shared_gpu_mb`, means of the timed seconds, MB; commit = `memory.csv` `game_committed_mb`, last row;
+priv/inRAM and windows/over = the last copystat `memory:` and `memory, windows:` lines of `<run>-ztrx.err`
+(diagnostics builds). Means count only usable runs: finished, timed by PresentMon from the deck, not deep.
+Flags (a run is not to be trusted until each is explained):
+
+- `timing`: not timed by PresentMon from the deck (window title, a fixed time, deck not recognised); `deep run`:
+  Tracy, `DEEP`, `TRACY_ALLOC`/`TRACY_GPU` or `WPR` (never compare its fps with speed runs).
+- `memory`: Windows over 90% of its commit limit while timed (`memory.csv`, or the runner's event), or the game's
+  `host memory pressure` on while timed.
+- `pipelines`: shaders or pipelines made while timed (the game's `host pipeline` / `host mesh pipeline` /
+  `shader translated` lines, or a Tracy run's `pipeline: make` zone): stutters from warming.
+- `switch`: the `switch_check` text (from `queue_ab`, or given) missing from a test run's log, or found in a reference's.
+- `picture`: the deck picture more than 5% darker or brighter than the references' (`light ±N%` in the table;
+  `DECK NOT SEEN`, `not like for like` there too). Still look at the end pictures (`get_picture`).
+- `set`: references disagreeing by more than 0.5 fps; runs that differ in more than the change (their settings
+  files); runs not finished; no usable test or reference run.
+
+The timed window is in `<run>-timed.txt` (UTC start, seconds, seconds after the game started), written when the
+timing starts; for older runs it is estimated from the status and the PresentMon file's time.
 
 ## Tracy
 

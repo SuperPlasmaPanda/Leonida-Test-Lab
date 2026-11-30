@@ -279,6 +279,7 @@ namespace Ltl
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
             U.KillGame();
             r.Progress("Starting the game", 10);
+            try { File.Delete(Lab.R(r.Label + "-timed.txt")); } catch { }   // (a redo's earlier window)
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
             var gameArgs = eng.Args(r.Key("RUN"), extraArgs);
@@ -415,6 +416,8 @@ namespace Ltl
                     var a = Helper.Request("time", new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                     if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); break; }
                     secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
+                    // (the timed window, for checks against the game's log and memory.csv: ab_summary)
+                    try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch { }
                     cpuA = CpuTimes();
                     tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                     waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);

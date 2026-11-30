@@ -1,5 +1,7 @@
-// The A/B tools: queue_ab (a test and its reference in alternating pairs, in one call). A set queued with queue_ab
-// is recorded in Results\Internal\ab-sets\<stem>.json (its runs in order, the change, the switch_check text).
+// The A/B tools: queue_ab (a test and its reference in alternating pairs, in one call) and ab_summary (the whole
+// set in one table, with the sanity checks as flags: AbSummary.cs). A set queued with queue_ab is recorded in
+// Results\Internal\ab-sets\<stem>.json (its runs in order, the change, the switch_check text), so ab_summary needs
+// only the stem.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -89,6 +91,24 @@ namespace Ltl
                 res["set_file"] = setFile; res["window_open"] = WindowOpen(); res["queue_length"] = QueueFiles().Length;
                 res["note"] = $"About 3-4 minutes a run. Follow with wait_for_runs (these labels), then ab_summary {{\"stem\":\"{stem}\"}}.";
                 return res;
+            });
+
+            Add("ab_summary", "One table for an A/B set: per run fps (average), 1% and 0.1% lows, stutters, RAM, VRAM, shared GPU memory, commit, the copystat memory and windows lines (diagnostics builds), the picture check; the means of the test runs and of the references and their difference; and the sanity checks as flags: timing not PresentMon from the deck (or a deep run), Windows nearly out of memory or pipelines made while timed, references that disagree by more than 0.5 fps, the switch_check text missing from a test run's log, a deck picture darker or brighter than the references', runs that differ in more than the change. trusted: true when nothing is flagged. Give a stem (a set from queue_ab, or every run named <stem>-x and ref-<stem>-x) or a list of labels.",
+                new[] { "stem:string:The set's stem (queue_ab's), or the start of its run names", "labels:strings:Or the runs, in any order", "references:strings:Which of labels are references (default: those named ref-...)",
+                    "switch_check:string:Text a test run's game log must have (default: the one given to queue_ab)", "ref_tolerance_fps:number:How far references may disagree (default 0.5)", "light_tolerance_pct:number:How much a test run's deck picture may differ in brightness from the references' (default 5)",
+                    "detail:boolean:Also every run's numbers as data, with the copystat lines in full and the timed window" }, null, a =>
+            {
+                D set = null; List<string> labels;
+                if (Json.L(a, "labels").Count > 0) labels = Strings(a, "labels");
+                else if (S(a, "stem") != null) labels = AbSummary.Labels(S(a, "stem"), out set);
+                else return "Give a stem or labels.";
+                if (labels.Count == 0) return $"No runs named {S(a, "stem")}-x or ref-{S(a, "stem")}-x (list_runs, lab_status).";
+                var refs = new HashSet<string>(Json.L(a, "references").Count > 0 ? Strings(a, "references") : set != null ? Json.L(set, "references").Select(Convert.ToString) : labels.Where(l => l.StartsWith("ref-")));
+                var sc = S(a, "switch_check") ?? (set != null ? Json.S(set, "switch_check") : null);
+                var ck = set != null && Json.L(set, "change_keys").Count > 0 ? Json.L(set, "change_keys").Select(Convert.ToString).ToList() : null;
+                var o = AbSummary.Run(labels, refs, sc, Json.N(a, "ref_tolerance_fps") ?? 0.5, Json.N(a, "light_tolerance_pct") ?? 5, ck, B(a, "detail"));
+                o["set"] = set != null ? (object)new D { ["change"] = Json.At(set, "change"), ["switch_check"] = sc, ["queued"] = Json.At(set, "queued") } : null;
+                return o;
             });
         }
     }
