@@ -474,3 +474,29 @@ fetch buffers now shrink to their peak after 10 s: soak + speed pairs).
   stages are not zones in a diagnostics build (its timeline spans are the diagnostics' own). Queued instead:
   `tracy-stages` (TRACY_GPU=1, no diagnostics: stage zones + GPU zones) and `tracy-heap` (TRACY_ALLOC=1 with blocks of
   1 MiB or more and 12-frame stacks).
+
+## 29 Nov, ~11:55 PM: the submitting thread's stages, profiled (tracy-stages, TRACY_GPU=1, best-2)
+
+Timed 30 s at the deck, ~298 submissions a second (~15 a frame). On the submitting thread:
+
+| stage | ms per second | per submission |
+|---|---:|---:|
+| host: submit (all of it) | 712 | 2.39 ms |
+| refreshes ahead of writes (refresh front) | 237 | 0.79 |
+| of which waiting on / running the wide helpers | ~255 (hand off and wait) | |
+| the lists' steps | 132 | 0.44 |
+| asking the write watch (ask once, all) | 114 | 0.38 |
+| steps given to the card | 60 | 0.20 |
+| copies in the card's memory | 57 | 0.19 |
+| title bytes under flights' writes | 32 | 0.11 |
+| the submission lock | 31 | 0.10 |
+| waiting for the heaps' records | 24 | |
+
+Other threads: landing (spread over threads) 722 ms/s, the sender thread 279 ms/s (the lists 279, card copies 179).
+The refresh front and its hand-off to the helpers is the biggest single piece (~12 ms a frame): the stale-flag change
+(being built) targets it. Next: asking the write watch (~6 ms a frame), the lists' steps (~7 ms a frame).
+
+Speed pairs (best-2 base): `VICTORY_IDLE_RECLAIM=1 VICTORY_SCRATCH_AT_LANDING=1`: 20.51, 20.46 vs 19.84, 20.07 (+0.5);
+memory the same in the soak (no saving). `VICTORY_ASK_FIRST=1`: 20.28, 19.91 vs 19.22 (13.77 an outlier); commit
++0.7 GB. `VICTORY_WRITTEN_INDEX=1`: 19.73, 19.2 vs 18.82: dropped (rarely used). Three more pairs of lists and
+ask-first queued.
