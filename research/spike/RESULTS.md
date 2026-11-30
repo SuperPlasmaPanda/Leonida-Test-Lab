@@ -334,3 +334,32 @@ The split works (the sender takes 3.1 + 0.9 + 2.4 ms a frame; the submitting thr
 ~20 ms a frame behind it). Remaining on it: list steps 21-23 ms (refreshes 11.6-12.8 ms in ~5,600 flushes, 5,000 of
 them known to copy nothing), write-watch asking ~7 ms. Not adopted into best-1 (no clear fps gain); kept as the
 base for the next CPU work.
+
+## 29 Nov, late evening: windows by span or by need (no), a Tracy profile of test build 3, the WPR trace
+
+All on test build 3 (split on) + best-1, alternating with references (30 s at the deck):
+
+| | avg fps | 1% low | game commit | shared GPU memory |
+|---|---|---|---|---|
+| reference (sp-ref, nref; 4 runs) | 19.5-20.5 | 10.7-15.6 | 25.3-25.6 GB | 3.4-3.7 GB |
+| `VICTORY_WINDOW_SPAN_MB=8` | 20.41, 20.48 | 10.9, 10.6 | +0.7 GB | +0.4 GB |
+| `VICTORY_WINDOW_SPAN_MB=16` | 20.58, 19.82 | 11.6, 11.7 | +1.6 GB | +1.1 GB |
+| `VICTORY_NEW_BATCH=1` | 19.63, 20.57 | 9.6, 15.8 | same | same |
+| `VICTORY_WINDOW_REACH_NEED=1` (3 MiB headroom) | 20.30, 19.55 | 16.0, 14.2 | +0.8 GB | +1.2 GB |
+| `VICTORY_WINDOW_REACH_NEED=1`, `_KB=2048` | 20.52, 20.89 | 15.8, 16.6 | same | +0.4 GB |
+
+None adopted. Spans pull in cells nothing uses. Reach-by-need makes it worse: a cell's short window stays
+alive (a descriptor slot holds it until the title rewrites the slot) after its long window is made, so the
+cell is held twice: 5,910 MB of windows over 3,520 MB of title memory (1,130 windows), against 4,960 over
+3,670 (815) before. Lesson: any scheme that makes a second window for the same memory loses; the overlap can
+only be removed by windows that share memory (placed over one heap, or the title's memory used in place).
+Next: `VICTORY_INPLACE=1` (private title memory used in place, no window copy) and
+`VICTORY_PORT_CONSTANTS=1` (the 32-bit graphics memory in place), measured for memory this time.
+
+Tracy profile of test build 3 (`tracy-split`, 30 s timed): XMA audio decoding keeps one thread ~65 % busy
+(650 ms a second, 6,400 decodes a second); refresh helpers ~290 ms a second; 5 pipelines made in the timed
+30 s (~1.2 s). WPR trace with VirtualAllocation (`wpr-va`): 2.5 GB .etl, 8.6 GB CSV; being read for the
+three 1,024 MB blocks (game process id 20972).
+
+Test Lab: `WPR=<profiles>`, `TRACY_ALLOC=1` (heap blocks with call stacks), `TRACY_GPU=1` (the card's time of
+each host submission), `DEEP=1` (all of it plus the diagnostics build and nvidia-smi at 10 a second).
