@@ -51,7 +51,7 @@ namespace Ltl
                 foreach (var f in Directory.GetFiles(Lab.Queue, "*.txt"))
                 {
                     DateTime w; try { w = File.GetLastWriteTimeUtc(f); } catch { continue; }
-                    if ((DateTime.UtcNow - w).TotalSeconds < 2 || (admitted.TryGetValue(f, out var was) && was == w)) continue;
+                    if (JustWritten(w) || (admitted.TryGetValue(f, out var was) && was == w)) continue;
                     List<string> lines; try { lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "").ToList(); } catch { continue; }
                     Admit(f, lines);
                 }
@@ -59,6 +59,10 @@ namespace Ltl
             catch (Exception e) { Err("queue check: " + e.Message); }
             finally { Monitor.Exit(admitLock); }
         }
+        // Changed less than 2 s ago, so maybe still being written. A time in the future (a zip made on a machine in
+        // another time zone, a copy from a machine whose clock is ahead, the clock set back) counts as old: waiting
+        // for it would hold the whole queue, without a word, for hours.
+        static bool JustWritten(DateTime lastWriteUtc) { var age = (DateTime.UtcNow - lastWriteUtc).TotalSeconds; return age >= 0 && age < 2; }
         // True: the file may run (its notes, once, as event lines). False: refused and moved aside.
         static bool Admit(string file, List<string> lines)
         {
@@ -155,7 +159,7 @@ namespace Ltl
                 var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
                 if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
                 // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
-                try { if ((DateTime.Now - File.GetLastWriteTime(item)).TotalSeconds < 2) { Sleep(1000); continue; } } catch { }
+                try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch { }
                 List<string> lines;
                 lock (admitLock)
                 {
