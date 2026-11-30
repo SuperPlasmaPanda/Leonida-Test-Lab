@@ -193,6 +193,10 @@ checksum), and Microsoft's C++ compiler and Windows SDK from Microsoft's own ser
 Windows Performance Recorder (part of Windows) and nvidia-smi (part of NVIDIA's driver) need no
 download; PresentMon comes with the Test Lab. Nothing is installed: it all goes into Data\Tools.
 
+Settings > All tools lists every tool it uses or works beside, where each comes from and whether it
+is on this PC. PIX on Windows, Windows Performance Analyzer and NVIDIA Nsight Systems are not open
+source: the Test Lab opens each maker's own download page, only if you want them.
+
 With it on, the Analysis button at the top (or right-click a setup or a recent test > Analysis)
 opens a run's full breakdown. Pick the run and a category on the left:
   Summary            the result, how far the run got, what limited it

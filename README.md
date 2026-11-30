@@ -90,6 +90,13 @@ Microsoft's own servers. Windows Performance Recorder (part of Windows) and nvid
 NVIDIA's driver) need no download. Nothing is installed: it all goes into `Data\Tools`. Say no and
 the same choice is in Settings later.
 
+Settings > All tools lists every tool the Test Lab uses or works beside, with where each comes from and
+whether it is on your PC. The ones that open what it records but are not open source, such as
+[PIX on Windows](https://devblogs.microsoft.com/pix/download/),
+[Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz) and
+[NVIDIA Nsight Systems](https://developer.nvidia.com/nsight-systems/get-started), are got from their
+maker's own page, only if you want them.
+
 ### For people working on builds
 
 - **Fair A/B tests** (`queue_ab`, `ab_summary` for agents): a change against its reference in turns,

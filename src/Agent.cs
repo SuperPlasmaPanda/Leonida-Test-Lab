@@ -540,6 +540,13 @@ namespace Ltl
                 bool ready = MainUi.AdvancedReady(); if (ready || !B(a, "download")) return new D { ["ready"] = ready };
                 return new D { ["ready"] = false, ["queued"] = MainUi.QueueAdvanced(), ["window_open"] = WindowOpen() };
             });
+            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX, NVIDIA Nsight Systems): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
+                a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path }).ToList());
+            Add("open_tool_page", "Opens a tool's own download page in the person's browser (list_tools gives the ids). For tools the Test Lab downloads itself (tracy, msvc) use get_advanced_files instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            {
+                var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
+                U.Open(t.Page); return new D { ["opened"] = t.Page };
+            });
             Add("check_update", "Looks at the Test Lab's GitHub page for a newer version than this one.", null, null, a =>
             {
                 string page; try { var n = MainUi.NewerVersion(out page); return new D { ["this_version"] = Report.Version, ["newer_version"] = n, ["page"] = page }; }

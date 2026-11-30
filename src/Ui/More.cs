@@ -255,14 +255,49 @@ namespace Ltl
                     + "  - Tracy profiler tools: from Tracy's own GitHub release (open source)\n"
                     + "  - Microsoft's C++ compiler and the Windows SDK: from Microsoft's own servers (about 1.2 GB; needed to build Tracy captures)\n\n"
                     + "Already on Windows, no download: Windows Performance Recorder, and nvidia-smi with NVIDIA's driver. PresentMon comes with the Test Lab.\n\n"
+                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer, NVIDIA Nsight Systems). They are not open source, so each is got from its maker's own site, only if you want it.\n\n"
                     + "Tracy runs start the game with administrator access, so Windows may ask for permission then. Normal benchmarks and Play are unchanged.\n\n"
                     + "You can change this later in Settings (the cog).";
                 if (!Box(text, "Advanced mode", "Turn on and download")) return;
                 Lab.Set("Advanced", "1");
                 if (!AdvancedReady()) { QueueAdvanced(); EnsureRunner(false); }
                 SafeRefresh();
+                ToolsDialog();
             }
             catch (Exception e) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
+        }
+
+        // The tools: each one's maker, licence, what it is for, how it is got, and whether it is on this PC. Open-source
+        // ones come with the Test Lab or from their own release; the rest are got from their maker (Tools.cs).
+        void ToolsDialog()
+        {
+            var rows = string.Concat(Tools.All.Select((t, i) =>
+                $"<Border Background=\"#1B1724\" CornerRadius=\"6\" Padding=\"12,8\" Margin=\"0,0,0,6\"><DockPanel>"
+                + $"<Button x:Name=\"Get{i}\" DockPanel.Dock=\"Right\" Style=\"{{StaticResource Btn}}\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
+                + $"<TextBlock x:Name=\"State{i}\" DockPanel.Dock=\"Right\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
+                + $"<StackPanel><TextBlock Text=\"{SecurityElement.Escape(t.Name)}\" Foreground=\"#EEE8F2\" FontWeight=\"SemiBold\"/>"
+                + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#D9CFE3\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/>"
+                + $"<TextBlock Text=\"{SecurityElement.Escape(t.Maker + ", " + t.License + ". " + char.ToUpper(t.HowGot[0]) + t.HowGot.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
+                + "</DockPanel></Border>"));
+            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Open-source ones come with it or from their own release page; the others come from their maker's own site. Test-only tools that change Windows' settings for a program (GFlags, UMDH) are left out.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,12\"/>"
+                + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
+            var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Tools").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
+            if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            for (int i = 0; i < Tools.All.Count; i++)
+            {
+                var t = Tools.All[i]; var st = (TextBlock)d.FindName("State" + i); var b = (Button)d.FindName("Get" + i);
+                bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#8D839C");
+                b.Content = t.Auto && !here ? "Download" : here || t.Id == "presentmon" || t.Id == "wpr" || t.Id == "nvidia-smi" ? "Its page" : "Get it from its site";
+                b.Click += (s, e) =>
+                {
+                    if (t.Auto && !t.Here) { QueueAdvanced(); b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
+                    U.Open(t.Page);
+                };
+            }
+            ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
+            ((Button)d.FindName("Done")).Click += (s, e) => d.Close();
+            d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); };
+            d.ShowDialog();
         }
 
         // The cog: the Test Lab's own settings.
@@ -290,7 +325,7 @@ namespace Ltl
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
                 + row("TRACY CAPTURES", "A full timeline of every thread and frame. Needs Microsoft's C++ compiler and the Tracy tools: a large download into the Tools folder. Nothing is installed.")
                 + "<CheckBox x:Name=\"Markers\" Content=\"Add Tracy markers to the VIctory builds it compiles\" Margin=\"0,0,0,8\" ToolTip=\"They cost nothing in normal runs, and let any run take a Tracy capture. The build's source files are changed (originals kept in .ltl-tracy-backup).\"/>"
-                + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
+                + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Nsight Systems, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
                 + "</StackPanel></Grid>"
                 + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#6A6078\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
@@ -307,6 +342,7 @@ namespace Ltl
             };
             var adv = (Button)d.FindName("Adv"); var advState = (TextBlock)d.FindName("AdvState");
             if (AdvancedReady()) { adv.Visibility = Visibility.Collapsed; advState.Margin = new Thickness(0); advState.Foreground = Brush("#4FD1C5"); advState.Text = "Ready: its files are on this PC."; }
+            ((Button)d.FindName("ToolsBtn")).Click += (s, e) => ToolsDialog();
             adv.Click += (s, e) => { QueueAdvanced(); adv.IsEnabled = false; advState.Text = "Downloading in the background: see NOW TESTING."; SafeRefresh(); EnsureRunner(false); };
             var game = (TextBox)d.FindName("Game"); game.Text = Lab.GameDir;
             var runs = (Panel)d.FindName("Runs"); SegSet(runs, Lab.GetInt("DefaultRuns", 1, 1, 5) - 1);

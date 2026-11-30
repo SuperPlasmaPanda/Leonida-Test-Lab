@@ -89,6 +89,7 @@ Codex (`~/.codex/config.toml`):
 | `prioritize` | move queued tests to the front |
 | `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
+| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's compiler, WPR, nvidia-smi, Windows Performance Analyzer, PIX, Nsight Systems): maker, licence, how it is got, on this PC or not; open a tool's own download page |
 | `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a Tracy capture in the profiler; or copy the report |
 
 ## How a benchmark is run and measured
