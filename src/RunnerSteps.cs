@@ -1,4 +1,4 @@
-﻿// The steps of one test (see Runner.cs).
+// The steps of one test (see Runner.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -103,6 +103,10 @@ namespace Ltl
 
             // 2. Build it.
             bool tracy = false; var tk = (r.Key("TRACY") ?? "").Trim();
+            // TRACY_ALLOC=1 (the program's big heap blocks, with call stacks) and TRACY_GPU=1 (the card's time of each host
+            // submission) are Tracy captures with more in them (crates/victory-core/src/prof_more.rs, victory-gpu's prof_gpu.rs).
+            bool tracyAlloc = r.Has("TRACY_ALLOC=1"), tracyGpu = r.Has("TRACY_GPU=1");
+            if ((tracyAlloc || tracyGpu) && (tk == "" || tk == "0")) tk = "1";
             if (tk != "" && tk != "0")
             {
                 if (prebuilt || !Data.TracyCapable(r.Tree)) Event($"{r.Label}: this build has no Tracy markers: run without a Tracy capture");
@@ -116,6 +120,7 @@ namespace Ltl
             // changed", or COMPILE=1 on the test). Otherwise the game as built is run.
             bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
             var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
+            if (tracy && tracyAlloc) features += ",tracy-alloc";
             var builtExe = eng.Built(r.Tree, tracyTarget); var builtNote = builtExe + ".features.txt";
             if (prebuilt) U.Write(buildLog, "prebuilt: no build");
             else
@@ -234,6 +239,7 @@ namespace Ltl
                 try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
+            if (r.Has("TRACY_GPU=1") && !env.ContainsKey("VICTORY_TRACY_GPU")) env["VICTORY_TRACY_GPU"] = "1";
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
             int enterFrom = 4; { var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase)); int v; if (ef != null && int.TryParse(ef.Substring(10).Trim(), out v)) enterFrom = Math.Max(4, Math.Min(140, v)); }
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));

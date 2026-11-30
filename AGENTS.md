@@ -233,6 +233,8 @@ writes these for you; `queue_test` takes your own. The keys:
 | `MAXSECONDS=<n>` | stop the run after n seconds whatever happens |
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
 | `TRACY=1` | a Tracy capture of the whole run (builds with Tracy markers) |
+| `TRACY_ALLOC=1` | a Tracy capture (as `TRACY=1`) that also has the program's own heap blocks of 64 KiB or more, each with the call stack that took it (Tracy's memory view; feature `tracy-alloc`, code in `crates/victory-core/src/prof_more.rs`), and a plot "heap: big blocks (MB)" in `<run>-tracy-plots.csv`. `VICTORY_TRACY_ALLOC_MIN_KB` / `VICTORY_TRACY_ALLOC_DEPTH` (24 frames) change what is kept. Builds whose fork has its own heap allocator report through it if it is the spike's counting one (`copystat.rs`); otherwise they keep their own and get no heap events |
+| `TRACY_GPU=1` | a Tracy capture (as `TRACY=1`) that also has GPU zones: the card's start and end of each host submission (`crates/victory-gpu/src/prof_gpu.rs`, named `host.rs:<line>` after the submitting line), in the report's "The card" table and `<run>-tracy-gpu.csv`. Sets `VICTORY_TRACY_GPU=1`; direct and compute queues only |
 | `TRACY_PATCH=0` | do not add Tracy timing markers to this build (they are added to VIctory-family source builds by default) |
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err` |

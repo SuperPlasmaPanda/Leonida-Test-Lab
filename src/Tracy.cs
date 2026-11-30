@@ -191,6 +191,12 @@ namespace Ltl
             var edits = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object> ?? new List<object>();
             var added = File.GetLastWriteTimeUtc(Path.Combine(tree, "tracy-added.txt"));
             var markerLines = new HashSet<string>(edits.Where(e => Json.B(e, "zone")).Select(e => (Json.S(e, "text") ?? "").Trim())) { "victory_core::frame_mark!();" };
+            // Entries marked "marker": each of their lines is a marker line too, in that entry's file only (a `mod` line,
+            // the global allocator the Test Lab adds to main.rs: `#[global_allocator]` elsewhere is the fork's own).
+            var fileMarkers = edits.Where(e => Json.B(e, "marker") && !string.IsNullOrEmpty(Json.S(e, "file"))).GroupBy(e => Json.S(e, "file"))
+                .ToDictionary(g => g.Key, g => new HashSet<string>(g.SelectMany(e => Regex.Split(Json.S(e, "text") ?? "", "\r?\n")).Select(x => x.Trim()).Where(x => x.Length > 3)));
+            // regex_all edits are undone by their "undo_match" / "undo" pair.
+            var undos = edits.Where(e => Json.S(e, "op") == "regex_all" && !string.IsNullOrEmpty(Json.S(e, "undo_match"))).Select(e => new { file = Json.S(e, "file"), m = Json.S(e, "undo_match"), u = Json.S(e, "undo") ?? "" }).ToList();
             foreach (var file in edits.Select(e => Json.S(e, "file")).Where(x => !string.IsNullOrEmpty(x)).Distinct())
             {
                 var p = Path.Combine(tree, file.Replace('/', '\\')); var b = Path.Combine(backup, Regex.Replace(file, @"[\\/]", "_"));
@@ -199,15 +205,30 @@ namespace Ltl
                     if (File.Exists(b) && File.Exists(p) && File.GetLastWriteTimeUtc(p) > added.AddSeconds(5))
                     {
                         // Changed by someone after the markers went in: those changes stay; only the marker lines come out.
-                        var text = File.ReadAllText(p); var lines = Regex.Split(text, "(?<=\n)");
-                        var kept = lines.Where(l => !markerLines.Contains(l.Trim())).ToArray();
-                        if (kept.Length != lines.Length) { File.WriteAllText(p, string.Concat(kept), new UTF8Encoding(false)); log.Add("took the marker lines out of " + file + " (it was changed after they went in; the rest is kept)"); }
+                        var text = File.ReadAllText(p);
+                        foreach (var u in undos.Where(x => x.file == file)) text = Regex.Replace(text, u.m, u.u);
+                        var lines = Regex.Split(text, "(?<=\n)");
+                        HashSet<string> own; fileMarkers.TryGetValue(file, out own);
+                        var kept = lines.Where(l => !markerLines.Contains(l.Trim()) && (own == null || !own.Contains(l.Trim()))).ToArray();
+                        if (kept.Length != lines.Length || text != File.ReadAllText(p)) { File.WriteAllText(p, string.Concat(kept), new UTF8Encoding(false)); log.Add("took the marker lines out of " + file + " (it was changed after they went in; the rest is kept)"); }
                         else log.Add("left " + file + " as it is (changed after the markers went in)");
                     }
                     else if (File.Exists(b)) { File.Copy(b, p, true); log.Add("put back " + file); }
 
                 }
                 catch (Exception e) { log.Add($"could not put back {file}: {e.Message}"); }
+            }
+            // Other files the Test Lab made (no original kept) go when their crate's lib.rs no longer names them.
+            foreach (var e in edits.Where(e => Json.S(e, "op") == "write" && !string.IsNullOrEmpty(Json.S(e, "file")) && !Json.S(e, "file").EndsWith("/prof.rs")))
+            {
+                try
+                {
+                    var file = Json.S(e, "file"); var p = Path.Combine(tree, file.Replace('/', '\\'));
+                    if (!File.Exists(p) || File.Exists(Path.Combine(backup, Regex.Replace(file, @"[\\/]", "_")))) continue;
+                    var lib = Path.Combine(Path.GetDirectoryName(p), "lib.rs"); var stem = Path.GetFileNameWithoutExtension(p);
+                    if (!File.Exists(lib) || !Regex.IsMatch(U.Read(lib), @"(?m)^\s*(pub(\([a-z]+\))? )?mod " + Regex.Escape(stem) + ";")) { File.Delete(p); log.Add("deleted " + file); }
+                }
+                catch (Exception ex) { log.Add("could not delete a file of the Test Lab's: " + ex.Message); }
             }
             // prof.rs (made by the Test Lab) goes only when nothing points at it any more.
             try
@@ -239,6 +260,13 @@ namespace Ltl
                 string file = Json.S(e, "file"), op = Json.S(e, "op"), text = Json.S(e, "text") ?? "", match = Json.S(e, "match"), unless = Json.S(e, "unless"), fallback = Json.S(e, "fallback");
                 bool required = Json.B(e, "required"), unlessExists = Json.B(e, "unless_exists"), zone = Json.B(e, "zone"), always = Json.B(e, "always");
                 if (zonesOnly && !zone && !always) continue;   // (always: fixes for trees patched by an older Test Lab)
+                // unless_file / unless_file_match: skipped when another file of the tree has that text (a fork's own allocator).
+                var uf = Json.S(e, "unless_file"); var ufm = Json.S(e, "unless_file_match");
+                if (!string.IsNullOrEmpty(uf) && !string.IsNullOrEmpty(ufm))
+                {
+                    var up = Path.Combine(tree, uf.Replace('/', '\\'));
+                    if (File.Exists(up) && Regex.IsMatch(texts.ContainsKey(up) ? texts[up] : File.ReadAllText(up), ufm)) continue;
+                }
                 var p = Path.Combine(tree, file.Replace('/', '\\'));
                 if (op == "write")
                 {
@@ -256,6 +284,14 @@ namespace Ltl
                 var nl = s.Contains("\r\n") ? "\r\n" : "\n";
                 var t = Regex.Replace(text, "\r?\n", nl);
                 if (op == "append") s += t;
+                else if (op == "regex_all")
+                {
+                    // Every match replaced ($1... are its groups): the GPU zones around each host submission.
+                    int n = Regex.Matches(s, match ?? "").Count;
+                    if (n == 0) { if (required) { log.Add($"no anchor in {file}: {match}"); return false; } continue; }
+                    s = Regex.Replace(s, match, Json.S(e, "replacement") ?? t);
+                    log.Add($"{Json.S(e, "what") ?? "edits"} in {file}: {n}");
+                }
                 else if (op == "replace")
                 {
                     int i = s.IndexOf(match ?? "\u0000", StringComparison.Ordinal);
