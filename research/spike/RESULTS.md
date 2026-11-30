@@ -460,3 +460,17 @@ with nothing let go, noise. A soak with `VICTORY_BUFFER_COPY_IDLE_CARDS=1` (copi
 queued. Also queued: `VICTORY_WRITTEN_INDEX=1` (reviewed, rebuild-storm fixed: a diagnostics pair to read its
 counters, then speed pairs) and `VICTORY_IDLE_RECLAIM=1` + `VICTORY_SCRATCH_AT_LANDING=1` (from 1b4b6cd, reviewed;
 fetch buffers now shrink to their peak after 10 s: soak + speed pairs).
+
+29 Nov, ~11 PM:
+- `VICTORY_XMA_FAST=1`, 4 pairs: 19.6, 19.23, 17.6, 20.11 (avg 19.1) vs 20.1, 18.26, 19.34, 20.02 (avg 19.4). No gain;
+  not adopted (whole-PC CPU 95 vs 99 % in the first pair only).
+- `VICTORY_WRITTEN_INDEX=1`: its counters show only ~25 checks a frame with the tables emptied after ~3.5 questions,
+  so the index is rarely used: the hotspot was overestimated (the helper's "1,000-6,000 a frame" was a guess).
+  written-a 19.73; dropping it unless the speed pairs surprise.
+- `VICTORY_FLUSH_SKIP_KNOWN=2`: 20.21, 20.22 vs 19.78 (other reference 13.66, an outlier). Maybe +0.4; unclear.
+- Deep run (`DEEP=1`) of best-2: worked end to end (GPU zones per submission: host.rs:7158 is the main one, 0.49 ms
+  mean, the card busy 16 % of its span), but too heavy: Tracy captured only 70 s of game time in 4:37 (heap events
+  with 24-frame call stacks for every 64 KiB block flood the client) and the deck was not recognised. The submit
+  stages are not zones in a diagnostics build (its timeline spans are the diagnostics' own). Queued instead:
+  `tracy-stages` (TRACY_GPU=1, no diagnostics: stage zones + GPU zones) and `tracy-heap` (TRACY_ALLOC=1 with blocks of
+  1 MiB or more and 12-frame stacks).
