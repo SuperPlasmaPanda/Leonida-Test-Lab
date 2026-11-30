@@ -37,7 +37,6 @@ namespace Ltl
         }
         public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
         public static string Value(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(i + 1) : null; }
-        static bool Launcher(IEnumerable<string> lines) => lines.Any(l => l == "LAUNCHER=1" || l == "LAUNCHER=capture");
 
         // The problems that stop this file from running (empty: none). notes: what is worth an event line but runs.
         public static List<string> Problems(IList<string> raw, out List<string> notes)
@@ -61,7 +60,9 @@ namespace Ltl
                 }
                 var v = Value(l);
                 if (!Known.Contains(k) && !GameSetting(k)) bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")");
-                if (v.Contains("(from its launcher)")) bad.Add($"{k}: the value has \"(from its launcher)\" in it (copied from a run's settings file): {Cut(l)}");
+                if (k != "WHY" && v.Contains("(from its launcher)")) bad.Add($"{k}: the value has \"(from its launcher)\" in it (copied from a run's settings file): {Cut(l)}");
+                // (a note after a value is given to the game as part of it: VICTORY_X=1  # note reads as "1  # note", likely off)
+                if (k != "WHY" && Regex.IsMatch(v, @"\s#")) notes.Add($"{k}: the value has a note after it ({Cut(v)}): it is all passed on as the value, note included (put notes on their own # line)");
                 if (seen.TryGetValue(k, out var was)) { if (was != v) bad.Add($"{k} is there twice with different values ({was} and {v}): say it once"); }
                 else seen[k] = v;
             }
@@ -73,8 +74,9 @@ namespace Ltl
             foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
             var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             if (args.Count(a => a == "--console" || a.StartsWith("--console=")) > 1) bad.Add("ARGS has --console twice: the game stops at once");
-            else if (Runner.ConsoleArg(args) != null && Launcher(lines))
-                notes.Add($"ARGS=--console {Runner.ConsoleArg(args)} with LAUNCHER={g("LAUNCHER")}: its launcher passes --console too; the test's is used and the launcher's left out (leave ARGS out to run as the launcher does)");
+            else if (Runner.ConsoleArg(args) == "" || (Runner.ConsoleArg(args) ?? "x").StartsWith("--")) bad.Add("ARGS has --console with no value after it (series-x or series-s)");
+            // (no note for ARGS=--console with LAUNCHER=1: that is every normal run, and the runner writes its own event when
+            //  it really leaves a launcher's --console out)
             return bad;
         }
         public static List<string> Problems(IList<string> lines) => Problems(lines, out _);
