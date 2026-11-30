@@ -393,3 +393,16 @@ kernel-mode call (a D3D12 resource the driver backs). The title's own memory: 0x
 Ported, queued: `VICTORY_SEND_TRIM=1` (VIctory-NVIDIA 158d317: send spares trimmed to 16 MiB under pressure; up to
 768 MB). Queued from the memory research: `VICTORY_TEXTURE_FIRST_UPLOAD_MB=0` (soak; a RAM/VRAM leak fix of launcher
 1.2.4) and `VICTORY_ALIAS_TARGETS=0` (car paint colour fix of 1.2.3; costs VRAM).
+
+Speed pairs, 30 s at the deck (best-1 + split):
+
+| | avg fps | 1% low | commit |
+|---|---|---|---|
+| `VICTORY_HOST_TEXTURE_MAPPED_S=60` (texmap-a/b) | 20.43, 21.23 | 11.7, 17.1 | 25.7 GB |
+| reference (tref-a/b) | 21.06, 20.98 | 11.3, 16.2 | 25.3-25.6 GB |
+| `VICTORY_SEND_TRIM=1` (sendtrim-a/b) | 20.37, **13.78** | 12.9, 12.3 | 25.0-25.4 GB |
+
+Texture fix: no cost at the start (the saving builds up over minutes): **adopted** in the new preset **best-2**
+(test build 3 + best-1 settings + submit split + `VICTORY_HOST_TEXTURE_MAPPED_S=60`). Send trim: one run fell to
+13.8 fps; two more runs queued before deciding. `VICTORY_FLUSH_SKIP_KNOWN=1` (helper's change, reviewed and fixed,
+413fb31) applied to test build 3 (off by default) and queued as flushskip-a/b vs fref-a/b.
