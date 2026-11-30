@@ -452,3 +452,11 @@ Late night (29 Nov, ~10 PM):
 - Tracy markers (Test Lab): the submitting thread's stages (submit:/sending:/landing:) are Tracy zones now, plus
   zones on list steps, refreshes, flushes, fills, textures, write-watch asks and the wide hand-off; the "host:
   submit" and "heap pass: card copies" zones match again. A `DEEP=1` run of best-2 is queued.
+
+Idle title-buffer copies (PR #3500 port, `VICTORY_BUFFER_COPY_IDLE_S=30`, card-side copies kept by default):
+the 20-minute soak let nothing go (no "let go" line; buffer copies 4,350 / 5.76 GB as in the reference 4,322 /
+5.68 GB; private 26.6 vs 26.9 GB). Speed pairs 19.99, 20.49 fps vs 19.00, 19.47 (0.1 % lows 5.0, 4.9 vs 10.3, 6.9):
+with nothing let go, noise. A soak with `VICTORY_BUFFER_COPY_IDLE_CARDS=1` (copies with a card side may go too) is
+queued. Also queued: `VICTORY_WRITTEN_INDEX=1` (reviewed, rebuild-storm fixed: a diagnostics pair to read its
+counters, then speed pairs) and `VICTORY_IDLE_RECLAIM=1` + `VICTORY_SCRATCH_AT_LANDING=1` (from 1b4b6cd, reviewed;
+fetch buffers now shrink to their peak after 10 s: soak + speed pairs).
