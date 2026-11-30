@@ -48,7 +48,7 @@ namespace Ltl
             try
             {
                 if (!Directory.Exists(Lab.Queue)) return;
-                foreach (var f in Directory.GetFiles(Lab.Queue, "*.txt"))
+                foreach (var f in Lab.QueueFiles(Lab.Queue))   // (*.txt only: <name>.tmp is a file still being written)
                 {
                     DateTime w; try { w = File.GetLastWriteTimeUtc(f); } catch { continue; }
                     if (JustWritten(w) || (admitted.TryGetValue(f, out var was) && was == w)) continue;
@@ -188,7 +188,7 @@ namespace Ltl
             while (true)
             {
                 Check();
-                var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
+                var item = NeedsAdmin ? null : Lab.QueueFiles(Lab.Queue).Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
                 if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
                 // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
                 try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch { }

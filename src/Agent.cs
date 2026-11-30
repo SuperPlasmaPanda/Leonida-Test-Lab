@@ -50,7 +50,7 @@ namespace Ltl
         static string ExportDir(string label) => Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
         static bool WindowOpen() { var hb = Lab.R("window-heartbeat.txt"); return File.Exists(hb) && (DateTime.Now - File.GetLastWriteTime(hb)).TotalSeconds < 30; }
         static string CurrentRun() => WindowOpen() && File.Exists(Lab.R("current-run.txt")) ? U.First(Lab.R("current-run.txt")) : null;
-        static string[] QueueFiles() => Directory.Exists(Lab.Queue) ? Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray() : new string[0];
+        static string[] QueueFiles() => Lab.QueueFiles(Lab.Queue).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray();
         static string[] PausedFiles() => Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
         static string AskWindow(string action, D data)
         {

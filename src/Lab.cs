@@ -56,6 +56,9 @@ namespace Ltl
             catch { }
         }
         public static string Queue => Path.Combine(Results, "queue");
+        // The queue files in a folder: only *.txt. A writer from outside writes <name>.tmp and renames it to .txt, so a
+        // half-written file is never read. (Windows' "*.txt" also matches ".txtx"-like names: those are left out too.)
+        public static string[] QueueFiles(string dir) => Directory.Exists(dir) ? Directory.GetFiles(dir, "*.txt").Where(f => f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)).ToArray() : new string[0];
         public static string Paused => Path.Combine(Results, "queue-paused");
 
         public static void Init(string root = null)

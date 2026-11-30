@@ -205,7 +205,7 @@ namespace Ltl
 
         void Refresh()
         {
-            var qFiles = Directory.Exists(Lab.Queue) ? Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => f, StringComparer.Ordinal).ToArray() : new string[0];
+            var qFiles = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToArray();
             var pFiles = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
             isPaused = pFiles.Length > 0 && qFiles.Length == 0;
             bool needStart = Runner.NeedsAdmin && qFiles.Length > 0;

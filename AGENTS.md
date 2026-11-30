@@ -267,15 +267,23 @@ ends). `queue_benchmark` and `queue_ab` write these for you; `queue_test` takes 
 **Queue files are checked when they come in** (`src/QueueCheck.cs`): every few seconds while the window is open,
 and again when the runner takes one. A file that cannot run as meant is not run: it goes to
 `Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
-(so `wait_for_runs` returns), and the events get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
+(so `wait_for_runs` returns; a run going on, or an earlier run of that name, keeps its own status), and the events
+get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
 Refused: line 1 missing or a `KEY=value` line; a line that is not `KEY=value`; a key in small letters (`home=user`
 is not read); a key not in the table below (`VICTORY_` and the packs' prefixes are settings: any name); the same key
-twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file);
+twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file; `WHY` may);
 `LAUNCHER` not `1`/`capture`/`0`, `HOME` not `user`/`lab`, `EXTERNAL` not `deck` or seconds, `MAXSECONDS`/`TIMED`/
-`ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`; the name of a finished run (its
-results would be written over; a redo or retry may). Only noted, in the events: `ARGS=--console` with `LAUNCHER=1`.
+`ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`, or with no value; the name of a finished
+run (its results would be written over; a redo or retry may; looked at again when the runner takes the file). Only
+noted, in the events: a value with a note after it (`VICTORY_X=1  # note` gives the game `1  # note`).
 `queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
-queueing. A file written by hand straight into `queue\` is taken 2 s after its last change.
+queueing. A file written by hand straight into `queue\` is taken 2 s after its last change (a file time in the future
+counts as old). **Writing queue files from outside** (a mounted folder, a script): write `<name>.tmp` in `queue\`, then
+rename it to `<name>.txt`. Only `.txt` files are read, so a half-written file is never seen, and a renamed file keeps
+its time, so it is not held back by the 2 s wait (`mv` over an existing name replaces it: pick a new name). The Test Lab itself never
+replaces a queued file: a second one of the same name gets `-2`, `-3`. A file the runner cannot read (held open,
+access denied) is tried again for a minute, then passed over for a while; a refused file it cannot move is passed over
+at once; either way with one line in the events, and the queue goes on.
 
 The keys:
 
