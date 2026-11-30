@@ -386,7 +386,7 @@ open, then up to 10 min more). The Analysis window's "Open in PIX" opens it.
 
 **Nsight Systems** (`NSYS=1`; NVIDIA Nsight Systems, "Get it" in the Tools window): NVIDIA's command line must run
 as administrator on Windows, so the helper runs it (nsys.exe in `target-windows-x64`, its NVIDIA signature checked):
-`nsys launch --session-new=ltl-<run> --trace=dx12,wddm,osrt <game> <arguments>` starts the game (with the run's
+`nsys launch --session-new=ltl-<run> --trace=dx12,wddm <game> <arguments>` starts the game (with the run's
 settings in its environment, which `nsys launch` passes on), `nsys start --session=... --output="<run>.nsys-rep"
 --force-overwrite=true --gpu-metrics-devices=all` when the timing starts (again without the card's metrics if nsys
 refuses them), `nsys stop --session=...` when it ends (the report is written then), `nsys shutdown --session=...

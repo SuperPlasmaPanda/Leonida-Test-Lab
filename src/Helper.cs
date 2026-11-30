@@ -268,8 +268,8 @@ namespace Ltl
         const string PixArgs = "attach {0} take-new-timing-capture \"{1}\" --duration={2}";
         // Nsight Systems, https://docs.nvidia.com/nsight-systems/UserGuide/index.html (CLI: launch, start, stop, shutdown):
         //   launch --session-new=<name> --trace=<apis> <application> [arguments]. dx12 and wddm are the Windows traces;
-        //   osrt (OS runtime calls) is one of NVIDIA's defaults. --dx12-gpu-workload=individual is its default, so not given.
-        const string NsysLaunch = "--trace=dx12,wddm,osrt";
+        //   (osrt, OS runtime calls, is Linux only: the Windows nsys refuses it.) --dx12-gpu-workload=individual is its default, so not given.
+        const string NsysLaunch = "--trace=dx12,wddm";
         //   start --gpu-metrics-devices=all: the card's metrics (default none); retried without it when nsys refuses it.
         const string NsysGpuMetrics = "--gpu-metrics-devices=all";
     }

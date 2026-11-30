@@ -294,7 +294,8 @@ namespace Ltl
             foreach (var m0 in new[] { "S", "X" })
             {
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
-                sb0.Content = RunTools.Shown(chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                // ("No tools", short: the Series S header is narrow)
+                sb0.Content = (chosenSet == "" ? "No tools" : chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
                 sb0.Foreground = Brush(chosenSet == "" ? "#8D839C" : "#FFB36B");
             }
             var board = boardable.Where(r => r.ToolSet == chosenSet)
