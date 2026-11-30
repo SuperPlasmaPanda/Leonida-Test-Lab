@@ -105,7 +105,11 @@ namespace Ltl
             bool tracy = false; var tk = (r.Key("TRACY") ?? "").Trim();
             // TRACY_ALLOC=1 (the program's big heap blocks, with call stacks) and TRACY_GPU=1 (the card's time of each host
             // submission) are Tracy captures with more in them (crates/victory-core/src/prof_more.rs, victory-gpu's prof_gpu.rs).
-            bool tracyAlloc = r.Has("TRACY_ALLOC=1"), tracyGpu = r.Has("TRACY_GPU=1");
+            // DEEP=1: everything the run can record at once (a run to learn why, not to time: the recording costs frames):
+            // Tracy with heap blocks and GPU zones, the diagnostics build's log lines, nvidia-smi's every field 10 times a second.
+            // (Windows Performance Recorder needs a run of its own: it and Tracy both use Windows' kernel trace.)
+            bool deep = r.Has("DEEP=1");
+            bool tracyAlloc = deep || r.Has("TRACY_ALLOC=1"), tracyGpu = deep || r.Has("TRACY_GPU=1");
             if ((tracyAlloc || tracyGpu) && (tk == "" || tk == "0")) tk = "1";
             if (tk != "" && tk != "0")
             {
@@ -121,6 +125,7 @@ namespace Ltl
             bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
             var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
             if (tracy && tracyAlloc) features += ",tracy-alloc";
+            if (deep && !Regex.IsMatch(features, @"\bdiagnostics\b")) features = features == "" ? "diagnostics" : features + ",diagnostics";
             var builtExe = eng.Built(r.Tree, tracyTarget); var builtNote = builtExe + ".features.txt";
             if (prebuilt) U.Write(buildLog, "prebuilt: no build");
             else
@@ -239,7 +244,7 @@ namespace Ltl
                 try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
-            if (r.Has("TRACY_GPU=1") && !env.ContainsKey("VICTORY_TRACY_GPU")) env["VICTORY_TRACY_GPU"] = "1";
+            if ((r.Has("TRACY_GPU=1") || r.Has("DEEP=1")) && !env.ContainsKey("VICTORY_TRACY_GPU")) env["VICTORY_TRACY_GPU"] = "1";
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
             int enterFrom = 4; { var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase)); int v; if (ef != null && int.TryParse(ef.Substring(10).Trim(), out v)) enterFrom = Math.Max(4, Math.Min(140, v)); }
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));
@@ -408,7 +413,17 @@ namespace Ltl
                     var smi = Path.Combine(Environment.GetEnvironmentVariable("windir"), @"System32\nvidia-smi.exe");
                     if (File.Exists(smi))
                     {
-                        try { smiPid = LabProc.Start(smi, "--query-gpu=timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate --format=csv,nounits -lms 1000", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err")); lock (tools) tools.Add(smiPid); } catch { }
+                        const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
+                        // DEEP=1: more fields (SM and video clocks, the PCIe link, why clocks are held back, encoder/decoder use), 10 a second.
+                        const string more = ",clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
+                        bool deepSmi = r.Has("DEEP=1");
+                        try
+                        {
+                            smiPid = LabProc.Start(smi, $"--query-gpu={basic}{(deepSmi ? more : "")} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
+                            if (deepSmi) { Thread.Sleep(1500); bool gone; try { gone = System.Diagnostics.Process.GetProcessById(smiPid).HasExited; } catch { gone = true; } if (gone) { Event($"{r.Label}: this driver's nvidia-smi refused the extra fields: the usual ones are recorded"); smiPid = LabProc.Start(smi, $"--query-gpu={basic} --format=csv,nounits -lms 100", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err")); } }
+                            lock (tools) tools.Add(smiPid);
+                        }
+                        catch { }
                     }
                 }
                 if (timedFrom >= 0 && (File.Exists(doneFile) || secs > timingStart + timedSecs + 30))
