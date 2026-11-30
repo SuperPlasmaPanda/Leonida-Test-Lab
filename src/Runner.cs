@@ -179,6 +179,13 @@ namespace Ltl
             public void Done(string s) { try { U.Write(Status, s); } catch { } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({s})"); } catch { } } }
         }
 
+        // current-run.txt removed (read-only too); false when it is still there.
+        static bool DropCur(string cur)
+        {
+            try { if (File.Exists(cur)) { File.SetAttributes(cur, FileAttributes.Normal); File.Delete(cur); } } catch { }
+            return !File.Exists(cur);
+        }
+
         static void Loop()
         {
             Directory.CreateDirectory(Lab.Export); Directory.CreateDirectory(Lab.Queue);
@@ -187,7 +194,7 @@ namespace Ltl
             RemoveInputStubs();
             // A run cut off (the window closed in the middle) goes back in the queue.
             var cur = Lab.R("current-run.txt");
-            if (File.Exists(cur)) { try { File.Move(cur, Path.Combine(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch { } }
+            if (File.Exists(cur)) { try { File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch (Exception e) { Err("the cut-off run in current-run.txt could not be queued again: " + e.Message); } }
             while (true)
             {
                 Check();
@@ -213,13 +220,25 @@ namespace Ltl
                         if (!Admit(item, lines)) { wait = File.Exists(item); lines = null; }
                         else
                         {
-                            try { File.Copy(item, cur, true); File.Delete(item); lock (passOver) told.Remove(item); }
-                            catch (Exception e) { bool first; lock (passOver) first = told.Add(item); if (first) Err($"queue file {Path.GetFileName(item)} not taken (tried again every 2 s): {e.Message}"); lines = null; wait = true; }
+                            // Taken by one rename (queue\<file> -> current-run.txt): the file is either still queued or taken, never
+                            // both, so a file that cannot be taken out never leaves a copy behind that would run it twice after a restart.
+                            try
+                            {
+                                if (!DropCur(cur)) throw new IOException("current-run.txt (a stale copy) could not be removed");
+                                File.Move(item, cur);
+                                try { File.SetAttributes(cur, FileAttributes.Normal); } catch { }   // (read-only: it must not stay behind after its run)
+                                lock (passOver) told.Remove(item);
+                            }
+                            catch (Exception e)
+                            {
+                                lines = null;
+                                if (File.Exists(item)) { if (File.Exists(cur)) DropCur(cur); PassOver(item, $"could not be taken out of the queue ({e.Message})"); }
+                            }
                         }
                     }
                 }
                 if (lines == null) { if (wait) Sleep(2000); continue; }
-                if (lines.Count == 0) { try { File.Delete(cur); } catch { } continue; }
+                if (lines.Count == 0) { DropCur(cur); continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
                 CurrentBuild = U.Leaf(r.Key("REPO") ?? ""); CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
                 RunFacts facts = null;
@@ -227,12 +246,13 @@ namespace Ltl
                 catch (StopRunner) { throw; }   // the run stays in current-run.txt: queued again next time
                 catch (NeedAdmin)
                 {
-                    try { File.Move(cur, Path.Combine(Lab.Queue, Path.GetFileName(item))); } catch { }
+                    // (back in the queue under its own name; if the file cannot be moved, its lines are queued again instead)
+                    try { File.Move(cur, Data.FreePath(Lab.Queue, Path.GetFileName(item))); } catch { try { Data.Enqueue(Path.GetFileName(item), lines); } catch (Exception e) { Err($"{r.Label} could not be queued again: {e.Message}"); } }
                     r.Done("waiting: fps timing needs Windows' permission (press Start tests)"); NeedsAdmin = true;
                 }
                 catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); Event($"done: {r.Label} (failed: {e.Message})"); }
                 finally { if (!stop) { StopChildren(); RemoveInputStubs(); } }
-                try { File.Delete(cur); } catch { }
+                DropCur(cur);
                 if (facts != null) { r.Progress("Writing the results", 99); try { Report.ExportRun(facts); } catch (Exception e) { Err($"export of {r.Label}: {e.Message}"); } r.Done(facts.Result); }
                 Current = null;
             }
