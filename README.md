@@ -95,7 +95,10 @@ whether it is on your PC. The ones that open what it records but are not open so
 [PIX on Windows](https://devblogs.microsoft.com/pix/download/),
 [Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz) and
 [NVIDIA Nsight Systems](https://developer.nvidia.com/nsight-systems/get-started), are got from their
-maker's own page, only if you want them.
+maker: "Get it" finds the newest installer on the maker's own download page, downloads it from the
+maker's servers, checks its digital signature (valid, and signed by Microsoft or NVIDIA) and installs it
+(Windows asks for administrator rights). Windows Performance Analyzer comes from the Microsoft Store
+through Windows' own winget. Only if you want them.
 
 ### For people working on builds
 

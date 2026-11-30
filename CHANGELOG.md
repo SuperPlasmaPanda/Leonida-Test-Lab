@@ -7,8 +7,9 @@ New
   its GitHub release; Microsoft's C++ compiler and Windows SDK from Microsoft; nothing installed).
 - Settings > All tools: every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's compiler, Windows
   Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX, NVIDIA Nsight Systems), where each comes from
-  and whether it is on this PC. Tools that are not open source are got from their maker's own page. Agents:
-  `list_tools`, `open_tool_page`.
+  and whether it is on this PC. "Get it" downloads PIX and Nsight Systems straight from Microsoft's and NVIDIA's servers
+  (the newest installer, found on their own download page), checks the signature, and installs it; Windows Performance
+  Analyzer comes from the Microsoft Store through winget. Agents: `list_tools`, `get_tool`, `open_tool_page`.
 - Fair A/B tests for agents: `queue_ab` queues a change and its reference in turns; `ab_summary` puts the set in one
   table (fps, lows, stutters, RAM, VRAM, commit, the build's memory lines, the picture) with flags for runs not to trust.
 - Deep runs: `DEEP=1` (Tracy with big heap blocks and GPU zones, the diagnostics build, nvidia-smi's every useful

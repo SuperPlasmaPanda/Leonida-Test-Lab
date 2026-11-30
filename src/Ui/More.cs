@@ -255,7 +255,7 @@ namespace Ltl
                     + "  - Tracy profiler tools: from Tracy's own GitHub release (open source)\n"
                     + "  - Microsoft's C++ compiler and the Windows SDK: from Microsoft's own servers (about 1.2 GB; needed to build Tracy captures)\n\n"
                     + "Already on Windows, no download: Windows Performance Recorder, and nvidia-smi with NVIDIA's driver. PresentMon comes with the Test Lab.\n\n"
-                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer, NVIDIA Nsight Systems). They are not open source, so each is got from its maker's own site, only if you want it.\n\n"
+                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer, NVIDIA Nsight Systems). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n"
                     + "Tracy runs start the game with administrator access, so Windows may ask for permission then. Normal benchmarks and Play are unchanged.\n\n"
                     + "You can change this later in Settings (the cog).";
                 if (!Box(text, "Advanced mode", "Turn on and download")) return;
@@ -279,7 +279,7 @@ namespace Ltl
                 + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#D9CFE3\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/>"
                 + $"<TextBlock Text=\"{SecurityElement.Escape(t.Maker + ", " + t.License + ". " + char.ToUpper(t.HowGot[0]) + t.HowGot.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
                 + "</DockPanel></Border>"));
-            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Open-source ones come with it or from their own release page; the others come from their maker's own site. Test-only tools that change Windows' settings for a program (GFlags, UMDH) are left out.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,12\"/>"
+            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Open-source ones come with it or from their own release page; the others are downloaded straight from their maker, their signature checked, and installed (Windows asks for administrator rights). Test-only tools that change Windows' settings for a program (GFlags, UMDH) are left out.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,12\"/>"
                 + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Tools").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -287,11 +287,25 @@ namespace Ltl
             {
                 var t = Tools.All[i]; var st = (TextBlock)d.FindName("State" + i); var b = (Button)d.FindName("Get" + i);
                 bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#8D839C");
-                b.Content = t.Auto && !here ? "Download" : here || t.Id == "presentmon" || t.Id == "wpr" || t.Id == "nvidia-smi" ? "Its page" : "Get it from its site";
+                b.Content = !here && (t.Auto || t.Installable) ? "Get it" : "Its page";
                 b.Click += (s, e) =>
                 {
-                    if (t.Auto && !t.Here) { QueueAdvanced(); b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
-                    U.Open(t.Page);
+                    if (t.Here || !(t.Auto || t.Installable)) { U.Open(t.Page); return; }
+                    if (t.Auto) { QueueAdvanced(); b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
+                    // Straight from the maker, on a thread of its own: the window stays usable, the row shows how it goes.
+                    b.IsEnabled = false; st.Foreground = Brush("#D9CFE3");
+                    Action<string> say = m => d.Dispatcher.BeginInvoke(new Action(() => st.Text = m));
+                    new System.Threading.Thread(() =>
+                    {
+                        string res; bool page = false;
+                        try { res = Tools.Install(t, say, out page); } catch (Exception ex) { res = "Not installed: " + ex.Message; page = true; }
+                        d.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            bool now = t.Here; st.Text = now ? "On this PC" : res; st.Foreground = Brush(now ? "#4FD1C5" : "#E8A14A");
+                            b.IsEnabled = true; b.Content = now ? "Its page" : "Get it";
+                            if (page && !now) U.Open(t.Page);
+                        }));
+                    }) { IsBackground = true }.Start();
                 };
             }
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();

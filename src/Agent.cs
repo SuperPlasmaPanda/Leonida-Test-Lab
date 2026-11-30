@@ -542,6 +542,14 @@ namespace Ltl
             });
             Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX, NVIDIA Nsight Systems): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
                 a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path }).ToList());
+            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX and NVIDIA Nsight Systems (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Tracy and Microsoft's compiler: use get_advanced_files. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            {
+                var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
+                if (t.Here) return new D { ["on_this_pc"] = true, ["path"] = t.Path };
+                if (!t.Installable) return new D { ["on_this_pc"] = false, ["result"] = t.Auto ? "use get_advanced_files" : "no direct download: use open_tool_page" };
+                bool page; var res = global::Ltl.Tools.Install(t, m => { }, out page); if (page && !t.Here) U.Open(t.Page);
+                return new D { ["on_this_pc"] = t.Here, ["path"] = t.Path, ["result"] = res, ["page_opened"] = page && !t.Here };
+            });
             Add("open_tool_page", "Opens a tool's own download page in the person's browser (list_tools gives the ids). For tools the Test Lab downloads itself (tracy, msvc) use get_advanced_files instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
