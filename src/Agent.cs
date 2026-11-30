@@ -18,7 +18,7 @@ using D = System.Collections.Generic.Dictionary<string, object>;
 
 namespace Ltl
 {
-    public static class Agent
+    public static partial class Agent
     {
         class Tool { public string Name, Desc; public D Props = new D(); public string[] Required = new string[0]; public Func<object, object> Run; }
         static readonly List<Tool> Tools = new List<Tool>();
@@ -540,6 +540,7 @@ namespace Ltl
                 }
                 return "what: results_folder, report, run_folder, comparison_folder, tracy, build_folder";
             });
+            DefineAb();   // queue_ab, ab_summary (AgentAb.cs)
         }
 
         public static string SelfTest()

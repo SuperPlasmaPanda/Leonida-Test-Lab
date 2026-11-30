@@ -70,6 +70,7 @@ Codex (`~/.codex/config.toml`):
 | `add_build` | the window's +: add a build (link, folder or exe); VIctory-family source builds get Tracy timing markers |
 | `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
+| `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
 | `cancel_queued` | take queued tests out (by run, by setup, or all) |
 | `pause_queue` | pause or resume the queue |
@@ -180,6 +181,24 @@ how it was started, the game's own output, and how it ended (time, exit code, Wi
    Profiled runs are a little slower and stay off the leaderboard; compare speed with plain runs.
 6. Check the picture: `get_picture` (the deck and the end, as images); a faster build that
    renders wrong is not better.
+
+## A/B sets (a change against its reference)
+
+The fair test of one change: the test (base + change) and the reference (base alone) in turns, so heat and
+background work hit both the same. Noise is about ±0.5 fps: run at least 2 pairs.
+
+    queue_ab {"stem":"inplace", "preset":"best-1", "base":["VICTORY_SUBMIT_SPLIT=1","VICTORY_OFF_LINE=1"],
+              "change":["VICTORY_INPLACE=1"], "pairs":2, "switch_check":"in place:", "why":"title memory used in place"}
+
+- The base: `preset` (`Data\Presets\<name>.txt`: line 1 the build's folder in `Builds\`, then `KEY=value` lines), or
+  `build` (a folder in `Builds\`), with `base` lines on top (a key the preset has is replaced). `base` alone works too,
+  with a `REPO=` line. `LAUNCHER=1` and `EXTERNAL=deck` are added when the base has none.
+- `change`: the lines only the test runs get (a key the base has is replaced in the test runs). Several lines are one change.
+- It writes `<stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ...` as queue files that sort in that order (CRLF), and records
+  the set in `Results\Internal\ab-sets\<stem>.json` (the runs, the change, `switch_check`).
+- Refused, with the reason: `ARGS` with `--console` when `LAUNCHER=1` (the launcher passes it); a key twice in one list;
+  a change already in the base; a name in use; a build folder that is not there; anything the queue check refuses.
+- `dry_run: true` shows the files without queueing. `first: true` puts the set at the front.
 
 ## Tracy
 
