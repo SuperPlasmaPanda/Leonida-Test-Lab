@@ -1,0 +1,83 @@
+// Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner
+// cannot run as meant is refused with an event line, rather than run and failed (or run with a setting left out)
+// without a word. A queue file: line 1 the run's name, then KEY=value lines (`#` lines are notes).
+//   Refused: line 1 missing or a KEY=value line; a line that is not KEY=value; a key in small letters; a key the
+//   Test Lab does not know (a typo is never passed on silently); the same key twice with different values; no REPO;
+//   a value copied with "(from its launcher)" from a run's settings file; LAUNCHER/HOME values it does not know;
+//   a number key that is not a number; two --console in ARGS.
+//   Noted (the run goes ahead): ARGS=--console with LAUNCHER=1 (the runner leaves the launcher's --console out).
+// A refused file is moved to Results\Internal\queue-refused\ (never deleted), with "not run: ..." as its status.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public static class QueueCheck
+    {
+        // Every key the runner reads (RunnerSteps.cs, Runner.cs), the Test Lab writes (WHY, FROM), or ignores as old.
+        public static readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
+            "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP", "TRACY_PATCH", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "WPR",
+            "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY",
+            "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
+            // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
+            "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYS", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
+        };
+        // Settings passed to the game: VICTORY_ and the build packs' prefixes (packs\*.txt "env=").
+        static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
+        static readonly string[] NumberKeys = { "MAXSECONDS", "ENTERFROM", "TIMED", "PRELOAD_MINUTES", "REDO" };
+
+        static bool GameSetting(string key)
+        {
+            if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
+            try { return Engine.All.Any(e => !string.IsNullOrEmpty(e.Env) && key.StartsWith(e.Env)); } catch { return false; }
+        }
+        public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
+        public static string Value(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(i + 1) : null; }
+        static bool Launcher(IEnumerable<string> lines) => lines.Any(l => l == "LAUNCHER=1" || l == "LAUNCHER=capture");
+
+        // The problems that stop this file from running (empty: none). notes: what is worth an event line but runs.
+        public static List<string> Problems(IList<string> raw, out List<string> notes)
+        {
+            notes = new List<string>(); var bad = new List<string>();
+            var lines = raw.Select(l => (l ?? "").Trim('﻿').Trim()).Where(l => l != "").ToList();
+            if (lines.Count == 0) { bad.Add("the file is empty"); return bad; }
+            var label = lines[0];
+            if (Regex.IsMatch(label, @"^[A-Z][A-Z0-9_]*=")) bad.Add($"line 1 must be the run's name, not a setting ({label})");
+            else if (Regex.IsMatch(label, "[\\\\/:*?\"<>|]")) bad.Add($"the run's name has a character a file name cannot have ({label})");
+            var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 1; i < lines.Count; i++)
+            {
+                var l = lines[i]; if (l.StartsWith("#")) continue;
+                var k = Key(l);
+                if (k == null) { bad.Add($"line {i + 1} is not KEY=value ({Cut(l)})"); continue; }
+                if (!Regex.IsMatch(k, "^[A-Z][A-Z0-9_]*$"))
+                {
+                    var up = k.Trim().ToUpperInvariant();
+                    bad.Add(Regex.IsMatch(up, "^[A-Z][A-Z0-9_]*$") ? $"{k}: keys are in capitals ({up}), or the line is not read" : $"line {i + 1} is not KEY=value ({Cut(l)})"); continue;
+                }
+                var v = Value(l);
+                if (!Known.Contains(k) && !GameSetting(k)) bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")");
+                if (v.Contains("(from its launcher)")) bad.Add($"{k}: the value has \"(from its launcher)\" in it (copied from a run's settings file): {Cut(l)}");
+                if (seen.TryGetValue(k, out var was)) { if (was != v) bad.Add($"{k} is there twice with different values ({was} and {v}): say it once"); }
+                else seen[k] = v;
+            }
+            Func<string, string> g = k => seen.TryGetValue(k, out var v) ? v : null;
+            if (g("GET") == null && string.IsNullOrWhiteSpace(g("REPO"))) bad.Add("no REPO= line (the build's folder)");
+            if (g("LAUNCHER") != null && !new[] { "1", "capture", "0" }.Contains(g("LAUNCHER"))) bad.Add($"LAUNCHER={g("LAUNCHER")}: use 1, capture or 0");
+            if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
+            if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _)) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck or a number of seconds");
+            foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
+            var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (args.Count(a => a == "--console" || a.StartsWith("--console=")) > 1) bad.Add("ARGS has --console twice: the game stops at once");
+            else if (Runner.ConsoleArg(args) != null && Launcher(lines))
+                notes.Add($"ARGS=--console {Runner.ConsoleArg(args)} with LAUNCHER={g("LAUNCHER")}: its launcher passes --console too; the test's is used and the launcher's left out (leave ARGS out to run as the launcher does)");
+            return bad;
+        }
+        public static List<string> Problems(IList<string> lines) => Problems(lines, out _);
+        static string Cut(string s) => s.Length > 120 ? s.Substring(0, 120) + "..." : s;
+    }
+}

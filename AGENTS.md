@@ -70,6 +70,8 @@ Codex (`~/.codex/config.toml`):
 | `add_build` | the window's +: add a build (link, folder or exe); VIctory-family source builds get Tracy timing markers |
 | `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
+| `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
+| `ab_summary` | one table for an A/B set (a stem or labels): fps, lows, stutters, RAM, VRAM, shared, commit, copystat memory/windows, picture; means of test and reference and the difference; sanity flags (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
 | `cancel_queued` | take queued tests out (by run, by setup, or all) |
 | `pause_queue` | pause or resume the queue |
@@ -181,6 +183,50 @@ how it was started, the game's own output, and how it ended (time, exit code, Wi
 6. Check the picture: `get_picture` (the deck and the end, as images); a faster build that
    renders wrong is not better.
 
+## A/B sets (a change against its reference)
+
+The fair test of one change: the test (base + change) and the reference (base alone) in turns, so heat and
+background work hit both the same. Noise is about ±0.5 fps: run at least 2 pairs.
+
+    queue_ab {"stem":"inplace", "preset":"best-1", "base":["VICTORY_SUBMIT_SPLIT=1","VICTORY_OFF_LINE=1"],
+              "change":["VICTORY_INPLACE=1"], "pairs":2, "switch_check":"in place:", "why":"title memory used in place"}
+
+- The base: `preset` (`Data\Presets\<name>.txt`: line 1 the build's folder in `Builds\`, then `KEY=value` lines), or
+  `build` (a folder in `Builds\`), with `base` lines on top (a key the preset has is replaced). `base` alone works too,
+  with a `REPO=` line. `LAUNCHER=1` and `EXTERNAL=deck` are added when the base has none.
+- `change`: the lines only the test runs get (a key the base has is replaced in the test runs). Several lines are one change.
+- It writes `<stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ...` as queue files that sort in that order (CRLF), and records
+  the set in `Results\Internal\ab-sets\<stem>.json` (the runs, the change, `switch_check`).
+- Refused, with the reason: `ARGS` with `--console` when `LAUNCHER=1` (the launcher passes it); a key twice in one list;
+  a change already in the base; a name in use; a build folder that is not there; anything the queue check refuses.
+- `dry_run: true` shows the files without queueing. `first: true` puts the set at the front.
+
+Then `wait_for_runs` with the labels, and `ab_summary {"stem":"inplace"}` (or `{"labels":[...], "references":[...]}`;
+`detail: true` adds every run as data with the copystat lines in full and the timed window). It returns `table`
+(markdown: a row per run, then mean test, mean ref, test - ref), `verdict` (the gap against the references' spread,
+at least ±0.5 fps), `means`, `flags` and `trusted` (true when nothing is flagged). Columns: fps = average of the
+timed seconds (run.json `fps_average`), 1% and 0.1% lows, stutters; RAM = the game's (`pc-activity.csv`
+`game_ram_mb`), VRAM = the card's used (`vram_used_mb`; `vram_game_mb` in `means` is the game's own), shared =
+`game_shared_gpu_mb`, means of the timed seconds, MB; commit = `memory.csv` `game_committed_mb`, last row;
+priv/inRAM and windows/over = the last copystat `memory:` and `memory, windows:` lines of `<run>-ztrx.err`
+(diagnostics builds). Means count only usable runs: finished, timed by PresentMon from the deck, not deep.
+Flags (a run is not to be trusted until each is explained):
+
+- `timing`: not timed by PresentMon from the deck (window title, a fixed time, deck not recognised); `deep run`:
+  Tracy, `DEEP`, `TRACY_ALLOC`/`TRACY_GPU` or `WPR` (never compare its fps with speed runs).
+- `memory`: Windows over 90% of its commit limit while timed (`memory.csv`, or the runner's event), or the game's
+  `host memory pressure` on while timed.
+- `pipelines`: shaders or pipelines made while timed (the game's `host pipeline` / `host mesh pipeline` /
+  `shader translated` lines, or a Tracy run's `pipeline: make` zone): stutters from warming.
+- `switch`: the `switch_check` text (from `queue_ab`, or given) missing from a test run's log, or found in a reference's.
+- `picture`: the deck picture more than 5% darker or brighter than the references' (`light ±N%` in the table;
+  `DECK NOT SEEN`, `not like for like` there too). Still look at the end pictures (`get_picture`).
+- `set`: references disagreeing by more than 0.5 fps; runs that differ in more than the change (their settings
+  files); runs not finished; no usable test or reference run.
+
+The timed window is in `<run>-timed.txt` (UTC start, seconds, seconds after the game started), written when the
+timing starts; for older runs it is estimated from the status and the PresentMon file's time.
+
 ## Tracy
 
 Builds with a `tracy` cargo feature have Tracy timing markers. Every VIctory-family source build gets
@@ -215,8 +261,23 @@ the start of a block, `victory_core::plot!("name", value)`, `victory_core::frame
 
 ## Queue keys (queue_test)
 
-A queued test is a text file: line 1 the run's name, then `KEY=value` lines. `queue_benchmark`
-writes these for you; `queue_test` takes your own. The keys:
+A queued test is a text file: line 1 the run's name, then `KEY=value` lines (`#` lines are notes; CRLF line
+ends). `queue_benchmark` and `queue_ab` write these for you; `queue_test` takes your own.
+
+**Queue files are checked when they come in** (`src/QueueCheck.cs`): every few seconds while the window is open,
+and again when the runner takes one. A file that cannot run as meant is not run: it goes to
+`Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
+(so `wait_for_runs` returns), and the events get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
+Refused: line 1 missing or a `KEY=value` line; a line that is not `KEY=value`; a key in small letters (`home=user`
+is not read); a key not in the table below (`VICTORY_` and the packs' prefixes are settings: any name); the same key
+twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file);
+`LAUNCHER` not `1`/`capture`/`0`, `HOME` not `user`/`lab`, `EXTERNAL` not `deck` or seconds, `MAXSECONDS`/`TIMED`/
+`ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`; the name of a finished run (its
+results would be written over; a redo or retry may). Only noted, in the events: `ARGS=--console` with `LAUNCHER=1`.
+`queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
+queueing. A file written by hand straight into `queue\` is taken 2 s after its last change.
+
+The keys:
 
 | key | meaning |
 |---|---|
@@ -225,7 +286,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `AUTO=1` | find the source (Cargo.toml) or a victory.exe inside REPO |
 | `PREBUILT=1`, `EXE=<path>` | no build: run this victory.exe as it is |
 | `FEATURES=<a,b>` | extra cargo features |
-| `ARGS=--console series-x` | the game's command line (series-x or series-s) |
+| `ARGS=--console series-x` | the game's command line (series-x or series-s). Not needed with `LAUNCHER=1`: a `victory play` build's launcher passes `--console` itself. When both do, the test's own is used and the launcher's left out (VIctory stops at once on a second `--console`); the events say so |
 | `VICTORY_<NAME>=<value>` | a setting for the build (empty value: unset). See `build_settings` |
 | `LAUNCHER=capture` / `LAUNCHER=1` | read the build's launcher's settings fresh / from the last capture |
 | `EXTERNAL=deck` | time with PresentMon from the benchmark's spot (the leaderboard's method; the default) |
@@ -241,6 +302,10 @@ writes these for you; `queue_test` takes your own. The keys:
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err` |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
+| `HOME=user` / `HOME=lab` | the player's own `%LOCALAPPDATA%\victory` (its warmed shaders and pipelines) / the Test Lab's cache for the build (`Data\Cache\<build>`). Default: user for a launcher release (`VIctoryLauncher.exe` in the folder), else lab |
+| `TARGET=<folder>` | build into `<REPO>\<folder>` instead of `target` (e.g. `TARGET=target-diag` with `FEATURES=diagnostics`, so the plain build is kept) |
+| `COMPILE=1` / `COMPILE=0` | compile the source when it changed / never, whatever the cog's Compile option says |
+| `TIMED=<n>` | seconds timed (10 to 180; default 30). Compare only runs timed the same length |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |
 
