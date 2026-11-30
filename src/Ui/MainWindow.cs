@@ -651,6 +651,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 o.AppendLine("== cli compare"); o.AppendLine(run("agent compare \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
                                 o.AppendLine("== cli what_differs"); o.AppendLine(run("agent what_differs \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
                                 o.AppendLine("== cli background_check"); o.AppendLine(run("agent background_check \"{}\"", ""));
+                                // "cli": more calls to try, one per line: "<tool> <json>"
+                                foreach (var line in (Json.S(data, "cli") ?? "").Split('\n').Select(x => x.Trim()).Where(x => x != ""))
+                                {
+                                    var sp = line.IndexOf(' '); var tool = sp < 0 ? line : line.Substring(0, sp); var js = sp < 0 ? "{}" : line.Substring(sp + 1);
+                                    o.AppendLine("== cli " + tool); o.AppendLine(run("agent " + tool + " \"" + js.Replace("\"", "\\\"") + "\"", ""));
+                                }
                                 U.Write(Lab.R("agent-test.txt"), o.ToString()); note = "agent interface tried (agent-test.txt)"; break;
                             }
                         case "analyze":
