@@ -52,6 +52,19 @@ namespace Ltl
         static string CurrentRun() => WindowOpen() && File.Exists(Lab.R("current-run.txt")) ? U.First(Lab.R("current-run.txt")) : null;
         static string[] QueueFiles() => Lab.QueueFiles(Lab.Queue).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray();
         static string[] PausedFiles() => Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
+        // Why a run's name cannot be used for a new test, or null when it is free: a run of that name finished, is going on
+        // or was tried (its status file; one refused by the queue check may be used again), or a test of that name is
+        // queued, paused or held. The runner refuses a finished name only when it takes the file, and then writes no status,
+        // so wait_for_runs would see the first run's "done" for both: the tools refuse the name at once instead.
+        static string NameInUse(string label)
+        {
+            var st = Lab.R(label + "-status.txt");
+            try { if (File.Exists(st) && !U.Read(st).StartsWith("not run: queue file refused")) return $"The name '{label}' was used before (it has a status: {U.First(st)})."; } catch { }
+            try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).Trim('\uFEFF').Trim() == label) return $"'{label}' is the run going on: pick another name."; } catch { }
+            foreach (var dir in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") })
+                foreach (var f in Lab.QueueFiles(dir)) { string l; try { l = U.First(f).Trim('\uFEFF').Trim(); } catch { continue; } if (l == label) return $"A test named '{label}' is already in {Path.GetFileName(dir)} ({Path.GetFileName(f)}): pick another name."; }
+            return null;
+        }
         static string AskWindow(string action, D data)
         {
             var rq = Lab.R("agent-requests"); Directory.CreateDirectory(rq);
@@ -317,7 +330,7 @@ namespace Ltl
             Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, TRACY, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
-                if (File.Exists(Lab.R(label + "-status.txt")) && !U.Read(Lab.R(label + "-status.txt")).StartsWith("not run: queue file refused")) return $"The name '{label}' was used before.";
+                var used = NameInUse(label); if (used != null) return new D { ["refused"] = label, ["problems"] = new List<string> { used } };
                 var lines = Json.L(a, "lines").Select(Convert.ToString).ToList();
                 var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
                 var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
@@ -430,11 +443,15 @@ namespace Ltl
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
 
-            Add("requeue_run", "Runs a test again with exactly the same settings, under a new name (default: the old name with -again and the time).", new[] { "label:string:The run to repeat", "name:string:The new run's name", "first:boolean:Front of the queue" }, new[] { "label" }, a =>
+            Add("requeue_run", "Runs a test again with exactly the same settings, under a new name (default: the old name with -again and the time to the second). Refused, with the reason, when the name was used before or a test of that name is queued, paused or held.", new[] { "label:string:The run to repeat", "name:string:The new run's name", "first:boolean:Front of the queue" }, new[] { "label" }, a =>
             {
                 var f = Lab.R(S(a, "label") + "-switches.txt"); if (!File.Exists(f)) return $"No settings kept for {S(a, "label")}.";
-                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
-                var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmm}");
+                // (RETRY= and REDO= are the runner's own marks: kept, they would let the copy past the finished-name check
+                //  and write over that run's results, and a RETRY=1 copy gets no crash retry of its own)
+                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
+                // (seconds in the default name: two requeues of one run within a minute are two names)
+                var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmmss}");
+                var used = NameInUse(nw); if (used != null) return new D { ["refused"] = nw, ["problems"] = new List<string> { used } };
                 var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all); if (problems.Count > 0) return new D { ["refused"] = nw, ["problems"] = problems, ["lines"] = all };
                 Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);

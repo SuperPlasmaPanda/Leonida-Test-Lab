@@ -277,7 +277,8 @@ twice with different values; no `REPO=`; a value with `(from its launcher)` in i
 run (its results would be written over; a redo or retry may; looked at again when the runner takes the file). Only
 noted, in the events: a value with a note after it (`VICTORY_X=1  # note` gives the game `1  # note`).
 `queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
-queueing. A file written by hand straight into `queue\` is taken 2 s after its last change (a file time in the future
+queueing; `queue_test` and `requeue_run` also refuse a name that was used before or is already queued, paused or held
+(`requeue_run` drops the runner's own `RETRY=`/`REDO=` marks). A file written by hand straight into `queue\` is taken 2 s after its last change (a file time in the future
 counts as old). **Writing queue files from outside** (a mounted folder, a script): write `<name>.tmp` in `queue\`, then
 rename it to `<name>.txt`. Only `.txt` files are read, so a half-written file is never seen, and a renamed file keeps
 its time, so it is not held back by the 2 s wait (`mv` over an existing name replaces it: pick a new name). The Test Lab itself never
