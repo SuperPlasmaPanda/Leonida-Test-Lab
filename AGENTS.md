@@ -1,5 +1,7 @@
 # Leonida Test Lab, for AI agents
 
+> Helping with the GTA VI speed and memory research? Read `research/BRIEFING.md` on the `spike` branch first (on the PC: `HELPERS-START-HERE.md` beside this file).
+
 The Leonida Test Lab benchmarks, profiles and compares GTA VI VIctory builds (Xbox Series
 compatibility layers for Windows) on this PC. It is also a place to iterate: change a build's
 source, queue it, read what changed, repeat. This file tells an agent how to drive it.
