@@ -1,0 +1,138 @@
+// Tools in runs: which tools a run uses, and the leaderboard each run goes on.
+//   Settings.txt ToolOn.<id>=1|0: a tool used in every run (Settings > Tools in every run, the Tools window, set_tool).
+//   presentmon is always on (the leaderboards are its numbers); nvidia-smi is on unless turned off; the capture tools
+//   (tracy, wpr, pix, nsight-systems) are off unless turned on. WprProfiles=<profiles> is the WPR trace's profiles.
+//   A queue file's own key always wins (TRACY=, WPR=, PIX=, NSYS=, NVSMI=); TOOLS=0 in a queue file: Settings' choices
+//   are not used for that run (only what the file says, with the defaults: nvidia-smi on, every capture off).
+// Captures cost frames, so a run's "tool set" (the capture tools it used: Tracy and its variants, WPR, PIX, Nsight
+// Systems) decides its leaderboard: plain runs ("" = no capture tools) on today's boards, "Tracy + PIX" runs on their
+// own. Only like is compared with like. The runner writes Results\Internal\<run>-tools.txt (set=..., then each tool's
+// state and why); older runs' sets are read from their settings file and result.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public static class RunTools
+    {
+        // The tools that can be used in runs (Tools.All ids), in the order they are shown.
+        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "tracy", "wpr", "pix", "nsight-systems" };
+        // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
+        public static readonly string[] Captures = { "tracy", "wpr", "pix", "nsight-systems" };
+        public const string DefaultWpr = "CPU,VirtualAllocation";
+        // One honest line on the cost (the Tools window, the pop-up after an install, Settings).
+        public const string CostLine = "Captures make runs slower, so runs with them go on a leaderboard of their own (one per set of tools), never mixed with plain runs.";
+
+        public static bool IsUsable(string id) => Usable.Contains(id);
+        public static bool IsCapture(string id) => Captures.Contains(id);
+        public static bool Default(string id) => id == "presentmon" || id == "nvidia-smi";
+        public static bool On(string id) => id == "presentmon" || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
+        public static void Set(string id, bool on) { if (IsUsable(id) && id != "presentmon") Lab.Set("ToolOn." + id, on ? "1" : "0"); }
+        public static string WprProfiles { get { var v = Lab.Get("WprProfiles", DefaultWpr).Trim(); return v == "" ? DefaultWpr : v; } }
+
+        // What each usable tool does in a run, in a few words (the Tools window, list_tools).
+        public static string InRuns(string id)
+        {
+            switch (id)
+            {
+                case "presentmon": return "times every run (always on: the leaderboards are its numbers)";
+                case "nvidia-smi": return "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
+                case "tracy": return "a Tracy capture of the whole run (the game starts with administrator rights; builds with Tracy markers)";
+                case "wpr": return "a Windows Performance Recorder trace of the whole run";
+                case "pix": return "a PIX timing capture of the timed seconds";
+                case "nsight-systems": return "an Nsight Systems report of the timed seconds (it starts the game itself)";
+            }
+            return "";
+        }
+
+        // ---- tool sets: the leaderboard a run goes on ----
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems" };
+        // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
+        public static string SetName(IEnumerable<string> parts)
+        {
+            var l = parts.Where(p => !string.IsNullOrEmpty(p)).Distinct().ToList();
+            return string.Join(" + ", l.OrderBy(p => { int i = Array.FindIndex(Order, o => p.StartsWith(o)); return i < 0 ? 99 : i; }).ThenBy(p => p));
+        }
+        // How a set is shown: "No capture tools" for plain runs.
+        public static string Shown(string set) => string.IsNullOrEmpty(set) ? "No capture tools" : set;
+        // The name of Tracy's part: its variants are not like each other (a deep run costs much more than plain Tracy).
+        public static string TracyPart(bool tracy, bool deep, bool alloc, bool gpu)
+        {
+            if (!tracy) return deep ? "Deep" : null;
+            if (deep) return "Tracy (deep)";
+            if (alloc && gpu) return "Tracy (heap, GPU)";
+            return alloc ? "Tracy (heap)" : gpu ? "Tracy (GPU)" : "Tracy";
+        }
+        // The set a run gets when its queue file says nothing about tools (what Settings has on now). Tracy and Nsight
+        // Systems both start the game themselves, so only one of them is used in a run (Tracy, as the runner does).
+        public static string GlobalSet()
+        {
+            var p = new List<string>();
+            if (On("tracy")) p.Add("Tracy");
+            if (On("wpr")) p.Add("WPR");
+            if (On("pix")) p.Add("PIX");
+            if (On("nsight-systems") && !On("tracy")) p.Add("Nsight Systems");
+            return SetName(p);
+        }
+
+        static readonly Dictionary<string, string> cache = new Dictionary<string, string>(StringComparer.Ordinal);
+        public static void ResetCache() { lock (cache) cache.Clear(); }
+        // A run's tool set ("" = none): from <run>-tools.txt, or (runs from before it was written) its settings and result.
+        public static string Of(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return "";
+            lock (cache) if (cache.TryGetValue(label, out var c)) return c;
+            string set; bool final;
+            var tf = Lab.R(label + "-tools.txt");
+            // (kept once the run is over: until then the file holds the plan, and a capture that does not start is taken out)
+            if (File.Exists(tf)) { set = U.Key(U.Lines(tf), "set") ?? ""; final = label != Runner.Current && Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "^(done|not run|build failed|not done)"); }
+            else
+            {
+                var sw = U.Lines(Lab.R(label + "-switches.txt")).Select(x => x.Trim('\uFEFF').Trim()).Where(x => !x.EndsWith("(from its launcher)")).ToList();
+                var st = U.Read(Lab.R(label + "-status.txt"));
+                if (st == "") { var line = U.Lines(Lab.R("summary.csv")).LastOrDefault(l => l.StartsWith(label + ",")); if (line != null) st = line; }
+                Func<string, bool> has = k => { var v = U.Key(sw, k); return v != null && v.Trim() != "" && v.Trim() != "0"; };
+                bool tracy = st.Contains("Tracy profile"), deep = has("DEEP");
+                var p = new List<string> { TracyPart(tracy, deep, has("TRACY_ALLOC"), has("TRACY_GPU")) };
+                if (has("WPR")) p.Add("WPR");
+                set = SetName(p); final = st != "" && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$");
+            }
+            if (final) lock (cache) { if (cache.Count > 5000) cache.Clear(); cache[label] = set; }
+            return set;
+        }
+        // One run's tools file: "key=value" lines (set=, <tool id>=on (why)|off (why), wpr_profiles=).
+        public static Dictionary<string, string> ToolsFile(string label)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var l in U.Lines(Lab.R(label + "-tools.txt"))) { var i = l.IndexOf('='); if (i > 0) d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); }
+            return d;
+        }
+        // The queue lines that give a run this tool set again, whatever Settings has on (Benchmark again, the fair A/B
+        // test): TOOLS=0 and each capture's own key. wprProfiles: the profiles the earlier run used.
+        public static List<string> KeysFor(string set, string wprProfiles = null)
+        {
+            var l = new List<string> { "TOOLS=0" };
+            foreach (var part in (set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == "Tracy") l.Add("TRACY=1");
+                else if (part == "Tracy (heap)") l.Add("TRACY_ALLOC=1");
+                else if (part == "Tracy (GPU)") l.Add("TRACY_GPU=1");
+                else if (part == "Tracy (heap, GPU)") { l.Add("TRACY_ALLOC=1"); l.Add("TRACY_GPU=1"); }
+                else if (part == "Tracy (deep)" || part == "Deep") l.Add("DEEP=1");
+                else if (part == "WPR") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
+                else if (part == "PIX") l.Add("PIX=1");
+                else if (part == "Nsight Systems") l.Add("NSYS=1");
+            }
+            if (l.Any(x => x.StartsWith("TRACY") || x == "DEEP=1")) l.Add("COMPILE=1");   // (a Tracy run builds its own copy, as the Benchmark window's tick does)
+            return l;
+        }
+        // The queue keys that choose tools (left out when a run is queued again with KeysFor).
+        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
+        // A line on two tool sets that are not the same, or null when they are.
+        public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";
+        static string Low(string set) => string.IsNullOrEmpty(set) ? "no capture tools" : set;
+    }
+}

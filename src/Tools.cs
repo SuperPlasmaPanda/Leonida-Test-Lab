@@ -69,7 +69,7 @@ namespace Ltl
                 Page = "https://apps.microsoft.com/detail/9n0w1b2bxgnz", Winget = "9N0W1B2BXGNZ",
                 Find = () => Exists(System.IO.Path.Combine(Env("LOCALAPPDATA"), @"Microsoft\WindowsApps\wpa.exe"), System.IO.Path.Combine(Pf86, @"Windows Kits\10\Windows Performance Toolkit\wpa.exe"), System.IO.Path.Combine(Pf, @"Windows Kits\10\Windows Performance Toolkit\wpa.exe")) },
             new ToolInfo { Id = "pix", Name = "PIX on Windows", Maker = "Microsoft", License = "free, not open source",
-                What = "graphics debugger: captures a frame to see what the card does in it, step by step", HowGot = "the newest installer downloaded from Microsoft's servers, its signature checked, then installed (Windows asks for administrator rights)",
+                What = "Microsoft's profiler and graphics debugger: timing captures of the CPU and the card, and captures of one frame step by step", HowGot = "the newest installer downloaded from Microsoft's servers, its signature checked, then installed (Windows asks for administrator rights)",
                 Page = "https://devblogs.microsoft.com/pix/download/", LinkPage = "https://devblogs.microsoft.com/pix/download/",
                 LinkPattern = @"https://download\.microsoft\.com/download/[^""'<> ]+/PIX-[0-9.]+-Installer-x64\.exe", Signer = "Microsoft Corporation",
                 InstallArgs = "/passive /norestart",
@@ -79,8 +79,28 @@ namespace Ltl
                 Page = "https://developer.nvidia.com/nsight-systems/get-started", LinkPage = "https://developer.nvidia.com/nsight-systems/get-started",
                 LinkPattern = @"https://developer\.nvidia\.com/downloads/assets/tools/secure/nsight-systems/[^""'<> ]+?\.msi", Signer = "NVIDIA Corporation",
                 InstallExe = "msiexec.exe", InstallArgs = "/i \"{file}\" /passive /norestart",
-                Find = () => Directory.Exists(System.IO.Path.Combine(Pf, "NVIDIA Corporation")) ? Directory.GetDirectories(System.IO.Path.Combine(Pf, "NVIDIA Corporation"), "Nsight Systems*").Select(d => FirstFile(d, "nsys.exe")).FirstOrDefault(f => f != null) : null },
+                Find = () => Nsys() },
         };
+
+        // The programs inside the tools that runs and the Analysis window use (null: not on this PC).
+        // PIX: pixtool.exe beside WinPix.exe (C:\Program Files\Microsoft PIX\<version>\), the newest version.
+        public static string WinPix() => Get("pix").Path;
+        public static string PixTool() { var w = WinPix(); var t = w == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(w), "pixtool.exe"); return t != null && File.Exists(t) ? t : null; }
+        // Nsight Systems: the newest "C:\Program Files\NVIDIA Corporation\Nsight Systems <version>" folder; the command line
+        // is target-windows-x64\nsys.exe, the viewer host-windows-x64\nsys-ui.exe (NVIDIA's documented layout).
+        static string NsightDir(string sub, string exe)
+        {
+            var root = System.IO.Path.Combine(Pf, "NVIDIA Corporation"); if (!Directory.Exists(root)) return null;
+            foreach (var d in Directory.GetDirectories(root, "Nsight Systems*").OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase))
+            {
+                var f = System.IO.Path.Combine(d, sub, exe); if (File.Exists(f)) return f;
+                f = FirstFile(d, exe); if (f != null) return f;
+            }
+            return null;
+        }
+        public static string Nsys() => NsightDir("target-windows-x64", "nsys.exe");
+        public static string NsysUi() => NsightDir("host-windows-x64", "nsys-ui.exe");
+        public static string Wpa() => Get("wpa").Path;
 
         public static ToolInfo Get(string id) => All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
 

@@ -111,6 +111,11 @@ namespace Ltl
             bool deep = r.Has("DEEP=1");
             bool tracyAlloc = deep || r.Has("TRACY_ALLOC=1"), tracyGpu = deep || r.Has("TRACY_GPU=1");
             if ((tracyAlloc || tracyGpu) && (tk == "" || tk == "0")) tk = "1";
+            // The tools this run uses: the queue file's own keys, else what Settings has on (ToolOn.<id>; TOOLS=0: not
+            // Settings). Tracy and Nsight Systems both start the game themselves: one of them per run.
+            var plan = PlanTools(r);
+            bool tracyFromSettings = plan.Why.TryGetValue("tracy", out var twhy) && twhy.StartsWith("on (Settings");
+            if (tracyFromSettings && plan.Tracy) tk = "1";
             if (tk != "" && tk != "0")
             {
                 if (prebuilt || !Data.TracyCapable(r.Tree)) Event($"{r.Label}: this build has no Tracy markers: run without a Tracy capture");
@@ -124,7 +129,8 @@ namespace Ltl
             // Compiling: only when it is needed (never built, or its source code or features changed since
             // it was built), and only when it is allowed (the cog's "Compile source code when it is new or
             // changed", or COMPILE=1 on the test). Otherwise the game as built is run.
-            bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
+            // (Tracy turned on in Settings for every run is the Benchmark window's tick for every run: it may compile the Tracy copy)
+            bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1" || (tracy && tracyFromSettings);
             var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
             // (Only when the markers gave the build the feature: an older patch did not.)
             if (tracy && tracyAlloc)
@@ -265,7 +271,7 @@ namespace Ltl
             var workDir = r.Tree;
             if (launch != null)
             {
-                if (launch.Exe != "" && File.Exists(launch.Exe) && !tracy && exeLine == "") exe = launch.Exe;
+                if (launch.Exe != "" && File.Exists(launch.Exe) && !tracy && !plan.Nsys && exeLine == "") exe = launch.Exe;
                 if (launch.Dir != "" && Directory.Exists(launch.Dir)) workDir = launch.Dir.TrimEnd('\\');
                 // One --console only: VIctory stops at once when it is given twice (`victory play` builds' launchers pass
                 // their console, and a test's ARGS=--console ... came on top). The test's own wins: it is what the run is named for.
@@ -284,6 +290,10 @@ namespace Ltl
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";   // (before the game starts: not inside the timed seconds)
             TracyTools tt = null;
             if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
+            plan.Tracy = tracy; if (tracy && plan.Nsys) { plan.Nsys = false; plan.Why["nsight-systems"] = "off (Tracy starts the game in this run: Nsight Systems needs a run of its own)"; Event($"{r.Label}: Tracy and Nsight Systems both start the game themselves: this run has Tracy only"); }
+            if (plan.Pix && Tools.PixTool() == null) { plan.Pix = false; plan.Why["pix"] = "off (PIX is not on this PC)"; Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
+            if (plan.Nsys && Tools.Nsys() == null) { plan.Nsys = false; plan.Why["nsight-systems"] = "off (Nsight Systems is not on this PC)"; Event($"{r.Label}: an Nsight Systems report was asked for, but Nsight Systems is not on this PC (Settings > All tools > Get it): run without it"); }
+            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy, plan.Wpr != "", plan.Pix, plan.Nsys);
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
@@ -302,14 +312,34 @@ namespace Ltl
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
-            var wprProfiles = (r.Key("WPR") ?? "").Trim(); bool wprOn = false;
+            var wprProfiles = plan.Wpr; bool wprOn = false;
             if (wprProfiles != "")
             {
                 var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
                 wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
             }
-            int pid;
-            if (tracy)
+            int pid; bool nsysOn = false;
+            if (plan.Nsys)
+            {
+                // Nsight Systems starts the game in a session of its own (its command line runs with administrator rights, by
+                // the helper); the timed seconds are recorded with start/stop. The game is then found by its exe and start time.
+                var t0 = DateTime.Now;
+                var a = Helper.Request("nsys", new[] { "launch", r.Label, exe, workDir, gameArgs }.Concat(env.Select(kv => kv.Key + "=" + kv.Value)), 30000);
+                if (!a.StartsWith("ok ")) { if (wprOn) Helper.Request("wpr", new[] { "stop", r.Label }, 1560000); r.Done($"not run: Nsight Systems did not start the game ({a})"); return null; }
+                Event($"{r.Label}: the game is started by Nsight Systems (its report records the timed seconds)");
+                pid = 0;
+                for (int i = 0; i < 120 && pid == 0; i++)
+                {
+                    foreach (var gp in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    {
+                        long st0 = OwnGames.StartTicks(gp.Id); if (st0 != 0 && DateTime.FromFileTime(st0) >= t0.AddSeconds(-2)) { pid = gp.Id; break; }
+                    }
+                    if (pid == 0) { r.Progress("Starting the game through Nsight Systems", 10); Sleep(1000); }
+                }
+                if (pid == 0) { Helper.Request("nsys", new[] { "shutdown", r.Label }, 70000); if (wprOn) Helper.Request("wpr", new[] { "stop", r.Label }, 1560000); r.Done($"not run: Nsight Systems did not start the game within 2 minutes (see {r.Label}-ztrx.err and {r.Label}-nsys.txt)"); return null; }
+                OwnGames.Add(pid); nsysOn = true;
+            }
+            else if (tracy)
             {
                 // With administrator rights (the helper): Tracy's thread-switch and call-stack samples need it.
                 var a = Helper.Request("game", new[] { exe, workDir, r.Label, gameArgs }.Concat(env.Select(kv => kv.Key + "=" + kv.Value)), 15000);
@@ -337,7 +367,7 @@ namespace Ltl
             var ext = r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s";
-            double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0;
+            double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0; bool pixOn = false, nsysRec = false;
             Thread tele = null; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
@@ -425,6 +455,20 @@ namespace Ltl
                 {
                     if (byDeck) SaveShot(pid, Lab.R(r.Label + "-deck.jpg"));
                     try { File.Delete(doneFile); } catch { }
+                    // The captures of the timed seconds start just before PresentMon: Nsight Systems' collection (its session
+                    // already holds the game), then PIX's timing capture (pixtool attaches to the game; a few seconds more than
+                    // the timed seconds, as attaching takes a moment).
+                    if (nsysOn)
+                    {
+                        r.Progress("Starting the Nsight Systems recording", 86);
+                        var na = Helper.Request("nsys", new[] { "start", r.Label }, 250000);
+                        nsysRec = na.StartsWith("ok"); Event($"{r.Label}: Nsight Systems {(nsysRec ? "records the timed seconds (" + na.Substring(2).Trim() + ")" : "did not start recording: " + na)}");
+                    }
+                    if (plan.Pix)
+                    {
+                        var pa = Helper.Request("pix", new[] { "start", r.Label, pid.ToString(), (timedSecs * 1000 + PixMarginMs).ToString() }, 15000);
+                        pixOn = pa.StartsWith("ok "); Event($"{r.Label}: PIX timing capture {(pixOn ? "of the timed seconds started" : "not started: " + pa)}");
+                    }
                     var a = Helper.Request("time", new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                     if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); break; }
                     secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
@@ -434,7 +478,7 @@ namespace Ltl
                     tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                     waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
                     var smi = Path.Combine(Environment.GetEnvironmentVariable("windir"), @"System32\nvidia-smi.exe");
-                    if (File.Exists(smi))
+                    if (File.Exists(smi) && (plan.Smi || r.Has("DEEP=1")))
                     {
                         const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
                         bool deepSmi = r.Has("DEEP=1"); var extra = deepSmi ? smiDeepFields : "";   // (DEEP=1: its extra fields, checked before the game started)
@@ -454,8 +498,9 @@ namespace Ltl
                     var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0.04)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
-                    if (tracy) why += "; Tracy profile (not on the leaderboard)";
-                    else if (r.Has("DEEP=1")) why += "; deep run (not on the leaderboard)";
+                    // (runs with capture tools go on a leaderboard of their own: one per set of tools)
+                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn ? "PIX" : null, nsysRec ? "Nsight Systems" : null });
+                    if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
                     if (touched)
@@ -487,9 +532,26 @@ namespace Ltl
                 }
                 if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
             }
-            U.KillGame();
-            if (tracy && Helper.Running()) Helper.Request("kill", new string[0], 5000);   // (the helper closes the games it started itself)
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
+            // The captures are saved while the game still runs: Nsight Systems writes its report at stop; pixtool turns its
+            // recording into a .wpix after its seconds are over (waited for here up to 3 minutes, then after the game is closed).
+            if (nsysRec)
+            {
+                r.Progress("Saving the Nsight Systems report", 99);
+                var a = Helper.Request("nsys", new[] { "stop", r.Label }, 1260000);
+                nsysRec = a.StartsWith("ok "); Event($"{r.Label}: Nsight Systems report {(nsysRec ? $"saved: {r.Label}.nsys-rep ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a)}");
+            }
+            var pixDone = Lab.R(r.Label + "-pix.done");
+            if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !File.Exists(pixDone) && LabProc.Alive(pid); i++) Sleep(1000); }
+            U.KillGame();
+            if ((tracy || nsysOn) && Helper.Running()) Helper.Request("kill", new string[0], 5000);   // (the helper closes the games it started itself)
+            if (nsysOn) Helper.Request("nsys", new[] { "shutdown", r.Label }, 70000);
+            if (pixOn)
+            {
+                for (int i = 0; i < 600 && !File.Exists(pixDone); i++) Sleep(1000);
+                var wpix = Lab.R(r.Label + ".wpix"); pixOn = File.Exists(wpix);
+                Event($"{r.Label}: PIX timing capture {(pixOn ? $"saved: {r.Label}.wpix ({new FileInfo(wpix).Length / 1048576} MB)" : $"not saved (see {r.Label}-pix.log and -pix.err)")}");
+            }
             if (wprOn)
             {
                 r.Progress("Saving the WPR trace", 99);
@@ -498,6 +560,9 @@ namespace Ltl
             }
 
             // 6. Results.
+            // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
+            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn, nsysRec);
+            facts.ToolSet = RunTools.Of(r.Label); facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (tracyPid != 0) SaveTracy(r, tracyPid, tracyFile, tt, timedFrom >= 0 ? new[] { timingStart, timingStart + timedSecs } : null);
             if (ms != null && ms.Length > 0)
             {
@@ -522,6 +587,54 @@ namespace Ltl
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
             Event($"done: {r.Label} ({why})");
             return facts;
+        }
+
+        // ---------------- the tools of a run ----------------
+        class ToolPlan { public bool Tracy, Pix, Nsys, Smi; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        // PIX's capture runs this much longer than the timed seconds (pixtool attaches first, which takes a moment).
+        const int PixMarginMs = 5000;
+        // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
+        // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off). Tracy's final word is the
+        // runner's (markers, compiler); PIX and Nsight Systems are checked for being on this PC before the game starts.
+        static ToolPlan PlanTools(Run r)
+        {
+            var p = new ToolPlan(); bool settings = !r.Has("TOOLS=0");
+            string from(string id) => settings ? $"Settings (ToolOn.{id}={(RunTools.On(id) ? 1 : 0)})" : "the default (TOOLS=0: Settings not used)";
+            bool global(string id) => settings ? RunTools.On(id) : RunTools.Default(id);
+            Func<string, string> val = k => r.Key(k)?.Trim();
+            // Tracy (and its variants: TRACY_ALLOC, TRACY_GPU, DEEP)
+            var tk = new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP" }.FirstOrDefault(k => val(k) != null);
+            if (tk != null) { p.Tracy = new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP" }.Any(k => val(k) != null && val(k) != "" && val(k) != "0"); p.Why["tracy"] = (p.Tracy ? "on" : "off") + " (queue file)"; }
+            else { p.Tracy = global("tracy"); p.Why["tracy"] = (p.Tracy ? "on" : "off") + " (" + from("tracy") + ")"; }
+            // WPR
+            if (val("WPR") != null) { p.Wpr = val("WPR") == "0" ? "" : val("WPR"); p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (queue file)"; }
+            else { p.Wpr = global("wpr") ? RunTools.WprProfiles : ""; p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (" + from("wpr") + ")"; }
+            // PIX, Nsight Systems, nvidia-smi
+            Action<string, string, Action<bool>> one = (key, id, set) =>
+            {
+                bool on; string why;
+                if (val(key) != null) { on = val(key) != "0" && val(key) != ""; why = "queue file"; } else { on = global(id); why = from(id); }
+                set(on); p.Why[id] = (on ? "on" : "off") + " (" + why + ")";
+            };
+            one("PIX", "pix", v => p.Pix = v); one("NSYS", "nsight-systems", v => p.Nsys = v); one("NVSMI", "nvidia-smi", v => p.Smi = v);
+            if (r.Has("DEEP=1") && !p.Smi) { p.Smi = true; p.Why["nvidia-smi"] = "on (DEEP=1: every field, 10 times a second)"; }
+            // Tracy and Nsight Systems both start the game themselves: the one the queue file asked for wins; else Tracy.
+            if (p.Tracy && p.Nsys)
+            {
+                bool nsysAsked = val("NSYS") != null, tracyAsked = tk != null;
+                if (nsysAsked && !tracyAsked) { p.Tracy = false; p.Why["tracy"] = "off (Nsight Systems starts the game in this run: Tracy needs a run of its own)"; }
+                else { p.Nsys = false; p.Why["nsight-systems"] = "off (Tracy starts the game in this run: Nsight Systems needs a run of its own)"; }
+            }
+            return p;
+        }
+        // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
+        static void WriteTools(Run r, ToolPlan p, bool deep, bool alloc, bool gpu, bool tracy, bool wpr, bool pix, bool nsys)
+        {
+            var set = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, alloc, gpu), wpr ? "WPR" : null, pix ? "PIX" : null, nsys ? "Nsight Systems" : null });
+            Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
+            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("tracy", tracy), line("wpr", wpr), line("pix", pix), line("nsight-systems", nsys) };
+            if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
+            try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch { }
         }
 
         // ---------------- building ----------------

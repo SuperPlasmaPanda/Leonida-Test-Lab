@@ -23,12 +23,14 @@ namespace Ltl
         string Verdict(BoardRow a, BoardRow b, out bool real) { var t = VerdictOf(a, b, out real); cmpReal = real; return t; }
         public static string VerdictOf(BoardRow a, BoardRow b, out bool real)
         {
+            // (runs with different capture tools are not like for like: said first, whatever the gap)
+            var unlike = RunTools.Mismatch(a.Tools, b.Tools); string pre = unlike == null ? "" : char.ToUpper(unlike[0]) + unlike.Substring(1) + ". ";
             double diff = b.Med - a.Med;
             double margin = 2 * Math.Sqrt(a.Noise * a.Noise / Math.Max(1, a.Runs) + b.Noise * b.Noise / Math.Max(1, b.Runs));
             real = Math.Abs(diff) >= margin;
             string few = a.Runs < 2 || b.Runs < 2 ? ". Few runs: a fair A/B test makes sure" : "";
-            if (!real) return $"No real difference: the {U.F(Math.Abs(diff), "0.0")} fps gap is inside the noise (±{U.F(margin, "0.0")})" + few;
-            return $"B is {(diff > 0 ? "faster" : "slower")} by {U.F(Math.Abs(diff), "0.0")} fps (noise ±{U.F(margin, "0.0")})" + few;
+            if (!real) return pre + $"No real difference: the {U.F(Math.Abs(diff), "0.0")} fps gap is inside the noise (±{U.F(margin, "0.0")})" + few;
+            return pre + $"B is {(diff > 0 ? "faster" : "slower")} by {U.F(Math.Abs(diff), "0.0")} fps (noise ±{U.F(margin, "0.0")})" + few;
         }
 
         // A question with a line to type in: the text, or null when cancelled.
@@ -90,7 +92,7 @@ namespace Ltl
             foreach (var x in U.Lines(Lab.R(last + "-switches.txt")))
             {
                 var t = x.Trim('﻿').TrimEnd();
-                if (t == "" || t.EndsWith("(from its launcher)") || Regex.IsMatch(t, "^(WHY|TRACY|COMPILE|PREPARE|FETCH|ENGINE|CMD|PROFILE|NSYS|NSYSDELAY|UPROF|REFERENCE|WORLDROWS|VISUAL|PRESENTMON)=")) continue;
+                if (t == "" || t.EndsWith("(from its launcher)") || RunTools.ToolKey.IsMatch(t) || Regex.IsMatch(t, "^(WHY|COMPILE|PREPARE|FETCH|ENGINE|CMD|PROFILE|UPROF|REFERENCE|WORLDROWS|VISUAL|PRESENTMON)=")) continue;
                 if (t.StartsWith("REPO="))
                 {
                     // (a build measured in another folder before: the one of the same name in Builds)
@@ -101,6 +103,10 @@ namespace Ltl
                 lines.Add(t);
             }
             if (repo == null || !Directory.Exists(repo)) { problem = $"The build of {r.Key} is not on this PC any more ({repo ?? "no folder kept"})."; return null; }
+            // The same capture tools as the setup's runs (its leaderboard), whatever Settings has on now; nvidia-smi as its last run had it.
+            var tf = RunTools.ToolsFile(last);
+            lines.AddRange(RunTools.KeysFor(r.Tools ?? "", tf.TryGetValue("wpr_profiles", out var wpp) ? wpp : null));
+            if (tf.TryGetValue("nvidia-smi", out var smiWas) && smiWas.StartsWith("off")) lines.Add("NVSMI=0");
             if (!lines.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=deck");
             if (!lines.Any(l => l.StartsWith("MAXSECONDS="))) lines.Add("MAXSECONDS=300");
             // (the runner refuses a name a finished run has: said here, not queued to be refused)
@@ -146,7 +152,8 @@ namespace Ltl
         {
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
             int rounds = Lab.GetInt("AbRounds", 3, 2, 5);
-            if (!Box($"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
+            var unlike = RunTools.Mismatch(a.Tools, b.Tools);
+            if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
             if (!BusyOk()) return;
             if (QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; }
             SafeRefresh(); EnsureRunner(false);
@@ -260,7 +267,7 @@ namespace Ltl
                     + "You can change this later in Settings (the cog).";
                 if (!Box(text, "Advanced mode", "Turn on and download")) return;
                 Lab.Set("Advanced", "1");
-                if (!AdvancedReady()) { QueueAdvanced(); EnsureRunner(false); }
+                if (!AdvancedReady()) { QueueAdvanced(); offerTracy = true; EnsureRunner(false); }
                 SafeRefresh();
                 ToolsDialog();
             }
@@ -274,11 +281,13 @@ namespace Ltl
             var rows = string.Concat(Tools.All.Select((t, i) =>
                 $"<Border Background=\"#1B1724\" CornerRadius=\"6\" Padding=\"12,6\" Margin=\"0,0,0,4\"><DockPanel>"
                 + $"<Button x:Name=\"Get{i}\" DockPanel.Dock=\"Right\" Style=\"{{StaticResource Btn}}\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
+                + (RunTools.IsUsable(t.Id) ? $"<CheckBox x:Name=\"Use{i}\" DockPanel.Dock=\"Right\" Content=\"Use in every run\" VerticalAlignment=\"Center\" Margin=\"14,0,0,0\"/>" : $"<TextBlock DockPanel.Dock=\"Right\" Width=\"0\"/>")
                 + $"<TextBlock x:Name=\"State{i}\" DockPanel.Dock=\"Right\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
                 + $"<StackPanel><TextBlock Text=\"{SecurityElement.Escape(t.Name)}\" Foreground=\"#EEE8F2\" FontWeight=\"SemiBold\"/>"
                 + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
                 + "</DockPanel></Border>"));
-            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Get it downloads one straight from its maker and installs it.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,10\"/>"
+            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Get it downloads one straight from its maker and installs it.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\"/>"
+                + $"<TextBlock Text=\"{SecurityElement.Escape(RunTools.CostLine)}\" Foreground=\"#FFB36B\" TextWrapping=\"Wrap\" Margin=\"0,2,0,10\"/>"
                 + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Tools").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
             // (Opened from Settings: owned by Settings, the window that is enabled, so its buttons take clicks.)
@@ -287,11 +296,24 @@ namespace Ltl
             {
                 var t = Tools.All[i]; var st = (TextBlock)d.FindName("State" + i); var b = (Button)d.FindName("Get" + i);
                 bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#8D839C");
+                // "Use in every run": the tools a run can use (PresentMon always: the leaderboards are its numbers).
+                var use = d.FindName("Use" + i) as CheckBox;
+                Action showUse = () =>
+                {
+                    if (use == null) return; bool h = t.Here;
+                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && h;
+                    use.ToolTip = (t.Id == "presentmon" ? "" : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
+                };
+                if (use != null)
+                {
+                    System.Windows.Controls.ToolTipService.SetShowOnDisabled(use, true); showUse();
+                    use.Click += (s, e) => { RunTools.Set(t.Id, use.IsChecked == true); if (RunTools.IsCapture(t.Id)) ShowBoard(RunTools.GlobalSet()); };
+                }
                 b.Content = !here && (t.Auto || t.Installable) ? "Get it" : "Source";
                 b.Click += (s, e) =>
                 {
                     if (t.Here || !(t.Auto || t.Installable)) { U.Open(t.Page); return; }
-                    if (t.Auto) { QueueAdvanced(); b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
+                    if (t.Auto) { QueueAdvanced(); offerTracy = true; b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
                     // Straight from the maker, on a thread of its own: the window stays usable, the row shows how it goes.
                     b.IsEnabled = false; st.Foreground = Brush("#D9CFE3");
                     Action<string> say = m => d.Dispatcher.BeginInvoke(new Action(() => st.Text = m));
@@ -304,6 +326,8 @@ namespace Ltl
                             bool now = t.Here; st.Text = now ? "On this PC" : res; st.Foreground = Brush(now ? "#4FD1C5" : "#E8A14A");
                             b.IsEnabled = true; b.Content = now ? "Source" : "Get it";
                             if (page && !now) U.Open(t.Page);
+                            // Installed: asked once whether to use it in every run (and the box follows the answer).
+                            if (now) { OfferUse(t.Id, d); showUse(); }
                         }));
                     }) { IsBackground = true }.Start();
                 };
@@ -312,6 +336,23 @@ namespace Ltl
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();
             d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); };
             d.ShowDialog();
+        }
+
+        // After a tool is installed: "<name> is installed. Use it in every run?" with the honest cost; yes turns it on
+        // (ToolOn.<id>=1) and the leaderboards switch to the board those runs go on.
+        bool offerTracy;   // (the advanced files were asked for here: Tracy is offered once they are in place)
+        void OfferUse(string id, Window owner = null)
+        {
+            var t = Tools.Get(id); if (t == null || !RunTools.IsUsable(id) || RunTools.On(id) || !t.Here) return;
+            if (!Box($"{t.Name} is installed. Use it in every run?\n\nEach run then gets {RunTools.InRuns(id)}.\n\n{RunTools.CostLine}\n\nYou can change this any time: Settings > Tools in every run.", "Use in every run?", "Use in every run", false, owner)) return;
+            RunTools.Set(id, true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet());
+        }
+        // (from the window's refresh: the advanced files asked for here are in place, so Tracy is ready)
+        void OfferTracyWhenReady()
+        {
+            // (only when no dialog is open: a modal one disables the main window; asked once)
+            if (!offerTracy || win == null || !win.IsVisible || !win.IsEnabled || !AdvancedReady()) return;
+            offerTracy = false; OfferUse("tracy");
         }
 
         // The cog: the Test Lab's own settings.
@@ -337,6 +378,9 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>"
                 + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
+                + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
+                + "<WrapPanel x:Name=\"UseTools\"/>"
+                + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
                 + row("TRACY CAPTURES", "A full timeline of every thread and frame. Needs Microsoft's C++ compiler and the Tracy tools: a large download into the Tools folder. Nothing is installed.")
                 + "<CheckBox x:Name=\"Markers\" Content=\"Add Tracy markers to the VIctory builds it compiles\" Margin=\"0,0,0,8\" ToolTip=\"They cost nothing in normal runs, and let any run take a Tracy capture. The build's source files are changed (originals kept in .ltl-tracy-backup).\"/>"
                 + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Nsight Systems, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
@@ -357,8 +401,31 @@ namespace Ltl
             var adv = (Button)d.FindName("Adv"); var advState = (TextBlock)d.FindName("AdvState");
             if (AdvancedReady()) { adv.Visibility = Visibility.Collapsed; advState.Margin = new Thickness(0); advState.Foreground = Brush("#4FD1C5"); advState.Text = "Ready: its files are on this PC."; }
             // (After the click is over: a window opened inside the button's own click handler did not take mouse clicks.)
-            ((Button)d.FindName("ToolsBtn")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => ToolsDialog(d)));
-            adv.Click += (s, e) => { QueueAdvanced(); adv.IsEnabled = false; advState.Text = "Downloading in the background: see NOW TESTING."; SafeRefresh(); EnsureRunner(false); };
+            // Tools in every run (ToolOn.<id>): saved at once, so the Tools window and agents' set_tool agree with it.
+            var useTools = (WrapPanel)d.FindName("UseTools");
+            Action fillTools = () =>
+            {
+                useTools.Children.Clear();
+                foreach (var id in RunTools.Usable)
+                {
+                    var t = Tools.Get(id); bool h = t.Here;
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "tracy" ? "Tracy" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "nsight-systems" ? "Nsight Systems" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && h, Margin = new Thickness(0, 0, 18, 4),
+                        ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
+                    System.Windows.Controls.ToolTipService.SetShowOnDisabled(cb, true);
+                    cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
+                    useTools.Children.Add(cb);
+                }
+            };
+            fillTools();
+            // WPR's profiles (WprProfiles): what its trace records.
+            var wprSeg = (StackPanel)d.FindName("WprSeg");
+            foreach (var o in new[] { Tuple.Create("CPU + memory", "CPU,VirtualAllocation"), Tuple.Create("CPU", "CPU"), Tuple.Create("Memory", "VirtualAllocation"), Tuple.Create("GPU", "GPU"), Tuple.Create("Disk", "DiskIO,FileIO") })
+            {
+                var rb = new RadioButton { Content = o.Item1, GroupName = "WprSeg", IsChecked = RunTools.WprProfiles == o.Item2, ToolTip = "WPR profiles: " + o.Item2 };
+                rb.Checked += (s2, e2) => Lab.Set("WprProfiles", o.Item2); wprSeg.Children.Add(rb);
+            }
+            ((Button)d.FindName("ToolsBtn")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => { ToolsDialog(d); fillTools(); }));
+            adv.Click += (s, e) => { QueueAdvanced(); offerTracy = true; adv.IsEnabled = false; advState.Text = "Downloading in the background: see NOW TESTING."; SafeRefresh(); EnsureRunner(false); };
             var game = (TextBox)d.FindName("Game"); game.Text = Lab.GameDir;
             var runs = (Panel)d.FindName("Runs"); SegSet(runs, Lab.GetInt("DefaultRuns", 1, 1, 5) - 1);
             var rounds = (Panel)d.FindName("Rounds"); SegSet(rounds, Lab.GetInt("AbRounds", 3, 2, 5) - 2);

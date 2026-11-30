@@ -78,10 +78,13 @@ namespace Ltl
             AppDomain.CurrentDomain.UnhandledException += (s, e) => U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " (fatal) " + e.ExceptionObject);
             app.Run(win);
         }
+        // Shows the leaderboards of one set of capture tools ("" = plain runs), remembered in Settings.txt.
+        public void ShowBoard(string set) { Lab.Set("BoardTools", set ?? ""); refChanged = true; SafeRefresh(); }
+
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -201,10 +204,14 @@ namespace Ltl
         }
 
         // ---------------- refresh ----------------
-        class Row { public string Label, Mode, Build, Why, When, Pic, Method; public double Fps; public double? Low; public bool Ext, OffSpot; }
+        class Row { public string Label, Mode, Build, Why, When, Pic, Method, ToolSet = ""; public double Fps; public double? Low; public bool Ext, OffSpot; }
+        // The leaderboards show one set of capture tools at a time (RunTools: "" = plain runs); Settings.txt BoardTools.
+        static string BoardSet => Lab.Get("BoardTools", "");
+        List<string> boardSets = new List<string>();
 
         void Refresh()
         {
+            if (offerTracy) win.Dispatcher.BeginInvoke(new Action(OfferTracyWhenReady));
             var qFiles = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToArray();
             var pFiles = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
             isPaused = pFiles.Length > 0 && qFiles.Length == 0;
@@ -263,6 +270,7 @@ namespace Ltl
             // The results (leaderboards, recent): only read again when a file in Results\Internal changed.
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
             foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
+            var chosenSet = BoardSet; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
             if (stamp != resultsStamp || current != null || refChanged)
             {
             resultsStamp = stamp; refChanged = false; Data.ResetIndex();
@@ -271,17 +279,25 @@ namespace Ltl
             var rows = new List<Row>();
             foreach (var r in U.Csv(Lab.R("summary.csv")))
             {
-                if (r.Get("result").Contains("Tracy profile")) continue;
                 if (!U.TryD(r.Get("fps"), out var fps) || fps <= 0) continue;
                 var label = r.Get("label"); var info = Data.Info(label);
                 var pmS = Data.PmStats(label); double? low = null; string method = "built-in timer";
                 if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
-                rows.Add(new Row { Label = label, Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
+                rows.Add(new Row { Label = label, ToolSet = RunTools.Of(label), Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
             }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             var idx = Data.Index();
-            var board = rows.Where(r => !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start"))
+            // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
+            var boardable = rows.Where(r => !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+            boardSets = boardable.Select(r => r.ToolSet).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+            foreach (var m0 in new[] { "S", "X" })
+            {
+                var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
+                sb0.Content = RunTools.Shown(chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                sb0.Foreground = Brush(chosenSet == "" ? "#8D839C" : "#FFB36B");
+            }
+            var board = boardable.Where(r => r.ToolSet == chosenSet)
                 .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label))
                 .Select(g =>
                 {
@@ -313,7 +329,7 @@ namespace Ltl
                     double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
                     items.Add(new BoardRow
                     {
-                        Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#6A6078"), Name = b.Key, Fps = U.F(b.Med, "0.0"),
+                        Tools = chosenSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#6A6078"), Name = b.Key, Fps = U.F(b.Med, "0.0"),
                         RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
                         Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
                         VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#6A6078" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#8D839C"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
@@ -333,7 +349,7 @@ namespace Ltl
             var groups = new List<List<Row>>();
             foreach (var r in rows.Skip(Math.Max(0, rows.Count - 120)))
             {
-                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
+                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && groups[groups.Count - 1][0].ToolSet == r.ToolSet && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
                 else groups.Add(new List<Row> { r });
             }
             var recent = groups.Skip(Math.Max(0, groups.Count - 30)).Select(g =>
@@ -341,7 +357,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
+                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
@@ -475,6 +491,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 };
                 box.KeyDown += (s, e) => { if (e.Key == Key.Escape) box.Text = ""; };
                 E<Button>("Arch" + m).Click += (s, e) => { showArchived = !showArchived; refChanged = true; SafeRefresh(); };
+                // The leaderboard's set of capture tools: a short menu of the sets that have runs.
+                var setBtn = E<Button>("Set" + m);
+                setBtn.Click += (s, e) =>
+                {
+                    var menu = new ContextMenu { PlacementTarget = setBtn, Placement = PlacementMode.Bottom };
+                    foreach (var ts in boardSets)
+                    {
+                        var mi = new MenuItem { Header = RunTools.Shown(ts), IsCheckable = true, IsChecked = ts == BoardSet };
+                        mi.Click += (s2, e2) => ShowBoard(ts); menu.Items.Add(mi);
+                    }
+                    menu.IsOpen = true;
+                };
             }
         }
 

@@ -155,7 +155,7 @@ namespace Ltl
                 ui[n].MouseLeftButtonUp += (s, e) => { if (((Border)s).Child is Image img && img.Tag is string p) ShowPicture(p, System.IO.Path.GetFileNameWithoutExtension(p).Replace("-deck", "")); };
         }
 
-        static bool Same(BoardRow x, BoardRow y) => x != null && y != null && x.Key == y.Key && x.Mode == y.Mode;
+        static bool Same(BoardRow x, BoardRow y) => x != null && y != null && x.Key == y.Key && x.Mode == y.Mode && (x.Tools ?? "") == (y.Tools ?? "");
         BoardRow RowAt(MouseButtonEventArgs e) => RowAt(e.OriginalSource as DependencyObject);
         BoardRow RowAt(DependencyObject el)
         {

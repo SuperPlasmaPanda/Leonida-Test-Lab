@@ -10,6 +10,17 @@ New
   and whether it is on this PC. "Get it" downloads PIX and Nsight Systems straight from Microsoft's and NVIDIA's servers
   (the newest installer, found on their own download page), checks the signature, and installs it; Windows Performance
   Analyzer comes from the Microsoft Store through winget. Agents: `list_tools`, `get_tool`, `open_tool_page`.
+- Tools in every run: Settings > Tools in every run and the Tools window's "Use in every run" (Settings.txt
+  `ToolOn.<id>`; agents: `set_tool`, `list_tools` `on_in_runs`). After "Get it" installs a tool, a box asks whether
+  to use it in every run. A queue file's own key wins (`TRACY=0`, `WPR=0`, `PIX=0`, `NSYS=0`, `NVSMI=0`); `TOOLS=0`
+  keeps Settings out of a run (for speed tests). Each run records its tools in `<run>-tools.txt`, run.json and run.md.
+- PIX timing captures of the timed seconds (`PIX=1`, `<run>.wpix`, pixtool attaches to the game) and NVIDIA Nsight
+  Systems reports of the timed seconds (`NSYS=1`, `<run>.nsys-rep`, nsys starts the game); the Analysis window opens
+  them, and WPR traces in Windows Performance Analyzer.
+- A leaderboard per set of capture tools (Tracy, WPR, PIX, Nsight Systems): runs with captures are no longer left
+  off, they go on their own board ("Series X · Tracy + PIX"), picked on the leaderboard's header. Compare, the fair
+  A/B test, `compare` and `ab_summary` say so when two setups ran with different tools; Report.md has a table per set;
+  `leaderboard` takes `tools`.
 - Fair A/B tests for agents: `queue_ab` queues a change and its reference in turns; `ab_summary` puts the set in one
   table (fps, lows, stutters, RAM, VRAM, commit, the build's memory lines, the picture) with flags for runs not to trust.
 - Deep runs: `DEEP=1` (Tracy with big heap blocks and GPU zones, the diagnostics build, nvidia-smi's every useful

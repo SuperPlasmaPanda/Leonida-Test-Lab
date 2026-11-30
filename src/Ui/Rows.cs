@@ -11,6 +11,7 @@ namespace Ltl
         public bool IsA { get => isA; set { if (isA != value) { isA = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("IsA")); } } }
         public bool IsB { get => isB; set { if (isB != value) { isB = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("IsB")); } } }
         public string Key { get; set; } public string Mode { get; set; } public string Build { get; set; }
+        public string Tools { get; set; } = "";   // (the capture tools of its runs: its leaderboard, RunTools; "" = none)
         public string Low { get; set; } public int Runs { get; set; } public string Method { get; set; } public double Med { get; set; } public string Labels { get; set; }
         public int Rank { get; set; } public Brush RankColor { get; set; } public string Name { get; set; }
         public string Detail { get; set; } public string Tip { get; set; } public string Fps { get; set; } public double Bar { get; set; } public Brush BarColor { get; set; }

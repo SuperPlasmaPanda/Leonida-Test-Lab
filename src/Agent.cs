@@ -90,7 +90,8 @@ namespace Ltl
             File.WriteAllText(Path.Combine(rq, id + ".tmp"), Json.Write(new D { ["action"] = action, ["data"] = data, ["asked"] = DateTime.Now.ToString("s") }, false));
             File.Move(Path.Combine(rq, id + ".tmp"), Path.Combine(rq, id + ".json")); return id;
         }
-        class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy; public double Fps; public double? Low; public bool Warm, Profiled; }
+        // ToolSet: the capture tools the run used (RunTools: "" = none); each set has its leaderboard. Profiled: it had some.
+        class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public bool Warm; public bool Profiled => ToolSet != ""; }
         static List<RunRow> RunsTable()
         {
             var l = new List<RunRow>();
@@ -100,7 +101,7 @@ namespace Ltl
                 var label = r.Get("label"); var info = Data.Info(label); var pm = Data.PmStats(label);
                 l.Add(new RunRow { Label = label, Setup = Data.GroupKey(label), Build = info.Build, Console = info.Mode == "S" ? "series-s" : "series-x", When = r.Get("when"), Result = r.Get("result"), Why = info.Why,
                     Fps = pm != null ? Math.Round(pm[0], 2) : fps, Low = pm != null ? Math.Round(pm[1], 2) : (double?)null, TimedBy = pm != null ? "PresentMon" : "built-in frame timer",
-                    Warm = label.Contains("warm"), Profiled = r.Get("result").Contains("Tracy profile") || r.Get("result").Contains("deep run") });
+                    Warm = label.Contains("warm"), ToolSet = RunTools.Of(label) });
             }
             return l;
         }
@@ -110,17 +111,21 @@ namespace Ltl
             var sds = RunsTable().Where(r => !r.Warm && !r.Profiled).GroupBy(r => r.Console + "|" + r.Setup).Select(g => Data.Sd(g.Select(r => r.Fps))).Where(v => v != null).Select(v => v.Value).ToList();
             return sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
         }
-        static BoardRow RowOf(string n, string console = null)
+        // tools: the set of capture tools (its leaderboard); null: the set of the newest run of that name.
+        static BoardRow RowOf(string n, string console = null, string tools = null)
         {
-            var rows = RunsTable().Where(r => !r.Warm && !r.Profiled && (r.Label == n || r.Setup == n) && (console == null || r.Console == console)).ToList(); if (rows.Count == 0) return null;
+            var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n) && (console == null || r.Console == console)).ToList(); if (rows.Count == 0) return null;
+            var set = tools ?? rows[rows.Count - 1].ToolSet; rows = rows.Where(r => r.ToolSet == set).ToList(); if (rows.Count == 0) return null;
             rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
-            return new BoardRow { Key = key, Name = key, Mode = mode, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
+            return new BoardRow { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
                 Med = U.Median(rows.Select(r => r.Fps)), Fps = U.F(U.Median(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
         }
         static string SetupSpec(string n)
         {
+            // (the runs of its newest run's set of capture tools: only like is put together)
             var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n)).ToList(); if (rows.Count == 0) return null;
+            var set = rows[rows.Count - 1].ToolSet; rows = rows.Where(r => r.ToolSet == set).ToList();
             return $"{n}|Series {(rows[0].Console == "series-s" ? "S" : "X")}|{string.Join(",", rows.Select(r => r.Label))}";
         }
         static D Folders() => new D { ["lab"] = Lab.Root, ["results"] = Lab.Export, ["internal"] = Lab.Results, ["builds"] = Lab.Builds, ["tools"] = Lab.Tools, ["game"] = Lab.GameDir };
@@ -168,18 +173,24 @@ namespace Ltl
                 return l;
             });
 
-            Add("leaderboard", "The leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. Warm-ups and Tracy-profiled runs are left out.", new[] { "console:string:series-x, series-s or all (default all)", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
+            Add("leaderboard", "A leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. There is one leaderboard per set of capture tools the runs used (captures cost frames: only like is compared with like); plain runs (no capture tools) by default. Warm-ups are left out.", new[] { "console:string:series-x, series-s or all (default all)", "tools:string:The set of capture tools: none (default: plain runs), all (every set, each setup with its tool_set), or a set as tool_sets lists it, e.g. Tracy or Tracy + PIX", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
             {
                 var c = S(a, "console") ?? "all"; int lim = I(a, "limit", 30); var o = new D(); var notes = Data.Notes(); var arch = Data.Archived(); bool all = B(a, "archived"); var find = S(a, "search");
                 o["usual_noise_fps"] = Math.Round(TypicalNoise(), 2);
-                var rows = RunsTable().Where(r => !r.Warm && !r.Profiled && !Regex.IsMatch(r.Label, "prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+                var rows = RunsTable().Where(r => !r.Warm && !Regex.IsMatch(r.Label, "prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+                var sets = rows.Select(r => r.ToolSet).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+                o["tool_sets"] = sets.Select(x => (object)new D { ["tools"] = RunTools.Shown(x), ["runs"] = rows.Count(r => r.ToolSet == x) }).ToList();
+                var want = (S(a, "tools") ?? "none").Trim(); bool every = want.Equals("all", StringComparison.OrdinalIgnoreCase);
+                string pick = every ? null : want == "" || want.Equals("none", StringComparison.OrdinalIgnoreCase) || want.Equals(RunTools.Shown(""), StringComparison.OrdinalIgnoreCase) ? "" : sets.FirstOrDefault(x => x.Equals(want, StringComparison.OrdinalIgnoreCase)) ?? RunTools.SetName(want.Split('+').Select(x => x.Trim()));
+                o["tools"] = every ? "all" : RunTools.Shown(pick);
+                if (!every) rows = rows.Where(r => r.ToolSet == pick).ToList();
                 foreach (var m in new[] { "series-x", "series-s" })
                 {
                     if (c != "all" && c != m) continue;
-                    o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.Setup).Select(g =>
+                    o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.ToolSet + "|" + r.Setup).Select(g =>
                     {
                         var lo = g.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
-                        return new D { ["setup"] = g.Key, ["build"] = g.First().Build, ["median_fps"] = Math.Round(U.Median(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
+                        return new D { ["setup"] = g.First().Setup, ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["median_fps"] = Math.Round(U.Median(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
                             ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(U.Median(lo), 2) : null, ["runs"] = g.Count(), ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
                             ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.Key, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.Key) };
                     }).Where(d => (all || !(bool)d["archived"]) && (find == null || ((string)d["setup"] + " " + d["build"] + " " + d["note"]).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).OrderByDescending(d => (double)d["median_fps"]).Take(lim).ToList();
@@ -191,7 +202,7 @@ namespace Ltl
             {
                 var rows = RunsTable(); string b = S(a, "build"), s = S(a, "setup");
                 if (b != null) rows = rows.Where(r => r.Build == b).ToList(); if (s != null) rows = rows.Where(r => r.Label.StartsWith(s)).ToList();
-                var outp = rows.Skip(Math.Max(0, rows.Count - I(a, "limit", 40))).Reverse().Select(r => (object)new D { ["label"] = r.Label, ["setup"] = r.Setup, ["build"] = r.Build, ["console"] = r.Console, ["when"] = r.When, ["fps"] = r.Fps, ["low"] = r.Low, ["timed_by"] = r.TimedBy, ["result"] = r.Result, ["warm"] = r.Warm, ["profiled"] = r.Profiled, ["why"] = r.Why }).ToList();
+                var outp = rows.Skip(Math.Max(0, rows.Count - I(a, "limit", 40))).Reverse().Select(r => (object)new D { ["label"] = r.Label, ["setup"] = r.Setup, ["build"] = r.Build, ["console"] = r.Console, ["when"] = r.When, ["fps"] = r.Fps, ["low"] = r.Low, ["timed_by"] = r.TimedBy, ["result"] = r.Result, ["warm"] = r.Warm, ["profiled"] = r.Profiled, ["tool_set"] = RunTools.Shown(r.ToolSet), ["why"] = r.Why }).ToList();
                 if (!B(a, "include_unmeasured")) return outp;
                 var have = new HashSet<string>(rows.Select(r => r.Label));
                 var extra = new DirectoryInfo(Lab.Results).GetFiles("*-status.txt").OrderByDescending(f => f.LastWriteTime).Take(80).Select(f => new { L = f.Name.Substring(0, f.Name.Length - 11), f })
@@ -203,6 +214,7 @@ namespace Ltl
             {
                 var l = S(a, "label"); var dir = ExportDir(l); var info = Data.Info(l);
                 return new D { ["label"] = l, ["status"] = Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
+                    ["tool_set"] = RunTools.Shown(RunTools.Of(l)), ["tools"] = File.Exists(Lab.R(l + "-tools.txt")) ? RunTools.ToolsFile(l).Where(kv => kv.Key != "set").ToDictionary(kv => kv.Key, kv => (object)kv.Value) : null, ["captures"] = Report.Captures(l),
                     ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
                     ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000), ["tracy_summary"] = File.Exists(Lab.R(l + "-tracy.md")) ? "present: get_tracy_summary" : null,
                     ["export_folder"] = Directory.Exists(dir) ? dir : null,
@@ -244,6 +256,7 @@ namespace Ltl
                 return new D { ["a"] = S(a, "a"), ["b"] = S(a, "b"), ["a_runs"] = x.Runs.Select(r => r.Label).ToList(), ["b_runs"] = y.Runs.Select(r => r.Label).ToList(), ["numbers"] = nums,
                     ["settings_that_differ"] = keys.Where(k => g(x.Settings, k) != g(y.Settings, k)).Select(k => (object)new D { ["setting"] = k, ["a"] = g(x.Settings, k), ["b"] = g(y.Settings, k) }).ToList(),
                     ["verdict"] = RowOf(S(a, "a")) != null && RowOf(S(a, "b")) != null ? MainUi.VerdictOf(RowOf(S(a, "a")), RowOf(S(a, "b")), out var realGap) : null,
+                    ["tool_sets"] = new D { ["a"] = RunTools.Shown(RowOf(S(a, "a"))?.Tools), ["b"] = RunTools.Shown(RowOf(S(a, "b"))?.Tools) }, ["like_for_like"] = RunTools.Mismatch(RowOf(S(a, "a"))?.Tools, RowOf(S(a, "b"))?.Tools) == null,
                     ["note"] = "The verdict says whether the fps gap is more than the runs' own noise. For a sure answer use fair_ab_test; what_differs lists everything that is not the same." };
             });
 
@@ -297,7 +310,7 @@ namespace Ltl
             Add("queue_benchmark", "Queues a benchmark of a build, as the window's Benchmark button does: built if it is source code, run from the benchmark save, 30 s timed with PresentMon from the benchmark's spot, ranked. Give a build in the Builds folder, or a link (GitHub page, branch, release, .zip), a folder or a victory.exe. Returns the run names. The first benchmark of a session shows the person one Windows permission prompt (fps timing needs it).",
                 new[] { "build:string:A build in the Builds folder (see list_builds)", "link:string:Or a GitHub link or .zip to download", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe to run as it is", "name:string:Name of this setup (default: the build and the time); runs are <name>-warm, <name>-r1, ...",
                     "console:string:series-x (default) or series-s", "runs:integer:Measured runs after the warm-up (default 1; use 3 to decide between close results)", "warmup:boolean:A warm-up run first, not counted (default true)", "settings:map:Extra VICTORY_* settings, name to value (an empty value unsets one)",
-                    "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "tracy:boolean:A Tracy capture of every run (builds with Tracy markers; profiled runs stay off the leaderboard)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
+                    "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "tracy:boolean:A Tracy capture of every run (builds with Tracy markers; Tracy runs go on the Tracy leaderboard)", "settings_tools:boolean:Use the tools turned on in Settings (ToolOn.<id>, default true); false writes TOOLS=0: only what this call asks for (speed tests that must not get a capture)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
             {
                 var kinds = new[] { "build", "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of build, link, folder or exe.";
                 string repo = null, v = S(a, kinds[0]); var extra = new List<string>(); string bas;
@@ -324,7 +337,7 @@ namespace Ltl
                     if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
                     lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
                     if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
-                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (B(a, "tracy")) lines.Add("TRACY=1"); if (B(a, "tracy") || B(a, "compile")) lines.Add("COMPILE=1");
+                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "tracy")) lines.Add("TRACY=1"); if (B(a, "tracy") || B(a, "compile")) lines.Add("COMPILE=1");
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
@@ -541,7 +554,29 @@ namespace Ltl
                 return new D { ["ready"] = false, ["queued"] = MainUi.QueueAdvanced(), ["window_open"] = WindowOpen() };
             });
             Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX, NVIDIA Nsight Systems): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
-                a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path }).ToList());
+                a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path,
+                    ["usable_in_runs"] = RunTools.IsUsable(t.Id), ["on_in_runs"] = RunTools.IsUsable(t.Id) ? (object)RunTools.On(t.Id) : null, ["in_a_run"] = RunTools.IsUsable(t.Id) ? RunTools.InRuns(t.Id) : null,
+                    ["capture"] = RunTools.IsCapture(t.Id), ["wpr_profiles"] = t.Id == "wpr" ? RunTools.WprProfiles : null }).ToList());
+            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), tracy, wpr, pix, nsight-systems (off by default); presentmon is always on. A queue file's own key (TRACY=, WPR=, PIX=, NSYS=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
+            {
+                var id = (S(a, "id") ?? "").Trim().ToLowerInvariant(); var t = global::Ltl.Tools.Get(id);
+                if (t == null) return "Unknown tool: use an id from list_tools.";
+                if (!RunTools.IsUsable(id)) return $"{t.Name} is not used in runs ({(id == "wpa" ? "it opens WPR traces: the Analysis window's button does" : "Tracy runs need it; it is not a tool of its own in a run")}).";
+                if (id == "presentmon") return new D { ["id"] = id, ["on"] = true, ["note"] = "PresentMon is always on: the leaderboards are its numbers." };
+                var wp = S(a, "wpr_profiles");
+                if (id == "wpr" && !string.IsNullOrWhiteSpace(wp))
+                {
+                    var known = new[] { "VirtualAllocation", "ReferenceSet", "ResidentSet", "Pool", "CPU", "GPU", "DiskIO", "FileIO" };
+                    var l = wp.Split(',').Select(x => x.Trim()).Where(x => x != "").ToList(); var bad = l.Where(x => !known.Contains(x)).ToList();
+                    if (bad.Count > 0 || l.Count == 0) return $"Unknown WPR profile: {string.Join(", ", bad)} (use {string.Join(", ", known)}).";
+                    Lab.Set("WprProfiles", string.Join(",", l));
+                }
+                bool on = B(a, "on"); RunTools.Set(id, on);
+                // (the window's leaderboards switch to the board new runs go on, as when the person ticks it)
+                if (RunTools.IsCapture(id)) Lab.Set("BoardTools", RunTools.GlobalSet());
+                return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here, ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
+                    ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
+            });
             Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX and NVIDIA Nsight Systems (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Tracy and Microsoft's compiler: use get_advanced_files. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
@@ -576,7 +611,7 @@ namespace Ltl
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
                 Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
-            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, build_folder", "label:string:The run (run_folder, tracy), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, an Nsight Systems report in Nsight Systems, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, nsys, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, nsys, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
                 var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
                 switch (S(a, "what"))
@@ -587,8 +622,9 @@ namespace Ltl
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
                     case "tracy": { var f = Lab.R(lb + ".tracy"); var v = Tracy.Viewer(); if (!File.Exists(f)) return $"No Tracy capture for {lb}."; if (v == null) return "The Tracy profiler is missing."; U.Open(v, U.Quote(f)); return $"opened {f} in the Tracy profiler"; }
+                    case "pix": case "nsys": case "wpr": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
                 }
-                return "what: results_folder, report, run_folder, comparison_folder, tracy, build_folder";
+                return "what: results_folder, report, run_folder, comparison_folder, tracy, pix, nsys, wpr, build_folder";
             });
             DefineAb();   // queue_ab, ab_summary (AgentAb.cs)
         }

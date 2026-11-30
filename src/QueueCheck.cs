@@ -23,8 +23,10 @@ namespace Ltl
             "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP", "TRACY_PATCH", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR",
             "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
+            // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
+            "PIX", "NSYS", "NVSMI", "TOOLS",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
-            "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYS", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
+            "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
         };
         // Settings passed to the game: VICTORY_ and the build packs' prefixes (packs\*.txt "env=").
         static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
@@ -72,6 +74,7 @@ namespace Ltl
             if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
             if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _)) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck or a number of seconds");
             foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
+            foreach (var k in new[] { "PIX", "NSYS", "NVSMI", "TOOLS" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
             var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             if (args.Count(a => a == "--console" || a.StartsWith("--console=")) > 1) bad.Add("ARGS has --console twice: the game stops at once");
             else if (Runner.ConsoleArg(args) == "" || (Runner.ConsoleArg(args) ?? "x").StartsWith("--")) bad.Add("ARGS has --console with no value after it (series-x or series-s)");

@@ -83,6 +83,8 @@ namespace Ltl
             bool src = File.Exists(System.IO.Path.Combine(tree, "Cargo.toml")), canCompile = Lab.Get("Compile", "0") == "1";
             bool markers = Data.TracyCapable(tree) || (src && canCompile && Lab.Get("TracyMarkers", "1") == "1" && Data.MarkersPossible(tree)); tracy.IsEnabled = markers && AdvancedReady();
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
+            // (starts ticked when Tracy is on in every run, Settings: the window and the setting agree; the tick decides this benchmark)
+            tracy.IsChecked = tracy.IsEnabled && RunTools.On("tracy");
             if (markers && !tracy.IsEnabled) tracy.ToolTip = "Tracy captures need more files first: Settings (the cog) > Tracy captures > Download its files.";
             else if (!tracy.IsEnabled) tracy.ToolTip = !src ? "A Tracy capture needs the build's source code: this one is a ready game." : !canCompile ? "A Tracy capture compiles the build with its markers: turn on compiling in Settings (the cog) > Compiling." : Lab.Get("TracyMarkers", "1") != "1" ? "Tracy markers are turned off in Settings (the cog) > Tracy captures." : File.Exists(System.IO.Path.Combine(tree, ".ltl-no-tracy")) ? "This build did not compile with the Tracy markers, so they were taken out (delete .ltl-no-tracy in its folder to try again)." : "This build's code is not VIctory's: the Tracy markers do not fit it.";
             // Said up front: Windows asks once when the first test starts.
@@ -110,7 +112,7 @@ namespace Ltl
             {
                 i++;
                 var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "CLEAN=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
-                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed); if (tracy) { lines.Add("TRACY=1"); lines.Add("COMPILE=1"); }
+                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed); if (tracy) { lines.Add("TRACY=1"); lines.Add("COMPILE=1"); } else if (RunTools.On("tracy")) lines.Add("TRACY=0");   // (unticked: no Tracy, whatever Settings says)
                 Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
             }
             return labels;

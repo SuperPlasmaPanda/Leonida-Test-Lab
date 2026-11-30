@@ -20,6 +20,7 @@ namespace Ltl
         public string[] Lines = new string[0];
         public DateTime Started;
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
+        public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
     }
 
     public static class Report
@@ -109,6 +110,23 @@ namespace Ltl
         public static string BuildName(string label) => Regex.Replace(label, "-(warm|r\\d+)$", "");
         public static string RunName(string label) { var m = Regex.Match(label, "-(warm|r\\d+)$"); return m.Success ? m.Groups[1].Value : "run"; }
 
+        // A run's tools file as data: { "<tool id>": "on (why)" | "off (why)", "wpr_profiles": ... }.
+        static Dictionary<string, object> ToolsOf(string[] lines)
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var l in lines ?? new string[0]) { var i = l.IndexOf('='); if (i > 0 && !l.StartsWith("set=")) d[l.Substring(0, i)] = l.Substring(i + 1); }
+            return d;
+        }
+        // The capture files a run left in Results\Internal (kind -> path): tracy, wpr (.etl), pix (.wpix), nsys (.nsys-rep).
+        public static Dictionary<string, object> Captures(string label)
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("nsys", ".nsys-rep") })
+                if (File.Exists(Lab.R(label + k.Item2))) d[k.Item1] = Lab.R(label + k.Item2);
+            return d;
+        }
+        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "nsys" ? "Nsight Systems report" : kind;
+
         // One run's folder (after the run, from its files in Results\Internal).
         public static void ExportRun(RunFacts x)
         {
@@ -137,7 +155,9 @@ namespace Ltl
                 ["frames"] = stats,
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
-                ["background"] = x.Background ?? "", ["pc"] = Hardware()
+                ["background"] = x.Background ?? "", ["pc"] = Hardware(),
+                // (the capture tools it used decide its leaderboard: "" = none, the plain boards)
+                ["tool_set"] = x.ToolSet ?? "", ["leaderboard"] = RunTools.Shown(x.ToolSet), ["tools"] = ToolsOf(x.ToolLines), ["captures"] = Captures(label)
             };
             U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
             Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
@@ -170,8 +190,14 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
+            // Where its captures are, for the Analysis window's buttons (PIX, Nsight Systems, Windows Performance Analyzer).
+            var caps = Captures(label);
+            if (caps.Count > 0) U.Write(Path.Combine(dir, "captures.txt"), string.Join("\r\n", caps.Select(k => k.Key + ": " + k.Value)) + "\r\n");
             var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
                 "- Source: " + src, "- Commit: " + commit, $"- Started: {run["started"]}, {run["minutes"]} min in all", "- Measured: " + run["measured"] };
+            md.Add("- Leaderboard: " + RunTools.Shown(x.ToolSet) + " (the capture tools it used)");
+            if (x.ToolLines.Length > 0) md.Add("- Tools: " + string.Join("; ", x.ToolLines.Where(l => !l.StartsWith("set=")).Select(l => Regex.Replace(l, "^([^=]+)=", "$1: "))));
+            foreach (var c in caps) md.Add($"- {CaptureName(c.Key)}: {c.Value}");
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
             md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
             md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
@@ -261,18 +287,21 @@ namespace Ltl
             return runs.OrderBy(r => Json.S(r, "started")).ToList();
         }
 
+        // A run's set of capture tools (its leaderboard): run.json's tool_set, or for older runs, from their files.
+        static string SetOf(object r) { var t = Json.At(r, "tool_set"); return t != null ? Convert.ToString(t) : RunTools.Of(Json.S(r, "label")); }
+
         // Report.md and results.csv, from every run's run.json.
         public static void WriteLabReport()
         {
             var runs = AllRuns();
-            var cols = new[] { "build", "run", "console", "counted", "started", "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms", "gpu_busy_ms", "limited_by", "commit", "source", "gpu_driver", "result" };
+            var cols = new[] { "build", "run", "console", "counted", "started", "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms", "gpu_busy_ms", "limited_by", "commit", "source", "gpu_driver", "result", "tool_set" };
             var csv = new List<string> { string.Join(",", cols.Select(c => "\"" + c + "\"")) };
             foreach (var r in runs)
             {
                 var f = Json.At(r, "frames");
                 var vals = new[] { Json.S(r, "build"), Json.S(r, "run"), Json.S(r, "console"), Json.B(r, "counted") ? "True" : "False", Json.S(r, "started"),
                     Json.S(f, "fps_median"), Json.S(f, "fps_average"), Json.S(f, "fps_1pct_low"), Json.S(f, "fps_01pct_low"), Json.S(f, "frametime_p99_ms"), Json.S(f, "frametime_max_ms"), Json.S(f, "stutters"),
-                    Json.S(f, "cpu_busy_ms_median"), Json.S(f, "gpu_busy_ms_median"), Json.S(f, "limited_by"), Json.S(r, "commit"), Json.S(r, "source"), Json.S(Json.At(r, "pc"), "gpu_driver"), Json.S(r, "result") };
+                    Json.S(f, "cpu_busy_ms_median"), Json.S(f, "gpu_busy_ms_median"), Json.S(f, "limited_by"), Json.S(r, "commit"), Json.S(r, "source"), Json.S(Json.At(r, "pc"), "gpu_driver"), Json.S(r, "result"), SetOf(r) };
                 csv.Add(string.Join(",", vals.Select(v => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"")));
             }
             U.Write(Path.Combine(Lab.Export, "results.csv"), string.Join("\r\n", csv) + "\r\n");
@@ -296,9 +325,12 @@ namespace Ltl
                 "- GPU wait: the graphics card idle during a frame, waiting for the CPU (large = CPU-bound).",
                 "- Display latency: from the start of a frame until it is on screen. Animation error: how uneven motion looks (0 = perfectly even).",
                 "- Each run's frames.md has every PresentMon number with what it means, a second-by-second table, every stutter and the PC's activity.", "",
-                "## Builds", "", "| Build | Console | Counted runs | fps (median of runs) | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
-                "|---|---|---|---|---|---|---|---|---|---|---|---|" });
-            foreach (var g in runs.Where(r => Json.B(r, "counted")).GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
+                "## Builds", "", "One table per set of capture tools the runs used (each has its own leaderboard: captures cost frames, so only like is compared with like)." });
+            foreach (var ts in runs.Where(r => Json.B(r, "counted")).Select(SetOf).Distinct().OrderBy(x => x == "" ? "" : "~" + x))
+            {
+                md.AddRange(new[] { "", "### " + RunTools.Shown(ts), "", "| Build | Console | Counted runs | fps (median of runs) | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
+                    "|---|---|---|---|---|---|---|---|---|---|---|---|" });
+            foreach (var g in runs.Where(r => Json.B(r, "counted") && SetOf(r) == ts).GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
             {
                 var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
                 Func<string, string, string> m = (k, fmt) => { var v = Med(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
@@ -306,11 +338,12 @@ namespace Ltl
                 var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
                 md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
             }
-            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Started | fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|" });
+            }
+            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Capture tools | Started | fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|---|" });
             foreach (var r in runs)
             {
                 var f = Json.At(r, "frames");
-                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {Json.S(r, "reached")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
+                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {(SetOf(r) == "" ? "none" : SetOf(r))} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {Json.S(r, "reached")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
             }
             md.AddRange(new[] { "", "## Builds: where they came from and how they are started", "" });
             foreach (var g in runs.GroupBy(r => Json.S(r, "build")))

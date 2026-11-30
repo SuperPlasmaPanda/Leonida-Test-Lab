@@ -1,14 +1,15 @@
 // An A/B set read at once (the agent tool ab_summary): each run's numbers in one table, the means of the test runs and
 // of the references and their difference, and the sanity checks a run must pass before it is trusted
 // (research/BRIEFING.md, "Sanity checks before trusting a run"), as flags:
-//   timing    timed by PresentMon from the deck (not the window title, not a fallback, not a deep/Tracy run)
+//   timing    timed by PresentMon from the deck (not the window title, not a fallback)
 //   memory    Windows nearly out of memory while timed (memory.csv over 90% of the commit limit, the runner's event,
 //             or the game's own "host memory pressure" in its log)
 //   pipelines shaders or pipelines made while timed (the game's log: "host pipeline", "host mesh pipeline",
 //             "shader translated", "pipelines per second ... made N"; a Tracy run's "pipeline: make" zone)
 //   switch    the switch_check text (a line the changed setting logs when it is on) missing from a test run's log
 //   picture   the deck seen; like for like; the deck picture's brightness against the references'
-//   set       references disagreeing by more than 0.5 fps; runs that differ in more than the change
+//   set       references disagreeing by more than 0.5 fps; runs that differ in more than the change; runs with
+//             different capture tools (RunTools: Tracy, WPR, PIX, Nsight Systems; only like is compared with like)
 // Where the numbers come from (all per run, Results\Internal\<run>-* or Results\<build>\<run>\):
 //   fps (average), 1% and 0.1% low, stutters   run.json "frames" (else <run>-presentmon.csv)
 //   RAM, VRAM (the card's, and the game's), shared GPU memory   pc-activity.csv (= <run>-telemetry.csv), mean of the timed seconds
@@ -32,7 +33,7 @@ namespace Ltl
     {
         public class Row
         {
-            public string Label, Group, Status; public bool Finished, Usable;
+            public string Label, Group, Status, ToolSet = ""; public bool Finished, Usable;
             public double? Fps, FpsMedian, Low1, Low01, Stutters, Ram, Vram, VramGame, Shared, Commit, Priv, PrivRam, Win, WinOver, Luma;
             public bool? LikeForLike; public bool DeckSeen;
             public string MemoryLine, WindowsLine, Window; public List<string> Flags = new List<string>(); public List<string> Picture = new List<string>();
@@ -100,6 +101,9 @@ namespace Ltl
             }
             if (differ.Count > 0 && changeKeys != null) setFlags.Add("set: the runs differ in more than the change: " + string.Join("; ", differ.Take(8)));
             int open = rows.Count(r => !r.Finished); if (open > 0) setFlags.Add($"set: {open} of {rows.Count} runs not finished");
+            // Only like with like: every run with the same capture tools (Tracy, WPR, PIX, Nsight Systems cost frames).
+            var sets = rows.Where(r => r.Finished && r.Fps != null).GroupBy(r => r.ToolSet).ToList();
+            if (sets.Count > 1) setFlags.Add("set: the runs used different capture tools, so their fps are not like for like: " + string.Join("; ", sets.Select(g => $"{RunTools.Shown(g.Key)} ({string.Join(", ", g.Select(r => r.Label).Take(4))}{(g.Count() > 4 ? ", ..." : "")})")) + ". Queue them again with the same tools (TOOLS=0 and the same TRACY/WPR/PIX/NSYS keys)");
 
             // Means and the difference.
             Func<List<Row>, D> means = g =>
@@ -122,10 +126,10 @@ namespace Ltl
                     $"; {t.Count} test and {f.Count} reference runs. Check the flags and the pictures before calling it.";
             }
             var flags = setFlags.Concat(rows.SelectMany(r => r.Flags.Select(x => $"{r.Label}: {x}"))).ToList();
-            var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["flags"] = flags, ["trusted"] = flags.Count == 0, ["settings_that_differ"] = differ,
+            var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["tool_set"] = sets.Count == 1 ? RunTools.Shown(sets[0].Key) : sets.Count == 0 ? null : "mixed: " + string.Join(" / ", sets.Select(g => RunTools.Shown(g.Key))), ["flags"] = flags, ["trusted"] = flags.Count == 0, ["settings_that_differ"] = differ,
                 ["means"] = new D { ["test"] = mt, ["reference"] = mr, ["difference_test_minus_reference"] = diff },
                 ["columns"] = "fps = average fps of the timed seconds; 1%, 0.1% = lows; stut = frames over twice the median; RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck, not deep)." };
-            if (detail) o2["runs"] = rows.Select(r => (object)new D { ["label"] = r.Label, ["group"] = r.Group, ["status"] = r.Status, ["usable"] = r.Usable, ["fps_average"] = r.Fps, ["fps_median"] = r.FpsMedian, ["fps_1pct_low"] = r.Low1, ["fps_01pct_low"] = r.Low01,
+            if (detail) o2["runs"] = rows.Select(r => (object)new D { ["label"] = r.Label, ["group"] = r.Group, ["status"] = r.Status, ["usable"] = r.Usable, ["tool_set"] = RunTools.Shown(r.ToolSet), ["fps_average"] = r.Fps, ["fps_median"] = r.FpsMedian, ["fps_1pct_low"] = r.Low1, ["fps_01pct_low"] = r.Low01,
                 ["stutters"] = r.Stutters, ["ram_mb"] = R0(r.Ram), ["vram_mb"] = R0(r.Vram), ["vram_game_mb"] = R0(r.VramGame), ["shared_gpu_mb"] = R0(r.Shared), ["commit_last_mb"] = r.Commit, ["timed_window"] = r.Window,
                 ["copystat_memory"] = r.MemoryLine, ["copystat_windows"] = r.WindowsLine, ["picture"] = string.Join(", ", r.Picture), ["flags"] = r.Flags }).ToList();
             return o2;
@@ -188,11 +192,10 @@ namespace Ltl
                 r.Flags.Add(st.Contains("window title") ? "timing: from the window title (PresentMon saw no frames: PC locked?); lows not comparable"
                     : st.Contains("deck was not recognised") ? "timing: PresentMon, but the deck was not recognised (timed from a fixed time)"
                     : st.Contains("timed by PresentMon") ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
-            var deep = new List<string>();
-            foreach (var k in new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP" }) if (r.Settings.TryGetValue(k, out var v) && v != "" && v != "0") deep.Add(k + "=" + v);
-            if (r.Settings.TryGetValue("WPR", out var wp) && wp != "") deep.Add("WPR=" + wp);
-            if (deep.Count > 0 || st.Contains("Tracy profile")) r.Flags.Add($"deep run ({(deep.Count > 0 ? string.Join(" ", deep) : "Tracy")}): its fps is not comparable with speed runs");
-            r.Usable = r.Fps != null && deckTimed && deep.Count == 0 && !st.Contains("Tracy profile");
+            // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
+            // set that mixes them is flagged ("set: ... different capture tools").
+            r.ToolSet = RunTools.Of(label);
+            r.Usable = r.Fps != null && deckTimed;
             if (r.Fps == null) return r;
 
             // PC activity (the timed seconds), commit.
