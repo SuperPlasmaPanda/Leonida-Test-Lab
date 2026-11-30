@@ -245,7 +245,7 @@ namespace Ltl
         public static string TreeOf(string dir) => Regex.Replace((dir ?? "").TrimEnd('\\'), @"\\target\\(release|debug)$", "");
 
         // A queued test: written in queue-staging, then moved in (the runner never sees half a file). A queued file of
-        // the same name is never replaced: this one gets -2, -3, ... before .txt.
+        // the same name is never replaced: this one gets _02, _03, ... before .txt (so it runs right after the first).
         public static string Enqueue(string fileName, IEnumerable<string> lines)
         {
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
@@ -253,12 +253,14 @@ namespace Ltl
             var dest = FreePath(Lab.Queue, fileName);
             File.Move(f, dest); return dest;
         }
-        // A path in dir for fileName that no file has yet: name.txt, else name-2.txt, name-3.txt, ... (nothing is written over).
+        // A path in dir for fileName that no file has yet: name.txt, else name_02.txt, name_03.txt, ... (nothing is written
+        // over). '_' (0x5F) sorts after '.' (0x2E), so in the queue's ordinal name order the copy runs right after the
+        // original (a '-2' would sort before it, '-' being 0x2D), and two digits keep _02 .. _99 in order.
         public static string FreePath(string dir, string fileName)
         {
             var p = Path.Combine(dir, fileName); if (!File.Exists(p)) return p;
             string stem = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
-            for (int i = 2; ; i++) { p = Path.Combine(dir, $"{stem}-{i}{ext}"); if (!File.Exists(p)) return p; }
+            for (int i = 2; ; i++) { p = Path.Combine(dir, $"{stem}_{i:D2}{ext}"); if (!File.Exists(p)) return p; }
         }
     }
 }
