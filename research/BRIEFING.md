@@ -5,7 +5,7 @@ everything found so far. The full results, run by run, are in `research/spike/RE
 (branch `spike`). The Test Lab's own instructions are in `AGENTS.md` (branch `main`, and
 next to the Test Lab on the PC).
 
-Last updated: 29 Nov 2026, evening (EST).
+Last updated: 29 Nov 2026, 8 PM (EST).
 
 ---
 
@@ -224,15 +224,23 @@ don't give RAM back. The layout itself has to change.
 - VIctory-NVIDIA main 829188e (16.5–16.9 fps after its own preload)
 - Pablo's build (couldn't run: out of memory)
 
-### Being tested now
+### Also dropped (29 Nov, late evening)
 
-- **`VICTORY_WINDOW_REACH_NEED=1`** (test build 3, branch `spike3-need`): a cell's window
-  reaches into the next cell only when an ask could actually read past the cell. Headroom is
-  `VICTORY_WINDOW_REACH_NEED_KB`, 3 MiB by default; 2048 is also being tried. The aim is to give
-  back part of the ~1.3 GB held twice. Runs `need-*`, `nref-*`, `need2-*`, plus `need-diag`
-  (whose log shows windows vs memory).
-- **`wpr-va`:** who allocates the three 1 GB blocks.
-- **`memsoak-diag`:** how memory grows over 20 minutes, by type.
+- `VICTORY_WINDOW_REACH_NEED=1` (a cell's window reaches into the next cell only when needed): worse,
+  about +0.8 GB. A cell's short window stays alive (a descriptor slot holds it) after its long window
+  is made, so the cell is held twice: 5.9 GB of windows over 3.5 GB of memory.
+  **Lesson: any scheme that makes a second window for the same memory loses.** Overlap can only go
+  with windows that share memory (placed over one heap), or with the title's memory used in place.
+
+### Next to test
+
+- Memory, measured for memory this time:
+  - `VICTORY_INPLACE=1`: private title memory used in place, no window copy.
+  - `VICTORY_PORT_CONSTANTS=1`: the 32-bit graphics memory in place.
+- A `DEEP=1` run of test build 3 (Tracy with heap blocks and GPU zones).
+- The `wpr-va` trace: who allocates the three 1 GB blocks (game process id 20972). Its CSV is
+  8.6 GB: read it only in a gap between runs.
+- The 20-minute soak `memsoak-diag` (it may have been disturbed by a trace search during it).
 
 ## 9. Ideas not done yet
 
@@ -261,7 +269,28 @@ don't give RAM back. The layout itself has to change.
 | Kelvaroq's X post | memory ideas, sanity-checked |
 | the owner's two findings docs | `victory-findings-*` |
 
-## 11. Working with several helpers at once
+## 11. Workflow rules: speed and data quality
+
+- **Two kinds of run.**
+  - *Speed runs* stay light (PresentMon and basic counters) and are the only runs used to judge
+    fps.
+  - *Deep runs* (`DEEP=1`, or `TRACY_ALLOC=1` / `TRACY_GPU=1`, or `WPR=...` in a run of its own)
+    record everything and explain why. Never compare a deep run's fps with a speed run.
+- **Nothing touches the PC during a run:** no screenshots, no Test Lab updates or restarts, no heavy
+  file reading on the game drive (grepping a multi-GB trace counts). Do those in a gap: move the queue
+  files to `queue-held\`, wait for the run to finish, do the work, put them back.
+- **Sanity checks before trusting a run:**
+  - The switch really took effect. New switches log an info line when on; find it in
+    `<run>-ztrx.err`.
+  - Timed by PresentMon from the deck, not by the window title or a fallback.
+  - No "nearly out of memory" trouble or pipeline building inside the timed 30 s.
+  - The picture check passed, and someone looked at the end screenshots.
+  - References in the same batch agree within 0.5 fps. If not, the batch is flagged.
+  - Every number goes into RESULTS.md.
+- **Batches:** queue an evening's or a night's tests at once, alternating test and reference
+  (`x-a, ref-a, x-b, ref-b`), so the PC never sits idle.
+
+## 12. Working with several helpers at once
 
 - **Only the lead agent queues tests and writes to the PC.** The PC runs one game at a
   time, so tests are the bottleneck. Helpers may read the PC (results, logs) but not change
@@ -271,7 +300,8 @@ don't give RAM back. The layout itself has to change.
   - `helper-flush`: CPU, skip the flushes that copy nothing.
   - `helper-audio`: CPU, cheaper XMA audio decoding.
   - `helper-workflow`: the Test Lab, a faster A/B workflow.
-  - Research needs no branch.
+  - Research and review need no branch.
+- **A reviewer helper checks each change** before the lead tests it: one that did not write it.
 - **Each helper writes what it found** to `research/notes/<topic>.md` (plain words, numbers,
   file and line references) and ends with a short list: what to test, and what it expects.
 - **Before handing over code,** type-check it for Windows (`cargo check --target
@@ -280,7 +310,7 @@ don't give RAM back. The layout itself has to change.
   doc comment saying what it does and why.
 - **Tests and the picture decide.** A helper never calls something a win without a run.
 
-## 12. Gotchas
+## 13. Gotchas
 
 - **When the PC is locked:**
   - PresentMon can't see frames, so timing falls back to the window title.
