@@ -69,16 +69,19 @@ namespace Ltl
             return t.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l != "").ToList();
         }
         // Queue files the runner passes over for a while, so one stuck file does not hold the queue or spin the runner
-        // (path -> until when): refused but not movable, or not readable for a minute. They are tried again after it.
+        // (path -> until when): refused but not movable (a minute each time), or not readable. They are tried again after it.
         static readonly Dictionary<string, DateTime> passOver = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-        static readonly Dictionary<string, DateTime> unreadSince = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        // A file that cannot be read is passed over at once (its place in the order is not worth a stalled queue), for longer
+        // each time it is still unreadable: 1 min, then 10 min, then 1 h (path -> failed reads so far; cleared once it is read).
+        static readonly Dictionary<string, int> unreadTimes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        static readonly int[] unreadWait = { 60, 600, 3600 };
         static readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (each stuck file's error is written once)
         static bool PassedOver(string f) { lock (passOver) { if (!passOver.TryGetValue(f, out var until)) return false; if (DateTime.Now < until) return true; passOver.Remove(f); return false; } }
-        static void PassOver(string f, string why)
+        static void PassOver(string f, string why, int seconds = 60, string again = "it is tried again every minute")
         {
             bool first;
-            lock (passOver) { if (passOver.Count > 500) passOver.Clear(); passOver[f] = DateTime.Now.AddSeconds(60); if (told.Count > 500) told.Clear(); first = told.Add(f); }
-            if (first) { Err($"queue file {Path.GetFileName(f)} {why}"); Event($"queue file {Path.GetFileName(f)} {why}: the queue goes on without it, and it is tried again every minute"); }
+            lock (passOver) { if (passOver.Count > 500) passOver.Clear(); passOver[f] = DateTime.Now.AddSeconds(seconds); if (told.Count > 500) told.Clear(); first = told.Add(f); }
+            if (first) { Err($"queue file {Path.GetFileName(f)} {why}"); Event($"queue file {Path.GetFileName(f)} {why}: the queue goes on without it, and {again}"); }
         }
         // Changed less than 2 s ago, so maybe still being written. A time in the future (a zip made on a machine in
         // another time zone, a copy from a machine whose clock is ahead, the clock set back) counts as old: waiting
@@ -199,14 +202,13 @@ namespace Ltl
                     if (lines == null && !File.Exists(item)) { }   // (taken away in the meantime: nothing to wait for)
                     else if (lines == null)
                     {
-                        // (not readable right now: the same file is tried again, in its place in the order, for a minute; then passed over for a while)
-                        DateTime since; lock (passOver) { if (!unreadSince.TryGetValue(item, out since)) { if (unreadSince.Count > 500) unreadSince.Clear(); unreadSince[item] = since = DateTime.Now; } }
-                        if ((DateTime.Now - since).TotalSeconds >= 60) { PassOver(item, "could not be read for a minute"); lock (passOver) unreadSince.Remove(item); }
-                        wait = true;
+                        // (not readable right now: passed over at once, so the tests behind it go on; tried again after 1 min, 10 min, then every hour)
+                        int n; lock (passOver) { unreadTimes.TryGetValue(item, out n); if (unreadTimes.Count > 500) unreadTimes.Clear(); unreadTimes[item] = n + 1; }
+                        PassOver(item, "could not be read (held open by another program, or access denied)", unreadWait[Math.Min(n, unreadWait.Length - 1)], "it is tried again after 1 min, 10 min, then every hour");
                     }
                     else
                     {
-                        lock (passOver) unreadSince.Remove(item);
+                        lock (passOver) unreadTimes.Remove(item);
                         // (a refused file that could not be moved: a pause, and it is passed over for a while)
                         if (!Admit(item, lines)) { wait = File.Exists(item); lines = null; }
                         else

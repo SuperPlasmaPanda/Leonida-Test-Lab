@@ -282,8 +282,8 @@ counts as old). **Writing queue files from outside** (a mounted folder, a script
 rename it to `<name>.txt`. Only `.txt` files are read, so a half-written file is never seen, and a renamed file keeps
 its time, so it is not held back by the 2 s wait (`mv` over an existing name replaces it: pick a new name). The Test Lab itself never
 replaces a queued file: a second one of the same name gets `-2`, `-3`. A file the runner cannot read (held open,
-access denied) is tried again for a minute, then passed over for a while; a refused file it cannot move is passed over
-at once; either way with one line in the events, and the queue goes on.
+access denied) is passed over at once and tried again after 1 min, 10 min, then every hour; a refused file it cannot
+move is passed over at once; either way with one line in the events, and the queue goes on.
 
 The keys:
 
