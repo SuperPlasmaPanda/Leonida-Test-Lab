@@ -542,7 +542,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
             if (!eng.GameOk) { Box("This build is " + eng.Shown + ": " + eng.Missing + ".", "Play"); return; }
-            var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {k.Args}".Trim() : eng.Args(null, k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)))
+            // One --console only, as in the runner: VIctory stops at once when given two, and a `victory play` build's saved
+            // launch already has one (--console series-x). Play's own (the X/S picked in the window) wins.
+            var savedArgs = string.Join(" ", Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)));
+            var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {savedArgs}".Trim() : eng.Args(null, k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
             foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
