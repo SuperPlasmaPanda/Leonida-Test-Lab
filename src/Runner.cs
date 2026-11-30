@@ -63,18 +63,22 @@ namespace Ltl
         static bool Admit(string file, List<string> lines)
         {
             DateTime w = DateTime.MinValue; try { w = File.GetLastWriteTimeUtc(file); } catch { }
-            if (admitted.TryGetValue(file, out var was) && was == w) return true;
-            var bad = QueueCheck.Problems(lines, out var notes);
+            // (only the file's own check is kept for an unchanged file: whether its name is free is looked at every time,
+            // since a run of the same name can finish between the scan and the runner taking the file)
+            bool known = admitted.TryGetValue(file, out var was) && was == w;
+            List<string> notes = null; var bad = known ? new List<string>() : QueueCheck.Problems(lines, out notes);
             var label = lines.Count > 0 ? lines[0] : Path.GetFileNameWithoutExtension(file);
             // A name a finished run has: running it again would write over that run's results (a redo or a retry is meant to).
             bool taken = Data.LabelTaken(label) && !lines.Any(l => l.StartsWith("REDO=") || l.StartsWith("RETRY="));
             if (taken) bad.Add($"the name {label} was used by a finished run: pick another (its results would be written over)");
             if (bad.Count == 0)
             {
+                if (known) return true;
                 admitted[file] = w; if (admitted.Count > 500) admitted.Clear();
                 foreach (var n in notes) Event($"{label}: {n}");
                 return true;
             }
+            admitted.Remove(file);
             var dir = Lab.R("queue-refused"); Directory.CreateDirectory(dir);
             var to = Path.Combine(dir, Path.GetFileName(file)); if (File.Exists(to)) to = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(file)}-{DateTime.Now:yyyyMMddHHmmss}.txt");
             try { File.Move(file, to); } catch (Exception e) { Err($"queue file {Path.GetFileName(file)} refused but not moved: {e.Message}"); return false; }
