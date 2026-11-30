@@ -110,7 +110,17 @@ namespace Ltl
             lock (passOver) told.Remove(file);
             var why = string.Join("; ", bad);
             Event($"refused: {label} (queue file {Path.GetFileName(file)}, now in queue-refused): {why}");
-            if (!taken && !Regex.IsMatch(label, "[\\\\/:*?\"<>|=]")) { try { U.Write(Lab.R(label + "-status.txt"), "not run: queue file refused: " + why); } catch { } }
+            // (the status says so only when the name has no run of its own: a run going on or an earlier one keeps its status,
+            //  so wait_for_runs on it is not ended early; the event above says what was refused)
+            if (!taken && !Regex.IsMatch(label, "[\\\\/:*?\"<>|=]"))
+            {
+                try
+                {
+                    var st = Lab.R(label + "-status.txt");
+                    if (label != Current && (!File.Exists(st) || U.Read(st).StartsWith("not run: queue file refused"))) U.Write(st, "not run: queue file refused: " + why);
+                }
+                catch { }
+            }
             return false;
         }
         public static void AllowAdmin() { NeedsAdmin = false; }
