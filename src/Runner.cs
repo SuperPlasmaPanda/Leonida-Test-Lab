@@ -29,11 +29,56 @@ namespace Ltl
         {
             if (Running) return;
             stop = false;
+            OwnGames.Keep(Lab.R("runner-games.txt"));   // (games of an earlier window's run that still run are the runner's)
             thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); } finally { Current = null; } }) { IsBackground = true, Name = "runner" };
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
         }
-        public static void Stop() { stop = true; StopChildren(); }
+        public static void Stop() { stop = true; StopChildren(); try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
+
+        // ---- the person's game comes first ----
+        // While a game started with the window's Play runs (its process id and start time), or any game the Test Lab did
+        // not start itself (U.ForeignGame: one started by hand, or the game a Play launcher started), no test starts: the
+        // runner waits, and never closes that game (U.KillGame closes only the runner's own). One event line when tests
+        // start to wait and one when they go on; runner-waiting.txt says why while they wait (lab_status shows it).
+        static volatile int playPid; static long playTicks; static volatile string playName = "";
+        public static void PlayStarted(int pid, string name)
+        {
+            Interlocked.Exchange(ref playTicks, OwnGames.StartTicks(pid)); playName = name; playPid = pid;
+            try { U.Write(Lab.R("play-open.txt"), $"{name}\r\n{pid}\r\n{DateTime.Now:s}\r\n"); } catch { }
+        }
+        public static void PlayEnded() { playPid = 0; try { File.Delete(Lab.R("play-open.txt")); } catch { } }
+        // Why no test may start now, or null.
+        public static string GameHold()
+        {
+            int pp = playPid; long t = Interlocked.Read(ref playTicks);
+            if (pp != 0 && (t == 0 ? LabProc.Alive(pp) : OwnGames.StartTicks(pp) == t)) return $"{playName} is being played (started with Play)";
+            var f = U.ForeignGame(); return f == null ? null : $"a game the Test Lab did not start is running ({f})";
+        }
+        static string held;
+        // why: what holds the tests, or null when nothing does (quiet: no "go on" line, as when the queue is empty).
+        static void Hold(string why, bool quiet = false)
+        {
+            if (why == held) return;
+            var was = held; held = why;
+            if (why != null)
+            {
+                try { U.Write(Lab.R("runner-waiting.txt"), why); } catch { }
+                if (was == null) Event($"queued tests wait: {why}. They start when it is closed; the Test Lab never closes it");
+            }
+            else
+            {
+                try { File.Delete(Lab.R("runner-waiting.txt")); } catch { }
+                if (was != null && !quiet) Event("queued tests go on: the game is closed");
+            }
+        }
+        // Before the runner starts a game (or a program that starts one): it waits while the person's game runs.
+        static void WaitForThePlayer(Run r, double pct)
+        {
+            bool waited = false;
+            for (string why; (why = GameHold()) != null; waited = true) { Hold(why); r.Progress($"Waiting: {why}; this test starts when it is closed", pct); Sleep(2000); }
+            if (waited) Hold(null);
+        }
 
         // ---- queue files are checked when they come in (QueueCheck.cs) ----
         // Every 3 s while the runner is on, each new or changed file in queue\ (2 s after its last change, so a file
@@ -193,13 +238,17 @@ namespace Ltl
             if (!File.Exists(sum)) U.Write(sum, "label,when,world_rows,fps,ms_per_frame,frame_ms_max,gpu_ms,cpu_prepare_ms,copyback_ms,dropped,tables_refused,result\r\n");
             RemoveInputStubs();
             // A run cut off (the window closed in the middle) goes back in the queue.
+            held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
             var cur = Lab.R("current-run.txt");
             if (File.Exists(cur)) { try { File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch (Exception e) { Err("the cut-off run in current-run.txt could not be queued again: " + e.Message); } }
             while (true)
             {
                 Check();
                 var item = NeedsAdmin ? null : Lab.QueueFiles(Lab.Queue).Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
-                if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
+                if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Hold(null, true); Sleep(1000); continue; }
+                // (the person is playing: nothing starts, nothing of theirs is closed)
+                var hold = GameHold(); if (hold != null) { Hold(hold); Sleep(2000); continue; }
+                Hold(null);
                 // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
                 try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch { }
                 List<string> lines; bool wait = false;

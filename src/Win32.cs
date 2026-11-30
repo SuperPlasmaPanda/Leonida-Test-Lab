@@ -17,6 +17,7 @@ namespace Ltl
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint disp, uint flags, IntPtr tmpl);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr h);
         static IntPtr Open(string path, bool write)
         {
             var sa = new SECURITY_ATTRIBUTES(); sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = true;
@@ -24,7 +25,10 @@ namespace Ltl
         }
         // "exe args" started in dir, stdout/stderr into files, no window of its own: its process id.
         // env: a full environment block (EnvBlock), or null for this program's own.
-        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null)
+        // own: a game, or a program that starts the game (a launcher, `victory play`, `victory preload`): it is started
+        // suspended, put in this program's job (OwnGames) and only then let run, so it and every game it starts count as
+        // this program's own, the only games U.KillGame ever closes.
+        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false)
         {
             IntPtr o = Open(outFile, true), e = Open(errFile, true), i = Open("NUL", false);
             IntPtr envPtr = env == null ? IntPtr.Zero : Marshal.StringToHGlobalUni(env);
@@ -32,8 +36,10 @@ namespace Ltl
             {
                 var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si); si.dwFlags = 0x100; si.hStdInput = i; si.hStdOutput = o; si.hStdError = e;
                 var cmd = new StringBuilder("\"" + exe + "\" " + args);
-                if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | (env == null ? 0u : 0x400u), envPtr, dir, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | (env == null ? 0u : 0x400u) | (own ? 0x4u : 0u), envPtr, dir, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (own) { try { OwnGames.Assign(pi.hProcess); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
                 CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+                if (own) OwnGames.Add(pi.dwProcessId);
                 return pi.dwProcessId;
             }
             finally { CloseHandle(o); CloseHandle(e); CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
@@ -48,6 +54,90 @@ namespace Ltl
             return sb.ToString();
         }
         public static bool Alive(int pid) { try { System.Diagnostics.Process.GetProcessById(pid); return true; } catch { return false; } }
+    }
+
+    // The games (and the programs that start games) this program started itself. Only these are ever closed by
+    // U.KillGame: a game the person started (with Play, or by hand) is never touched. Each is put in a job object of
+    // this program's before its first instruction runs (LabProc.Start own), so a game that one of our launchers starts
+    // as a second process is ours too; and its process id is kept with its start time (a reused id is not mistaken
+    // for it). In the window the list is also kept in Results\Internal\runner-games.txt, so a game left running when
+    // the window closed in the middle of a run is still known as the runner's after a restart. The job has no limits:
+    // nothing changes for the programs in it (BREAKAWAY_OK: a program that asks to leave it may), and it is not
+    // closed with this program, so it never ends a game either.
+    public static class OwnGames
+    {
+        [StructLayout(LayoutKind.Sequential)] struct BASIC { public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags; public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass, SchedulingClass; }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr sa, string name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref BASIC info, int len);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+        [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr proc, IntPtr job, out bool result);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long create, out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        const int QueryLimited = 0x1000;   // (PROCESS_QUERY_LIMITED_INFORMATION: allowed on a game run with administrator rights too)
+        static IntPtr job; static string file;   // (file null: the list is kept in memory only, as in the helper and agents)
+        static readonly object gate = new object();
+        static readonly System.Collections.Generic.Dictionary<int, long> started = new System.Collections.Generic.Dictionary<int, long>();
+
+        static IntPtr Job()
+        {
+            lock (gate)
+            {
+                if (job != IntPtr.Zero) return job;
+                var j = CreateJobObjectW(IntPtr.Zero, null); if (j == IntPtr.Zero) return IntPtr.Zero;
+                var b = new BASIC { LimitFlags = 0x800 }; SetInformationJobObject(j, 2, ref b, Marshal.SizeOf(b));
+                return job = j;
+            }
+        }
+        internal static void Assign(IntPtr process) { var j = Job(); if (j != IntPtr.Zero) AssignProcessToJobObject(j, process); }
+        // When a process started (FILETIME ticks), 0 when it is gone or cannot be asked.
+        public static long StartTicks(int pid)
+        {
+            var h = OpenProcess(QueryLimited, false, pid); if (h == IntPtr.Zero) return 0;
+            try { return GetProcessTimes(h, out var c, out _, out _, out _) ? c : 0; } finally { CloseHandle(h); }
+        }
+        // A process this program started (or one the helper started for it and handed over): kept as its own.
+        public static void Add(int pid) { var t = StartTicks(pid); if (t == 0) return; lock (gate) { started[pid] = t; Save(); } }
+        // "pid start" of a process of ours, for the helper's kill request (it checks both before it closes anything).
+        public static string Ticket(int pid) => pid + " " + StartTicks(pid);
+        public static bool Is(int pid)
+        {
+            var h = OpenProcess(QueryLimited, false, pid); if (h == IntPtr.Zero) return false;
+            try
+            {
+                long c = GetProcessTimes(h, out var c0, out _, out _, out _) ? c0 : 0;
+                lock (gate) { if (c != 0 && started.TryGetValue(pid, out var t) && t == c) return true; }
+                var j = job;   // (never IsProcessInJob with no job: that asks "in any job at all")
+                return j != IntPtr.Zero && IsProcessInJob(h, j, out var inJob) && inJob;
+            }
+            finally { CloseHandle(h); }
+        }
+        // The window: the list is kept in this file too; the processes in it that still run (same id, same start) are ours.
+        public static void Keep(string path)
+        {
+            lock (gate)
+            {
+                file = path;
+                try
+                {
+                    if (System.IO.File.Exists(path))
+                        foreach (var l in System.IO.File.ReadAllLines(path))
+                        {
+                            var p = l.Split(' ');
+                            if (p.Length == 2 && int.TryParse(p[0], out var pid) && long.TryParse(p[1], out var t) && t != 0 && StartTicks(pid) == t) started[pid] = t;
+                        }
+                }
+                catch { }
+                Save();
+            }
+        }
+        static void Save()
+        {
+            foreach (var kv in new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int, long>>(started)) if (StartTicks(kv.Key) != kv.Value) started.Remove(kv.Key);
+            if (file == null) return;
+            var sb = new StringBuilder(); foreach (var kv in started) sb.Append(kv.Key).Append(' ').Append(kv.Value).Append("\r\n");
+            try { System.IO.File.WriteAllText(file, sb.ToString()); } catch { }
+        }
     }
 
     public static class LabProcEnv

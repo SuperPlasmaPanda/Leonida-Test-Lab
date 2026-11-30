@@ -108,12 +108,29 @@ namespace Ltl
         {
             try { var psi = new ProcessStartInfo(target) { UseShellExecute = true }; if (args != null) psi.Arguments = args; Process.Start(psi); } catch { }
         }
-        // Ends the game. One started with administrator rights (a Tracy run) is ended by the helper.
+        // Ends the games this program started itself (OwnGames): never one the person started, with Play or by hand.
+        // One started with administrator rights (a Tracy run) is ended by the helper, which is told which (id and start).
         public static void KillGame()
         {
-            bool denied = false;
-            foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n)) { if (n != "victory" && !GameProc(p)) continue; try { p.Kill(); } catch { denied = true; } }
-            if (denied && Helper.Running()) Helper.Request("kill", new string[0], 5000);
+            var denied = new List<string>();
+            foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n))
+            {
+                if (n != "victory" && !GameProc(p)) continue;
+                if (!OwnGames.Is(p.Id)) continue;   // (the person's game)
+                try { p.Kill(); } catch { denied.Add(OwnGames.Ticket(p.Id)); }
+            }
+            if (denied.Count > 0 && Helper.Running()) Helper.Request("kill", denied, 5000);
+        }
+        // A game running that this program did not start (Play's, or one started by hand), as "<name>.exe, process <id>";
+        // null when there is none. The runner starts no test while there is one: the PC runs one game at a time.
+        public static string ForeignGame()
+        {
+            foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n))
+            {
+                if (n != "victory" && !GameProc(p)) continue;
+                if (!OwnGames.Is(p.Id)) return $"{p.ProcessName}.exe, process {p.Id}";
+            }
+            return null;
         }
         public static bool GameRunning() => Engine.ProcNames.Any(n => Process.GetProcessesByName(n).Any(p => n == "victory" || GameProc(p)));
         // (Names like app.exe are common: only one started from the Builds folder or the PS5 game folder counts as the game.)

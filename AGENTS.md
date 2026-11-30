@@ -55,7 +55,7 @@ Codex (`~/.codex/config.toml`):
 | tool | what it does |
 |---|---|
 | `lab_guide` | this file |
-| `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders |
+| `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders; `playing` and `tests_waiting` while the person plays |
 | `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, Tracy markers or not, best results |
 | `build_settings` | the `VICTORY_*` settings a source build reads, with the comment where each is read |
 | `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names |
@@ -165,6 +165,14 @@ rustflags, Rust version, features, program size).
 how it was started, the game's own output, and how it ended (time, exit code, Windows' memory at that moment). Tool:
 `get_play_log {build, tail_lines}`. The end of every Play is also a line in the events. Restarting the Test Lab
 (window request `restart`) is refused while a game started with Play is running, and never closes it.
+
+**The person's game comes first.** While a game started with Play runs, or any game the Test Lab did not start itself
+(one started by hand, or the game a Play launcher started), no test starts, including one queued after Play began: the
+runner waits (one `queued tests wait: ...` line in the events, then `queued tests go on` when it is closed;
+`lab_status` `tests_waiting`, and `waits` in the answers of `queue_test`, `queue_benchmark` and `requeue_run`). A run
+already under way waits the same way before it starts its game. The Test Lab only ever closes games it started itself
+(each is started in a job object of its own and kept with its process id and start time in
+`Results\Internal\runner-games.txt`); `skip_run` and Skip end a test's game, never one started with Play.
 
 ## Iterating on a build
 

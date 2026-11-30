@@ -173,7 +173,7 @@ namespace Ltl
             if (restarting) return;
             if (playProc != null && playProc.HasExited)
             {
-                playProc = null;
+                playProc = null; Runner.PlayEnded();
                 if (playPaused) { MoveAll(Lab.Paused, Lab.Queue); playPaused = false; }
             }
             SafeRefresh();
@@ -413,7 +413,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             };
             E<Button>("BtnSkip").Click += (s, e) =>
             {
-                if (Runner.Current == null && playProc == null) { Box("Nothing is running.", "Skip run"); return; }
+                // (Skip ends a test's game only: a game started with Play is the person's, closed from the game itself)
+                if (Runner.Current == null) { Box(playProc != null ? "No test is running. The game started with Play is closed from the game itself." : "Nothing is running.", "Skip run"); return; }
                 if (Box("Close the game of the current run? It is recorded as skipped and the next test starts.", "Skip run", "Skip it")) Skip();
             };
             E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
@@ -576,6 +577,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             catch { log = null; }
             playProc = Process.Start(psi); playName = k.Name;
+            Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
             {
                 var p = playProc; var name = k.Name; var ansi = new Regex(@"\x1b\[[0-9;]*m");

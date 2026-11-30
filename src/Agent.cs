@@ -52,6 +52,24 @@ namespace Ltl
         static string CurrentRun() => WindowOpen() && File.Exists(Lab.R("current-run.txt")) ? U.First(Lab.R("current-run.txt")) : null;
         static string[] QueueFiles() => Lab.QueueFiles(Lab.Queue).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray();
         static string[] PausedFiles() => Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
+        // The game started with the window's Play (play-open.txt: build, process id, when), if it still runs; else, with no
+        // test going on, any game that runs.
+        static string Playing(string cur)
+        {
+            try
+            {
+                var l = U.Lines(Lab.R("play-open.txt"));
+                if (l.Length >= 3 && int.TryParse(l[1], out var pid) && LabProc.Alive(pid)) return $"{l[0]} started with Play at {l[2]}: queued tests wait until it is closed";
+            }
+            catch { }
+            return U.GameRunning() && cur == null ? "a game started with Play (or by hand) is running" : null;
+        }
+        // Why queued tests are waiting for a game the person runs (runner-waiting.txt, written by the runner), or null.
+        static string WaitNote()
+        {
+            try { var f = Lab.R("runner-waiting.txt"); if (WindowOpen() && File.Exists(f)) return $"queued tests wait: {U.Read(f).Trim()}. They start when it is closed (the Test Lab never closes it)"; } catch { }
+            return null;
+        }
         // Why a run's name cannot be used for a new test, or null when it is free: a run of that name finished, is going on
         // or was tried (its status file; one refused by the queue check may be used again), or a test of that name is
         // queued, paused or held. The runner refuses a finished name only when it takes the file, and then writes no status,
@@ -133,7 +151,7 @@ namespace Ltl
                     ["queued"] = q.Select(f => { var l = U.Lines(f); return new D { ["file"] = Path.GetFileName(f), ["label"] = l.Length > 0 ? l[0] : "", ["why"] = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; }).ToList(),
                     ["paused_items"] = p.Select(Path.GetFileName).ToList(), ["recent_events"] = U.Tail(Lab.R("runner-events.txt"), I(a, "events", 25)),
                     ["selected_build"] = File.Exists(Lab.R("selected-build.txt")) ? U.First(Lab.R("selected-build.txt")) : null,
-                    ["playing"] = open && U.GameRunning() && cur == null ? "a game started with Play (or by hand) is running" : null, ["folders"] = Folders() };
+                    ["playing"] = open ? Playing(cur) : null, ["tests_waiting"] = WaitNote(), ["folders"] = Folders() };
             });
 
             Add("list_builds", "Every build in the Builds folder: its path (edit its source there), source code or a ready victory.exe, where it came from, whether it has Tracy markers, and its results so far.", null, null, a =>
@@ -310,7 +328,7 @@ namespace Ltl
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
-                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_tracy_summary." };
+                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_tracy_summary.", ["waits"] = WaitNote() };
             });
 
             Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. VIctory-family source builds get Tracy timing markers (they cost nothing unless a Tracy capture is taken); tracy_markers: false leaves them out. Needs no Windows permission.",
@@ -337,7 +355,7 @@ namespace Ltl
                 var problems = QueueCheck.Problems(all, out var notes); if (problems.Count > 0) return new D { ["refused"] = label, ["problems"] = problems, ["lines"] = all };
                 // (milliseconds in the file's name: two tests queued in the same second are two files, in order)
                 Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
-                return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes };
+                return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes, ["waits"] = WaitNote() };
             });
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
@@ -455,7 +473,7 @@ namespace Ltl
                 var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all); if (problems.Count > 0) return new D { ["refused"] = nw, ["problems"] = problems, ["lines"] = all };
                 Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
-                return new D { ["queued"] = nw, ["lines"] = all };
+                return new D { ["queued"] = nw, ["lines"] = all, ["waits"] = WaitNote() };
             });
             Add("prioritize", "Moves queued tests to the front of the queue (by run name or setup name).", new[] { "label:string:A run name, or a setup name (all its runs, in their order)" }, new[] { "label" }, a =>
             {

@@ -287,7 +287,7 @@ namespace Ltl
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
-            U.KillGame();
+            WaitForThePlayer(r, 10); U.KillGame();   // (only a game of the runner's own: one left from an earlier run)
             r.Progress("Starting the game", 10);
             try { File.Delete(Lab.R(r.Label + "-timed.txt")); } catch { }   // (a redo's earlier window)
             var prevFront = ZWin.GetForegroundWindow();
@@ -314,10 +314,11 @@ namespace Ltl
                 // With administrator rights (the helper): Tracy's thread-switch and call-stack samples need it.
                 var a = Helper.Request("game", new[] { exe, workDir, r.Label, gameArgs }.Concat(env.Select(kv => kv.Key + "=" + kv.Value)), 15000);
                 if (!a.StartsWith("ok ") || !int.TryParse(a.Substring(3), out pid)) { r.Done($"not run: the game did not start ({a})"); return null; }
+                OwnGames.Add(pid);   // (the helper started it for this run: the runner's own)
             }
             else
             {
-                try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env)); }
+                try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
             }
             var tracyFile = Lab.R(r.Label + ".tracy"); int tracyPid = 0;
@@ -390,9 +391,10 @@ namespace Ltl
                     {
                         foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n))
                         {
-                            if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || ZWin.Largest((uint)p.Id) == IntPtr.Zero) continue;
+                            // (only a game of the runner's own: one started by the build's program, in the runner's job; never the person's)
+                            if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || !OwnGames.Is(p.Id) || ZWin.Largest((uint)p.Id) == IntPtr.Zero) continue;
                             Event($"{r.Label}: the game runs as a second process ({p.ProcessName}.exe) started by the build's own program; that one is timed");
-                            pid = p.Id; adopted = true; gw = ZWin.Largest((uint)pid); break;
+                            pid = p.Id; adopted = true; gw = ZWin.Largest((uint)pid); OwnGames.Add(pid); break;
                         }
                     }
                     catch { }
@@ -486,6 +488,7 @@ namespace Ltl
                 if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
             }
             U.KillGame();
+            if (tracy && Helper.Running()) Helper.Request("kill", new string[0], 5000);   // (the helper closes the games it started itself)
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
             if (wprOn)
             {
@@ -930,18 +933,19 @@ namespace Ltl
             try
             {
                 r.Progress($"Reading how its launcher ({Path.GetFileName(f)}) starts the game", 6);
-                U.KillGame();
+                WaitForThePlayer(r, 6); U.KillGame();
                 var env = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir });
                 var win = Environment.GetEnvironmentVariable("windir"); var dir = Path.GetDirectoryName(f);
                 // (A launcher written as a PowerShell script is not run: the Test Lab starts no PowerShell. Its text is read instead.)
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("a .ps1 launcher is read, not run");
                 if (false) lid = LabProc.Start(Path.Combine(win, @"System32\WindowsPowerShell\v1.0\powershell.exe"), $"-NoProfile -ExecutionPolicy Bypass -File \"{f}\" {Ps1Args(f)}", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
-                else lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{f}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
+                else lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{f}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
                 Process g = null; var t0 = DateTime.Now;
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {
                     Sleep(500);
-                    g = Engine.ProcNames.SelectMany(n => Process.GetProcessesByName(n)).FirstOrDefault(p => p.ProcessName.Equals("victory", StringComparison.OrdinalIgnoreCase) || U.GameProc(p));
+                    // (the game this launcher started: in the runner's job; never a game the person runs)
+                    g = Engine.ProcNames.SelectMany(n => Process.GetProcessesByName(n)).FirstOrDefault(p => (p.ProcessName.Equals("victory", StringComparison.OrdinalIgnoreCase) || U.GameProc(p)) && OwnGames.Is(p.Id));
                     if (g == null && !LabProc.Alive(lid)) break;
                 }
                 if (g != null)
@@ -975,7 +979,7 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) { Event($"{r.Label}: no preload: no victory.exe to run it with"); return; }
             r.Progress("Preloading shaders and pipelines (victory preload)", 7);
-            U.KillGame();
+            WaitForThePlayer(r, 7); U.KillGame();
             var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
             if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
             int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 120;
@@ -983,7 +987,7 @@ namespace Ltl
             try
             {
                 Event($"{r.Label}: preloading shaders and pipelines with {exe} (at most {limit} min)");
-                lid = LabProc.Start(exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(exe), Lab.R(r.Label + "-preload.log"), Lab.R(r.Label + "-preload.err"), LabProc.EnvBlock(e0));
+                lid = LabProc.Start(exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(exe), Lab.R(r.Label + "-preload.log"), Lab.R(r.Label + "-preload.err"), LabProc.EnvBlock(e0), own: true);
                 while (LabProc.Alive(lid) && (DateTime.Now - t0).TotalMinutes < limit) Sleep(2000);
                 if (LabProc.Alive(lid)) { U.Run("taskkill.exe", $"/T /F /PID {lid}", null, 10000); Event($"{r.Label}: preload stopped at {limit} min (it goes on where it was next time)"); }
                 else Event($"{r.Label}: preload done in {(DateTime.Now - t0).TotalMinutes:0.0} min");
@@ -1020,13 +1024,13 @@ namespace Ltl
             try
             {
                 r.Progress("Reading how `victory play` starts the game", 6);
-                U.KillGame();
+                WaitForThePlayer(r, 6); U.KillGame();
                 var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
                 if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
                 var env = LabProc.EnvBlock(e0);
                 // (In the player's own home its F1 settings decide, DLSS included, as its launcher starts it.)
                 var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\"" + (userHome ? "" : " --dlss off");
-                lid = LabProc.Start(exe, args, Path.GetDirectoryName(exe), Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
+                lid = LabProc.Start(exe, args, Path.GetDirectoryName(exe), Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
                 var t0 = DateTime.Now; string[] envs = null;
                 while ((DateTime.Now - t0).TotalSeconds < 60 && LabProc.Alive(lid))
                 {

@@ -133,11 +133,19 @@ namespace Ltl
                         if (l.Length < 4 || !SafeName.IsMatch(l[2])) return "error: bad request";
                         if (!Engine.IsGameExe(l[0]) || !File.Exists(l[0])) return "error: not a game exe the Test Lab knows";
                         var env = l.Skip(4).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2).Select(x => new KeyValuePair<string, string>(x[0], x[1]));
-                        int id = LabProc.Start(l[0], l[3], l[1], Lab.R(l[2] + "-ztrx.log"), Lab.R(l[2] + "-ztrx.err"), LabProc.EnvBlock(env));
+                        int id = LabProc.Start(l[0], l[3], l[1], Lab.R(l[2] + "-ztrx.log"), Lab.R(l[2] + "-ztrx.err"), LabProc.EnvBlock(env), own: true);
                         return "ok " + id;
                     }
                 case "kill":
+                    // Only the games named ("<id> <start>" lines from the window's own list, both checked) and those this
+                    // helper started: never another game, such as the person's.
                     U.KillGame();
+                    foreach (var x in l)
+                    {
+                        var pr = x.Split(' ');
+                        if (pr.Length != 2 || !int.TryParse(pr[0], out var kp) || !long.TryParse(pr[1], out var kt) || kt == 0 || OwnGames.StartTicks(kp) != kt) continue;
+                        try { var gp = Process.GetProcessById(kp); if (Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase)) gp.Kill(); } catch { }
+                    }
                     return "ok";
                 case "wpr":
                     {
