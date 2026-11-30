@@ -174,7 +174,8 @@ namespace Ltl
                     var kind = (string)((Button)s).Tag; var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
                     if (!caps.TryGetValue(kind, out var f)) return;
                     var r = OpenFile(kind, f); if (r.StartsWith("opened")) return;
-                    if (Box(r + "\n\nOpen the Tools window to get it?", "Open the capture", "Open Tools")) ToolsDialog(w);
+                    // (after the click is over: a window opened inside a button's own click handler did not take mouse clicks)
+                    w.Dispatcher.BeginInvoke(new Action(() => { if (!r.EndsWith("is not on this PC.")) Box(r, "Open the capture", null, false, w); else if (Box(r + "\n\nOpen the Tools window to get it?", "Open the capture", "Open Tools", false, w)) ToolsDialog(w); }));
                 };
             pick.SelectedItem = runs.FirstOrDefault(r => r.Name == run) ?? runs[0];
             w.Show();
