@@ -88,7 +88,8 @@ namespace Ltl
             string set; bool final;
             var tf = Lab.R(label + "-tools.txt");
             // (kept once the run is over: until then the file holds the plan, and a capture that does not start is taken out)
-            if (File.Exists(tf)) { set = U.Key(U.Lines(tf), "set") ?? ""; final = label != Runner.Current && Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "^(done|not run|build failed|not done)"); }
+            // (a timed run's final status is its result, "external: timed by ...": over unless it still shows a phase "(N%, mm:ss)" or waits)
+            if (File.Exists(tf)) { set = U.Key(U.Lines(tf), "set") ?? ""; var st = U.Read(Lab.R(label + "-status.txt")).Trim(); final = label != Runner.Current && st != "" && !st.StartsWith("waiting") && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$"); }
             else
             {
                 var sw = U.Lines(Lab.R(label + "-switches.txt")).Select(x => x.Trim('\uFEFF').Trim()).Where(x => !x.EndsWith("(from its launcher)")).ToList();
@@ -128,6 +129,17 @@ namespace Ltl
             }
             if (l.Any(x => x.StartsWith("TRACY") || x == "DEEP=1")) l.Add("COMPILE=1");   // (a Tracy run builds its own copy, as the Benchmark window's tick does)
             return l;
+        }
+        // A run's lines queued again with the tools it really had (Benchmark again, the fair A/B test, requeue_run): its own
+        // tool keys out, KeysFor(set) in (a key the lines already have, such as COMPILE, is kept as it is), WPR's profiles
+        // from its tools file or, for older runs, its own WPR= line, and NVSMI=0 when nvidia-smi was off.
+        public static void SameTools(List<string> lines, string label, string set)
+        {
+            var tf = ToolsFile(label); string wp = tf.TryGetValue("wpr_profiles", out var w) ? w : null;
+            if (string.IsNullOrWhiteSpace(wp)) { var old = (U.Key(U.Lines(Lab.R(label + "-switches.txt")), "WPR") ?? "").Trim(); wp = old != "" && old != "0" ? old : null; }
+            lines.RemoveAll(l => ToolKey.IsMatch(l));
+            foreach (var k in KeysFor(set, wp)) if (!lines.Any(l => l.StartsWith(k.Substring(0, k.IndexOf('=') + 1)))) lines.Add(k);
+            if (tf.TryGetValue("nvidia-smi", out var smi) && smi.StartsWith("off")) lines.Add("NVSMI=0");
         }
         // The queue keys that choose tools (left out when a run is queued again with KeysFor).
         public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|NSYS|NSYSDELAY|NVSMI|TOOLS)=");

@@ -111,11 +111,14 @@ namespace Ltl
             var sds = RunsTable().Where(r => !r.Warm && !r.Profiled).GroupBy(r => r.Console + "|" + r.Setup).Select(g => Data.Sd(g.Select(r => r.Fps))).Where(v => v != null).Select(v => v.Value).ToList();
             return sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
         }
-        // tools: the set of capture tools (its leaderboard); null: the set of the newest run of that name.
+        // The set of capture tools a name stands for: its plain runs when it has any (as before there were boards per set),
+        // else the set of its newest run.
+        static string SetFor(List<RunRow> rows) => rows.Any(r => r.ToolSet == "") ? "" : rows[rows.Count - 1].ToolSet;
+        // tools: the set of capture tools (its leaderboard); null: SetFor (its plain runs if it has any).
         static BoardRow RowOf(string n, string console = null, string tools = null)
         {
             var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n) && (console == null || r.Console == console)).ToList(); if (rows.Count == 0) return null;
-            var set = tools ?? rows[rows.Count - 1].ToolSet; rows = rows.Where(r => r.ToolSet == set).ToList(); if (rows.Count == 0) return null;
+            var set = tools ?? SetFor(rows); rows = rows.Where(r => r.ToolSet == set).ToList(); if (rows.Count == 0) return null;
             rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
             return new BoardRow { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
@@ -123,9 +126,9 @@ namespace Ltl
         }
         static string SetupSpec(string n)
         {
-            // (the runs of its newest run's set of capture tools: only like is put together)
+            // (the runs of one set of capture tools, as RowOf: only like is put together)
             var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n)).ToList(); if (rows.Count == 0) return null;
-            var set = rows[rows.Count - 1].ToolSet; rows = rows.Where(r => r.ToolSet == set).ToList();
+            var set = SetFor(rows); rows = rows.Where(r => r.ToolSet == set).ToList();
             return $"{n}|Series {(rows[0].Console == "series-s" ? "S" : "X")}|{string.Join(",", rows.Select(r => r.Label))}";
         }
         static D Folders() => new D { ["lab"] = Lab.Root, ["results"] = Lab.Export, ["internal"] = Lab.Results, ["builds"] = Lab.Builds, ["tools"] = Lab.Tools, ["game"] = Lab.GameDir };
@@ -192,7 +195,7 @@ namespace Ltl
                         var lo = g.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
                         return new D { ["setup"] = g.First().Setup, ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["median_fps"] = Math.Round(U.Median(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
                             ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(U.Median(lo), 2) : null, ["runs"] = g.Count(), ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
-                            ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.Key, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.Key) };
+                            ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.First().Setup, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.First().Setup) };
                     }).Where(d => (all || !(bool)d["archived"]) && (find == null || ((string)d["setup"] + " " + d["build"] + " " + d["note"]).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).OrderByDescending(d => (double)d["median_fps"]).Take(lim).ToList();
                 }
                 return o;
@@ -474,12 +477,14 @@ namespace Ltl
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
 
-            Add("requeue_run", "Runs a test again with exactly the same settings, under a new name (default: the old name with -again and the time to the second). Refused, with the reason, when the name was used before or a test of that name is queued, paused or held.", new[] { "label:string:The run to repeat", "name:string:The new run's name", "first:boolean:Front of the queue" }, new[] { "label" }, a =>
+            Add("requeue_run", "Runs a test again with exactly the same settings and capture tools (TOOLS=0 and the keys of the tools it used, whatever Settings has on now), under a new name (default: the old name with -again and the time to the second). Refused, with the reason, when the name was used before or a test of that name is queued, paused or held.", new[] { "label:string:The run to repeat", "name:string:The new run's name", "first:boolean:Front of the queue" }, new[] { "label" }, a =>
             {
                 var f = Lab.R(S(a, "label") + "-switches.txt"); if (!File.Exists(f)) return $"No settings kept for {S(a, "label")}.";
                 // (RETRY= and REDO= are the runner's own marks: kept, they would let the copy past the finished-name check
                 //  and write over that run's results, and a RETRY=1 copy gets no crash retry of its own)
                 var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
+                // (the same capture tools as that run really had, whatever Settings has on now: TOOLS=0 and its own keys)
+                RunTools.SameTools(lines, S(a, "label"), RunTools.Of(S(a, "label")));
                 // (seconds in the default name: two requeues of one run within a minute are two names)
                 var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmmss}");
                 var used = NameInUse(nw); if (used != null) return new D { ["refused"] = nw, ["problems"] = new List<string> { used } };

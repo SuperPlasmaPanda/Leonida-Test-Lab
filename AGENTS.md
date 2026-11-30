@@ -85,7 +85,7 @@ Codex (`~/.codex/config.toml`):
 | `get_picture` | a run's screenshots as images (deck, end, all) or their paths |
 | `export_comparison` | the window's comparison Export: Compare.md and compare.png, returned |
 | `list_comparisons` | comparisons exported so far |
-| `requeue_run` | run a test again with the same settings under a new name |
+| `requeue_run` | run a test again with the same settings (and the same capture tools, `TOOLS=0` and its keys) under a new name |
 | `prioritize` | move queued tests to the front |
 | `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
@@ -367,8 +367,9 @@ it really used: Tracy (with its variants as their own names: `Tracy (heap)` for 
 their own. Plain runs (no capture tools) are on the usual boards; the window's leaderboard header has a switcher
 (Settings.txt `BoardTools=`, empty for plain runs) that lists the sets with runs, and turning a capture on switches
 the boards to the set new runs go on. Only like is compared with like: Compare's verdict and `compare`/`what_differs`
-say "not like for like" when A and B ran with different tools (`like_for_like: false`, `tool_sets`); "Benchmark again"
-and the fair A/B test run each setup again with its own tools (`TOOLS=0` and its keys); `ab_summary` flags a set that
+say "not like for like" when A and B ran with different tools (`like_for_like: false`, `tool_sets`; a setup name given
+to `compare`, `what_differs` or `fair_ab_test` means its plain runs when it has any, else its newest run's set); "Benchmark again"
+and the fair A/B test (and `requeue_run`) run each setup again with its own tools (`TOOLS=0` and its keys); `ab_summary` flags a set that
 mixes them; Report.md has one Builds table per set. Older runs (before this) get their set from their settings and
 result (`Tracy profile` in the result: Tracy; `WPR=`: WPR).
 

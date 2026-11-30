@@ -104,9 +104,7 @@ namespace Ltl
             }
             if (repo == null || !Directory.Exists(repo)) { problem = $"The build of {r.Key} is not on this PC any more ({repo ?? "no folder kept"})."; return null; }
             // The same capture tools as the setup's runs (its leaderboard), whatever Settings has on now; nvidia-smi as its last run had it.
-            var tf = RunTools.ToolsFile(last);
-            lines.AddRange(RunTools.KeysFor(r.Tools ?? "", tf.TryGetValue("wpr_profiles", out var wpp) ? wpp : null));
-            if (tf.TryGetValue("nvidia-smi", out var smiWas) && smiWas.StartsWith("off")) lines.Add("NVSMI=0");
+            RunTools.SameTools(lines, last, r.Tools ?? "");
             if (!lines.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=deck");
             if (!lines.Any(l => l.StartsWith("MAXSECONDS="))) lines.Add("MAXSECONDS=300");
             // (the runner refuses a name a finished run has: said here, not queued to be refused)
@@ -301,7 +299,7 @@ namespace Ltl
                 Action showUse = () =>
                 {
                     if (use == null) return; bool h = t.Here;
-                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && h;
+                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && (h || RunTools.On(t.Id));   // (on but gone from this PC: it can still be turned off)
                     use.ToolTip = (t.Id == "presentmon" ? "" : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
                 };
                 if (use != null)
@@ -409,7 +407,7 @@ namespace Ltl
                 foreach (var id in RunTools.Usable)
                 {
                     var t = Tools.Get(id); bool h = t.Here;
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "tracy" ? "Tracy" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "nsight-systems" ? "Nsight Systems" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && h, Margin = new Thickness(0, 0, 18, 4),
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "tracy" ? "Tracy" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "nsight-systems" ? "Nsight Systems" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
                     System.Windows.Controls.ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
