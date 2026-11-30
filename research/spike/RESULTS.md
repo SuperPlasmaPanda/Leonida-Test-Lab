@@ -363,3 +363,33 @@ three 1,024 MB blocks (game process id 20972).
 
 Test Lab: `WPR=<profiles>`, `TRACY_ALLOC=1` (heap blocks with call stacks), `TRACY_GPU=1` (the card's time of
 each host submission), `DEEP=1` (all of it plus the diagnostics build and nvidia-smi at 10 a second).
+
+## 29 Nov, 8-8:40 PM: a texture leak found and fixed, in-place memory (no), who makes the 1 GB blocks
+
+**20-minute soak at the deck (diagnostics build, best-1 + split):** the game's private memory went 25.9 -> 29.7 GB.
+Host textures (copies of textures the title fills) grew 50,000 / 5.3 GB -> 92,000 / 8.1 GB and never went: under
+host memory pressure only copies of *unmapped* title memory are let go (`residency::host_texture_idle_ms`), and
+mapped ones stay however long they are idle.
+
+New `VICTORY_HOST_TEXTURE_MAPPED_S=60` (branch spike3-mem2, `resource.rs`): under pressure, mapped copies idle 60 s
+go too (the title fills them: the next use uploads them again). Soak with it: host textures flat at ~42,600 / 4.8 GB,
+private 26.9 GB at the end (-2.8 GB), 1% low at the 18-minute mark 9.8 vs 7.6, stutters 2 vs 11, average 16.2 vs 16.4;
+end screenshots match. Speed pairs (texmap-a/b vs tref-a/b) queued before adopting.
+
+| | avg fps | 1% low | commit | |
+|---|---|---|---|---|
+| `VICTORY_INPLACE=1` | 12.68 | 8.25 | 25.5 GB | only 76 windows (482 MB) in place, 633 turned down (page-pool views); the card reads RAM over the bus |
+| `VICTORY_PORT_CONSTANTS=1` | 7.52, 15.93 | 6.8, 10.7 | +0.2-0.5 GB | |
+| references (iref) | 20.40, 20.78 | 14.8, 16.3 | 25.3-25.4 GB | |
+
+Both in-place options dropped.
+
+**WPR trace (VirtualAllocation, game pid 20972), allocations of 1 GiB or more:** the 1 GiB blocks are the NVIDIA
+driver's, not VIctory's code: two reserved at start by `nvgpucomp64.dll` (NVIDIA's shader compiler), one by
+`nvwgf2umx.dll` on "D3D Background Thread 1", and one reserved and committed whole by the submitting thread through a
+kernel-mode call (a D3D12 resource the driver backs). The title's own memory: 0x100200000 + 1.17 GB and 0x149600000 +
+2.2 GB (write-watch), 2 x 24 GB and 9 + 5 + 6 GB reservations (address space only).
+
+Ported, queued: `VICTORY_SEND_TRIM=1` (VIctory-NVIDIA 158d317: send spares trimmed to 16 MiB under pressure; up to
+768 MB). Queued from the memory research: `VICTORY_TEXTURE_FIRST_UPLOAD_MB=0` (soak; a RAM/VRAM leak fix of launcher
+1.2.4) and `VICTORY_ALIAS_TARGETS=0` (car paint colour fix of 1.2.3; costs VRAM).
