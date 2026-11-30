@@ -512,3 +512,25 @@ ask-first queued.
   two independent brainstorms' top idea; check mode uses the old answers and counts disagreements; =1 only after a
   review and zero disagreements), the memory-owner diagnostics and tile probe, the texture staging/spare/pool
   soaks (`VICTORY_STAGING_SPARES=1`, `VICTORY_STAGING_SHORT=1`, `VICTORY_POOL_CLASSES=fit`).
+
+## 30 Nov, ~1 AM: the memory census answers, the tile probe works, a 2 GB texture padding find
+
+- **Tile probe (`VICTORY_TILE_PROBE=1`) on the RTX 5070 Ti:** an independent device; tiled resources tier 4, GPU upload
+  (BAR) heaps offered. Two reserved buffers mapped onto the same tiles of one GPU-upload heap: the card and the CPU see
+  the same bytes through both; a card write through one shows in the other and in the CPU mapping; remapping works;
+  the device stands. **Windows over shared tiles are possible on this driver.**
+- **Memory by owner (`memdiag-owners`):** windows 759 alive, 4,628 MB (BAR 654 / 3,980 MB, PC memory 96 / 588 MB, card
+  with CPU side 9 / 60+60 MB). Their 64 KiB pages: 4,628 MB in all, 3,366 MB distinct (1,144 MB in two windows or
+  more): shared tiles would hold 3,366 MB (-1,262 MB); tiles only for pages ever copied: 2,426 MB (-2,201 MB).
+  Title buffers' copies: 3,424, 1,089 MB on the card + 1,089 MB CPU side. The title's page pool: 3 sections, 7,131 MB,
+  6,817 MB committed (95.6 %). The 401 MB block of ours: the audio heap (`audio.rs:110 heap_alloc` < `ApuAlloc`); the
+  94 MB one: `XMemAllocDefault`.
+- **Texture pool (`poolstats-soak-diag`):** 77 blocks, 4,928 MB; 41,160 textures hold 3,941 MB; 967 MB free in holes.
+  **38,967 textures could lie at multiples of 4 KiB and do not: 2,537 MB where they would take 539 MB (-2.0 GB).**
+  The launcher 1.2.2 sets `VICTORY_POOL_SMALL=0` (from a fork that saw two device losses on AMD with 4 KiB placement);
+  our base's default is on. Queued: `VICTORY_POOL_SMALL=1` soak + speed pairs (watch for device loss, picture).
+  Staging: 6 blocks of 64 MiB (384 MB), none empty, 59 MB live: the spare cap cannot help; the give-back can.
+- **Stale flags:** old-code check runs (stalecheck-a/b, ~78 frame lines each): the must-be-0 counter was 0 in all but
+  1 and 2 lines (=1 each), which the reviewer showed can be races; the fixed build splits races from misses
+  (stalecheck2-a/b queued). `stale-rc` (=1 with VICTORY_REFRESH_CHECK=1) and `staleref-rc`: 0 'stale after its
+  refresh' warnings each. =1 told 3,775 of 7,113 checks a frame clean by the generations. Speed pairs queued.
