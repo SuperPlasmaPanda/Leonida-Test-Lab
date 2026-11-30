@@ -154,6 +154,16 @@ Where its time goes, per frame:
 The biggest CPU opportunity is to skip the ~5,000 empty flushes, then to make "what changed"
 cheaper. A Tracy profile of test build 3 (`tracy-split`) is in `Internal\tracy-split-*`.
 
+From that profile (30 s timed at the deck, all threads):
+- **Audio (XMA decode) keeps one thread about 65 % busy** (650 ms of every second, 0.1 ms
+  per decode, 6,400 decodes a second). On a 6-core CPU that competes with the submitting
+  thread and its helpers. Worth making cheaper.
+- The refresh helpers ("wide: run jobs") are busy about 290 ms a second.
+- Making pipelines still costs about 1.2 s in the timed 30 s (5 pipelines), which shows up
+  as stutters.
+- The markers are coarse: "translate: title list" covers the whole list translation on every
+  thread. Finer markers inside the submitting thread are needed to split its 40 ms.
+
 ## 7. Why it runs out of memory (the memory picture)
 
 The game holds about 25.4 GB "committed". Windows' commit limit is 50.7 GB, and the whole PC
@@ -251,7 +261,26 @@ don't give RAM back. The layout itself has to change.
 | Kelvaroq's X post | memory ideas, sanity-checked |
 | the owner's two findings docs | `victory-findings-*` |
 
-## 11. Gotchas
+## 11. Working with several helpers at once
+
+- **Only the lead agent queues tests and writes to the PC.** The PC runs one game at a
+  time, so tests are the bottleneck. Helpers may read the PC (results, logs) but not change
+  it. A helper that wants a test writes the queue file it wants into its notes, with the
+  label, the build and the settings, and the lead queues it.
+- **Each helper works in its own git worktree and branch**, so no two change the same code:
+  - `helper-flush`: CPU, skip the flushes that copy nothing.
+  - `helper-audio`: CPU, cheaper XMA audio decoding.
+  - `helper-workflow`: the Test Lab, a faster A/B workflow.
+  - Research needs no branch.
+- **Each helper writes what it found** to `research/notes/<topic>.md` (plain words, numbers,
+  file and line references) and ends with a short list: what to test, and what it expects.
+- **Before handing over code,** type-check it for Windows (`cargo check --target
+  x86_64-pc-windows-msvc`, mimalloc stubbed) or build it (`dotnet build -c Release` for the
+  Test Lab). New behaviour goes behind an off-by-default switch, `VICTORY_<NAME>=1`, with a
+  doc comment saying what it does and why.
+- **Tests and the picture decide.** A helper never calls something a win without a run.
+
+## 12. Gotchas
 
 - **When the PC is locked:**
   - PresentMon can't see frames, so timing falls back to the window title.
