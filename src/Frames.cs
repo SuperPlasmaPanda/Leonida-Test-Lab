@@ -72,6 +72,22 @@ namespace Ltl
             }
             return r;
         }
+
+        // The nvidia-smi row for second s of the run: by its timestamp from the first row (rows come every
+        // second, or 10 times a second with DEEP=1); row s when the timestamps cannot be read.
+        public Dictionary<string, string> NAt(int s)
+        {
+            if (N.Count == 0) return null;
+            DateTime first;
+            if (!DateTime.TryParse(N[0].Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out first))
+                return s < N.Count ? N[s] : null;
+            foreach (var row in N)
+            {
+                DateTime t;
+                if (DateTime.TryParse(row.Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) && (t - first).TotalSeconds >= s) return row;
+            }
+            return null;
+        }
     }
 
     public static class Frames
@@ -179,7 +195,7 @@ namespace Ltl
                 var cb = idx.Select(i => t.N(i, "MsCPUBusy")).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
                 var gb = idx.Select(i => t.N(i, "MsGPUBusy")).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
                 var tr = tel.T.FirstOrDefault(r => U.D(r.Get("time_s")) >= s + 0.5);
-                var nr = hasN && s < tel.N.Count ? tel.N[s] : null;
+                var nr = hasN ? tel.NAt(s) : null;
                 var line = $"| {s} | {idx.Length} | {F1(f.Length > 0 ? f[f.Length - 1] : (double?)null)} | {F1(Pct(cb, 0.5))} | {F1(Pct(gb, 0.5))} | {tr.Get("cpu_use_pct")} | {tr.Get("cpu_busiest_logical_cpu_pct")} | {tr.Get("cpu_clock_mhz")} | {tr.Get("gpu_3d_pct")} | {tr.Get("game_vram_mb")} |";
                 if (hasN) line += $" {nr.Get("power.draw")} | {nr.Get("temperature.gpu")} | {nr.Get("clocks.current.graphics")} |";
                 md.Add(line);

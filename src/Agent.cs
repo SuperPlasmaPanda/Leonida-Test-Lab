@@ -69,7 +69,7 @@ namespace Ltl
                 var label = r.Get("label"); var info = Data.Info(label); var pm = Data.PmStats(label);
                 l.Add(new RunRow { Label = label, Setup = Data.GroupKey(label), Build = info.Build, Console = info.Mode == "S" ? "series-s" : "series-x", When = r.Get("when"), Result = r.Get("result"), Why = info.Why,
                     Fps = pm != null ? Math.Round(pm[0], 2) : fps, Low = pm != null ? Math.Round(pm[1], 2) : (double?)null, TimedBy = pm != null ? "PresentMon" : "built-in frame timer",
-                    Warm = label.Contains("warm"), Profiled = r.Get("result").Contains("Tracy profile") });
+                    Warm = label.Contains("warm"), Profiled = r.Get("result").Contains("Tracy profile") || r.Get("result").Contains("deep run") });
             }
             return l;
         }

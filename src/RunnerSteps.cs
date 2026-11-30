@@ -118,13 +118,21 @@ namespace Ltl
                 else tracy = true;
             }
             string tracyTarget = tracy ? Path.Combine(r.Tree, "target-tracy") : r.Key("TARGET") != null ? Path.Combine(r.Tree, Regex.Replace(r.Key("TARGET"), "[^A-Za-z0-9_-]", "")) : null;
+            // A deep run that cannot be a Tracy run still builds with diagnostics: in a folder of its own, never over the plain game.
+            if (deep && !tracy && tracyTarget == null && !prebuilt) tracyTarget = Path.Combine(r.Tree, "target-deep");
             var buildLog = Lab.R(r.Label + "-build.txt");
             // Compiling: only when it is needed (never built, or its source code or features changed since
             // it was built), and only when it is allowed (the cog's "Compile source code when it is new or
             // changed", or COMPILE=1 on the test). Otherwise the game as built is run.
             bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
             var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
-            if (tracy && tracyAlloc) features += ",tracy-alloc";
+            // (Only when the markers gave the build the feature: an older patch did not.)
+            if (tracy && tracyAlloc)
+            {
+                var appToml = Path.Combine(r.Tree, "apps", "victory", "Cargo.toml");
+                if (File.Exists(appToml) && Regex.IsMatch(U.Read(appToml), @"(?m)^tracy-alloc\s*=")) features += ",tracy-alloc";
+                else Event($"{r.Label}: this build's Tracy markers have no heap-block feature: Tracy without heap blocks");
+            }
             if (deep && !Regex.IsMatch(features, @"\bdiagnostics\b")) features = features == "" ? "diagnostics" : features + ",diagnostics";
             var builtExe = eng.Built(r.Tree, tracyTarget); var builtNote = builtExe + ".features.txt";
             if (prebuilt) U.Write(buildLog, "prebuilt: no build");
@@ -417,10 +425,21 @@ namespace Ltl
                         // DEEP=1: more fields (SM and video clocks, the PCIe link, why clocks are held back, encoder/decoder use), 10 a second.
                         const string more = ",clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
                         bool deepSmi = r.Has("DEEP=1");
+                        var extra = "";
+                        if (deepSmi)
+                        {
+                            // Each extra field asked once on its own: a driver that does not know one refuses the whole query.
+                            var refused = new List<string>();
+                            foreach (var fld in more.TrimStart(',').Split(','))
+                            {
+                                var o = U.Run(smi, $"--query-gpu={fld} --format=csv,noheader", null, 8000) ?? "";
+                                if (o.StartsWith("error:") || Regex.IsMatch(o, @"(?i)not a valid field|invalid|unknown|not supported")) refused.Add(fld); else extra += "," + fld;
+                            }
+                            if (refused.Count > 0) Event($"{r.Label}: this driver's nvidia-smi does not give {string.Join(", ", refused)}: the other fields are recorded");
+                        }
                         try
                         {
-                            smiPid = LabProc.Start(smi, $"--query-gpu={basic}{(deepSmi ? more : "")} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
-                            if (deepSmi) { Thread.Sleep(1500); bool gone; try { gone = System.Diagnostics.Process.GetProcessById(smiPid).HasExited; } catch { gone = true; } if (gone) { Event($"{r.Label}: this driver's nvidia-smi refused the extra fields: the usual ones are recorded"); smiPid = LabProc.Start(smi, $"--query-gpu={basic} --format=csv,nounits -lms 100", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err")); } }
+                            smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
                             lock (tools) tools.Add(smiPid);
                         }
                         catch { }
@@ -435,6 +454,7 @@ namespace Ltl
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0.04)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     if (tracy) why += "; Tracy profile (not on the leaderboard)";
+                    else if (r.Has("DEEP=1")) why += "; deep run (not on the leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
                     if (touched)
