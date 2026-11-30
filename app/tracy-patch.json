@@ -52,7 +52,7 @@
   "file": "crates/victory-core/src/prof_more.rs",
   "op": "write",
   "required": true,
-  "text": "//! More for the Tracy profiler, added by the Leonida Test Lab: the program's own big memory blocks\n//! (feature `tracy-alloc`) and the card's time for each host submission (GPU zones).\n//!\n//! Without the `tracy` feature nothing here does anything.\n//!\n//! - Memory: every block of the program's heap of `VICTORY_TRACY_ALLOC_MIN_KB` or more (64 by default)\n//!   goes to Tracy's memory view, with the call stack that took it (`VICTORY_TRACY_ALLOC_DEPTH` frames,\n//!   24 by default; 0: none). Only in builds with the `tracy-alloc` feature (the Test Lab's queue key\n//!   `TRACY_ALLOC=1`); `VICTORY_TRACY_ALLOC=0` leaves it off. A plot, \"heap: big blocks (MB)\", follows\n//!   the bytes those blocks hold.\n//! - GPU zones: with `VICTORY_TRACY_GPU=1` (queue key `TRACY_GPU=1`), the card's start and end of every\n//!   marked host submission (victory-gpu's `prof_gpu`).\n\n#[cfg(feature = \"tracy-alloc\")]\nuse tracy_client_sys as sys;\n\n/// Whether the Tracy client runs.\npub fn running() -> bool {\n    #[cfg(feature = \"tracy\")]\n    {\n        tracy_client::Client::is_running()\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        false\n    }\n}\n\n#[cfg(feature = \"tracy-alloc\")]\nmod heap_on {\n    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize};\n\n    pub(super) static ON: AtomicBool = AtomicBool::new(false);\n    pub(super) static MIN: AtomicUsize = AtomicUsize::new(64 << 10);\n    pub(super) static DEPTH: AtomicI32 = AtomicI32::new(24);\n    pub(super) static HELD: AtomicU64 = AtomicU64::new(0);\n}\n\n/// Reads the memory settings (from `prof::start`, once the Tracy client runs; reading them inside\n/// the allocator would allocate).\npub fn heap_setup() {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        use std::sync::atomic::Ordering::Relaxed;\n        if std::env::var(\"VICTORY_TRACY_ALLOC\").is_ok_and(|v| v.trim() == \"0\") {\n            return;\n        }\n        if let Some(kb) = std::env::var(\"VICTORY_TRACY_ALLOC_MIN_KB\").ok().and_then(|v| v.trim().parse::<usize>().ok()) {\n            heap_on::MIN.store(kb.max(1) << 10, Relaxed);\n        }\n        if let Some(depth) = std::env::var(\"VICTORY_TRACY_ALLOC_DEPTH\").ok().and_then(|v| v.trim().parse::<i32>().ok()) {\n            heap_on::DEPTH.store(depth.clamp(0, 62), Relaxed);\n        }\n        heap_on::ON.store(true, Relaxed);\n    }\n}\n\n/// A block of the heap taken (`made`) or given back. Called by the allocator: allocates nothing.\n#[inline]\npub fn heap(at: *mut u8, size: usize, made: bool) {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        use std::sync::atomic::Ordering::Relaxed;\n        if at.is_null() || size < heap_on::MIN.load(Relaxed) || !heap_on::ON.load(Relaxed) || !running() {\n            return;\n        }\n        let depth = heap_on::DEPTH.load(Relaxed);\n        // SAFETY: the Tracy client runs (checked above); the address is only reported, never read.\n        unsafe {\n            if made {\n                heap_on::HELD.fetch_add(size as u64, Relaxed);\n                if depth > 0 {\n                    sys::___tracy_emit_memory_alloc_callstack(at.cast(), size, depth);\n                } else {\n                    sys::___tracy_emit_memory_alloc(at.cast(), size);\n                }\n            } else {\n                heap_on::HELD.fetch_sub((size as u64).min(heap_on::HELD.load(Relaxed)), Relaxed);\n                sys::___tracy_emit_memory_free(at.cast());\n            }\n        }\n    }\n    #[cfg(not(feature = \"tracy-alloc\"))]\n    {\n        let _ = (at, size, made);\n    }\n}\n\n/// The bytes the big blocks hold, for the plot (0 without `tracy-alloc`).\npub fn heap_held() -> u64 {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        heap_on::HELD.load(std::sync::atomic::Ordering::Relaxed)\n    }\n    #[cfg(not(feature = \"tracy-alloc\"))]\n    {\n        0\n    }\n}\n\n/// The program's heap, with its big blocks reported to Tracy ([`heap`]): the global allocator of a\n/// `tracy-alloc` build whose fork has none of its own.\npub struct BigBlocks;\n\n// SAFETY: every call is passed on to the system's allocator unchanged; only reports are added.\nunsafe impl std::alloc::GlobalAlloc for BigBlocks {\n    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let at = unsafe { std::alloc::System.alloc(layout) };\n        heap(at, layout.size(), true);\n        at\n    }\n\n    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let at = unsafe { std::alloc::System.alloc_zeroed(layout) };\n        heap(at, layout.size(), true);\n        at\n    }\n\n    unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {\n        heap(at, layout.size(), false);\n        // SAFETY: the caller's contract, passed on.\n        unsafe { std::alloc::System.dealloc(at, layout) };\n    }\n\n    unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let moved = unsafe { std::alloc::System.realloc(at, layout, size) };\n        if !moved.is_null() {\n            heap(at, layout.size(), false);\n            heap(moved, size, true);\n        }\n        moved\n    }\n}\n\n/// A Tracy GPU context: one queue of the card's (nothing without the `tracy` feature).\npub struct GpuContext {\n    #[cfg(feature = \"tracy\")]\n    inner: tracy_client::GpuContext,\n}\n\n/// A new GPU context named `name`, with the card's timestamp now and its clock period in\n/// nanoseconds. None when the Tracy client does not run.\npub fn gpu_context(name: &str, gpu_now: i64, period_ns: f32) -> Option<GpuContext> {\n    #[cfg(feature = \"tracy\")]\n    {\n        let client = tracy_client::Client::running()?;\n        let inner = client.new_gpu_context(Some(name), tracy_client::GpuContextType::Direct3D12, gpu_now, period_ns).ok()?;\n        Some(GpuContext { inner })\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        let _ = (name, gpu_now, period_ns);\n        None\n    }\n}\n\nimpl GpuContext {\n    /// A GPU zone begins; its card time arrives later ([`GpuContext::upload`]) under `query`.\n    pub fn begin(&self, name: &str, file: &str, line: u32, query: u16) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.begin_span_alloc(name, \"\", file, line, query);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = (name, file, line, query);\n    }\n\n    /// The GPU zone ends; its end time arrives later under `query`.\n    pub fn end(&self, query: u16) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.end_span(query);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = query;\n    }\n\n    /// The card's timestamp for `query`.\n    pub fn upload(&self, query: u16, gpu_time: i64) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.upload_gpu_timestamp(query, gpu_time);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = (query, gpu_time);\n    }\n\n    /// Lines the card's clock up with the CPU's again (`gpu_now`: the card's timestamp now).\n    pub fn sync(&self, gpu_now: i64) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.sync_gpu_time(gpu_now);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = gpu_now;\n    }\n}\n",
+  "text": "//! More for the Tracy profiler, added by the Leonida Test Lab: the program's own big memory blocks\n//! (feature `tracy-alloc`) and the card's time for each host submission (GPU zones).\n//!\n//! Without the `tracy` feature nothing here does anything.\n//!\n//! - Memory: every block of the program's heap of `VICTORY_TRACY_ALLOC_MIN_KB` or more (64 by default)\n//!   goes to Tracy's memory view, with the call stack that took it (`VICTORY_TRACY_ALLOC_DEPTH` frames,\n//!   24 by default; 0: none). Only in builds with the `tracy-alloc` feature (the Test Lab's queue key\n//!   `TRACY_ALLOC=1`); `VICTORY_TRACY_ALLOC=0` leaves it off. A plot, \"heap: big blocks (MB)\", follows\n//!   the bytes those blocks hold.\n//! - GPU zones: with `VICTORY_TRACY_GPU=1` (queue key `TRACY_GPU=1`), the card's start and end of every\n//!   marked host submission (victory-gpu's `prof_gpu`).\n\n#[cfg(feature = \"tracy-alloc\")]\nuse tracy_client_sys as sys;\n\n/// Whether the Tracy client runs.\npub fn running() -> bool {\n    #[cfg(feature = \"tracy\")]\n    {\n        tracy_client::Client::is_running()\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        false\n    }\n}\n\n#[cfg(feature = \"tracy-alloc\")]\nmod heap_on {\n    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize};\n\n    pub(super) static ON: AtomicBool = AtomicBool::new(false);\n    pub(super) static MIN: AtomicUsize = AtomicUsize::new(64 << 10);\n    pub(super) static DEPTH: AtomicI32 = AtomicI32::new(24);\n    pub(super) static HELD: AtomicU64 = AtomicU64::new(0);\n}\n\n/// Reads the memory settings (from `prof::start`, once the Tracy client runs; reading them inside\n/// the allocator would allocate).\npub fn heap_setup() {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        use std::sync::atomic::Ordering::Relaxed;\n        if std::env::var(\"VICTORY_TRACY_ALLOC\").is_ok_and(|v| v.trim() == \"0\") {\n            return;\n        }\n        if let Some(kb) = std::env::var(\"VICTORY_TRACY_ALLOC_MIN_KB\").ok().and_then(|v| v.trim().parse::<usize>().ok()) {\n            heap_on::MIN.store(kb.max(1) << 10, Relaxed);\n        }\n        if let Some(depth) = std::env::var(\"VICTORY_TRACY_ALLOC_DEPTH\").ok().and_then(|v| v.trim().parse::<i32>().ok()) {\n            heap_on::DEPTH.store(depth.clamp(0, 62), Relaxed);\n        }\n        heap_on::ON.store(true, Relaxed);\n    }\n}\n\n/// A block of the heap taken (`made`) or given back. Called by the allocator: allocates nothing.\n#[inline]\npub fn heap(at: *mut u8, size: usize, made: bool) {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        use std::sync::atomic::Ordering::Relaxed;\n        if at.is_null() || size < heap_on::MIN.load(Relaxed) || !heap_on::ON.load(Relaxed) || !running() {\n            return;\n        }\n        let depth = heap_on::DEPTH.load(Relaxed);\n        // SAFETY: the Tracy client runs (checked above); the address is only reported, never read.\n        unsafe {\n            if made {\n                heap_on::HELD.fetch_add(size as u64, Relaxed);\n                if depth > 0 {\n                    sys::___tracy_emit_memory_alloc_callstack(at.cast(), size, depth);\n                } else {\n                    sys::___tracy_emit_memory_alloc(at.cast(), size);\n                }\n            } else {\n                heap_on::HELD.fetch_sub((size as u64).min(heap_on::HELD.load(Relaxed)), Relaxed);\n                sys::___tracy_emit_memory_free(at.cast());\n            }\n        }\n    }\n    #[cfg(not(feature = \"tracy-alloc\"))]\n    {\n        let _ = (at, size, made);\n    }\n}\n\n/// The bytes the big blocks hold, for the plot (0 without `tracy-alloc`).\npub fn heap_held() -> u64 {\n    #[cfg(feature = \"tracy-alloc\")]\n    {\n        heap_on::HELD.load(std::sync::atomic::Ordering::Relaxed)\n    }\n    #[cfg(not(feature = \"tracy-alloc\"))]\n    {\n        0\n    }\n}\n\n/// The program's heap, with its big blocks reported to Tracy ([`heap`]): the global allocator of a\n/// `tracy-alloc` build whose fork has none of its own.\npub struct BigBlocks;\n\n// SAFETY: every call is passed on to the system's allocator unchanged; only reports are added.\nunsafe impl std::alloc::GlobalAlloc for BigBlocks {\n    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let at = unsafe { std::alloc::System.alloc(layout) };\n        heap(at, layout.size(), true);\n        at\n    }\n\n    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let at = unsafe { std::alloc::System.alloc_zeroed(layout) };\n        heap(at, layout.size(), true);\n        at\n    }\n\n    unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {\n        heap(at, layout.size(), false);\n        // SAFETY: the caller's contract, passed on.\n        unsafe { std::alloc::System.dealloc(at, layout) };\n    }\n\n    unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {\n        // SAFETY: the caller's contract, passed on.\n        let moved = unsafe { std::alloc::System.realloc(at, layout, size) };\n        if !moved.is_null() {\n            heap(at, layout.size(), false);\n            heap(moved, size, true);\n        }\n        moved\n    }\n}\n\n/// A Tracy GPU context: one queue of the card's (nothing without the `tracy` feature).\npub struct GpuContext {\n    #[cfg(feature = \"tracy\")]\n    inner: tracy_client::GpuContext,\n}\n\n/// A new GPU context named `name`, with the card's timestamp now and its clock period in\n/// nanoseconds. None when the Tracy client does not run.\npub fn gpu_context(name: &str, gpu_now: i64, period_ns: f32) -> Option<GpuContext> {\n    #[cfg(feature = \"tracy\")]\n    {\n        let client = tracy_client::Client::running()?;\n        let inner = client.new_gpu_context(Some(name), tracy_client::GpuContextType::Direct3D12, gpu_now, period_ns).ok()?;\n        Some(GpuContext { inner })\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        let _ = (name, gpu_now, period_ns);\n        None\n    }\n}\n\nimpl GpuContext {\n    /// A GPU zone begins; its card time arrives later ([`GpuContext::upload`]) under `query`.\n    pub fn begin(&self, name: &str, file: &str, line: u32, query: u16) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.begin_span_alloc(name, \"\", file, line, query);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = (name, file, line, query);\n    }\n\n    /// The GPU zone ends; its end time arrives later under `query`.\n    pub fn end(&self, query: u16) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.end_span(query);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = query;\n    }\n\n    /// The card's timestamp for `query`.\n    pub fn upload(&self, query: u16, gpu_time: i64) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.upload_gpu_timestamp(query, gpu_time);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = (query, gpu_time);\n    }\n\n    /// Lines the card's clock up with the CPU's again (`gpu_now`: the card's timestamp now).\n    pub fn sync(&self, gpu_now: i64) {\n        #[cfg(feature = \"tracy\")]\n        self.inner.sync_gpu_time(gpu_now);\n        #[cfg(not(feature = \"tracy\"))]\n        let _ = gpu_now;\n    }\n}\n\n/// A zone open until dropped (nothing without the `tracy` feature).\npub struct Zone {\n    #[cfg(feature = \"tracy\")]\n    _span: tracy_client::Span,\n}\n\n/// A zone for one of the submitting thread's stages (victory-gpu's timeline spans): only the stages named\n/// \"submit: ...\", \"sending: ...\" or \"landing: ...\", about 20 a submission (other spans run thousands of times a frame).\npub fn stage_zone(name: &'static str) -> Option<Zone> {\n    #[cfg(feature = \"tracy\")]\n    {\n        if !(name.starts_with(\"submit:\") || name.starts_with(\"sending:\") || name.starts_with(\"landing:\")) {\n            return None;\n        }\n        let client = tracy_client::Client::running()?;\n        Some(Zone { _span: client.span_alloc(Some(name), \"\", \"timeline.rs\", 0, 0) })\n    }\n    #[cfg(not(feature = \"tracy\"))]\n    {\n        let _ = name;\n        None\n    }\n}\n",
   "always": true
  },
  {
@@ -212,11 +212,12 @@
  {
   "file": "crates/victory-gpu/src/host.rs",
   "op": "after",
-  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn card_before\\(&self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "match": "(?m)^[ \\t]*fn card_before\\(\\s*&self,\\s*declared[^{;]*\\{(?=[ \\t]*\\r?$)",
   "text": "    victory_core::zone!(\"heap pass: card copies\");",
   "unless": "victory_core::zone!\\(\"heap pass: card copies\"",
   "required": false,
-  "zone": true
+  "zone": true,
+  "always": true
  },
  {
   "file": "crates/victory-gpu/src/host.rs",
@@ -230,11 +231,12 @@
  {
   "file": "crates/victory-gpu/src/host.rs",
   "op": "after",
-  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(unsafe )?(extern \\\"system\\\" )?fn submit<'a>\\(&'a self, runs[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "match": "(?m)^[ \\t]*fn submit<'a>\\(\\s*&'a self,\\s*runs[^{;]*\\{(?=[ \\t]*\\r?$)",
   "text": "    victory_core::zone!(\"host: submit\");",
   "unless": "victory_core::zone!\\(\"host: submit\"",
   "required": false,
-  "zone": true
+  "zone": true,
+  "always": true
  },
  {
   "file": "crates/victory-gpu/src/queue.rs",
@@ -465,5 +467,174 @@
   "undo_match": "crate::prof_gpu::around\\(&[^,\\n]+, file!\\(\\), line!\\(\\), \\|\\| ([^\\n]*)\\);",
   "undo": "$1;",
   "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn run_deferred\\(&self, batch[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: one list's steps\");",
+  "unless": "victory_core::zone!\\(\"steps: one list's steps\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn refresh_front\\(&mut self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: refresh front\");",
+  "unless": "victory_core::zone!\\(\"steps: refresh front\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn refresh_ahead\\(&mut self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: refresh ahead\");",
+  "unless": "victory_core::zone!\\(\"steps: refresh ahead\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn flush\\(&mut self\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: flush\");",
+  "unless": "victory_core::zone!\\(\"steps: flush\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn flush_all\\(&mut self\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: flush all\");",
+  "unless": "victory_core::zone!\\(\"steps: flush all\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn fill\\(&mut self\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: fills\");",
+  "unless": "victory_core::zone!\\(\"steps: fills\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn refresh_textures\\(&mut self\\)[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: textures\");",
+  "unless": "victory_core::zone!\\(\"steps: textures\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn copy_spans\\(&mut self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: copy spans\");",
+  "unless": "victory_core::zone!\\(\"steps: copy spans\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn flush_one\\(&mut self[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: one copy before shader writes\");",
+  "unless": "victory_core::zone!\\(\"steps: one copy before shader writes\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/host/place.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn prepare\\(&self, free[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: copy at its place\");",
+  "unless": "victory_core::zone!\\(\"steps: copy at its place\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/watch.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn ask_once\\(ranges[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"write watch: ask once\");",
+  "unless": "victory_core::zone!\\(\"write watch: ask once\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/watch.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn ask_once_all\\(ranges[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"write watch: ask once, all\");",
+  "unless": "victory_core::zone!\\(\"write watch: ask once, all\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/watch.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn ask_ahead\\(ranges[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"write watch: ask ahead\");",
+  "unless": "victory_core::zone!\\(\"write watch: ask ahead\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn nothing_new_all<'a>\\(spans[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"steps: told nothing new\");",
+  "unless": "victory_core::zone!\\(\"steps: told nothing new\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn wide_each\\(n: usize[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wide: hand off and wait\");",
+  "unless": "victory_core::zone!\\(\"wide: hand off and wait\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/shadow.rs",
+  "op": "after",
+  "match": "(?m)^[ \\t]*(pub(\\([a-z]+\\))? )?(pub\\(super\\) )?(unsafe )?(extern \\\"system\\\" )?fn wide_each_from\\(n: usize[^{;]*\\{(?=[ \\t]*\\r?$)",
+  "text": "    victory_core::zone!(\"wide: hand off and wait (from)\");",
+  "unless": "victory_core::zone!\\(\"wide: hand off and wait \\(from\\)\"",
+  "required": false,
+  "zone": true,
+  "always": true
+ },
+ {
+  "file": "crates/victory-gpu/src/timeline.rs",
+  "op": "replace",
+  "always": true,
+  "match": "/// A span of ours: from where it is made until it is dropped.\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\npub struct Span;\n\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\nimpl Span {\n    /// The span ends here and another begins.\n    #[inline(always)]\n    pub fn next(&mut self, _name: &'static str) {}\n\n    /// The span ends here.\n    #[inline(always)]\n    pub fn end(self) {}\n}\n\n/// A span named `name`.\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\n#[inline(always)]\npub fn span(_name: &'static str) -> Span {\n    Span\n}",
+  "text": "/// A span of ours: from where it is made until it is dropped. (In a Tracy build the submitting thread's stages,\n/// \"submit: ...\", \"sending: ...\", \"landing: ...\", are Tracy zones: added by the Leonida Test Lab.)\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\npub struct Span(Option<victory_core::prof_more::Zone>);\n\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\nimpl Span {\n    /// The span ends here and another begins.\n    #[inline(always)]\n    pub fn next(&mut self, name: &'static str) {\n        self.0 = None;\n        self.0 = victory_core::prof_more::stage_zone(name);\n    }\n\n    /// The span ends here.\n    #[inline(always)]\n    pub fn end(self) {}\n}\n\n/// A span named `name`.\n#[cfg(not(all(windows, feature = \"diagnostics\")))]\n#[inline(always)]\npub fn span(name: &'static str) -> Span {\n    Span(victory_core::prof_more::stage_zone(name))\n}",
+  "unless": "prof_more::stage_zone",
+  "required": false
  }
 ]
