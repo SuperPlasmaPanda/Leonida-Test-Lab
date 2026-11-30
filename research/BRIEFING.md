@@ -308,6 +308,9 @@ don't give RAM back. The layout itself has to change.
   x86_64-pc-windows-msvc`, mimalloc stubbed) or build it (`dotnet build -c Release` for the
   Test Lab). New behaviour goes behind an off-by-default switch, `VICTORY_<NAME>=1`, with a
   doc comment saying what it does and why.
+- **When the owner stops the lead mid-step, running helpers are cancelled too.** The owner's standing
+  instruction: restart them automatically right after a stop, without asking. A restarted helper checks
+  its worktree for partial work first.
 - **Tests and the picture decide.** A helper never calls something a win without a run.
 
 ## 13. Gotchas
