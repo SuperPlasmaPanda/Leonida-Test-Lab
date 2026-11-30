@@ -443,3 +443,12 @@ equal" without zooming on the head: the check missed it.
 Taken out of presets best-1 and best-2 (old copies in Data\Presets\old) and out of every queued test. Its +0.7 fps
 is gone with it. All comparisons since were made with it on both sides, so they still hold relative to each other.
 New picture check: zoom on the player's head in the end shot.
+
+Late night (29 Nov, ~10 PM):
+- `VICTORY_XMA_FAST=1` (audio, same samples): 19.60, 19.23 fps vs 20.10, 18.26; whole-PC CPU use 95 % vs 99 %;
+  1 % lows 10.1, 9.7 vs 15.0, 11.3 (noisy). Two more pairs queued.
+- Both texture fixes together (soak, `FIRST_UPLOAD_MB=0` + `MAPPED_S=60`): private ~27.1 GB, host textures ~5 GB at
+  18 minutes: no better than `MAPPED_S=60` alone (26.9 GB). Only `MAPPED_S=60` kept.
+- Tracy markers (Test Lab): the submitting thread's stages (submit:/sending:/landing:) are Tracy zones now, plus
+  zones on list steps, refreshes, flushes, fills, textures, write-watch asks and the wide hand-off; the "host:
+  submit" and "heap pass: card copies" zones match again. A `DEEP=1` run of best-2 is queued.
