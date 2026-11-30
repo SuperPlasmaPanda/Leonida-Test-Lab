@@ -269,6 +269,15 @@ namespace Ltl
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = kv.Value; }
             foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
+            // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
+            // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
+            // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
+            var wprProfiles = (r.Key("WPR") ?? "").Trim(); bool wprOn = false;
+            if (wprProfiles != "")
+            {
+                var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
+                wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
+            }
             int pid;
             if (tracy)
             {
@@ -438,6 +447,12 @@ namespace Ltl
             }
             U.KillGame();
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
+            if (wprOn)
+            {
+                r.Progress("Saving the WPR trace", 99);
+                var a = Helper.Request("wpr", new[] { "stop", r.Label }, 1560000);
+                Event($"{r.Label}: WPR trace {(a.StartsWith("ok") ? $"saved: {r.Label}-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a)}");
+            }
 
             // 6. Results.
             if (tracyPid != 0) SaveTracy(r, tracyPid, tracyFile, tt, timedFrom >= 0 ? new[] { timingStart, timingStart + timedSecs } : null);

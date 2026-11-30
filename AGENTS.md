@@ -234,6 +234,7 @@ writes these for you; `queue_test` takes your own. The keys:
 | `TRACY_PATCH=0` | do not add Tracy timing markers to this build (they are added to VIctory-family source builds by default) |
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err` |
+| `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |

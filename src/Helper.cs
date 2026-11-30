@@ -6,6 +6,8 @@
 //   game  starts a build's victory.exe for a Tracy run (Tracy's thread-switch and call-stack samples
 //         need the game itself to have administrator rights); every other game start is a normal one
 //   kill  ends such a game
+//   wpr   starts or stops a Windows Performance Recorder trace (WPR=<profiles> on a test): wpr.exe comes with
+//         Windows and needs administrator rights; the trace is Results\Internal\<run>-wpr.etl
 // It ends with the window.
 using System;
 using System.Collections.Generic;
@@ -106,6 +108,8 @@ namespace Ltl
             }
             return 0;
         }
+        // WPR's built-in profiles a test may ask for (wpr -profiles lists them all).
+        static readonly string[] WprProfiles = { "VirtualAllocation", "ReferenceSet", "ResidentSet", "Pool", "CPU", "GPU", "DiskIO", "FileIO" };
         static readonly Regex SafeName = new Regex(@"^[A-Za-z0-9._-]{1,120}$");
         static string Do(string kind, string[] l, List<Tuple<Process, string>> kids)
         {
@@ -135,6 +139,46 @@ namespace Ltl
                 case "kill":
                     U.KillGame();
                     return "ok";
+                case "wpr":
+                    {
+                        // start|stop, run name, profiles (start only: a comma list of WPR's built-in profiles)
+                        if (l.Length < 2 || !SafeName.IsMatch(l[1])) return "error: bad request";
+                        var wpr = Path.Combine(Environment.SystemDirectory, "wpr.exe"); if (!File.Exists(wpr)) return "error: wpr.exe is not in " + Environment.SystemDirectory;
+                        string Run(string args, int ms)
+                        {
+                            var psi = new ProcessStartInfo(wpr, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                            using (var p = Process.Start(psi))
+                            {
+                                var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return "timeout"; }
+                                return $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
+                            }
+                        }
+                        if (l[0] == "start")
+                        {
+                            var profiles = (l.Length > 2 ? l[2] : "VirtualAllocation").Split(',').Select(x => x.Trim()).Where(x => WprProfiles.Contains(x)).ToList();
+                            if (profiles.Count == 0) return "error: no known profile (" + string.Join(", ", WprProfiles) + ")";
+                            Run("-cancel", 60000);
+                            var a = Run(string.Join(" ", profiles.Select(x => "-start " + x)) + " -filemode", 60000);
+                            return a.StartsWith("exit 0") ? "ok " + string.Join(",", profiles) : "error: wpr " + a;
+                        }
+                        if (l[0] == "stop")
+                        {
+                            var etl = Lab.R(l[1] + "-wpr.etl"); try { File.Delete(etl); } catch { }
+                            var a = Run($"-stop \"{etl}\"", 600000);
+                            if (!(a.StartsWith("exit 0") && File.Exists(etl))) return "error: wpr " + a;
+                            // Also as text for reading anywhere: tracerpt (with Windows) writes every event, stacks included.
+                            try
+                            {
+                                var tr = Path.Combine(Environment.SystemDirectory, "tracerpt.exe"); var csv = Lab.R(l[1] + "-wpr.csv");
+                                var psi = new ProcessStartInfo(tr, $"\"{etl}\" -o \"{csv}\" -of CSV -y") { UseShellExecute = false, CreateNoWindow = true };
+                                using (var p = Process.Start(psi)) { if (!p.WaitForExit(900000)) { try { p.Kill(); } catch { } } }
+                            }
+                            catch { }
+                            return "ok " + new FileInfo(etl).Length;
+                        }
+                        return "error: start or stop";
+                    }
             }
             return "error: unknown request";
         }
