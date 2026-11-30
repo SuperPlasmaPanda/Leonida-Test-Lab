@@ -406,3 +406,15 @@ Texture fix: no cost at the start (the saving builds up over minutes): **adopted
 (test build 3 + best-1 settings + submit split + `VICTORY_HOST_TEXTURE_MAPPED_S=60`). Send trim: one run fell to
 13.8 fps; two more runs queued before deciding. `VICTORY_FLUSH_SKIP_KNOWN=1` (helper's change, reviewed and fixed,
 413fb31) applied to test build 3 (off by default) and queued as flushskip-a/b vs fref-a/b.
+
+20-minute soaks at the deck (diagnostics build), at about the 18-minute mark:
+
+| | private memory | host textures | avg fps | 1% low | stutters |
+|---|---|---|---|---|---|
+| reference (memsoak-diag) | 29.7 GB, rising | 92,000 / 8.1 GB, rising | 16.4 | 7.6 | 11 |
+| `VICTORY_HOST_TEXTURE_MAPPED_S=60` | 26.9 GB, flat | 42,600 / 4.8 GB, flat | 16.2 | 9.8 | 2 |
+| `VICTORY_TEXTURE_FIRST_UPLOAD_MB=0` (launcher 1.2.4's fix) | 27.3 GB, flat | 67,000 / 6.5 GB, flat | 17.4 | 8.0 | 12 |
+
+Both stop the growth; the texture idle rule saves more. Both together queued (`both-soak-diag`).
+`VICTORY_ALIAS_TARGETS=0` (car paint fix): 20.76 / 20.16 fps vs 20.93, VRAM +0.2 GB; the deck shows no cars, so the
+fix itself cannot be judged there. Not adopted yet.
