@@ -269,25 +269,25 @@ namespace Ltl
 
         // The tools: each one's maker, licence, what it is for, how it is got, and whether it is on this PC. Open-source
         // ones come with the Test Lab or from their own release; the rest are got from their maker (Tools.cs).
-        void ToolsDialog()
+        void ToolsDialog(Window owner = null)
         {
             var rows = string.Concat(Tools.All.Select((t, i) =>
-                $"<Border Background=\"#1B1724\" CornerRadius=\"6\" Padding=\"12,8\" Margin=\"0,0,0,6\"><DockPanel>"
+                $"<Border Background=\"#1B1724\" CornerRadius=\"6\" Padding=\"12,6\" Margin=\"0,0,0,4\"><DockPanel>"
                 + $"<Button x:Name=\"Get{i}\" DockPanel.Dock=\"Right\" Style=\"{{StaticResource Btn}}\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
                 + $"<TextBlock x:Name=\"State{i}\" DockPanel.Dock=\"Right\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
                 + $"<StackPanel><TextBlock Text=\"{SecurityElement.Escape(t.Name)}\" Foreground=\"#EEE8F2\" FontWeight=\"SemiBold\"/>"
-                + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#D9CFE3\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/>"
-                + $"<TextBlock Text=\"{SecurityElement.Escape(t.Maker + ", " + t.License + ". " + char.ToUpper(t.HowGot[0]) + t.HowGot.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
+                + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
                 + "</DockPanel></Border>"));
-            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Open-source ones come with it or from their own release page; the others are downloaded straight from their maker, their signature checked, and installed (Windows asks for administrator rights). Test-only tools that change Windows' settings for a program (GFlags, UMDH) are left out.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,12\"/>"
+            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Get it downloads one straight from its maker and installs it.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,0,0,10\"/>"
                 + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Tools").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
-            if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            // (Opened from Settings: owned by Settings, the window that is enabled, so its buttons take clicks.)
+            if (owner != null && owner.IsVisible) d.Owner = owner; else if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             for (int i = 0; i < Tools.All.Count; i++)
             {
                 var t = Tools.All[i]; var st = (TextBlock)d.FindName("State" + i); var b = (Button)d.FindName("Get" + i);
                 bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#8D839C");
-                b.Content = !here && (t.Auto || t.Installable) ? "Get it" : "Its page";
+                b.Content = !here && (t.Auto || t.Installable) ? "Get it" : "Source";
                 b.Click += (s, e) =>
                 {
                     if (t.Here || !(t.Auto || t.Installable)) { U.Open(t.Page); return; }
@@ -302,7 +302,7 @@ namespace Ltl
                         d.Dispatcher.BeginInvoke(new Action(() =>
                         {
                             bool now = t.Here; st.Text = now ? "On this PC" : res; st.Foreground = Brush(now ? "#4FD1C5" : "#E8A14A");
-                            b.IsEnabled = true; b.Content = now ? "Its page" : "Get it";
+                            b.IsEnabled = true; b.Content = now ? "Source" : "Get it";
                             if (page && !now) U.Open(t.Page);
                         }));
                     }) { IsBackground = true }.Start();
@@ -356,7 +356,8 @@ namespace Ltl
             };
             var adv = (Button)d.FindName("Adv"); var advState = (TextBlock)d.FindName("AdvState");
             if (AdvancedReady()) { adv.Visibility = Visibility.Collapsed; advState.Margin = new Thickness(0); advState.Foreground = Brush("#4FD1C5"); advState.Text = "Ready: its files are on this PC."; }
-            ((Button)d.FindName("ToolsBtn")).Click += (s, e) => ToolsDialog();
+            // (After the click is over: a window opened inside the button's own click handler did not take mouse clicks.)
+            ((Button)d.FindName("ToolsBtn")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => ToolsDialog(d)));
             adv.Click += (s, e) => { QueueAdvanced(); adv.IsEnabled = false; advState.Text = "Downloading in the background: see NOW TESTING."; SafeRefresh(); EnsureRunner(false); };
             var game = (TextBox)d.FindName("Game"); game.Text = Lab.GameDir;
             var runs = (Panel)d.FindName("Runs"); SegSet(runs, Lab.GetInt("DefaultRuns", 1, 1, 5) - 1);
