@@ -52,12 +52,33 @@ namespace Ltl
                 {
                     DateTime w; try { w = File.GetLastWriteTimeUtc(f); } catch { continue; }
                     if (JustWritten(w) || (admitted.TryGetValue(f, out var was) && was == w)) continue;
-                    List<string> lines; try { lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "").ToList(); } catch { continue; }
+                    var lines = ReadQueue(f); if (lines == null) continue;   // (not readable right now: the next scan tries again)
                     Admit(f, lines);
                 }
             }
             catch (Exception e) { Err("queue check: " + e.Message); }
             finally { Monitor.Exit(admitLock); }
+        }
+        // A queue file's lines, trimmed, without blank ones; null when the file cannot be read right now (held by its
+        // writer, access denied, gone): that is "try later", never "the file is empty" (U.Read would give "").
+        static List<string> ReadQueue(string file)
+        {
+            string t;
+            try { using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(fs, true)) t = r.ReadToEnd(); }
+            catch { return null; }
+            return t.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l != "").ToList();
+        }
+        // Queue files the runner passes over for a while, so one stuck file does not hold the queue or spin the runner
+        // (path -> until when): refused but not movable, or not readable for a minute. They are tried again after it.
+        static readonly Dictionary<string, DateTime> passOver = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, DateTime> unreadSince = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (each stuck file's error is written once)
+        static bool PassedOver(string f) { lock (passOver) { if (!passOver.TryGetValue(f, out var until)) return false; if (DateTime.Now < until) return true; passOver.Remove(f); return false; } }
+        static void PassOver(string f, string why)
+        {
+            bool first;
+            lock (passOver) { if (passOver.Count > 500) passOver.Clear(); passOver[f] = DateTime.Now.AddSeconds(60); if (told.Count > 500) told.Clear(); first = told.Add(f); }
+            if (first) { Err($"queue file {Path.GetFileName(f)} {why}"); Event($"queue file {Path.GetFileName(f)} {why}: the queue goes on without it, and it is tried again every minute"); }
         }
         // Changed less than 2 s ago, so maybe still being written. A time in the future (a zip made on a machine in
         // another time zone, a copy from a machine whose clock is ahead, the clock set back) counts as old: waiting
@@ -84,8 +105,9 @@ namespace Ltl
             }
             admitted.Remove(file);
             var dir = Lab.R("queue-refused"); Directory.CreateDirectory(dir);
-            var to = Path.Combine(dir, Path.GetFileName(file)); if (File.Exists(to)) to = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(file)}-{DateTime.Now:yyyyMMddHHmmss}.txt");
-            try { File.Move(file, to); } catch (Exception e) { Err($"queue file {Path.GetFileName(file)} refused but not moved: {e.Message}"); return false; }
+            var to = Data.FreePath(dir, Path.GetFileName(file));
+            try { File.Move(file, to); } catch (Exception e) { PassOver(file, $"was refused ({string.Join("; ", bad)}) but could not be moved to queue-refused: {e.Message}"); return false; }
+            lock (passOver) told.Remove(file);
             var why = string.Join("; ", bad);
             Event($"refused: {label} (queue file {Path.GetFileName(file)}, now in queue-refused): {why}");
             if (!taken && !Regex.IsMatch(label, "[\\\\/:*?\"<>|=]")) { try { U.Write(Lab.R(label + "-status.txt"), "not run: queue file refused: " + why); } catch { } }
@@ -156,19 +178,35 @@ namespace Ltl
             while (true)
             {
                 Check();
-                var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
+                var item = NeedsAdmin ? null : Directory.GetFiles(Lab.Queue, "*.txt").Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
                 if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Sleep(1000); continue; }
                 // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
                 try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch { }
-                List<string> lines;
+                List<string> lines; bool wait = false;
                 lock (admitLock)
                 {
-                    try { lines = U.Lines(item).Select(l => l.Trim()).Where(l => l != "").ToList(); }
-                    catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }
-                    if (!Admit(item, lines)) continue;
-                    try { File.Copy(item, cur, true); File.Delete(item); }
-                    catch (Exception e) { Err($"queue file {Path.GetFileName(item)} not read: {e.Message}"); Sleep(2000); continue; }
+                    lines = ReadQueue(item);
+                    if (lines == null && !File.Exists(item)) { }   // (taken away in the meantime: nothing to wait for)
+                    else if (lines == null)
+                    {
+                        // (not readable right now: the same file is tried again, in its place in the order, for a minute; then passed over for a while)
+                        DateTime since; lock (passOver) { if (!unreadSince.TryGetValue(item, out since)) { if (unreadSince.Count > 500) unreadSince.Clear(); unreadSince[item] = since = DateTime.Now; } }
+                        if ((DateTime.Now - since).TotalSeconds >= 60) { PassOver(item, "could not be read for a minute"); lock (passOver) unreadSince.Remove(item); }
+                        wait = true;
+                    }
+                    else
+                    {
+                        lock (passOver) unreadSince.Remove(item);
+                        // (a refused file that could not be moved: a pause, and it is passed over for a while)
+                        if (!Admit(item, lines)) { wait = File.Exists(item); lines = null; }
+                        else
+                        {
+                            try { File.Copy(item, cur, true); File.Delete(item); lock (passOver) told.Remove(item); }
+                            catch (Exception e) { bool first; lock (passOver) first = told.Add(item); if (first) Err($"queue file {Path.GetFileName(item)} not taken (tried again every 2 s): {e.Message}"); lines = null; wait = true; }
+                        }
+                    }
                 }
+                if (lines == null) { if (wait) Sleep(2000); continue; }
                 if (lines.Count == 0) { try { File.Delete(cur); } catch { } continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
                 CurrentBuild = U.Leaf(r.Key("REPO") ?? ""); CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
