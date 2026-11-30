@@ -283,7 +283,7 @@ namespace Ltl
                 var set = new List<string>();
                 if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^VICTORY_[A-Z0-9_]+$")) return "Not a VICTORY_ setting: " + kv.Key; set.Add($"{kv.Key}={kv.Value}"); }
                 var runs = new List<string>(); if (B(a, "warmup", true)) runs.Add("warm"); for (int k = 1; k <= n; k++) runs.Add("r" + k);
-                var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); int i = 0; var labels = new List<string>();
+                var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0; var labels = new List<string>();
                 foreach (var r in runs)
                 {
                     i++;
@@ -310,7 +310,7 @@ namespace Ltl
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
                 else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (Json.At(a, "tracy_markers") is bool tm && !tm) lines.Add("TRACY_PATCH=0"); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
-                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
+                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
                 return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
             });
 
@@ -353,7 +353,7 @@ namespace Ltl
             Add("pause_queue", "Pauses the queue (the run going on finishes; nothing new starts) or resumes it.", new[] { "resume:boolean:true to resume" }, null, a =>
             {
                 string from = B(a, "resume") ? Lab.Paused : Lab.Queue, to = B(a, "resume") ? Lab.Queue : Lab.Paused; Directory.CreateDirectory(to);
-                if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.txt")) { var d = Path.Combine(to, Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); }
+                if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.txt")) File.Move(f, Data.FreePath(to, Path.GetFileName(f)));
                 return B(a, "resume") ? "resumed" : "paused";
             });
 
@@ -474,7 +474,7 @@ namespace Ltl
             Add("benchmark_again", "Runs a setup again with the settings of its last run, as the window's right-click 'Benchmark again': the new runs join the setup (more runs: a surer median and a known noise).", new[] { "setup:string:The setup's name", "runs:integer:How many more runs (default 1, at most 5)" }, new[] { "setup" }, a =>
             {
                 var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard).";
-                int n = Math.Max(1, Math.Min(5, I(a, "runs", 1))), first = MainUi.NextRun(r); var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); var labels = new List<string>();
+                int n = Math.Max(1, Math.Min(5, I(a, "runs", 1))), first = MainUi.NextRun(r); var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var labels = new List<string>();
                 for (int i = 0; i < n; i++)
                 {
                     var lines = MainUi.AgainLines(r, first + i, $"Benchmark of {r.Build} again ({r.Key})", out var problem); if (lines == null) return problem;

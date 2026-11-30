@@ -183,7 +183,7 @@ namespace Ltl
         static void MoveAll(string from, string to)
         {
             if (!Directory.Exists(from)) return; Directory.CreateDirectory(to);
-            foreach (var f in Directory.GetFiles(from, "*.txt")) { try { var d = System.IO.Path.Combine(to, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { } }
+            foreach (var f in Directory.GetFiles(from, "*.txt")) { try { File.Move(f, Data.FreePath(to, System.IO.Path.GetFileName(f))); } catch { } }
         }
 
         // ---------------- the runner ----------------

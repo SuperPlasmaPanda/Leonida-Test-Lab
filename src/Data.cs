@@ -244,13 +244,21 @@ namespace Ltl
         public static bool TracyCapable(string tree) => U.Lines(Path.Combine(tree ?? "", @"apps\victory\Cargo.toml")).Any(l => Regex.IsMatch(l, @"^\s*tracy\s*="));
         public static string TreeOf(string dir) => Regex.Replace((dir ?? "").TrimEnd('\\'), @"\\target\\(release|debug)$", "");
 
-        // A queued test: written in queue-staging, then moved in (the runner never sees half a file).
+        // A queued test: written in queue-staging, then moved in (the runner never sees half a file). A queued file of
+        // the same name is never replaced: this one gets -2, -3, ... before .txt.
         public static string Enqueue(string fileName, IEnumerable<string> lines)
         {
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
-            var f = Path.Combine(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
-            var dest = Path.Combine(Lab.Queue, fileName); if (File.Exists(dest)) File.Delete(dest);
+            var f = FreePath(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
+            var dest = FreePath(Lab.Queue, fileName);
             File.Move(f, dest); return dest;
+        }
+        // A path in dir for fileName that no file has yet: name.txt, else name-2.txt, name-3.txt, ... (nothing is written over).
+        public static string FreePath(string dir, string fileName)
+        {
+            var p = Path.Combine(dir, fileName); if (!File.Exists(p)) return p;
+            string stem = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
+            for (int i = 2; ; i++) { p = Path.Combine(dir, $"{stem}-{i}{ext}"); if (!File.Exists(p)) return p; }
         }
     }
 }

@@ -124,7 +124,7 @@ namespace Ltl
             var lines = AgainLines(r, NextRun(r), $"Benchmark of {r.Build} again ({r.Key})", out var problem);
             if (lines == null) { Box(problem, "Benchmark again"); return; }
             if (!BusyOk()) return;
-            Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmss}-01.txt", lines);
+            Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmssfff}-01.txt", lines);
             SafeRefresh(); EnsureRunner(false);
         }
 
@@ -138,7 +138,7 @@ namespace Ltl
                 var lb = AgainLines(b, nb + i, $"Fair A/B test, {a.Key} against {b.Key}: B, round {i + 1} of {rounds}", out problem); if (lb == null) return null;
                 files.Add(la); files.Add(lb);
             }
-            problem = null; var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); int k = 0;
+            problem = null; var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int k = 0;
             foreach (var f in files) Data.Enqueue($"t{stamp}-{++k:D2}.txt", f);
             return files.Select(f => f[0]).ToList();
         }
@@ -232,7 +232,7 @@ namespace Ltl
         public static string QueueAdvanced()
         {
             var label = $"get-advanced-{DateTime.Now:MMddHHmmss}";
-            Data.Enqueue($"0-get-advanced-{DateTime.Now:yyyyMMddHHmmss}.txt", new[] { label, "WHY=Gets the files for advanced frame analysis (Microsoft's C++ compiler and the Tracy tools) into the Tools folder", "GET=advanced" });
+            Data.Enqueue($"0-get-advanced-{DateTime.Now:yyyyMMddHHmmssfff}.txt", new[] { label, "WHY=Gets the files for advanced frame analysis (Microsoft's C++ compiler and the Tracy tools) into the Tools folder", "GET=advanced" });
             return label;
         }
 

@@ -62,7 +62,7 @@ namespace Ltl
                 else lines.AddRange(new[] { "REPO=" + System.IO.Path.GetDirectoryName(p), "PREBUILT=1", "EXE=" + p });
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x" });
                 if (!isExe) lines.Add(comp.IsChecked == true ? "COMPILE=1" : "COMPILE=0");
-                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmss}.txt", lines);
+                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
                 selectWhenAdded = isExe ? U.Leaf(System.IO.Path.GetDirectoryName(p)) : isDir ? U.Leaf(p) : n;
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
@@ -104,7 +104,7 @@ namespace Ltl
 
         public static List<string> QueueBenchmark(string name, string buildName, string tree, string mode, int n, bool warm, bool tracy, IEnumerable<string> settings, string why = null)
         {
-            var stamp = DateTime.Now.ToString("yyyyMMddHHmmss"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
+            var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
             int i = 0; var labels = new List<string>();
             foreach (var r in runs)
             {
