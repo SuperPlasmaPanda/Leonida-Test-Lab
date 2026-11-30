@@ -459,7 +459,7 @@ namespace Ltl
                     if (nsysOn)
                     {
                         r.Progress("Starting the Nsight Systems recording", 86);
-                        var na = Helper.Request("nsys", new[] { "start", r.Label }, 250000);
+                        var na = Helper.Request("nsys", new[] { "start", r.Label, r.Key("NSYS_METRICS")?.Trim() == "0" ? "metrics=0" : "metrics=1" }, 250000);
                         nsysRec = na.StartsWith("ok"); Event($"{r.Label}: Nsight Systems {(nsysRec ? "records the timed seconds (" + na.Substring(2).Trim() + ")" : "did not start recording: " + na)}");
                     }
                     if (plan.Pix)

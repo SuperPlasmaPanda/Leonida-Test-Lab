@@ -163,7 +163,7 @@ namespace Ltl
                             using (var p = Process.Start(psi))
                             {
                                 var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
-                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return "timeout"; }
+                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } U.Append(Lab.R(l[1] + "-nsys.txt"), $"{DateTime.Now:s} nsys {args}\r\ntimeout: no answer in {ms / 60000} min"); return "timeout"; }
                                 return $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
                             }
                         }
@@ -239,7 +239,9 @@ namespace Ltl
                             case "start":
                                 {
                                     var rep = Lab.R(l[1] + ".nsys-rep"); try { File.Delete(rep); } catch { }
-                                    var a = Run($"start --session={session} --output=\"{rep}\" --force-overwrite=true {NsysGpuMetrics}", 120000);
+                                    // ("metrics=0": a run's NSYS_METRICS=0, without the card's metrics: far less to save)
+                                    bool metrics = !(l.Length > 2 && l[2] == "metrics=0");
+                                    var a = metrics ? Run($"start --session={session} --output=\"{rep}\" --force-overwrite=true {NsysGpuMetrics}", 120000) : "";
                                     if (a.StartsWith("exit 0")) return "ok with the card's metrics";
                                     // (no GPU metrics on this card or driver: the rest is still recorded)
                                     a = Run($"start --session={session} --output=\"{rep}\" --force-overwrite=true", 120000);
@@ -252,7 +254,9 @@ namespace Ltl
                                     // (in case nsys adds its own extension to the name it was given)
                                     var other = Directory.GetFiles(Lab.Results, l[1] + ".nsys-rep*").FirstOrDefault(f => f != rep && f.EndsWith(".nsys-rep"));
                                     if (!File.Exists(rep) && other != null) { try { File.Move(other, rep); } catch { } }
-                                    return File.Exists(rep) ? "ok " + new FileInfo(rep).Length : "error: no report (nsys " + a + ")";
+                                    // (a report of 0 bytes is one nsys had not finished writing)
+                                    if (a == "timeout") return "error: Nsight Systems did not finish saving its report in 20 minutes";
+                                    return File.Exists(rep) && new FileInfo(rep).Length > 0 ? "ok " + new FileInfo(rep).Length : "error: no report (nsys " + a + ")";
                                 }
                             case "shutdown":
                                 return "ok " + Run($"shutdown --session={session} --kill=true", 60000);

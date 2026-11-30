@@ -324,6 +324,7 @@ The keys:
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
 | `PIX=1` / `PIX=0` | a PIX timing capture of the timed seconds (below) / none, whatever Settings says |
 | `NSYS=1` / `NSYS=0` | an NVIDIA Nsight Systems report of the timed seconds (below) / none, whatever Settings says |
+| `NSYS_METRICS=0` | the Nsight Systems report without the card's metrics (smaller, quicker to save) |
 | `NVSMI=1` / `NVSMI=0` | nvidia-smi while timed (on by default) / not |
 | `TOOLS=0` | Settings' tools are not used for this run (`ToolOn.<id>`): only what this file says, with the defaults (nvidia-smi on, every capture off). Put it in queue files for speed tests, so a capture turned on in Settings never slows them |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |
@@ -389,9 +390,12 @@ as administrator on Windows, so the helper runs it (nsys.exe in `target-windows-
 `nsys launch --session-new=ltl-<run> --trace=dx12,wddm <game> <arguments>` starts the game (with the run's
 settings in its environment, which `nsys launch` passes on), `nsys start --session=... --output="<run>.nsys-rep"
 --force-overwrite=true --gpu-metrics-devices=all` when the timing starts (again without the card's metrics if nsys
-refuses them), `nsys stop --session=...` when it ends (the report is written then), `nsys shutdown --session=...
---kill=true` when the run is over. Saved as `Results\Internal\<run>.nsys-rep`; every nsys command and its answer in
-`<run>-nsys.txt`, the game's output in `<run>-ztrx.log/.err` as usual. "Open in Nsight Systems" opens it in nsys-ui.exe.
+refuses them; `NSYS_METRICS=0` leaves the card's metrics out), `nsys stop --session=...` when it ends (the report is
+written then; at most 20 min, else the run says the report was not saved), `nsys shutdown --session=... --kill=true`
+when the run is over. Saved as `Results\Internal\<run>.nsys-rep`; every nsys command and its answer in
+`<run>-nsys.txt`. The game's own output does not come through nsys: `<run>-ztrx.log/.err` stay empty in these runs.
+The first time, Windows Firewall may ask about nsys: that is the player's choice.
+"Open in Nsight Systems" opens it in nsys-ui.exe.
 
 ## Presets (play a build with settings of its own)
 
