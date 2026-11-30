@@ -418,3 +418,16 @@ Texture fix: no cost at the start (the saving builds up over minutes): **adopted
 Both stop the growth; the texture idle rule saves more. Both together queued (`both-soak-diag`).
 `VICTORY_ALIAS_TARGETS=0` (car paint fix): 20.76 / 20.16 fps vs 20.93, VRAM +0.2 GB; the deck shows no cars, so the
 fix itself cannot be judged there. Not adopted yet.
+
+CPU and memory changes on test build 3 + best-2's settings (30 s at the deck, alternating):
+
+| | avg fps | 1% low | notes |
+|---|---|---|---|
+| `VICTORY_FLUSH_SKIP_KNOWN=1` (flushskip-a/b) | 19.91, 20.35 | 11.0, 16.1 | works as meant ("on several threads" 5,354 -> ~640, "known to copy nothing" the same) but refreshes stay 13-14 ms: checking on the submitting thread costs what waking the helpers did |
+| reference (fref-a/b) | 21.07, 20.19 | 15.7, 15.6 | |
+| `VICTORY_SEND_TRIM=1` (a-c) | 20.37, 13.78, 20.03 | 12.9, 12.3, 15.4 | no commit change; not adopted |
+| reference (fref-c) | 20.29 | 11.2 | |
+
+Not adopted: flush skip (=1). Queued: `=2` (the page array alone), the audio change (`VICTORY_XMA_FAST=1`), both
+texture fixes together (soak), and the idle buffer-copy release (`VICTORY_BUFFER_COPY_IDLE_S=30`, PR #3500 ported,
+reviewed twice: soak + speed pairs).
