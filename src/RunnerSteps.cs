@@ -280,6 +280,7 @@ namespace Ltl
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Helper.PresentMon() == null) GetPresentMon(r);
+            var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";   // (before the game starts: not inside the timed seconds)
             TracyTools tt = null;
             if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
             RemoveInputStubs();
@@ -433,21 +434,7 @@ namespace Ltl
                     if (File.Exists(smi))
                     {
                         const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
-                        // DEEP=1: more fields (SM and video clocks, the PCIe link, why clocks are held back, encoder/decoder use), 10 a second.
-                        const string more = ",clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
-                        bool deepSmi = r.Has("DEEP=1");
-                        var extra = "";
-                        if (deepSmi)
-                        {
-                            // Each extra field asked once on its own: a driver that does not know one refuses the whole query.
-                            var refused = new List<string>();
-                            foreach (var fld in more.TrimStart(',').Split(','))
-                            {
-                                var o = U.Run(smi, $"--query-gpu={fld} --format=csv,noheader", null, 8000) ?? "";
-                                if (o.StartsWith("error:") || Regex.IsMatch(o, @"(?i)not a valid field|invalid|unknown|not supported")) refused.Add(fld); else extra += "," + fld;
-                            }
-                            if (refused.Count > 0) Event($"{r.Label}: this driver's nvidia-smi does not give {string.Join(", ", refused)}: the other fields are recorded");
-                        }
+                        bool deepSmi = r.Has("DEEP=1"); var extra = deepSmi ? smiDeepFields : "";   // (DEEP=1: its extra fields, checked before the game started)
                         try
                         {
                             smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
@@ -758,6 +745,24 @@ namespace Ltl
             return c.Where(d => !d.Contains("\\target") && File.Exists(Path.Combine(d, "Cargo.toml")) && U.Read(Path.Combine(d, "Cargo.toml")).Contains("[workspace]")).OrderBy(d => d.Length).FirstOrDefault();
         }
 
+        // DEEP=1: nvidia-smi's extra fields (SM and video clocks, the PCIe link, why clocks are held back, encoder/decoder
+        // use) that this driver gives, as ",a,b,...". Each is asked once on its own (a driver that does not know one refuses
+        // the whole query): up to nine short nvidia-smi starts, so this is done before the game starts, never while it is timed.
+        static string DeepSmiFields(Run r)
+        {
+            const string more = "clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
+            var smi = Path.Combine(Environment.GetEnvironmentVariable("windir") ?? @"C:\Windows", @"System32\nvidia-smi.exe");
+            if (!File.Exists(smi)) return "";
+            r.Progress("Checking which graphics card counters nvidia-smi gives", 9);
+            var extra = ""; var refused = new List<string>();
+            foreach (var fld in more.Split(','))
+            {
+                var o = U.Run(smi, $"--query-gpu={fld} --format=csv,noheader", null, 8000) ?? "";
+                if (o.StartsWith("error:") || Regex.IsMatch(o, @"(?i)not a valid field|invalid|unknown|not supported")) refused.Add(fld); else extra += "," + fld;
+            }
+            if (refused.Count > 0) Event($"{r.Label}: this driver's nvidia-smi does not give {string.Join(", ", refused)}: the other fields are recorded");
+            return extra;
+        }
         static void GetPresentMon(Run r)
         {
             try
