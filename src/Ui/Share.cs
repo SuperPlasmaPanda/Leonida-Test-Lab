@@ -24,9 +24,7 @@ namespace Ltl
             foreach (var l in r.Labels.Split('|').Reverse())
             {
                 var p = Data.Picture(l); if (p == "" || !File.Exists(p)) continue;
-                var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 1280; bi.UriSource = new Uri(p); bi.EndInit(); bi.Freeze();
-                // Without the game window's title bar (the top strip of the picture).
-                int top = (int)Math.Ceiling(bi.PixelHeight * 0.045); var cb = new CroppedBitmap(bi, new Int32Rect(0, top, bi.PixelWidth, bi.PixelHeight - top)); cb.Freeze(); return cb;
+                return GameCrop.Pic(p, 1280);   // the game alone: no title bar or black bars
             }
             return null;
         }

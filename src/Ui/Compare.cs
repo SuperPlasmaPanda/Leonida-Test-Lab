@@ -195,7 +195,7 @@ namespace Ltl
             {
                 var p = Data.Picture(l);
                 if (p == "" || !File.Exists(p)) continue;
-                var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 600; bi.UriSource = new Uri(p); bi.EndInit(); bi.Freeze();
+                var bi = GameCrop.Pic(p, 600);
                 img.Source = bi; img.Tag = p; return;
             }
         }

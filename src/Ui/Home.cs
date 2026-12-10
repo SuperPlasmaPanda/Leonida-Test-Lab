@@ -218,7 +218,7 @@ namespace Ltl
         {
             if (path == null) return null; if (bigPics.TryGetValue(path, out var have)) return have;
             ImageSource img = null;
-            try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 720; bi.UriSource = new Uri(path); bi.EndInit(); bi.Freeze(); img = bi; } catch { }
+            try { img = GameCrop.Pic(path, 720); } catch { }
             return bigPics[path] = img;
         }
         // A build with no picture yet gets its own colours: a dark diagonal gradient in a hue from its name.

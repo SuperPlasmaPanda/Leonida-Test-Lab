@@ -71,7 +71,7 @@ namespace Ltl
             System.Threading.Tasks.Task.Run(() =>
             {
                 ImageSource img = null;
-                try { var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 80; bi.UriSource = new Uri(path); bi.EndInit(); bi.Freeze(); img = bi; } catch { }
+                try { img = GameCrop.Pic(path, 80); } catch { }
                 disp.BeginInvoke(new Action(() =>
                 {
                     done[labels] = img; var list = waiting.TryGetValue(labels, out var l0) ? l0 : new List<Action<ImageSource>>(); waiting.Remove(labels);

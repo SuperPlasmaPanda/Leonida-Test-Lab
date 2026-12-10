@@ -18,8 +18,7 @@ namespace Ltl
             System.Windows.Media.Imaging.BitmapSource src;
             try
             {
-                var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.UriSource = new Uri(path); bi.EndInit(); bi.Freeze();
-                int top = (int)Math.Ceiling(bi.PixelHeight * 0.045); src = new System.Windows.Media.Imaging.CroppedBitmap(bi, new Int32Rect(0, top, bi.PixelWidth, bi.PixelHeight - top));   // without the game window's title bar
+                src = GameCrop.Pic(path, 0);   // the game alone: no title bar or black bars
             }
             catch (Exception e) { Box("The picture could not be opened:\n" + e.Message, "Picture"); return; }
             var wa = SystemParameters.WorkArea; double ar = src.PixelWidth / (double)src.PixelHeight;
