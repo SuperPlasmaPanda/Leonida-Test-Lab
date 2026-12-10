@@ -59,7 +59,8 @@ namespace Ltl
         KnownBuild FindBuild(string build)
         {
             var items = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild>();
-            return items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase));
+            return items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase))
+                ?? items.FirstOrDefault(x => string.Equals(U.BuildName(x.Dir), build, StringComparison.OrdinalIgnoreCase));   // (a build with two folders: "popstar-rr (bin)")
         }
         void PlayBuild(string build)
         {
