@@ -285,6 +285,15 @@ namespace Ltl
                 if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
                 rows.Add(new Row { Label = label, ToolSet = RunTools.Of(label), Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
             }
+            // A test's purpose (its WHY line): "Repeat of x" is read through to x's own purpose; no "claude-" in it.
+            var whyOf = new Dictionary<string, string>(); foreach (var r0 in rows) if (!string.IsNullOrEmpty(r0.Why)) whyOf[r0.Label] = r0.Why;
+            Func<string, string> purpose = w0 =>
+            {
+                var w = w0 ?? "";
+                for (int hop = 0; hop < 4; hop++) { var mr = Regex.Match(w, @"^\s*Repeat of (\S+?)[.,;:]?\s*$", RegexOptions.IgnoreCase); if (!mr.Success || !whyOf.TryGetValue(mr.Groups[1].Value, out var w2)) break; w = w2; }
+                return Regex.Replace(w, @"\bclaude-", "").Trim();
+            };
+            foreach (var r0 in rows) r0.Why = purpose(r0.Why);
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             var idx = Data.Index();
@@ -332,7 +341,7 @@ namespace Ltl
                     {
                         Tools = chosenSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = Shown(b.Key), Fps = U.F(b.Med, "0.0"),
                         RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
-                        Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Why != "" ? " · " + b.Why : "") + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
+                        Detail = (archived ? "archived · " : "") + (note != "" ? note : (b.Why != "" ? (b.Why.IndexOf(b.Build, StringComparison.OrdinalIgnoreCase) >= 0 ? b.Why : b.Build + " · " + b.Why) : b.Build) + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
                         VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#877D98" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#A39AB3"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
                         Tip = $"{b.Key}\n{plain}" + (b.Why != "" ? "\n" + b.Why : "") + (note != "" ? "\nNote: " + note : "") + (b.Sd != null ? $"\nIts runs differ by about ±{U.F(b.Sd.Value, "0.0")} fps" : "\nOne run: how much it varies is not known yet") + "\n\nClick: compare. Right-click: more.",
                         Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null, LowText = (b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") + " · " : "") + "low " + (b.Low != null ? U.F(b.Low.Value, "0.0") : "-"), Key = b.Key, Mode = m, Build = b.Build, Runs = b.N, Method = b.Method, Med = b.Med,
@@ -358,7 +367,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (r.Why != "" ? " · " + r.Why : "") + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
+                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · " + (r.Why != "" ? (r.Why.IndexOf(r.Build, StringComparison.OrdinalIgnoreCase) >= 0 ? r.Why : r.Build + " · " + r.Why) : r.Build) + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
