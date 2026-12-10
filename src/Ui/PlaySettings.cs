@@ -91,10 +91,12 @@ namespace Ltl
             if (sig == setsFor) return; setsFor = sig;
             if (k == null) { list.ItemsSource = null; ui["PlaySetsAdd"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't in the BUILD menu on this PC, so its play settings can't be set here."; return; }
             ui["PlaySetsAdd"].IsEnabled = true;
+            // only what Play passes (StartPlay): VICTORY_ and the engine's own prefix; a test's queue keys (ARGS, KIND, FROM, ...) are not game settings
+            var env = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
             Func<IEnumerable<string>, Dictionary<string, string>> kv = ls =>
             {
                 var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var l0 in ls) { var l = Regex.Replace(l0.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", ""); var p = l.Split(new[] { '=' }, 2); if (p.Length == 2 && Regex.IsMatch(p[0], @"^[A-Z0-9_]+$") && !notForPlay.IsMatch(p[0]) && !Regex.IsMatch(p[1], @"^[A-Za-z]:\\")) d[p[0]] = p[1].Trim(); }
+                foreach (var l0 in ls) { var l = Regex.Replace(l0.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", ""); var p = l.Split(new[] { '=' }, 2); if (p.Length == 2 && Regex.IsMatch(p[0], @"^[A-Z0-9_]+$") && (p[0].StartsWith("VICTORY_") || p[0].StartsWith(env)) && !notForPlay.IsMatch(p[0]) && !Regex.IsMatch(p[1], @"^[A-Za-z]:\\")) d[p[0]] = p[1].Trim(); }
                 return d;
             };
             var own = kv(k.Settings); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
