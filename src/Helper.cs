@@ -125,7 +125,7 @@ namespace Ltl
                         if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
                         var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
                         try { File.Delete(done); File.Delete(csv); } catch { }
-                        int id = LabProc.Start(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
+                        int id = LabProc.Start(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
                         kids.Add(Tuple.Create(Process.GetProcessById(id), done));
                         return "ok";
                     }

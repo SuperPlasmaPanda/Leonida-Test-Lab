@@ -19,7 +19,7 @@ namespace Ltl
         // ---------- memory: the timed seconds of pc-activity.csv (as ab_summary), GB ----------
         class MemInfo
         {
-            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree, Card;   // (Card: the card's own memory, from the run's nvidia-smi or its PC record)
+            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree, Card, Shared, SharedPeak; public List<double> SharedS = new List<double>();   // (Card: the card's own memory, from the run's nvidia-smi or its PC record)
             public List<double> T = new List<double>(), RamS = new List<double>(), VramS = new List<double>(), FreeS = new List<double>(), UsedS = new List<double>();
             public double? Vram => VramGame ?? VramUsed;
             public bool Spill => VramUsed != null && Card != null && VramUsed.Value >= Card.Value - 0.5;
@@ -43,11 +43,11 @@ namespace Ltl
                     {
                         var r = tel[i]; m.T.Add(Dn(r, "time_s") ?? i);
                         m.RamS.Add((Dn(r, "game_ram_mb") ?? double.NaN) / 1024); m.VramS.Add((Dn(r, "game_vram_mb") ?? Dn(r, "vram_used_mb") ?? double.NaN) / 1024);
-                        m.UsedS.Add((Dn(r, "vram_used_mb") ?? double.NaN) / 1024); m.FreeS.Add((Dn(r, "ram_free_mb") ?? double.NaN) / 1024);
+                        m.UsedS.Add((Dn(r, "vram_used_mb") ?? double.NaN) / 1024); m.SharedS.Add((Dn(r, "game_shared_gpu_mb") ?? double.NaN) / 1024); m.FreeS.Add((Dn(r, "ram_free_mb") ?? double.NaN) / 1024);
                     }
                     Func<string, double?> avg = col => Avg(tel.Select(x => Dn(x, col))); Func<string, double?> max = col => tel.Select(x => Dn(x, col)).Where(x => x != null).Select(x => x.Value).DefaultIfEmpty(-1).Max() is double v && v >= 0 ? v : (double?)null;
                     m.Ram = avg("game_ram_mb") / 1024; m.RamPeak = (max("game_peak_in_ram_mb") ?? max("game_ram_mb")) / 1024;
-                    m.VramGame = avg("game_vram_mb") / 1024; m.VramUsed = avg("vram_used_mb") / 1024; m.RamFree = avg("ram_free_mb") / 1024;
+                    m.Shared = avg("game_shared_gpu_mb") / 1024; m.SharedPeak = max("game_shared_gpu_mb") / 1024; m.VramGame = avg("game_vram_mb") / 1024; m.VramUsed = avg("vram_used_mb") / 1024; m.RamFree = avg("ram_free_mb") / 1024;
                     var mem = U.Csv(Lab.R(label + "-memory.csv")); if (mem.Count > 0 && Dn(mem[mem.Count - 1], "game_committed_mb") is double cm) m.Commit = cm / 1024;
                     var nv = dir != null ? System.IO.Path.Combine(dir, "nvidia.csv") : Lab.R(label + "-nvidia.csv"); if (!File.Exists(nv)) nv = Lab.R(label + "-nvidia.csv");
                     var nt = NvCol(nv, "memory.total"); if (nt.Count > 0) m.Card = nt[0] / 1024;
@@ -78,7 +78,7 @@ namespace Ltl
         {
             if (m == null) return "No memory counters for this run";
             return ram ? $"Game's RAM: {G(m.Ram)} GB (peak {G(m.RamPeak)})" + (m.Commit != null ? $" · committed {G(m.Commit)} GB" : "")
-                       : $"Game's VRAM: {G(m.Vram)} GB" + (m.Card != null ? $" of the card's {m.Card:0} GB" : "") + $" (card total used {G(m.VramUsed)} GB)" + (m.Spill ? "\nThe card is nearly full: textures may spill into system memory" : "");
+                       : $"Game's VRAM: {G(m.Vram)} GB" + (m.Card != null ? $" of the card's {m.Card:0} GB" : "") + $" (card total used {G(m.VramUsed)} GB)" + (m.Shared != null ? $"\nSpilled to shared GPU memory (system RAM the card reads over PCIe): {G(m.Shared)} GB, peak {G(m.SharedPeak)} GB" : "") + (m.Spill ? "\nThe card is nearly full: textures may spill into system memory" : "");
         }
         static string G(double? v) => v != null ? v.Value.ToString("0.0", U.Inv) : "–";
 
@@ -90,7 +90,14 @@ namespace Ltl
             gpuPct = Math.Min(1, gpu.Value / ft.Value);
             return gpuPct >= 0.9 ? "GPU" : gpuPct < 0.75 ? "CPU" : "Mixed";
         }
-        string BoundOfRow(BoardRow r) { var l = MiddleRun(r); return l == null ? null : BoundOf(Data.FramesOf(l), out _); }
+        string BoundOfRow(BoardRow r) { var l = MiddleRun(r); return l == null ? null : BoundOfRun(l, out _); }
+        // the verdict, sharpened by PresentMon's waits where it has them: a card that waits a fifth of each frame for the CPU is CPU-bound
+        string BoundOfRun(string label, out double gpuPct)
+        {
+            var b = BoundOf(Data.FramesOf(label), out gpuPct); var d = DeepOf(label);
+            if (b != null && d?.GpuWaitMs != null && d.FrameMs > 0) { double w = d.GpuWaitMs.Value / d.FrameMs.Value; if (w >= 0.2 && b != "CPU") b = gpuPct >= 0.9 ? "Mixed" : "CPU"; else if (w < 0.05 && b == "Mixed" && gpuPct >= 0.85) b = "GPU"; }
+            return b;
+        }
         static string BoundTip(string b, double pct) => b == null ? "No GPU busy time for this run" :
             $"The card is busy {pct * 100:0}% of each frame" + (b == "GPU" ? ": the card holds it back (GPU-bound)" : b == "CPU" ? ": the card waits for work, so the CPU side (the game or the layer) holds it back (CPU-bound)" : ": both take turns holding it back (mixed)");
 
@@ -191,7 +198,7 @@ namespace Ltl
             if (sel == null) return Tx("No frame times for this build.", 13, Txt3C);
             var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, U.Pretty(runInfo.TryGetValue(sel, out var si) ? si.Build : Report.BuildName(sel))[0]) };
             if (refRun != null) runs.Add(Tuple.Create(refRun, "#8A8199", "#1 " + U.Pretty(first.Build)[0]));
-            return FrameChart(runs, Math.Max(220, Math.Min(320, (win.ActualHeight - 300) / 3)), true);
+            return FrameChart(runs, Math.Max(220, Math.Min(320, (win.ActualHeight - 300) / 3)), true, true);
         }
         // every build: fps across, 1% low up; dot size: VRAM; A and B in their colours
         UIElement TradeOff()
@@ -278,6 +285,7 @@ namespace Ltl
                 Tuple.Create(pts(m.VramS), ColB, false, $"VRAM {G(m.Vram)} GB" + (m.VramGame != null ? " (the game's)" : "")),
                 Tuple.Create(pts(m.RamS), "#C6A7FF", false, $"RAM {G(m.Ram)} GB"),
             };
+            if (m.SharedS.Any(x => !double.IsNaN(x) && x > 0)) series.Add(Tuple.Create(pts(m.SharedS), WarnC, false, $"shared GPU {G(m.Shared)} GB (spilled)"));
             if (m.FreeS.Any(x => !double.IsNaN(x))) series.Add(Tuple.Create(pts(m.FreeS), "#6B6478", true, $"RAM free {G(m.RamFree)} GB"));
             var marks = new List<Tuple<double, string, string>>(); if (m.Card != null) marks.Add(Tuple.Create(m.Card.Value, $"the card's {m.Card:0} GB", m.Spill ? WarnC : "#8A8199"));
             var el = Lines(series, marks, " s", "GB", 170);
@@ -286,7 +294,7 @@ namespace Ltl
         }
         UIElement BottleneckTool(string sel)
         {
-            var f = Data.FramesOf(sel); var b = BoundOf(f, out var pct); if (b == null) return Tx("No GPU busy time for this run (PresentMon's GPU columns are missing).", 13, Txt3C);
+            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx("No GPU busy time for this run (PresentMon's GPU columns are missing).", 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             line.Inlines.Add(new System.Windows.Documents.Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
@@ -299,6 +307,8 @@ namespace Ltl
             var lg = new DockPanel(); var r = Tx($"waiting {(1 - pct) * 100:0}%", 11, Txt3C); DockPanel.SetDock(r, Dock.Right); lg.Children.Add(r); lg.Children.Add(Tx($"GPU busy {pct * 100:0}% of each {ft:0.0} ms frame", 11, Txt2C)); sp.Children.Add(lg);
             var why = Tx(b == "GPU" ? "The card is the limit: a lighter picture (render scale, upscaler) or a faster card path helps most." : b == "CPU" ? "The card waits for work: the CPU side (game threads, translation, submission) is the limit." : "Neither side is the clear limit: the card is busy most of the frame but waits some of it.", 13, Txt2C);
             why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(why);
+            var dk = DeepOf(sel);
+            if (dk?.GpuWaitMs != null || dk?.CpuWaitMs != null) { var wl = Tx($"Each frame: the card waited {F1(dk.GpuWaitMs)} ms for the CPU · the CPU waited {F1(dk.CpuWaitMs)} ms for the card", 11, Txt3C); wl.Margin = new Thickness(0, 6, 0, 0); wl.ToolTip = "PresentMon's GPU wait and CPU wait (medians): the side that waits is not the limit"; sp.Children.Add(wl); }
             var m = MemOf(sel); var dir = RunDir(sel);
             if (dir != null)
             {
@@ -349,6 +359,15 @@ namespace Ltl
             item("GPU temp", c.Temp, r != null && c.TempV != null && r.TempV != null && Math.Abs(c.TempV.Value - r.TempV.Value) > 5, r != null ? "#1: " + (r.Temp ?? "?") + " (a hotter card may clock lower)" : "Average while timed");
             item("GPU clock", c.Clock, r != null && c.ClockV != null && r.ClockV != null && Math.Abs(c.ClockV.Value - r.ClockV.Value) / r.ClockV.Value > 0.03, r != null ? "#1: " + (r.Clock ?? "?") : "Average while timed");
             item("Power plan", c.Power, r != null && r.Power != null && c.Power != r.Power, r != null ? "#1: " + (r.Power ?? "?") : null);
+            var dd = DeepOf(sel); var dr = isFirst ? null : DeepOf(first);
+            if (dd != null)
+            {
+                if (dd.PresentMode != null) item("Display mode", ModeShort(dd.PresentMode), dr?.PresentMode != null && dr.PresentMode != dd.PresentMode, $"PresentMon: {dd.PresentMode}" + (dd.SlowMode ? "\nComposed flip goes through Windows' compositor: slower than independent flip" : "") + (dr != null ? $"\n#1: {dr.PresentMode ?? "?"}" : ""));
+                if (dd.ThrottlePct != null) item("Throttled", dd.ThrottlePct < 0.5 ? "never" : $"{dd.ThrottlePct:0}% of the time", dd.ThrottlePct >= 5 && (dr?.ThrottlePct == null || dd.ThrottlePct > dr.ThrottlePct + 5), (dd.ThrottleWhy != "" ? "Why: " + dd.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power, heat, hardware), from nvidia-smi" + (dr?.ThrottlePct != null ? $"\n#1: {dr.ThrottlePct:0}%" : ""));
+                if (dd.Pcie != null) item("PCIe", dd.Pcie, dd.PcieLow, dd.PcieLow ? $"Below the card's maximum (Gen {dd.PcieMax}) while timed" : "The card's link while timed");
+                if (dd.DpcPct != null) item("Driver time", $"{dd.DpcPct:0.0}%", dd.DpcPct >= 2 && (dr?.DpcPct == null || dd.DpcPct > dr.DpcPct * 2), "CPU time in drivers (DPC and interrupts) while timed" + (dr?.DpcPct != null ? $"\n#1: {dr.DpcPct:0.0}%" : ""));
+                item("Warm-up", dd.CompileEvents == 0 ? "done" : dd.CompileEvents + " shader lines", dd.CompileEvents > 0, dd.CompileEvents == 0 ? "No shader or pipeline work in the game's log while timed" : "Shader or pipeline work while timed: not fully warmed up\n" + string.Join("\n", dd.CompileLines));
+            }
             var extra = r == null ? new List<string>() : c.Others.Where(o => !r.Others.Any(x => x.Split(' ')[0] == o.Split(' ')[0])).ToList();
             item("Also running", c.Others.Count == 0 ? "nothing over 1% CPU" : string.Join(", ", c.Others), extra.Count > 0, extra.Count > 0 ? "Not running during #1's test: " + string.Join(", ", extra) : "Programs using 1% of the CPU or more while timed");
             var sp = new StackPanel(); sp.Children.Add(wrap);

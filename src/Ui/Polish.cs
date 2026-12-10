@@ -113,6 +113,14 @@ namespace Ltl
                 string vs = best <= 0 ? "" : r.Fps > best ? "  ·  new best" : "  ·  " + ((r.Fps / best - 1) * 100).ToString("+0.0;-0.0;0.0", U.Inv) + "% vs the best";
                 var label = l;
                 Toast($"Test finished: {Shown(l)}", r.Fps.ToString("0.0", U.Inv) + " fps on Series " + r.Mode + vs, GoodC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
+                // a regression: this build's own earlier best (same series and method) was clearly better (beyond 3% and its spread)
+                var mine = runInfo.Values.Where(o => o.Mode == r.Mode && o.Label != l && o.Method == r.Method && o.Build == r.Build && !o.Label.EndsWith("-warm") && o.Fps > 0).ToList();
+                if (mine.Count > 0)
+                {
+                    double prev = mine.Max(o => o.Fps), spread = mine.Count > 1 ? (mine.Max(o => o.Fps) - mine.Min(o => o.Fps)) / 2 : prev * 0.02;
+                    if (r.Fps < prev * 0.97 && prev - r.Fps > spread)
+                        Toast($"Slower than before: {U.Pretty(r.Build)[0]}", $"{r.Fps:0.0} fps vs its best {prev:0.0} ({(r.Fps / prev - 1) * 100:+0.0;-0.0}%). Open to see what changed", BadC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
+                }
             }
             // a run that stopped without a timed result (given 30 s for its results to be written)
             if (toastCur != null && toastCur != cur && !runInfo.ContainsKey(toastCur) && !toastCur.EndsWith("-warm")) toastWait[toastCur] = DateTime.UtcNow;

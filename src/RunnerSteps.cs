@@ -287,7 +287,8 @@ namespace Ltl
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Helper.PresentMon() == null) GetPresentMon(r);
-            var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";   // (before the game starts: not inside the timed seconds)
+            var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
+            var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
             TracyTools tt = null;
             if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
             plan.Tracy = tracy;
@@ -452,7 +453,7 @@ namespace Ltl
                     if (File.Exists(smi) && (plan.Smi || r.Has("DEEP=1")))
                     {
                         const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
-                        bool deepSmi = r.Has("DEEP=1"); var extra = deepSmi ? smiDeepFields : "";   // (DEEP=1: its extra fields, checked before the game started)
+                        bool deepSmi = r.Has("DEEP=1"); var extra = (deepSmi ? smiDeepFields : "") + string.Concat(smiLight.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Where(f => !(deepSmi ? smiDeepFields : "").Contains(f)).Select(f => "," + f));   // (DEEP=1: its extra fields, checked before the game started)
                         try
                         {
                             smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
@@ -826,6 +827,28 @@ namespace Ltl
         // DEEP=1: nvidia-smi's extra fields (SM and video clocks, the PCIe link, why clocks are held back, encoder/decoder
         // use) that this driver gives, as ",a,b,...". Each is asked once on its own (a driver that does not know one refuses
         // the whole query): up to nine short nvidia-smi starts, so this is done before the game starts, never while it is timed.
+        // Fields every timed run records next to the basic ones, when this driver's nvidia-smi gives them: why the card
+        // slowed itself (power, heat) and its PCIe link. Checked once per driver version (a few short nvidia-smi starts,
+        // before any game starts) and remembered; one value a second, so nothing is added inside the timed path.
+        static string LightSmiFields()
+        {
+            try
+            {
+                var smi = Path.Combine(Environment.GetEnvironmentVariable("windir") ?? @"C:\Windows", @"System32\nvidia-smi.exe");
+                if (!File.Exists(smi)) return "";
+                var drv = (U.Run(smi, "--query-gpu=driver_version --format=csv,noheader", null, 8000) ?? "").Trim();
+                if (drv == "") return "";
+                var key = "SmiLight:" + drv; var known = Lab.Get(key, null); if (known != null) return known;
+                var ok = new List<string>(); string reasons = null;
+                foreach (var f in new[] { "clocks_event_reasons.active", "clocks_throttle_reasons.active" })
+                { var o = U.Run(smi, $"--query-gpu={f} --format=csv,noheader", null, 8000) ?? ""; if (Regex.IsMatch(o.Trim(), "^0x[0-9a-fA-F]+")) { reasons = f; break; } }
+                if (reasons != null) ok.Add(reasons);
+                foreach (var f in new[] { "pcie.link.gen.current", "pcie.link.width.current", "pcie.link.gen.max", "pcie.link.width.max" })
+                { var o = (U.Run(smi, $"--query-gpu={f} --format=csv,noheader", null, 8000) ?? "").Trim(); if (Regex.IsMatch(o, @"^\d+$")) ok.Add(f); }
+                var s = string.Join(",", ok); Lab.Set(key, s); return s;
+            }
+            catch { return ""; }
+        }
         static string DeepSmiFields(Run r)
         {
             const string more = "clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
