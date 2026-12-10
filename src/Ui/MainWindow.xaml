@@ -96,12 +96,21 @@
       <Setter Property="Foreground" Value="#EEE8F2"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="MenuItem">
+          <Grid>
           <Border x:Name="m" Background="Transparent" CornerRadius="6" Padding="12,8" MinHeight="34">
-            <StackPanel VerticalAlignment="Center">
+            <DockPanel VerticalAlignment="Center">
+              <TextBlock x:Name="arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" Margin="16,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <StackPanel VerticalAlignment="Center">
               <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
               <TextBlock x:Name="tip" Text="{TemplateBinding ToolTip}" Foreground="#A39AB3" FontSize="11" TextWrapping="Wrap" MaxWidth="300" Margin="0,2,0,0"/>
-            </StackPanel></Border>
+            </StackPanel></DockPanel></Border>
+          <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Right" HorizontalOffset="4" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+            <Border Background="#211B2B" BorderBrush="#3A3048" BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="200">
+              <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"><StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/></ScrollViewer></Border>
+          </Popup>
+          </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="HasItems" Value="True"><Setter TargetName="arrow" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="ToolTip" Value="{x:Null}"><Setter TargetName="tip" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="m" Property="Opacity" Value="0.45"/></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="m" Property="Background" Value="#2E2639"/></Trigger>

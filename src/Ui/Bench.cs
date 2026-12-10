@@ -222,20 +222,38 @@ namespace Ltl
             row.ContextMenu = RowMenu(b);
             return row;
         }
-        ContextMenu RowMenu(BoardRow r)
+        ContextMenu RowMenu(BoardRow r) => BuildMenu(r.Build, r);
+        // One menu for a build, the same on a library card and a leaderboard row: Play, Run a test, Compare with,
+        // Open folder, Rename, Archive; a row adds what is about that setup.
+        ContextMenu BuildMenu(string build, BoardRow r)
         {
-            var m = new ContextMenu(); Action<string, Action, bool> add = (t, a, on) => { var mi = new MenuItem { Header = t, IsEnabled = on }; mi.Click += (s, e) => a(); m.Items.Add(mi); };
+            var m = new ContextMenu(); Func<string, Action, bool, MenuItem> add = (t, a, on) => { var mi = new MenuItem { Header = t, IsEnabled = on }; mi.Click += (s, e) => a(); m.Items.Add(mi); return mi; };
+            var k = FindBuild(build); var shown = U.Pretty(build)[0];
+            var best = r ?? BoardRows().Where(x => x.Build == build && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
+            add("Play", () => PlayBuild(build), k != null && Runner.Current == null);
+            add("Run a test…", () => { E<ComboBox>("BuildBox").SelectedItem = k; BenchmarkDialog(); }, k != null);
+            var with = new MenuItem { Header = "Compare with", IsEnabled = best != null }; m.Items.Add(with);
+            foreach (var o in BoardRows().Where(x => !x.Archived && x.Build != build).GroupBy(x => x.Build).Select(g => g.OrderByDescending(x => x.Med).First()).OrderByDescending(x => x.Med))
+            {
+                var oi = new MenuItem { Header = U.Pretty(o.Build)[0] + "   " + o.Fps + " fps" }; var other = o;
+                oi.Click += (s, e) => { cmp[0] = null; cmp[1] = null; SetSlot(0, best); SetSlot(1, other); benchDetail = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
+                with.Items.Add(oi);
+            }
+            m.Items.Add(new Separator());
+            add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); }, !string.IsNullOrEmpty(k?.Dir));
+            add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
+            var all = new[] { "X", "S" }.SelectMany(s => (E<ItemsControl>("Board" + s).ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
+            var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
+            add(isArch ? "Bring back" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
+            if (r == null) return m;
+            // about this setup
+            m.Items.Add(new Separator());
             var last = Timed(r).LastOrDefault();
             add("Open its newest test", () => { if (last != null) { benchDetail = last; benchSig = null; ShowBench(); } }, last != null);
             add("Analysis…", () => ShowAnalysis(Report.BuildName((r.Labels ?? "").Split('|')[0])), true);
-            m.Items.Add(new Separator());
-            add("Compare as A", () => { SetSlot(0, r); benchSig = null; ShowBench(); }, true); add("Compare as B", () => { SetSlot(1, r); benchSig = null; ShowBench(); }, true);
             add(Same(cmpC, r) ? "Take off the chart (C)" : "Add to the frame-time chart as C", () => { cmpC = Same(cmpC, r) ? null : r; benchSig = null; ShowBench(); }, true);
-            m.Items.Add(new Separator());
             add("Benchmark again", () => BenchAgain(r), CanAgain(r));
             add(string.IsNullOrEmpty(r.Note) ? "Add a note…" : "Change the note…", () => { var t = Ask($"A line about {r.Key}: what it changes or why it exists. Empty: no note.", "Note", r.Note, "Save"); if (t == null) return; Data.SetNote(r.Mode, r.Key, t); refChanged = true; SafeRefresh(); }, true);
-            add(r.Archived ? "Bring back from the archive" : "Archive (hide it)", () => { Data.ToggleArchived(r.Mode, r.Key); refChanged = true; SafeRefresh(); }, true);
-            add("Open its results folder", () => { var d = Path.Combine(Lab.Export, Report.BuildName((r.Labels ?? "").Split('|')[0])); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); }, true);
             return m;
         }
         FrameworkElement FairBadge(string label, bool big = false)

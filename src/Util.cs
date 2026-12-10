@@ -93,9 +93,25 @@ namespace Ltl
               { "dilih", "dilih" }, { "darner", "Darner" }, { "onehome", "OneHome" }, { "pengvin", "PengVIn" }, { "victory", "VIctory" }, { "larp", "Larp" } };
         static readonly HashSet<string> upperWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rr", "rt", "ds", "rc", "hwrt", "lto", "vi", "dlss", "fsr", "xcl", "gpu", "tracy" };
         static bool IsVersionPart(string t) => Regex.IsMatch(t, @"^(v?\d+(\.\d+)+|rc\d+|\d+|(?=[0-9a-f]*\d)[0-9a-f]{7,40})$", RegexOptions.IgnoreCase);
-        public static string[] Pretty(string name)
+        // Names the person gave builds (right-click > Rename): display only, kept in Results\display-names.txt ("build=name").
+        static Dictionary<string, string> names;
+        public static Dictionary<string, string> Names()
+        {
+            if (names != null) return names;
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try { var f = Lab.R("display-names.txt"); if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i > 0 && l.Substring(i + 1).Trim() != "") d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch { }
+            return names = d;
+        }
+        public static void SetName(string build, string name)
+        {
+            var d = Names(); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (name == "") d.Remove(build); else d[build] = name;
+            try { File.WriteAllLines(Lab.R("display-names.txt"), d.Select(x => x.Key + "=" + x.Value)); } catch { }
+        }
+        public static string[] Pretty(string name, bool given = true)
         {
             if (string.IsNullOrWhiteSpace(name)) return new[] { name ?? "", "" };
+            if (given && Names().TryGetValue(name.Trim(), out var g)) return new[] { g, "" };
             var n = name.Trim(); string tail = "";
             var pm = Regex.Match(n, @"\s*\(([^)]*)\)$"); if (pm.Success) { tail = pm.Groups[1].Value; n = n.Substring(0, pm.Index); }
             var toks = Regex.Split(n, @"[-_ ]+").Where(t => t != "").ToList();

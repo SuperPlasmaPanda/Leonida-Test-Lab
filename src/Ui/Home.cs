@@ -49,6 +49,12 @@ namespace Ltl
                 e.Handled = true; PlayBuild((string)card.Tag);
             };
             ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
+            // right-click a card: the build's menu (Play, Run a test, Compare with, Open folder, Rename, Archive)
+            ui["BuildCards"].PreviewMouseRightButtonUp += (s, e) =>
+            {
+                var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
+                e.Handled = true; var m = BuildMenu((string)card.Tag, null); m.PlacementTarget = card; m.Placement = PlacementMode.MousePoint; m.IsOpen = true;
+            };
             ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => { if ((e.OriginalSource as FrameworkElement)?.Tag as string == "add-build") AddBuildDialog(); }));
             // Advanced: every setting raw, and the newest test's check (closed until opened)
             var adv = E<ToggleButton>("PlayAdvBtn");
@@ -216,7 +222,7 @@ namespace Ltl
         static readonly Dictionary<string, Brush> placeholders = new Dictionary<string, Brush>();
         internal static Brush Placeholder(string build)
         {
-            var key = U.Pretty(build)[0];   // (the same colours for every version of a build)
+            var key = U.Pretty(build, false)[0];   // (the same colours for every version of a build)
             if (placeholders.TryGetValue(key, out var b)) return b;
             uint hash = 2166136261; foreach (var c in key.ToLowerInvariant()) hash = (hash ^ c) * 16777619;
             double hue = hash % 360;
