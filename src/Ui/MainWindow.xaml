@@ -405,74 +405,47 @@
       </StackPanel>
     </DockPanel>
 
-    <!-- nothing running, nothing queued: one thin line, and the room goes to the leaderboards -->
-    <Border x:Name="IdleStrip" Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="14,10" Visibility="Collapsed">
-     <StackPanel>
-      <DockPanel>
-        <TextBlock x:Name="IdleBest" DockPanel.Dock="Right" VerticalAlignment="Bottom" Visibility="Collapsed" ToolTip="The top of the leaderboard shown below, and the build picked in the BUILD menu against it"/>
-        <Button x:Name="IdleResume" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="24" Padding="10,0" Visibility="Collapsed" ToolTip="Start the tests that are waiting">
+    <!-- The status row: only while a test runs or the queue is paused (idle, it is gone and the view moves up). -->
+    <Border x:Name="IdleStrip" Grid.Row="1" Grid.ColumnSpan="3" Padding="2,6,2,10" Visibility="Collapsed">
+      <StackPanel Orientation="Horizontal">
+        <Ellipse Width="8" Height="8" Fill="#FFB36B" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock x:Name="IdlePaused" Foreground="#FFB36B" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"/>
+        <Button x:Name="IdleResume" Style="{StaticResource Tool}" Height="26" Padding="10,0" Visibility="Collapsed" ToolTip="Start the tests that are waiting">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Resume" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <TextBlock x:Name="IdlePaused" DockPanel.Dock="Right" Foreground="#FFB36B" Margin="0,0,12,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-        <Ellipse Width="8" Height="8" Fill="#4A4258" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
-        <TextBlock Text="Nothing running" FontWeight="SemiBold" Margin="9,0,0,3" VerticalAlignment="Bottom"/>
-        <TextBlock x:Name="IdleSay" Text="Pick a build and press Benchmark." Foreground="#C4BBD1" Margin="10,0,16,3" VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis" ToolTip="The newest test, in plain words, against the best on its leaderboard"/>
-      </DockPanel>
-     </StackPanel>
+      </StackPanel>
     </Border>
-    <!-- now testing -->
-    <Border x:Name="NowCard" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Card}" Background="Transparent" BorderThickness="0,0,0,1" CornerRadius="0">
-      <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel>
-          <TextBlock Style="{StaticResource H}" Text="NOW TESTING"/>
-          <TextBlock x:Name="NowLabel" FontSize="17" FontWeight="Bold" Text="-"/>
-          <TextBlock x:Name="NowWhy" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="0,4,0,8"/>
-          <WrapPanel>
-            <StackPanel x:Name="NowPills" Orientation="Horizontal"><Border x:Name="NowModePill" CornerRadius="10" Padding="10,3" Background="#15292B" Margin="0,0,8,0"><TextBlock x:Name="NowMode" Foreground="#4FD1C5" FontWeight="SemiBold"/></Border>
-            <Border CornerRadius="10" Padding="10,3" Background="#2A2238" Margin="0,0,8,0"><TextBlock x:Name="NowBuild" Foreground="#C6A7FF"/></Border></StackPanel>
-          </WrapPanel>
-          <Grid x:Name="NowBarBox" Margin="0,12,0,0">
-            <Border Background="#2A2433" CornerRadius="5" Height="10"/>
-            <Border x:Name="NowBar" CornerRadius="5" Height="10" HorizontalAlignment="Left" Width="0" Background="#FFA45C"/>
-          </Grid>
-          <TextBlock x:Name="NowPhase" Foreground="#ADA4BC" Margin="0,6,0,0" TextWrapping="Wrap"/>
-          <!-- while timed: the fps so far, second by second, and the time left -->
-          <Grid x:Name="NowLive" Margin="0,10,0,0" Visibility="Collapsed">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Border Background="#120F18" CornerRadius="6" Height="70"><Canvas x:Name="NowGraph" ClipToBounds="True" Margin="6"/></Border>
-            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" MinWidth="110">
-              <TextBlock x:Name="NowFps" FontSize="26" FontWeight="Bold" Foreground="#FFA45C" HorizontalAlignment="Right"/>
-              <TextBlock x:Name="NowLeft" Foreground="#ADA4BC" HorizontalAlignment="Right"/></StackPanel>
-          </Grid>
+    <Border x:Name="NowCard" Grid.Row="1" Grid.ColumnSpan="3" Padding="2,6,2,10" BorderBrush="#2A2533" BorderThickness="0,0,0,1" Margin="0,0,0,6">
+      <DockPanel LastChildFill="True">
+        <Button x:Name="BtnSkip" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="Skip: stop the run going on and go on with the next">
+          <TextBlock Text="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
+        <Button x:Name="BtnPause" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" ToolTip="Pause the queue: the run going on finishes, the next does not start">
+          <StackPanel Orientation="Horizontal"><TextBlock x:Name="PauseIcon" Text="&#xE769;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+            <TextBlock x:Name="PauseText" Text="Pause" Margin="7,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/></StackPanel></Button>
+        <TextBlock x:Name="NextTitle" DockPanel.Dock="Right" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center" Margin="16,0,12,0"/>
+        <!-- while timed: the fps so far, second by second, and the time left -->
+        <StackPanel x:Name="NowLive" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Margin="16,0,0,0">
+          <Border Background="#120F18" CornerRadius="5" Width="150" Height="28"><Canvas x:Name="NowGraph" ClipToBounds="True" Margin="4,3"/></Border>
+          <TextBlock x:Name="NowFps" FontSize="13" FontWeight="SemiBold" Foreground="#FFA45C" VerticalAlignment="Center" Margin="10,0,0,0" Typography.NumeralAlignment="Tabular"/>
+          <TextBlock x:Name="NowLeft" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center" Margin="8,0,0,0"/>
         </StackPanel>
-        <StackPanel x:Name="RefPanel" Grid.Column="1" Visibility="Collapsed" Margin="24,0,0,0" MinWidth="170" MaxWidth="230" ToolTip="The top of the leaderboard shown below: the result to beat">
-          <TextBlock Style="{StaticResource H}" x:Name="RefHead" Text="BEST"/>
-          <TextBlock x:Name="RefFps" FontSize="28" FontWeight="Bold" Foreground="#FFA45C" Text="-"/>
-          <TextBlock x:Name="RefInfo" Foreground="#ADA4BC" TextWrapping="Wrap"/>
-        </StackPanel>
-      </Grid>
-    </Border>
-
-    <!-- up next -->
-    <Border x:Name="NextCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}" Background="Transparent" BorderThickness="0,0,0,1" CornerRadius="0">
-      <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,-4,-4,2">
-          <Button x:Name="BtnSkip" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" ToolTip="Skip: stop the run going on and go on with the next">
-            <TextBlock Text="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
-          <Button x:Name="BtnPause" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" ToolTip="Pause the queue: the run going on finishes, the next does not start">
-            <StackPanel Orientation="Horizontal"><TextBlock x:Name="PauseIcon" Text="&#xE769;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
-              <TextBlock x:Name="PauseText" Text="Pause" Margin="7,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/></StackPanel></Button>
-          <TextBlock Style="{StaticResource H}" x:Name="NextTitle" Text="UP NEXT" VerticalAlignment="Center" Margin="0,4,0,0"/>
-        </DockPanel>
-        <TextBlock x:Name="NextEmpty" DockPanel.Dock="Top" Text="Nothing queued. Benchmark tests the build picked in the BUILD menu." Foreground="#7B7190" TextWrapping="Wrap"/>
-        <ListView x:Name="NextList" MaxHeight="170">
-          <ListView.ItemTemplate><DataTemplate>
-            <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-              <TextBlock Text="{Binding Why}" Foreground="#A39AB3" FontSize="11" TextTrimming="CharacterEllipsis"/></StackPanel>
-          </DataTemplate></ListView.ItemTemplate>
-        </ListView>
+        <Grid x:Name="NowBarBox" DockPanel.Dock="Right" Width="140" VerticalAlignment="Center" Margin="16,0,0,0">
+          <Border Background="#2A2433" CornerRadius="2" Height="4"/>
+          <Border x:Name="NowBar" CornerRadius="2" Height="4" HorizontalAlignment="Left" Width="0" Background="#FFA45C"/>
+        </Grid>
+        <Ellipse Width="8" Height="8" Fill="#FFA45C" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock x:Name="NowLabel" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="-"/>
+        <TextBlock x:Name="NowPhase" FontSize="11" Foreground="#B5ACC4" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
+    <!-- kept for the code and agents that fill them; not shown -->
+    <StackPanel Visibility="Collapsed" Grid.Row="1">
+      <TextBlock x:Name="NowWhy"/>
+      <StackPanel x:Name="NowPills" Orientation="Horizontal"><Border x:Name="NowModePill"><TextBlock x:Name="NowMode"/></Border><TextBlock x:Name="NowBuild"/></StackPanel>
+      <StackPanel x:Name="RefPanel"><TextBlock x:Name="RefHead"/><TextBlock x:Name="RefFps"/><TextBlock x:Name="RefInfo"/></StackPanel>
+      <TextBlock x:Name="NextEmpty"/>
+      <ListView x:Name="NextList"/>
+    </StackPanel>
+    <Border x:Name="NextCard" Grid.Row="1" Grid.Column="2" Width="0" Visibility="Collapsed"/>
 
     <!-- leaderboards: one at a time, Series X or S (the X/S switch in the title bar, or the link in the header) -->
     <Border x:Name="CardS" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Card}" Visibility="Collapsed">
@@ -513,6 +486,7 @@
     <!-- PLAY mode: the picked build (picture, result, Play, its settings) beside a library of every build -->
     <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
     <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
+    <StackPanel x:Name="ToastHost" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Width="340"/>
     <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
       <Border Background="Transparent" Margin="0,0,14,0">

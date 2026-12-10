@@ -29,7 +29,7 @@ namespace Ltl
         bool playMode;
         void SetMode(bool play)
         {
-            playMode = play; Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh();
+            playMode = play; Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh(); Enter((FrameworkElement)ui[play ? "PlayView" : "BenchView"]);
         }
 
         void WireHome()
@@ -39,7 +39,7 @@ namespace Ltl
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
-            WirePlaySettings(); WireBench();
+            WirePlaySettings(); WireBench(); WireCardLift();
             // the hero's rounded corners clip its picture
             var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = new RectangleGeometry(new Rect(0, 0, hero.ActualWidth, hero.ActualHeight), 12, 12);
             // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
@@ -103,7 +103,7 @@ namespace Ltl
             TB("BuildsTitle").Text = $"by Series {m} fps";
             var pick = ShowPlayView(rows, m);
             FillBuildCards(rows);
-            ShowSay();
+            ShowSay(); ToastTick();
             ShowLive();
             FillSettingsCheck(playMode ? pick : cmp[0] ?? best);
             ShowBench();
@@ -123,7 +123,7 @@ namespace Ltl
         }
 
         // The picked build, big: its picture, its best result, Play, its settings. Opens on the best build; a card click picks another.
-        string playPick; bool playPicked;   // (picked by a card click; until then the best build, once the boards are filled)
+        string playPick, countedPick; bool playPicked;   // (picked by a card click; until then the best build, once the boards are filled)
         BoardRow ShowPlayView(List<BoardRow> rows, string m)
         {
             var live = rows.Where(r => !r.Archived).ToList();
@@ -142,7 +142,8 @@ namespace Ltl
             var stat = TB("PlayStat"); stat.Inlines.Clear();
             if (mine != null)
             {
-                stat.Inlines.Add(new System.Windows.Documents.Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") });
+                var fr = new System.Windows.Documents.Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") }; stat.Inlines.Add(fr);
+                if (countedPick != playPick + mine.Fps && U.TryD(mine.Fps, out var fv)) { countedPick = playPick + mine.Fps; CountUp(fr, fv, "0.0"); }
                 stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
                 stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
@@ -240,9 +241,10 @@ namespace Ltl
         }
 
         // The newest test in plain words, against the best on its leaderboard.
+        readonly TextBlock sayBlock = new TextBlock();   // (the newest test in plain words: shown at the top of Recent tests)
         void ShowSay()
         {
-            var say = TB("IdleSay"); var r0 = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault();
+            var say = sayBlock; var r0 = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault();
             if (r0 == null) { say.Text = "Pick a build and press Benchmark."; return; }
             var board = (E<ItemsControl>("Board" + r0.Mode).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
             var last = (r0.Labels ?? "").Split('|').LastOrDefault() ?? "";

@@ -27,7 +27,7 @@ namespace Ltl
         readonly Dictionary<string, Fair> fairs = new Dictionary<string, Fair>();
         readonly HashSet<string> benchAsked = new HashSet<string>();
 
-        class Fair { public bool? Ok; public string Why = ""; public List<CmpRow> Rows = new List<CmpRow>(); public string RunDir; }
+        class Fair { public bool? Ok; public string Why = ""; public Dictionary<string, bool?> State = new Dictionary<string, bool?>(); public Dictionary<string, string> Said = new Dictionary<string, string>(); public List<CmpRow> Rows = new List<CmpRow>(); public string RunDir; }
         class BuildLine { public string Build; public BoardRow Best; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; }
 
         // ---------- data ----------
@@ -74,6 +74,20 @@ namespace Ltl
             var fg = get(@"FRAME_GEN(ERATION)?$"); if (fg != null && Regex.IsMatch(fg, "^(1|on|true)$", RegexOptions.IgnoreCase)) o.Add("Frame gen");
             return o;
         }
+        static string ChipRule(string chip) => Regex.IsMatch(chip, "cap$|^Uncapped") ? "Frame cap" : Regex.IsMatch(chip, "DLSS|DLAA|FSR|XeSS|upscaler", RegexOptions.IgnoreCase) ? "Upscaler / RR" : Regex.IsMatch(chip, @"^\d+p|^(Q|B|P|UP)$|^×") ? "Picture size" : chip == "Blur off" ? "Motion blur" : null;
+        // A settings chip coloured by its check in the game's log: plain = shows in the log, amber with ⚠ = the log shows
+        // it didn't apply, grey dashed = the log doesn't say (so the badge, which sums the chips, can't disagree with them).
+        FrameworkElement CheckedChip(string chip, string label)
+        {
+            var f = label == null ? null : FairCached(label); var rule = ChipRule(chip); bool? st = null; bool known = f != null && rule != null && f.State.TryGetValue(rule, out st);
+            if (!known) return Chip(chip);
+            if (st == true) { var c = Chip(chip); c.ToolTip = "Asked for " + chip + "; the game's log confirms it:\n" + f.Said[rule]; return c; }
+            if (st == false) { var c = Chip("⚠ " + chip, WarnC, "#33261A"); c.BorderBrush = Brush(WarnC); c.BorderThickness = new Thickness(1); c.ToolTip = "Asked for " + chip + "; the game's log shows it didn't apply:\n" + f.Said[rule]; return c; }
+            var g = new Grid { Margin = new Thickness(0, 0, 4, 2), ToolTip = "Asked for " + chip + "; " + (runInfo.TryGetValue(label, out var ri) ? U.Pretty(ri.Build)[0] : "this build") + "'s log doesn't report it, so it can't be confirmed" };
+            g.Children.Add(new Rectangle { Stroke = Brush("#5A5068"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 2 }, RadiusX = 5, RadiusY = 5 });
+            g.Children.Add(new Border { Padding = new Thickness(6, 1, 6, 2), Child = NoTrim(Tx(chip, 11, Txt3C)) });
+            return g;
+        }
         // Was the run like it says? What it asked for against what the game's own log shows (the same rules as the settings check).
         static Fair FairOf(string label)
         {
@@ -81,17 +95,21 @@ namespace Ltl
             if (logPath == null || !File.Exists(logPath)) { f.Why = "No game log was kept for this run, so its settings can't be checked."; return f; }
             f.RunDir = dir;
             var asked = U.Lines(Lab.R(label + "-switches.txt")).Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
-            var log = File.ReadLines(logPath).Take(5000).ToArray(); var bad = new List<string>(); int checkedN = 0;
+            var whole = File.ReadAllLines(logPath); var log = whole.Length <= 5400 ? whole : whole.Take(5000).Concat(whole.Skip(whole.Length - 400)).ToArray(); var bad = new List<string>(); int checkedN = 0;
             foreach (var c in CheckRule.All)
             {
                 var a = asked.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log);
                 var v = string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
                 bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(v, said.ToLowerInvariant());
-                if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name);
+                if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name); if (a.Count > 0) { f.State[c.Name] = ok; f.Said[c.Name] = said; }
                 f.Rows.Add(new CmpRow { Name = c.Name, A = a.Count > 0 ? string.Join(", ", a) : "not asked", B = said == "" ? "not in the log" : said, Diff = ok == true ? "took effect" : ok == false ? "NOT in effect" : a.Count == 0 ? "build's own" : "can't tell", DiffColor = Brush(ok == true ? GoodC : ok == false ? BadC : Txt3C) });
             }
-            f.Ok = bad.Count > 0 ? false : checkedN > 0 ? true : (bool?)null;
-            f.Why = bad.Count > 0 ? "The game's log doesn't show: " + string.Join(", ", bad) : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
+            var unsure = f.State.Where(x => x.Value == null).Select(x => x.Key).ToList();
+            f.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
+            var who = "this build";
+            f.Why = bad.Count > 0 ? "The game's log shows " + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
+                : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": " + who + "'s log doesn't report " + (unsure.Count == 1 ? "it" : "them") + "." + (checkedN > 0 ? " The rest show in the log." : "")
+                : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
             return f;
         }
         Fair FairCached(string label) { lock (fairs) return fairs.TryGetValue(label, out var f) ? f : null; }
@@ -117,7 +135,7 @@ namespace Ltl
             if (playMode) return;
             var host = E<Border>("BenchView"); if (host == null) return;
             var board = BoardRows();
-            var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchMore + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + (int)win.ActualWidth / 40;
+            var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchMore + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
             if (sig == benchSig) return; benchSig = sig;
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
@@ -220,7 +238,7 @@ namespace Ltl
             // (one line: a chip that does not fit whole is left off, never cut)
             var chips = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0), Height = 19, ClipToBounds = true };
             chips.Children.Add(Tx(Shown(b.Key), 11, Txt3C)); ((TextBlock)chips.Children[0]).Margin = new Thickness(0, 0, 8, 0);
-            foreach (var c in Chips(Timed(b).LastOrDefault() ?? "")) chips.Children.Add(Chip(c));
+            var chipRun = Timed(b).LastOrDefault(); foreach (var c in Chips(chipRun ?? "")) chips.Children.Add(CheckedChip(c, chipRun));
             if (!string.IsNullOrEmpty(b.Note)) chips.Children.Add(Tx("· " + b.Note, 11, "#B9A4DE"));
             name.Children.Add(chips); Put(g, name, "build");
             // fps with a thin bar under it (against the best)
@@ -290,7 +308,7 @@ namespace Ltl
             var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(new TextBlock { Text = text, FontFamily = f != null && f.Ok != null ? new FontFamily("Segoe MDL2 Assets") : new FontFamily("Segoe UI"), FontSize = f?.Ok != null ? 12 : 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             if (f?.Ok == false) sp.Children.Add(new TextBlock { Text = " " + (big ? Regex.Replace(f.Why, "^.*?: ", "") : FairTag(f.Why)), FontSize = 11, Foreground = Brush(WarnC), VerticalAlignment = VerticalAlignment.Center });
-            else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't check its settings" : ""), FontSize = 13, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
+            else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't confirm every setting" : ""), FontSize = 13, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             var b = new Border { Child = sp, Background = Brush(f?.Ok == true ? "#14302A" : f?.Ok == false ? "#33261A" : RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             b.ToolTip = f == null ? "Checking…" : f.Ok == null ? f.Why : f.Why + "\n" + string.Join("\n", f.Rows.Where(r => r.Diff != "build's own").Select(r => $"{r.Name}: {r.Diff}")) + "\n\nClick: the test's page";
             if (!big) b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (label != null) { benchDetail = label; benchSig = null; ShowBench(); } };
@@ -335,6 +353,7 @@ namespace Ltl
         {
             var sp = new StackPanel();
             var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
+            if (!string.IsNullOrEmpty(sayBlock.Text) && !sayBlock.Text.StartsWith("Pick a build")) { var say = Tx(sayBlock.Text, 13, Txt2C); say.TextWrapping = TextWrapping.Wrap; say.TextTrimming = TextTrimming.None; say.Margin = new Thickness(0, 2, 0, 8); sp.Children.Add(say); }
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
             var shown = recent.Take(benchMore ? 40 : 8).ToList(); string day = null;
             if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
@@ -532,7 +551,7 @@ namespace Ltl
             if (f != null) body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200)); else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
             // its settings, and whether the game's log shows them
             var sc = Caps("Settings, checked in the game's log"); sc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(sc);
-            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) }; foreach (var c in Chips(label)) chips.Children.Add(Chip(c)); body.Children.Add(chips);
+            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) }; foreach (var c in Chips(label)) chips.Children.Add(CheckedChip(c, label)); body.Children.Add(chips);
             foreach (var r in fair.Rows)
             {
                 var g = new Grid { MinHeight = 30 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
