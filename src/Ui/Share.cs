@@ -46,17 +46,17 @@ namespace Ltl
         static FrameworkElement StatGrid(List<string[]> stats, int cols, double valSize)
         {
             var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = cols };
-            foreach (var s in stats) { var sp = new StackPanel { Margin = new Thickness(0, 0, 10, 14) }; sp.Children.Add(T(s[1], valSize, "#EEE8F2", FontWeights.SemiBold)); sp.Children.Add(T(s[0], 13, "#8D839C")); g.Children.Add(sp); }
+            foreach (var s in stats) { var sp = new StackPanel { Margin = new Thickness(0, 0, 10, 14) }; sp.Children.Add(T(s[1], valSize, "#EEE8F2", FontWeights.SemiBold)); sp.Children.Add(T(s[0], 13, "#A39AB3")); g.Children.Add(sp); }
             return g;
         }
         static FrameworkElement Section(string title, IEnumerable<string[]> rows, double keyWidth)
         {
             var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-            sp.Children.Add(T(title, 12, "#9A90A8", FontWeights.SemiBold));
+            sp.Children.Add(T(title, 12, "#ADA4BC", FontWeights.SemiBold));
             foreach (var r in rows)
             {
                 var dp = new DockPanel { Margin = new Thickness(0, 3, 0, 0) };
-                var k = T(r[0], 13.5, "#8D839C"); k.Width = keyWidth; DockPanel.SetDock(k, Dock.Left); dp.Children.Add(k);
+                var k = T(r[0], 13.5, "#A39AB3"); k.Width = keyWidth; DockPanel.SetDock(k, Dock.Left); dp.Children.Add(k);
                 dp.Children.Add(T(r[1], 13.5, "#D9CFE3")); sp.Children.Add(dp);
             }
             return sp;
@@ -115,22 +115,22 @@ namespace Ltl
                 var body = new DockPanel { Margin = new Thickness(48, 36, 48, 30) };
                 // header
                 var head = new DockPanel(); DockPanel.SetDock(head, Dock.Top);
-                var date = T($"{DateTime.Now:yyyy-MM-dd}", 16, "#8D839C"); date.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(date, Dock.Right); head.Children.Add(date);
+                var date = T($"{DateTime.Now:yyyy-MM-dd}", 16, "#A39AB3"); date.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(date, Dock.Right); head.Children.Add(date);
                 var hl = new StackPanel { Orientation = Orientation.Horizontal };
-                hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Grad("#F2709C", "#FFB36B"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+                hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Brush("#FFA45C"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
-                title.Inlines.Add(new System.Windows.Documents.Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new System.Windows.Documents.Run(" Test Lab") { Foreground = Brush("#F2709C") });
-                hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with Intel PresentMon", 15, "#8D839C"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
+                title.Inlines.Add(new System.Windows.Documents.Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new System.Windows.Documents.Run(" Test Lab") { Foreground = Brush("#FFA45C") });
+                hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with Intel PresentMon", 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
                 head.Children.Add(hl); body.Children.Add(head);
 
                 Func<BoardRow, string, double, FrameworkElement> hero = (r, col, size) =>
                 {
                     var sp = new StackPanel();
                     sp.Children.Add(T(r.Key, size * 0.3, col, FontWeights.Bold));
-                    sp.Children.Add(T($"Series {r.Mode} · {r.Build} · median of {r.Runs} run{(r.Runs != 1 ? "s" : "")}", 15, "#9A90A8", null, 2));
+                    sp.Children.Add(T($"Series {r.Mode} · {r.Build} · median of {r.Runs} run{(r.Runs != 1 ? "s" : "")}", 15, "#ADA4BC", null, 2));
                     if (!string.IsNullOrEmpty(r.Note)) sp.Children.Add(T(r.Note, 15, "#C6A7FF", null, 2));
                     var fps = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
-                    fps.Children.Add(T(r.Fps, size, "#EEE8F2", FontWeights.Bold)); fps.Children.Add(new TextBlock { Text = " fps", FontSize = size * 0.3, Foreground = Brush("#9A90A8"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, size * 0.19) });
+                    fps.Children.Add(T(r.Fps, size, "#EEE8F2", FontWeights.Bold)); fps.Children.Add(new TextBlock { Text = " fps", FontSize = size * 0.3, Foreground = Brush("#ADA4BC"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, size * 0.19) });
                     sp.Children.Add(fps); return sp;
                 };
                 Func<ImageSource, double, double, FrameworkElement> photo = (src, w, h) => new Border { Width = w, Height = h, CornerRadius = new CornerRadius(10), BorderBrush = Brush("#2E2639"), BorderThickness = new Thickness(1),
@@ -160,7 +160,7 @@ namespace Ltl
                     double d = (b.Med - a.Med) / Math.Max(a.Med, 0.1) * 100; string dcol = Math.Abs(d) < 2 ? "#EEE8F2" : d >= 0 ? "#4FD1C5" : "#FF8A8A";
                     var pill = new Border { CornerRadius = new CornerRadius(16), Background = Brush("#D01A1623"), BorderBrush = Brush(dcol), BorderThickness = new Thickness(1.5), Padding = new Thickness(18, 8, 18, 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                     var mid = new StackPanel(); var dt = T(d.ToString("+0;-0;0", U.Inv) + "%", 44, dcol, FontWeights.Bold); dt.HorizontalAlignment = HorizontalAlignment.Center;
-                    var dl = T(Math.Abs(d) < 2 ? "within noise" : d >= 0 ? "B is faster" : "B is slower", 13, "#9A90A8"); dl.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(dt); mid.Children.Add(dl); pill.Child = mid;
+                    var dl = T(Math.Abs(d) < 2 ? "within noise" : d >= 0 ? "B is faster" : "B is slower", 13, "#ADA4BC"); dl.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(dt); mid.Children.Add(dl); pill.Child = mid;
                     Grid.SetColumn(pill, 1); hg.Children.Add(pill); grid.Children.Add(hg);
                     // Every number of both in one card: A in its colour, B in its; the better one bright.
                     var la = StatList(sa, a, true); var lb = StatList(sb, b, true);
@@ -172,7 +172,7 @@ namespace Ltl
                         double na = U.D(Regex.Match(va, @"[\d.]+").Value, double.NaN), nb = U.D(Regex.Match(vb, @"[\d.]+").Value, double.NaN);
                         int win2 = 0; if (better.TryGetValue(la[q][0], out var hi) && !double.IsNaN(na) && !double.IsNaN(nb) && Math.Abs(na - nb) > 0.02 * Math.Max(Math.Abs(na), 0.01)) win2 = (nb > na) == hi ? 2 : 1;
                         var tile = new StackPanel { Margin = new Thickness(0, 0, 10, 14) };
-                        tile.Children.Add(T(la[q][0], 12.5, "#8D839C"));
+                        tile.Children.Add(T(la[q][0], 12.5, "#A39AB3"));
                         var ta = T(va.StartsWith("-") ? "–" : va, 19, ColA, win2 == 1 ? FontWeights.Bold : FontWeights.Normal, 2); ta.Opacity = win2 == 2 ? 0.6 : 1;
                         var tb2 = T(vb.StartsWith("-") ? "–" : vb, 19, ColB, win2 == 2 ? FontWeights.Bold : FontWeights.Normal); tb2.Opacity = win2 == 1 ? 0.6 : 1;
                         tile.Children.Add(ta); tile.Children.Add(tb2); tiles.Children.Add(tile);
@@ -191,10 +191,10 @@ namespace Ltl
                     rows.AddRange(keys.Take(room).Select(k => new[] { Regex.Replace(k, "^VICTORY_", "").Replace('_', ' ').ToLowerInvariant(), val(sa, k), val(sb, k) }));
                     var tbl = new Grid(); tbl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) }); tbl.ColumnDefinitions.Add(new ColumnDefinition()); tbl.ColumnDefinitions.Add(new ColumnDefinition());
                     Action<int, int, TextBlock> put = (r0, c0, tb) => { while (tbl.RowDefinitions.Count <= r0) tbl.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); tb.Margin = new Thickness(0, r0 == 0 ? 0 : 3, 10, 0); Grid.SetRow(tb, r0); Grid.SetColumn(tb, c0); tbl.Children.Add(tb); };
-                    put(0, 0, T("HOW THEY RAN", 12, "#9A90A8", FontWeights.SemiBold)); put(0, 1, T("A", 12, ColA, FontWeights.Bold)); put(0, 2, T("B", 12, ColB, FontWeights.Bold));
+                    put(0, 0, T("HOW THEY RAN", 12, "#ADA4BC", FontWeights.SemiBold)); put(0, 1, T("A", 12, ColA, FontWeights.Bold)); put(0, 2, T("B", 12, ColB, FontWeights.Bold));
                     int ri = 1;
-                    foreach (var r0 in rows) { bool diff = r0[1] != r0[2]; put(ri, 0, T(r0[0], 13.5, "#8D839C")); put(ri, 1, T(r0[1], 13.5, diff ? "#FFFFFF" : "#9A90A8", diff ? FontWeights.SemiBold : FontWeights.Normal)); put(ri, 2, T(r0[2], 13.5, diff ? "#FFFFFF" : "#9A90A8", diff ? FontWeights.SemiBold : FontWeights.Normal)); ri++; }
-                    var note = T(keys.Count == 0 ? "Same settings on both." : keys.Count > room ? $"{keys.Count - room} more settings differ." : "", 12.5, "#8D839C"); Grid.SetColumnSpan(note, 3); put(ri, 0, note); note.Margin = new Thickness(0, 6, 0, 8);
+                    foreach (var r0 in rows) { bool diff = r0[1] != r0[2]; put(ri, 0, T(r0[0], 13.5, "#A39AB3")); put(ri, 1, T(r0[1], 13.5, diff ? "#FFFFFF" : "#ADA4BC", diff ? FontWeights.SemiBold : FontWeights.Normal)); put(ri, 2, T(r0[2], 13.5, diff ? "#FFFFFF" : "#ADA4BC", diff ? FontWeights.SemiBold : FontWeights.Normal)); ri++; }
+                    var note = T(keys.Count == 0 ? "Same settings on both." : keys.Count > room ? $"{keys.Count - room} more settings differ." : "", 12.5, "#A39AB3"); Grid.SetColumnSpan(note, 3); put(ri, 0, note); note.Margin = new Thickness(0, 6, 0, 8);
                     var df = card(tbl); df.Margin = new Thickness(14, 0, 0, 0); Grid.SetColumn(df, 1); low.Children.Add(df);
                     Grid.SetRow(low, 2); grid.Children.Add(low);
                 }

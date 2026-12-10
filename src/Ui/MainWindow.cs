@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","IdlePick","IdleBestHead","IdleRefLow","RefHead","CmpGrow","CmpGrowIcon" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -240,7 +240,7 @@ namespace Ltl
             else
             {
                 TB("NowLabel").Text = "Nothing running";
-                TB("NowWhy").Text = needStart ? "Tests are waiting: press Start tests and allow Windows' prompt (measuring fps needs it; only the frame timer gets the rights)." : "Pick a build and press Benchmark.";
+                TB("NowWhy").Text = isPaused ? "The queue is paused. Press Resume to start the tests that are waiting." : needStart ? "Tests are waiting: press Start tests and allow Windows' prompt (measuring fps needs it; only the frame timer gets the rights)." : "Pick a build and press Benchmark.";
                 TB("NowPhase").Text = ""; ui["NowBar"].Width = 0; ui["NowPills"].Visibility = Visibility.Collapsed; ui["NowBarBox"].Visibility = Visibility.Collapsed;
             }
 
@@ -258,13 +258,13 @@ namespace Ltl
             }
             // Nothing running, queued or paused: the two top cards fold into one thin line.
             // (paused tests do not need the big cards either: the line says how many wait, with Resume beside it)
-            bool idle = current == null && qFiles.Length == 0 && (playProc == null || playProc.HasExited);
+            bool idle = current == null && qFiles.Length == 0 && pFiles.Length == 0 && (playProc == null || playProc.HasExited);
             ui["IdlePaused"].Visibility = ui["IdleResume"].Visibility = idle && pFiles.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (pFiles.Length > 0) TB("IdlePaused").Text = $"Paused · {pFiles.Length} test{(pFiles.Length == 1 ? "" : "s")} waiting";
             ui["IdleStrip"].Visibility = idle ? Visibility.Visible : Visibility.Collapsed; ui["NowCard"].Visibility = ui["NextCard"].Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
 
-            var next = qFiles.Select(f => { var l = U.Lines(f); var o = new NextRow { Name = l.Length > 0 ? l[0].Trim('﻿') : "", Why = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; if (o.Name.StartsWith("a-")) o.Name = "Maintenance"; return o; }).ToList();
-            E<ItemsControl>("NextList").ItemsSource = next; ui["NextEmpty"].Visibility = next.Count == 0 ? Visibility.Visible : Visibility.Collapsed; TB("NextTitle").Text = qFiles.Length == 0 ? "UP NEXT" : $"UP NEXT · {qFiles.Length} queued (about {Math.Round(qFiles.Length * 3.0)} min)";
+            var next = (qFiles.Length > 0 ? qFiles : pFiles).Select(f => { var l = U.Lines(f); var o = new NextRow { Name = l.Length > 0 ? l[0].Trim('﻿') : "", Why = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; if (o.Name.StartsWith("a-")) o.Name = "Maintenance"; return o; }).ToList();
+            E<ItemsControl>("NextList").ItemsSource = next; ui["NextEmpty"].Visibility = next.Count == 0 ? Visibility.Visible : Visibility.Collapsed; TB("NextTitle").Text = isPaused ? $"PAUSED · {pFiles.Length} waiting" : qFiles.Length == 0 ? "UP NEXT" : $"UP NEXT · {qFiles.Length} queued (about {Math.Round(qFiles.Length * 3.0)} min)";
 
             FillBuildBox();
             // The results (leaderboards, recent): only read again when a file in Results\Internal changed.
@@ -296,7 +296,7 @@ namespace Ltl
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
                 // ("No tools", short: the Series S header is narrow)
                 sb0.Content = (chosenSet == "" ? "No tools" : chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-                sb0.Foreground = Brush(chosenSet == "" ? "#8D839C" : "#FFB36B");
+                sb0.Foreground = Brush(chosenSet == "" ? "#A39AB3" : "#FFB36B");
             }
             var board = boardable.Where(r => r.ToolSet == chosenSet)
                 .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label))
@@ -330,14 +330,14 @@ namespace Ltl
                     double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
                     items.Add(new BoardRow
                     {
-                        Tools = chosenSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#6A6078"), Name = b.Key, Fps = U.F(b.Med, "0.0"),
+                        Tools = chosenSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = b.Key, Fps = U.F(b.Med, "0.0"),
                         RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
                         Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
-                        VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#6A6078" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#8D839C"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
+                        VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#877D98" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#A39AB3"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
                         Tip = $"{b.Key}\n{plain}" + (note != "" ? "\nNote: " + note : "") + (b.Sd != null ? $"\nIts runs differ by about ±{U.F(b.Sd.Value, "0.0")} fps" : "\nOne run: how much it varies is not known yet") + "\n\nClick: compare. Right-click: more.",
                         Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null, LowText = (b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") + " · " : "") + "low " + (b.Low != null ? U.F(b.Low.Value, "0.0") : "-"), Key = b.Key, Mode = m, Build = b.Build, Runs = b.N, Method = b.Method, Med = b.Med,
                         Low = b.Low != null ? U.F(b.Low.Value, "0.0") : "-", Labels = string.Join("|", b.Labels),
-                        Bar = 3 + 43 * (b.Med - bl) / Math.Max(top - bl, 0.1), BarColor = i == 1 ? Grad("#F2709C", "#FFB36B") : Grad("#5E4F8F", "#8E7BC4"),
+                        Bar = 3 + 43 * (b.Med - bl) / Math.Max(top - bl, 0.1), BarColor = i == 1 ? Grad("#FFA45C", "#FFC48A") : Grad("#5E4F8F", "#8E7BC4"),
                         Picture = string.Join("|", labs), PicVisible = labs.Count > 0 ? Visibility.Visible : Visibility.Hidden
                     });
                 }
@@ -358,11 +358,11 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = r.Mode, ModeTip = "Series " + r.Mode,
+                    Name = g.Count > 1 ? Data.GroupKey(r.Label) : r.Label, Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
-                    DeltaColor = Brush(Math.Abs(fps - refMed0) < typicalNoise ? "#6A6078" : fps > refMed0 ? "#4FD1C5" : "#FF8A8A"),
+                    DeltaColor = Brush(Math.Abs(fps - refMed0) < typicalNoise ? "#877D98" : fps > refMed0 ? "#4FD1C5" : "#FF8A8A"),
 Labels = string.Join("|", g.Select(x => x.Label)),
                                         Picture = string.Join("|", withPic), PicVisible = withPic.Count > 0 ? Visibility.Visible : Visibility.Hidden
                 };
@@ -384,10 +384,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             refKey = "";
             var refs = refKey == "" ? new List<double>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).Select(r => r.Fps).ToList();
             refs = refs.Skip(Math.Max(0, refs.Count - 4)).ToList();
-            TB("RefFps").Text = refs.Count > 0 ? U.F(U.Median(refs), "0.0") + " fps" : "-";
-            TB("RefFps").Foreground = Brush(refs.Count > 0 ? "#FFB36B" : "#5E5470");
+            /* (the best build is shown instead: ShowBest) */
             TB("RefInfo").Text = refs.Count > 0 ? $"{Regex.Replace(refKey, "-r$", "")}\nmedian of its last {refs.Count} run{(refs.Count != 1 ? "s" : "")}" : "Right-click a build on a leaderboard to set it.";
-            TB("IdleRefFps").Text = refs.Count > 0 ? TB("RefFps").Text : ""; TB("IdleRefName").Text = refs.Count > 0 ? Regex.Replace(refKey, "-r$", "") : "right-click a build to set it";
             measured = rows.Count;
             }
             // How much the Test Lab keeps on the disk: counted in the background at the start and after each test.
@@ -409,12 +407,13 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 });
             }
             else if (current != null) storageFor = current;
+            ShowBest();
             var hi = TB("HeaderInfo");
             { var ba = E<Button>("BtnAnalysis"); var want = AdvancedMode ? Visibility.Visible : Visibility.Collapsed; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
             if (playProc != null && !playProc.HasExited) { hi.Text = $"playing {playName}"; }
             else hi.Text = needStart ? "tests waiting · press Start tests" : runnerDown && qFiles.Length > 0 ? "the test runner is not running" : $"{measured} runs{(storage != "" ? " · " + storage : "")}{(isPaused ? " · paused" : "")}";
             hi.ToolTip = $"{measured} measured runs." + (storageTip == "" ? "" : "\n\n" + storageTip);
-            hi.Foreground = Brush(runnerDown && qFiles.Length > 0 || needStart ? "#FF8A8A" : isPaused ? "#FFB36B" : "#8D839C");
+            hi.Foreground = Brush(runnerDown && qFiles.Length > 0 || needStart ? "#FF8A8A" : isPaused ? "#FFB36B" : "#A39AB3");
         }
 
         // ---------------- buttons and menus ----------------
@@ -467,7 +466,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
             };
             E<Button>("BtnNewBuild").Click += (s, e) => AddBuildDialog();
-            E<Button>("BtnClean").Click += (s, e) => CleanupDialog();
+            menu0().Items.OfType<MenuItem>().Last().Click += (s, e) => CleanupDialog();   // (Free up space: in the Results menu)
+            // One leaderboard at a time: the X/S switch in the title bar picks it (and the series Play starts).
+            E<RadioButton>("PlayX").Checked += (s, e) => ShowSeries(); E<RadioButton>("PlayS").Checked += (s, e) => ShowSeries();
+            E<Button>("FlipX").Click += (s, e) => E<RadioButton>("PlayS").IsChecked = true; E<Button>("FlipS").Click += (s, e) => E<RadioButton>("PlayX").IsChecked = true;
+            E<ComboBox>("BuildBox").SelectionChanged += (s, e) => ShowBest();
+            ShowSeries();
             E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
             E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == s) FitCompare(); }; FitCompare(); WireSplitters();
@@ -544,6 +548,42 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         }
 
         // ---------------- builds, Play ----------------
+        ContextMenu menu0() => E<Button>("BtnFolder").ContextMenu;
+        string Series => E<RadioButton>("PlayS")?.IsChecked == true ? "S" : "X";
+        void ShowSeries()
+        {
+            var m = Series;
+            ui["CardS"].Visibility = m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = m == "X" ? Visibility.Visible : Visibility.Collapsed;
+            ShowBest();
+        }
+        // The best build: the top of the leaderboard shown, in the thin line when idle and beside the run going on;
+        // with the build picked in the BUILD menu against it.
+        void ShowBest()
+        {
+            try
+            {
+                var m = Series; var rows = (E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
+                var best = rows.Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
+                ui["IdleBest"].Visibility = ui["RefPanel"].Visibility = best != null ? Visibility.Visible : Visibility.Collapsed;
+                if (best == null) return;
+                TB("IdleBestHead").Text = TB("RefHead").Text = "BEST ON SERIES " + m;
+                TB("IdleRefName").Text = best.Name; TB("IdleRefFps").Text = best.Fps + " fps"; TB("IdleRefLow").Text = "1% low " + best.Low;
+                TB("RefFps").Text = best.Fps + " fps"; TB("RefInfo").Text = best.Name + "\n1% low " + best.Low + " · " + best.RunsText;
+                var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
+                var mine = k == null ? null : rows.Where(r => !r.Archived && (r.Build == k.Name || r.Key == k.Name)).OrderByDescending(r => r.Med).FirstOrDefault();
+                var pick = TB("IdlePick");
+                if (mine == null || ReferenceEquals(mine, best)) { pick.Text = mine != null ? "your pick is the best" : ""; pick.Foreground = Brush("#4FD1C5"); }
+                else
+                {
+                    double pct = 100 * (mine.Med - best.Med) / Math.Max(best.Med, 0.1); bool noise = Math.Abs(mine.Med - best.Med) < Math.Max(mine.Noise, best.Noise);
+                    pick.Text = $"your pick {mine.Name}: {mine.Fps} fps ({pct.ToString("+0;-0;0", U.Inv)}%{(noise ? ", inside the noise" : "")})";
+                    pick.Foreground = Brush(noise ? "#ADA4BC" : "#FF8A8A");
+                }
+                pick.ToolTip = k == null ? null : "The build picked in the BUILD menu, against the best on this leaderboard";
+            }
+            catch { }
+        }
+
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");

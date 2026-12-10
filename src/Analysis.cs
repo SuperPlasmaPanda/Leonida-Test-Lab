@@ -61,9 +61,9 @@ namespace Ltl
                     Keep(path, new ChartSpec { Kind = "line", Title = title, Unit = unit, Xs = xs, Series = series, YMax = ymax });
                     T(g, title, 20, 10, "#EEE8F2", 18, true);
                     for (int i = 0; i < series.Count; i++) { var c = Colours[i % Colours.Length]; using (var br = new SolidBrush(ColorTranslator.FromHtml(c))) g.FillRectangle(br, pos[i].X, pos[i].Y + 5, 22, 10); T(g, legend[i], pos[i].X + 30, pos[i].Y, "#D6CEDF", 14); }
-                    int div = Math.Abs(ymax - 100) < 0.01 ? 4 : 3; using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= div; k++) { float y = y0 + h - h * k / div; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / div) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#B8AEC6", 15, false, true); }
+                    int div = Math.Abs(ymax - 100) < 0.01 ? 4 : 3; using (var grid = Frames.P("#2A2433", 1)) for (int k = 0; k <= div; k++) { float y = y0 + h - h * k / div; g.DrawLine(grid, x0, y, x0 + w, y); T(g, Num(ymax * k / div) + (unit != "" ? " " + unit : ""), x0 - 10, y - 10, "#C4BBD1", 15, false, true); }
                     int step = xmax > 600 ? 120 : xmax > 240 ? 60 : xmax > 90 ? 30 : xmax > 40 ? 10 : xmax > 12 ? 5 : 2;
-                    for (int sx = 0; sx <= xmax; sx += step) { float x = (float)(x0 + w * sx / xmax); T(g, sx + " s", Math.Min(x - 12, CW - 44), y0 + h + 10, "#B8AEC6", 15); }
+                    for (int sx = 0; sx <= xmax; sx += step) { float x = (float)(x0 + w * sx / xmax); T(g, sx + " s", Math.Min(x - 12, CW - 44), y0 + h + 10, "#C4BBD1", 15); }
                     for (int i = 0; i < series.Count; i++) Frames.Lines(g, xs, series[i].Item2, x0, y0, w, h, xmax, ymax, Colours[i % Colours.Length], series.Count > 8 ? 1.4f : 2f);
                     // The highest point of each line (up to four lines) is marked with its value and second.
                     if (series.Count <= 4) for (int i = 0; i < series.Count; i++)
@@ -98,7 +98,7 @@ namespace Ltl
                     using (var br = new SolidBrush(ColorTranslator.FromHtml(Colours[i % Colours.Length]))) g.FillRectangle(br, x0, y + 4, bw, 13);
                     T(g, Num(rows[i].Item2) + " " + unit, x0 + bw + 10, y - 1, "#EEE8F2", 15, true);
                 }
-                if (more > 0) T(g, $"and {more} smaller ones, in the table below", 20, 52 + rows.Count * rowH + 2, "#8D839C", 13);
+                if (more > 0) T(g, $"and {more} smaller ones, in the table below", 20, 52 + rows.Count * rowH + 2, "#A39AB3", 13);
                 b.Save(path, ImageFormat.Png);
             }
         }
@@ -118,7 +118,7 @@ namespace Ltl
                     double v = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * mk.Item1))]; if (v > hi) continue; float x = (float)(x0 + w * (v - lo) / Math.Max(0.001, hi - lo));
                     using (var p = Frames.P(mk.Item3, 2)) g.DrawLine(p, x, y0 - 18, x, y0 + h); T(g, $"{mk.Item2} {v:0.0} ms", Math.Min(x + 5, x0 + w - 110), y0 - 22 + (mk.Item1 == 0.9 ? 16 : mk.Item1 == 0.99 ? 32 : 0), mk.Item3, 13, true);
                 }
-                for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; T(g, $"{v:0} ms · {1000 / v:0} fps", x0 + w * k / 5 - (k == 5 ? 110 : k == 0 ? 0 : 50), y0 + h + 12, "#B8AEC6", 15); }
+                for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; T(g, $"{v:0} ms · {1000 / v:0} fps", x0 + w * k / 5 - (k == 5 ? 110 : k == 0 ? 0 : 50), y0 + h + 12, "#C4BBD1", 15); }
                 b.Save(path, ImageFormat.Png);
             }
         }

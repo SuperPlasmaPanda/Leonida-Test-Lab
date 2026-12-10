@@ -61,9 +61,9 @@ namespace Ltl
             // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
             var main = Res("MainWindow.xaml");
             var extra = Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + Between(main, "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"")
-                + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#9A90A8\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"14\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
+                + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#ADA4BC\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"14\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
                 + "<Setter Property=\"Template\"><Setter.Value><ControlTemplate TargetType=\"RadioButton\"><Border x:Name=\"s\" Background=\"Transparent\" CornerRadius=\"7\" Padding=\"12,7\"><ContentPresenter/></Border>"
-                + "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#241E2E\"/></Trigger><Trigger Property=\"IsChecked\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#2A2238\"/><Setter Property=\"Foreground\" Value=\"#F2709C\"/><Setter Property=\"FontWeight\" Value=\"SemiBold\"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+                + "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#241E2E\"/></Trigger><Trigger Property=\"IsChecked\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#2A2238\"/><Setter Property=\"Foreground\" Value=\"#FFA45C\"/><Setter Property=\"FontWeight\" Value=\"SemiBold\"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
             var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"228\"/><ColumnDefinition/></Grid.ColumnDefinitions>"
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
                 + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"RUN\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"CATEGORY\" Margin=\"4,18,0,6\"/></StackPanel>"
@@ -91,20 +91,20 @@ namespace Ltl
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
                 bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 24, FontWeight = FontWeights.SemiBold, FontFamily = display });
-                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result"), Json.S(run, "label")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#9A90A8"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
+                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result"), Json.S(run, "label")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#ADA4BC"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
                     var sp = new StackPanel(); card.Child = sp; bodyP.Children.Add(card);
-                    sp.Children.Add(new TextBlock { Text = p.Title, Foreground = Brush("#F2709C"), FontSize = 17, FontWeight = FontWeights.SemiBold, FontFamily = display, Margin = new Thickness(0, 0, 0, 6) });
+                    sp.Children.Add(new TextBlock { Text = p.Title, Foreground = Brush("#FFA45C"), FontSize = 17, FontWeight = FontWeights.SemiBold, FontFamily = display, Margin = new Thickness(0, 0, 0, 6) });
                     if (p.Text != "") sp.Children.Add(new TextBlock { Text = p.Text, Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), LineHeight = 22, FontSize = 14.5, MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left });
-                    if (p.Spec != null) { try { sp.Children.Add(ChartView.Make(p.Spec)); } catch { p.Spec = null; } }
+                    UIElement chartEl = null; if (p.Spec != null) { try { chartEl = ChartView.Make(p.Spec); sp.Children.Add(chartEl); } catch { p.Spec = null; } }
                     if (p.Chart != null && p.Spec == null)
                     {
                         try
                         {
                             var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache; bi.UriSource = new Uri(Path.Combine(dir, p.Chart)); bi.EndInit(); bi.Freeze();
-                            sp.Children.Add(new Border { CornerRadius = new CornerRadius(8), Background = Brush("#120F18"), Padding = new Thickness(4), Margin = new Thickness(0, 2, 0, 8), Child = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left } });
+                            chartEl = new Border { CornerRadius = new CornerRadius(8), Background = Brush("#120F18"), Padding = new Thickness(4), Margin = new Thickness(0, 2, 0, 8), Child = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left } }; sp.Children.Add(chartEl);
                         }
                         catch { }
                     }
@@ -124,22 +124,30 @@ namespace Ltl
                             {
                                 bool head = header && r == 0; bool num = !head && c > 0 && System.Text.RegularExpressions.Regex.IsMatch(rows[r][c], @"^[+-]?\d[\d.,]*( ?(fps|ms|MB|GB|%|W|MHz|s))?( \(.*\))?$");
                                 var cell = rows[r][c]; if ((head || (!header && c == 0)) && cell.Length > 0 && char.IsLower(cell[0])) cell = char.ToUpper(cell[0]) + cell.Substring(1);
-                                var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#6A6078" : c == 0 ? "#B8AEC6" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
+                                var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#877D98" : c == 0 ? "#C4BBD1" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
                                 Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb); if (r >= limit) { tb.Visibility = Visibility.Collapsed; hidden.Add(tb); }
                             }
                         }
-                        sp.Children.Add(g);
+                        // A short table of numbers goes beside its chart (no scrolling to read them), when the window is wide enough.
+                        if (chartEl != null && cols <= 3 && rows.Count <= 20 && (w.ActualWidth > 0 ? w.ActualWidth : w.Width) >= 1150)
+                        {
+                            int at = sp.Children.IndexOf(chartEl); sp.Children.Remove(chartEl);
+                            var side = new Grid(); side.ColumnDefinitions.Add(new ColumnDefinition()); side.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                            side.Children.Add(chartEl); Grid.SetColumn(g, 1); g.Margin = new Thickness(16, 0, 0, 0); g.VerticalAlignment = VerticalAlignment.Top; side.Children.Add(g);
+                            sp.Children.Insert(Math.Max(0, at), side);
+                        }
+                        else sp.Children.Add(g);
                         if (hidden.Count > 0)
                         {
-                            var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#F2709C"), FontSize = 13, Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
+                            var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#FFA45C"), FontSize = 13, Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
                             more.MouseLeftButtonUp += (s3, e3) => { foreach (var h in hidden) h.Visibility = Visibility.Visible; more.Visibility = Visibility.Collapsed; };
                             sp.Children.Add(more);
                         }
                     }
                     var code = p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
-                    if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#B8AEC6"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
+                    if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#C4BBD1"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
                 }
-                if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#9A90A8"), Margin = new Thickness(0, 12, 0, 0) });
+                if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#ADA4BC"), Margin = new Thickness(0, 12, 0, 0) });
                 scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle);
             };
             Action fill = () =>

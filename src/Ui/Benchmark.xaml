@@ -1,6 +1,6 @@
       <TextBlock Text="NAME" Style="{StaticResource Lbl}"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
-      <TextBlock Text="The runs are kept under this name (name-warm, name-r1, ...)." Foreground="#8D839C" Margin="0,4,0,0"/>
+      <TextBlock Text="The runs are kept under this name (name-warm, name-r1, ...)." Foreground="#A39AB3" Margin="0,4,0,0"/>
       <WrapPanel Margin="0,16,0,-12">
         <StackPanel Margin="0,0,30,12">
           <TextBlock Text="CONSOLE" Style="{StaticResource Lbl}"/>
@@ -22,9 +22,9 @@
       </WrapPanel>
       <TextBlock Text="EXTRA SETTINGS" Style="{StaticResource Lbl}" Margin="0,16,0,0"/>
       <TextBox x:Name="Settings" Height="96" Margin="0,5,0,0" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas"/>
-      <TextBlock Text="Usually empty: the build's own launcher settings are used. One VICTORY_NAME=value per line." Foreground="#8D839C" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <TextBlock Text="Usually empty: the build's own launcher settings are used. One VICTORY_NAME=value per line." Foreground="#A39AB3" TextWrapping="Wrap" Margin="0,4,0,0"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button x:Name="Cancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,0"/>
-        <Button x:Name="Ok" Content="Queue it" Style="{StaticResource Btn}" Background="#F2709C" Foreground="#120F18" FontWeight="SemiBold"/>
+        <Button x:Name="Ok" Content="Queue it" Style="{StaticResource Btn}" Background="#FFA45C" Foreground="#120F18" FontWeight="SemiBold"/>
       </StackPanel>
       <TextBlock x:Name="Err" Foreground="#FF8A8A" TextWrapping="Wrap" Margin="0,8,0,0"/>

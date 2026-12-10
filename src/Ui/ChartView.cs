@@ -40,10 +40,10 @@ namespace Ltl
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 22, 2) };
                 sp.Children.Add(new Border { Width = 20, Height = 9, CornerRadius = new CornerRadius(2), Background = B(Analysis.Palette[i % Analysis.Palette.Length]), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) });
                 sp.Children.Add(Txt(c.Series[i].Item1, 14, "#D6CEDF"));
-                var val = Txt(few && v.Length > 0 ? $"  {Analysis.NumText(v.Average())}{U1(c.Unit)}  ({Analysis.NumText(v.Min())}–{Analysis.NumText(v.Max())})" : "", 14, "#9A90A8"); sp.Children.Add(val); valueOf.Add(val);
+                var val = Txt(few && v.Length > 0 ? $"  {Analysis.NumText(v.Average())}{U1(c.Unit)}  ({Analysis.NumText(v.Min())}–{Analysis.NumText(v.Max())})" : "", 14, "#ADA4BC"); sp.Children.Add(val); valueOf.Add(val);
                 legend.Children.Add(sp);
             }
-            var hint = Txt("Move the mouse over the chart to read a moment.", 12.5, "#6A6078"); hint.Margin = new Thickness(0, 0, 0, 4); root.Children.Add(hint);
+            var hint = Txt("Move the mouse over the chart to read a moment.", 12.5, "#877D98"); hint.Margin = new Thickness(0, 0, 0, 4); root.Children.Add(hint);
             var cv = new Canvas { Height = 220, Background = Brushes.Transparent, ClipToBounds = true }; root.Children.Add(cv);
             const double x0 = 78, top = 8, bottomPad = 30; double xmax = Math.Max(1, c.Xs[c.Xs.Length - 1]);
             var cross = new Line { Stroke = B("#EEE8F2"), StrokeThickness = 1, Opacity = 0.55, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
@@ -57,10 +57,10 @@ namespace Ltl
                 for (int k = 0; k <= div; k++)
                 {
                     double y = top + h - h * k / div; cv.Children.Add(new Line { X1 = x0, X2 = x0 + w, Y1 = y, Y2 = y, Stroke = B("#2A2433"), StrokeThickness = 1 });
-                    var t = Txt(Analysis.NumText(c.YMax * k / div) + U1(c.Unit), 14, "#B8AEC6"); t.Width = x0 - 10; t.TextAlignment = TextAlignment.Right; Canvas.SetLeft(t, 0); Canvas.SetTop(t, y - 10); cv.Children.Add(t);
+                    var t = Txt(Analysis.NumText(c.YMax * k / div) + U1(c.Unit), 14, "#C4BBD1"); t.Width = x0 - 10; t.TextAlignment = TextAlignment.Right; Canvas.SetLeft(t, 0); Canvas.SetTop(t, y - 10); cv.Children.Add(t);
                 }
                 int step = xmax > 600 ? 120 : xmax > 240 ? 60 : xmax > 90 ? 30 : xmax > 40 ? 10 : xmax > 12 ? 5 : 2;
-                for (int sx = 0; sx <= xmax; sx += step) { var t = Txt(sx + " s", 14, "#B8AEC6"); t.Measure(new Size(200, 40)); Canvas.SetLeft(t, Math.Min(x0 + w * sx / xmax - 10, W - t.DesiredSize.Width - 2)); Canvas.SetTop(t, top + h + 6); cv.Children.Add(t); }
+                for (int sx = 0; sx <= xmax; sx += step) { var t = Txt(sx + " s", 14, "#C4BBD1"); t.Measure(new Size(200, 40)); Canvas.SetLeft(t, Math.Min(x0 + w * sx / xmax - 10, W - t.DesiredSize.Width - 2)); Canvas.SetTop(t, top + h + 6); cv.Children.Add(t); }
                 for (int i = 0; i < c.Series.Count; i++)
                 {
                     var ys = c.Series[i].Item2; PointCollection pts = null; var stroke = B(Analysis.Palette[i % Analysis.Palette.Length]);
@@ -111,7 +111,7 @@ namespace Ltl
                 hit.ToolTip = Tip($"{r.Item1}\n{Analysis.NumText(r.Item2)}{U1(c.Unit)} · {100 * r.Item2 / max:0}% of the largest · {100 * r.Item2 / total:0}% of the ones shown"); Quick(hit);
                 hit.MouseEnter += (s, e) => ((Border)s).Background = B("#1F1A29"); hit.MouseLeave += (s, e) => ((Border)s).Background = Brushes.Transparent;
             }
-            if (c.More > 0) { var t = Txt($"and {c.More} smaller ones, in the table below", 13, "#8D839C"); t.Margin = new Thickness(6, 6, 0, 0); root.Children.Add(t); }
+            if (c.More > 0) { var t = Txt($"and {c.More} smaller ones, in the table below", 13, "#A39AB3"); t.Margin = new Thickness(6, 6, 0, 0); root.Children.Add(t); }
         }
 
         static void Hist(StackPanel root, Analysis.ChartSpec c)
@@ -138,7 +138,7 @@ namespace Ltl
                     cv.Children.Add(new Line { X1 = x, X2 = x, Y1 = row * 14, Y2 = top + h, Stroke = B(mk.Item3), StrokeThickness = 2, IsHitTestVisible = false });
                     var t = Txt($"{mk.Item2} {v:0.0} ms", 13, mk.Item3, true); t.IsHitTestVisible = false; Canvas.SetLeft(t, Math.Min(x + 6, W - 120)); Canvas.SetTop(t, row * 14 - 3); cv.Children.Add(t); row++;
                 }
-                for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; var t = Txt($"{v:0} ms · {1000 / v:0} fps", 14, "#B8AEC6"); Canvas.SetLeft(t, x0 + w * k / 5 - (k == 5 ? 104 : k == 0 ? 0 : 50)); Canvas.SetTop(t, top + h + 8); cv.Children.Add(t); }
+                for (int k = 0; k <= 5; k++) { double v = lo + (hi - lo) * k / 5; var t = Txt($"{v:0} ms · {1000 / v:0} fps", 14, "#C4BBD1"); Canvas.SetLeft(t, x0 + w * k / 5 - (k == 5 ? 104 : k == 0 ? 0 : 50)); Canvas.SetTop(t, top + h + 8); cv.Children.Add(t); }
             };
             cv.SizeChanged += (s, e) => draw(); cv.Loaded += (s, e) => draw();
         }

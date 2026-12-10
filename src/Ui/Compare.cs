@@ -203,6 +203,7 @@ namespace Ltl
 
         // The bottom panel has one height, the one the person dragged it to (240 to start with), whatever tab is open and
         // whether builds are marked or not: the line they drag never moves by itself. What is inside fits that height.
+        string growBack;
         void FitCompare()
         {
             try
@@ -211,11 +212,13 @@ namespace Ltl
                 int h = Lab.GetInt("PanelHeight", 240, 200, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
                 bool none = cmp[0] == null && cmp[1] == null;
                 // The pictures keep 16:9 and leave room for the build's name under them at every panel height.
-                double ph = Math.Max(90, Math.Min(133, h - 132)), pw = Math.Round(ph * 16 / 9);
+                // (a tall panel, from the grow button or a drag: bigger pictures)
+                double ph = h >= 420 ? Math.Min(230, h - 190) : Math.Max(90, Math.Min(133, h - 132)), pw = Math.Round(ph * 16 / 9);
                 foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var g = ui[n] as FrameworkElement; if (g != null) { g.Height = ph; g.Width = pw; } }
                 foreach (var n in new[] { "CmpAName", "CmpBName" }) { var t = ui[n] as FrameworkElement; if (t != null) t.MaxWidth = pw; }
                 // (the big fps under each picture only when the panel is tall enough for it; the table has the same number)
                 foreach (var n in new[] { "CmpAFps", "CmpBFps" }) { var t = ui[n] as FrameworkElement; if (t != null) t.Visibility = h >= 290 ? Visibility.Visible : Visibility.Collapsed; }
+                var gi = win.FindName("CmpGrowIcon") as TextBlock; if (gi != null) gi.Text = h >= 420 ? "\uE73F" : "\uE740";
                 var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = none && h < 250 ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
             }
             catch { }
@@ -259,6 +262,15 @@ namespace Ltl
                     sc.DragCompleted += (s, e) => { Lab.Set("PanelHeight", ((int)row.ActualHeight).ToString()); FitCompare(); };
                     sc.MouseDoubleClick += (s, e) => { Lab.Set("PanelHeight", ""); FitCompare(); };
                 }
+                // The grow button: the panel as tall as it may be (the leaderboard keeps its 220 pixels), and back.
+                var grow = win.FindName("CmpGrow") as Button;
+                if (grow != null) grow.Click += (s, e) =>
+                {
+                    cap(); bool big = row.ActualHeight >= Math.Min(row.MaxHeight, 900) - 4;
+                    if (!big) { growBack = Lab.Get("PanelHeight", ""); Lab.Set("PanelHeight", ((int)Math.Min(double.IsInfinity(row.MaxHeight) ? 600 : row.MaxHeight, 900)).ToString()); }
+                    else Lab.Set("PanelHeight", growBack ?? "");
+                    FitCompare();
+                };
             }
             catch { }
         }
@@ -313,7 +325,7 @@ namespace Ltl
             foreach (var d in defs)
             {
                 var va = mid(fa, d.Item2); var vb = mid(fb, d.Item2);
-                var o = new CmpRow { Name = d.Item1, A = va != null ? va.Value.ToString(d.Item4, U.Inv) : "-", B = vb != null ? vb.Value.ToString(d.Item4, U.Inv) : "-", Diff = "", DiffColor = Brush("#8D839C") };
+                var o = new CmpRow { Name = d.Item1, A = va != null ? va.Value.ToString(d.Item4, U.Inv) : "-", B = vb != null ? vb.Value.ToString(d.Item4, U.Inv) : "-", Diff = "", DiffColor = Brush("#A39AB3") };
                 if (va != null && vb != null && Math.Abs(va.Value) > 0.0001)
                 {
                     double pc = 100 * (vb.Value - va.Value) / Math.Abs(va.Value); o.Diff = pc.ToString("+0;-0;0", U.Inv) + "%";
@@ -332,7 +344,7 @@ namespace Ltl
             foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (raw <= m * mag) { step = m * mag; break; }
             for (double t = Math.Ceiling(lo / step) * step; t <= hi + 1e-9; t += step) yield return t;
         }
-        void Label(Canvas c, string text, double x, double y) { var t = new TextBlock { Text = text, FontSize = 10, Foreground = Brush("#6A6078") }; Canvas.SetLeft(t, x); Canvas.SetTop(t, y); c.Children.Add(t); }
+        void Label(Canvas c, string text, double x, double y) { var t = new TextBlock { Text = text, FontSize = 10, Foreground = Brush("#877D98") }; Canvas.SetLeft(t, x); Canvas.SetTop(t, y); c.Children.Add(t); }
         void DrawChart(Canvas cv, string key, List<Tuple<List<Point>, string, double>> series, double xHi, double yHi, Func<double, string> xFmt, string yUnit)
         {
             double w = cv.ActualWidth, h = cv.ActualHeight; if (w < 60 || h < 40) return;

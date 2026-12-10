@@ -25,7 +25,7 @@ namespace Ltl
             var wa = SystemParameters.WorkArea; double ar = src.PixelWidth / (double)src.PixelHeight;
             double w = Math.Min(Math.Min(1600, src.PixelWidth), wa.Width - 80), h = Math.Min(w / ar, wa.Height - 130); w = h * ar;
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", System.Security.SecurityElement.Escape(title)).Replace("Width=\"640\"", $"Width=\"{(int)w + 42}\"")
-                .Replace("{BODY}", $"<Grid x:Name=\"Host\" Width=\"{(int)w}\" Height=\"{(int)h}\" ClipToBounds=\"True\" Background=\"#120F18\" Cursor=\"Hand\"><Image x:Name=\"Pic\" Stretch=\"Uniform\"/></Grid><TextBlock Text=\"Wheel: zoom in and out. Drag: move. Double click: fit.\" Foreground=\"#8D839C\" Margin=\"0,10,0,0\"/>");
+                .Replace("{BODY}", $"<Grid x:Name=\"Host\" Width=\"{(int)w}\" Height=\"{(int)h}\" ClipToBounds=\"True\" Background=\"#120F18\" Cursor=\"Hand\"><Image x:Name=\"Pic\" Stretch=\"Uniform\"/></Grid><TextBlock Text=\"Wheel: zoom in and out. Drag: move. Double click: fit.\" Foreground=\"#A39AB3\" Margin=\"0,10,0,0\"/>");
             var d = (Window)XamlReader.Parse(xaml); d.Owner = win; try { d.Icon = win.Icon; } catch { }
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             var host = (Grid)d.FindName("Host"); var img = (Image)d.FindName("Pic"); img.Source = src;
@@ -57,7 +57,7 @@ namespace Ltl
             var wa = SystemParameters.WorkArea; double ar = ((System.Windows.Media.Imaging.BitmapSource)pa).PixelWidth / (double)((System.Windows.Media.Imaging.BitmapSource)pa).PixelHeight;   // the pictures' own shape
             double w = Math.Min(1280, wa.Width - 80), h = Math.Min(w / ar, wa.Height - 150); w = h * ar;
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", System.Security.SecurityElement.Escape($"{a.Key}  against  {b.Key}")).Replace("Width=\"640\"", $"Width=\"{(int)w + 42}\"")
-                .Replace("{BODY}", $"<Grid x:Name=\"Host\" Width=\"{(int)w}\" Height=\"{(int)h}\" ClipToBounds=\"True\" Cursor=\"SizeWE\" Background=\"#120F18\"/><TextBlock Text=\"Drag across the picture: left of the line is A, right of it is B.\" Foreground=\"#8D839C\" Margin=\"0,10,0,0\"/>");
+                .Replace("{BODY}", $"<Grid x:Name=\"Host\" Width=\"{(int)w}\" Height=\"{(int)h}\" ClipToBounds=\"True\" Cursor=\"SizeWE\" Background=\"#120F18\"/><TextBlock Text=\"Drag across the picture: left of the line is A, right of it is B.\" Foreground=\"#A39AB3\" Margin=\"0,10,0,0\"/>");
             var d = (Window)XamlReader.Parse(xaml); d.Owner = win; try { d.Icon = win.Icon; } catch { }
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             var host = (Grid)d.FindName("Host");

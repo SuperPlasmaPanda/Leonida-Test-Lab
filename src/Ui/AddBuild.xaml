@@ -4,14 +4,14 @@
         <Button x:Name="Browse" DockPanel.Dock="Right" Content="Folder..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
         <TextBox x:Name="Path"/>
       </DockPanel>
-      <TextBlock Text="A release or .zip link, a folder, or a ready victory.exe: a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs &quot;Compile&quot; ticked below." Foreground="#8D839C" TextWrapping="Wrap"/>
+      <TextBlock Text="A release or .zip link, a folder, or a ready victory.exe: a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs &quot;Compile&quot; ticked below." Foreground="#A39AB3" TextWrapping="Wrap"/>
       <TextBlock Text="NAME" Style="{StaticResource Lbl}" Margin="0,14,0,0"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
       <CheckBox x:Name="Compile" Margin="0,16,0,0">
-        <TextBlock TextWrapping="Wrap"><Run Text="Compile it from source code" FontWeight="SemiBold"/><Run Text=": for builds that come as code, not as a ready game. What compiling needs is downloaded into the Tools folder once (about 1.2 GB, nothing is installed), and the first build takes a few minutes. VIctory builds also get Tracy timing markers, so any run can take a Tracy capture; they cost nothing otherwise." Foreground="#8D839C"/></TextBlock>
+        <TextBlock TextWrapping="Wrap"><Run Text="Compile it from source code" FontWeight="SemiBold"/><Run Text=": for builds that come as code, not as a ready game. What compiling needs is downloaded into the Tools folder once (about 1.2 GB, nothing is installed), and the first build takes a few minutes. VIctory builds also get Tracy timing markers, so any run can take a Tracy capture; they cost nothing otherwise." Foreground="#A39AB3"/></TextBlock>
       </CheckBox>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button x:Name="Cancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,0"/>
-        <Button x:Name="Ok" Content="Add it" Style="{StaticResource Btn}" Background="#F2709C" Foreground="#120F18" FontWeight="SemiBold"/>
+        <Button x:Name="Ok" Content="Add it" Style="{StaticResource Btn}" Background="#FFA45C" Foreground="#120F18" FontWeight="SemiBold"/>
       </StackPanel>
       <TextBlock x:Name="Err" Foreground="#FF8A8A" TextWrapping="Wrap" Margin="0,8,0,0"/>
