@@ -229,8 +229,9 @@
         </Grid>
         <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,10,0" ClipToBounds="True" Opacity="{Binding Dim}" ToolTip="Its fps against the others on this board">
           <Grid>
-            <Border Background="#2A2433" CornerRadius="3" Height="6"/>
-            <Border Background="{Binding BarColor}" CornerRadius="3" Height="6" HorizontalAlignment="Left" Width="{Binding Bar}"/>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding BarStar}"/><ColumnDefinition Width="{Binding RestStar}"/></Grid.ColumnDefinitions>
+            <Border Grid.ColumnSpan="2" Background="#2A2433" CornerRadius="3" Height="6"/>
+            <Border Background="{Binding BarColor}" CornerRadius="3" Height="6"/>
           </Grid>
         </StackPanel>
         <StackPanel Grid.Column="6" VerticalAlignment="Center" ToolTip="Median fps. Below it: how much this setup's own runs differ (its noise), and the 1% low (the slowest 1% of frames)">
@@ -317,23 +318,23 @@
     <Border x:Name="IdleStrip" Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="14,10" Visibility="Collapsed">
      <StackPanel>
       <DockPanel>
-        <TextBlock x:Name="IdleBest" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="The top of the leaderboard shown below, and the build picked in the BUILD menu against it"/>
+        <TextBlock x:Name="IdleBest" DockPanel.Dock="Right" VerticalAlignment="Bottom" Visibility="Collapsed" ToolTip="The top of the leaderboard shown below, and the build picked in the BUILD menu against it"/>
         <Button x:Name="IdleResume" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="24" Padding="10,0" Visibility="Collapsed" ToolTip="Start the tests that are waiting">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Resume" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="IdlePaused" DockPanel.Dock="Right" Foreground="#FFB36B" Margin="0,0,12,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-        <Ellipse Width="8" Height="8" Fill="#4A4258" VerticalAlignment="Center"/>
-        <TextBlock Text="Nothing running" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
-        <TextBlock x:Name="IdleSay" Text="Pick a build and press Benchmark." Foreground="#C4BBD1" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="The newest test, in plain words, against the best on its leaderboard"/>
+        <Ellipse Width="8" Height="8" Fill="#4A4258" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
+        <TextBlock Text="Nothing running" FontWeight="SemiBold" Margin="9,0,0,3" VerticalAlignment="Bottom"/>
+        <TextBlock x:Name="IdleSay" Text="Pick a build and press Benchmark." Foreground="#C4BBD1" Margin="10,0,16,3" VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis" ToolTip="The newest test, in plain words, against the best on its leaderboard"/>
       </DockPanel>
       <!-- home: the three things most visits are for; everything else stays in the title bar and the panels -->
-      <StackPanel x:Name="HomeBtns" Orientation="Horizontal" Margin="0,10,0,0">
+      <UniformGrid x:Name="HomeBtns" Rows="1" Margin="0,10,0,0">
         <Button x:Name="HomePlay" Height="40" Padding="18,0" Margin="0" FontSize="14" FontWeight="SemiBold" Background="#FFA45C" Foreground="#120F18" ToolTip="Pick the best build on the leaderboard in the BUILD menu and start it (your save, your controller)">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"/><TextBlock x:Name="HomePlayText" Text="Play the best build" Margin="9,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="HomeTest" Height="40" Padding="18,0" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" Background="#2C2538" ToolTip="Benchmark the build picked in the BUILD menu">
+        <Button x:Name="HomeTest" Height="40" Padding="18,0" Margin="8,0,8,0" FontSize="14" FontWeight="SemiBold" Background="#2C2538" ToolTip="Benchmark the build picked in the BUILD menu">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE916;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="Run a test" Margin="9,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="HomeCompare" Height="40" Padding="18,0" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" Background="#2C2538" ToolTip="Put the two best builds side by side in Compare (click others on the leaderboard to change them)">
+        <Button x:Name="HomeCompare" Height="40" Padding="18,0" Margin="0" FontSize="14" FontWeight="SemiBold" Background="#2C2538" ToolTip="Put the two best builds side by side in Compare (click others on the leaderboard to change them)">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="Compare the top two" Margin="9,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-      </StackPanel>
+      </UniformGrid>
      </StackPanel>
     </Border>
     <!-- now testing -->
@@ -404,8 +405,8 @@
           <Button x:Name="SetS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
           <Button x:Name="ArchS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES S" VerticalAlignment="Center" Margin="0"/>
-            <Button x:Name="ViewBuildsS" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="8,0,0,0" FontSize="10" Foreground="#A39AB3" Content="Builds view" ToolTip="One card per build: its best result and Play"/>
-            <Button x:Name="FlipS" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="8,0,0,0" FontSize="10" Foreground="#A39AB3" Content="Series X ›" ToolTip="Show the Series X leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
+            <Button x:Name="ViewBuildsS" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="10,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="▦  Builds view" ToolTip="One card per build: its best result and Play"/>
+            <Button x:Name="FlipS" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Series X ›" ToolTip="Show the Series X leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
         <ListView x:Name="BoardS" ItemTemplate="{StaticResource BoardRow}"/>
       </DockPanel>
     </Border>
@@ -421,8 +422,8 @@
           <Button x:Name="SetX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
           <Button x:Name="ArchX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES X" VerticalAlignment="Center" Margin="0"/>
-            <Button x:Name="ViewBuildsX" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="8,0,0,0" FontSize="10" Foreground="#A39AB3" Content="Builds view" ToolTip="One card per build: its best result and Play"/>
-            <Button x:Name="FlipX" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="8,0,0,0" FontSize="10" Foreground="#A39AB3" Content="Series S ›" ToolTip="Show the Series S leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
+            <Button x:Name="ViewBuildsX" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="10,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="▦  Builds view" ToolTip="One card per build: its best result and Play"/>
+            <Button x:Name="FlipX" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Series S ›" ToolTip="Show the Series S leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
         <ListView x:Name="BoardX" ItemTemplate="{StaticResource BoardRow}"/>
       </DockPanel>
     </Border>
@@ -432,23 +433,24 @@
       <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22">
           <TextBlock x:Name="BuildsTitle" Style="{StaticResource H}" Text="BUILDS" VerticalAlignment="Center" Margin="0"/>
-          <Button x:Name="ViewRuns" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="8,0,0,0" FontSize="10" Foreground="#A39AB3" Content="Tests view" HorizontalAlignment="Left" ToolTip="Back to the leaderboard of every test"/>
+          <Button x:Name="ViewRuns" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="10,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="☰  Tests view" ToolTip="Back to the leaderboard of every test"/>
+          <Button x:Name="FlipB" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Other series ›" HorizontalAlignment="Left" ToolTip="Switch between Series X and Series S"/>
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <ItemsControl x:Name="BuildCards">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate>
-              <Border Width="232" Margin="0,0,12,12" Background="#211B2B" CornerRadius="8" BorderBrush="#2E2639" BorderThickness="1" Cursor="Hand" Tag="{Binding Build}" ToolTip="Click: show this build's tests">
+              <Border Width="232" Margin="6,0,6,12" Background="#211B2B" CornerRadius="8" BorderBrush="#2E2639" BorderThickness="1" Cursor="Hand" Tag="{Binding Build}" ToolTip="Click: show this build's tests">
                 <StackPanel>
-                  <Grid Height="118"><Border Background="#17131F" CornerRadius="8,8,0,0"/>
-                    <TextBlock Text="&#xE91B;" FontFamily="Segoe MDL2 Assets" FontSize="28" Foreground="#3A3048" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    <Border CornerRadius="8,8,0,0" ClipToBounds="True"><Image Source="{Binding Row.Thumb}" Stretch="UniformToFill"/></Border>
-                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" CornerRadius="5" Padding="7,2" Background="#CC120F18"><TextBlock Text="{Binding RankText}" FontSize="11" FontWeight="Bold" Foreground="{Binding RankColor}"/></Border></Grid>
+                  <!-- (only when the build has a deck picture) -->
+                  <Border CornerRadius="8,8,0,0" ClipToBounds="True" Height="118">
+                    <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Row.Thumb}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                    <Image Source="{Binding Row.Thumb}" Stretch="UniformToFill"/></Border>
                   <DockPanel Margin="12,10,12,12">
-                    <Button DockPanel.Dock="Right" Tag="{Binding Build}" Height="30" Padding="12,0" Background="#FFA45C" Foreground="#120F18" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Play this build">
+                    <Button DockPanel.Dock="Right" Tag="{Binding Build}" Height="30" Padding="12,0" Background="#2C2538" Foreground="#EEE8F2" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Play this build">
                       <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Play" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
                     <StackPanel>
-                      <TextBlock Text="{Binding Build}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"><Run Text="{Binding RankText, Mode=OneWay}" Foreground="{Binding RankColor, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Build, Mode=OneWay}"/></TextBlock>
                       <TextBlock FontSize="11" Foreground="#A39AB3"><Run Text="{Binding Row.Fps, Mode=OneWay}" Foreground="#EEE8F2" FontWeight="Bold" FontSize="16"/><Run Text=" fps   1% low "/><Run Text="{Binding Row.Low, Mode=OneWay}"/></TextBlock>
                       <TextBlock Text="{Binding Tests}" FontSize="11" Foreground="#A39AB3"/>
                     </StackPanel>
@@ -664,9 +666,9 @@
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
                       <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" FontSize="12"/>
-                      <TextBlock Grid.Column="1" Text="{Binding A}" Foreground="#EEE8F2" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding A}" Margin="0,0,10,0"/>
-                      <TextBlock Grid.Column="2" Text="{Binding B}" Foreground="#EEE8F2" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding B}" Margin="0,0,10,0"/>
-                      <TextBlock Grid.Column="3" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                      <TextBlock Grid.Column="1" Text="{Binding A}" Foreground="#EEE8F2" FontSize="12" TextWrapping="Wrap" Margin="0,0,10,0"/>
+                      <TextBlock Grid.Column="2" Text="{Binding B}" Foreground="#EEE8F2" FontSize="12" TextWrapping="Wrap" Margin="0,0,10,0"/>
+                      <TextBlock Grid.Column="3" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" TextWrapping="Wrap" TextAlignment="Right"/>
                     </Grid>
                   </Border>
                 </DataTemplate></ItemsControl.ItemTemplate>
