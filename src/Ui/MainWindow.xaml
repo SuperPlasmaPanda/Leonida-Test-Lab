@@ -505,42 +505,41 @@
     <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
     <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
     <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="430"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border Background="#17141E" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="10" Margin="0,0,6,0">
-        <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Auto" Padding="20,20,20,8"><StackPanel>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+      <Border Background="Transparent" Margin="0,0,14,0">
+        <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,8,8"><StackPanel>
           <Border x:Name="PlayRunningBox" Visibility="Collapsed" Background="#2A2218" CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
             <TextBlock x:Name="PlayRunning" Foreground="#FFB36B" TextWrapping="Wrap"/></Border>
-          <Viewbox Stretch="Uniform">
-            <Grid Width="320" Height="180">
-              <Grid.Clip><RectangleGeometry Rect="0,0,320,180" RadiusX="8" RadiusY="8"/></Grid.Clip>
-              <Border x:Name="PlayNoPic" Background="#1F1B28">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16,0">
-                  <TextBlock x:Name="PlayPhTitle" FontSize="30" FontWeight="Bold" Foreground="#F5FFFFFF" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock x:Name="PlayPhVer" FontSize="14" Foreground="#B3FFFFFF" HorizontalAlignment="Center" Margin="0,2,0,0"/></StackPanel></Border>
-              <Image x:Name="PlayPic" Stretch="UniformToFill"/>
-            </Grid></Viewbox>
-          <DockPanel Margin="0,18,0,0">
-            <Border x:Name="PlayVerChip" DockPanel.Dock="Right" CornerRadius="6" Background="#1F1B28" BorderBrush="#2A2533" BorderThickness="1" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center">
-              <TextBlock x:Name="PlayVer" FontSize="12" Foreground="#B5ACC4"/></Border>
-            <TextBlock x:Name="PlayName" FontSize="28" FontWeight="Bold" Foreground="#EEE8F2" TextTrimming="CharacterEllipsis"/></DockPanel>
-          <TextBlock x:Name="PlayStat" Margin="0,4,0,0" Foreground="#B5ACC4" FontSize="13" Typography.NumeralAlignment="Tabular"/>
-          <TextBlock x:Name="PlayInfo" Foreground="#B5ACC4" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
-          <Button x:Name="PlayBig" Height="52" Margin="0,16,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Start this build with your own save and controller (not timed)">
-            <Button.Template><ControlTemplate TargetType="Button">
-              <Border x:Name="b" CornerRadius="10" Background="#FFA45C"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFB273"/></Trigger>
-                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#3A3346"/></Trigger></ControlTemplate.Triggers>
-            </ControlTemplate></Button.Template>
-            <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="16" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+          <!-- the hero: its picture (or its colours) full width, a dark scrim, and over it its name, numbers and Play -->
+          <Grid x:Name="PlayHero" Height="340">
+            <Border x:Name="PlayNoPic" Background="#1F1B28">
+              <StackPanel Visibility="Collapsed"><TextBlock x:Name="PlayPhTitle"/><TextBlock x:Name="PlayPhVer"/></StackPanel></Border>
+            <Image x:Name="PlayPic" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Rectangle IsHitTestVisible="False"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+              <GradientStop Offset="0" Color="#000F0D14"/><GradientStop Offset="0.35" Color="#330F0D14"/><GradientStop Offset="0.7" Color="#D90F0D14"/><GradientStop Offset="1" Color="#F70F0D14"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+            <StackPanel VerticalAlignment="Bottom" Margin="22,0,22,20">
+              <Border x:Name="PlayVerChip" Visibility="Collapsed"><TextBlock x:Name="PlayVer"/></Border>
+              <TextBlock x:Name="PlayName" FontSize="32" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="PlayStat" Margin="0,2,0,0" Foreground="#D9D2E2" FontSize="13" Typography.NumeralAlignment="Tabular"/>
+              <TextBlock x:Name="PlayInfo" Foreground="#D9D2E2" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
+              <Button x:Name="PlayBig" Height="48" Margin="0,16,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Start this build with your own save and controller (not timed)">
+                <Button.Template><ControlTemplate TargetType="Button">
+                  <Border x:Name="b" CornerRadius="10" Background="#FFA45C"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFB273"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#3A3346"/></Trigger></ControlTemplate.Triggers>
+                </ControlTemplate></Button.Template>
+                <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="15" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+            </StackPanel>
+          </Grid>
           <TextBlock Text="SETTINGS" FontSize="11" FontWeight="SemiBold" Foreground="#7E7590" Margin="0,28,0,4"/>
           <StackPanel x:Name="PlayFriendly"/>
-          <TextBlock x:Name="PlayFriendlyNote" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
+          <TextBlock x:Name="PlayFriendlyNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
           <ToggleButton x:Name="PlayAdvBtn" Margin="0,18,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
             <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
               <Border x:Name="b" Background="Transparent" BorderBrush="#2A2533" BorderThickness="0,1,0,0" Padding="0,12,0,4"><ContentPresenter/></Border>
             </ControlTemplate></ToggleButton.Template>
             <DockPanel><TextBlock x:Name="PlayAdvIcon" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" VerticalAlignment="Center"/>
-              <TextBlock FontSize="13" Foreground="#B5ACC4"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/><Run Text="   every setting, raw, and the last test's check"/></TextBlock></DockPanel></ToggleButton>
+              <TextBlock FontSize="13" Foreground="#B5ACC4"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/></TextBlock></DockPanel></ToggleButton>
           <StackPanel x:Name="PlayAdv" Visibility="Collapsed" Margin="0,10,0,0">
             <!-- search the build's settings by name, its own name or what it does -->
             <Grid Height="32" Margin="0,0,0,6">
@@ -589,11 +588,11 @@
           </StackPanel>
         </StackPanel></ScrollViewer>
       </Border>
-      <Border Grid.Column="1" Background="#17141E" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="10" Margin="6,0,0,0" Padding="14,16,14,6">
+      <Border Grid.Column="1" Margin="6,0,0,0" Padding="0,0,0,6">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="6,0,6,10">
-            <TextBlock x:Name="BuildsTitle" DockPanel.Dock="Right" Foreground="#7E7590" FontSize="12" VerticalAlignment="Bottom" Text="click to pick · double-click to play"/>
-            <TextBlock Text="Your builds" FontSize="18" FontWeight="SemiBold" Foreground="#EEE8F2"/></DockPanel>
+            <TextBlock x:Name="BuildsTitle" DockPanel.Dock="Right" Foreground="#7E7590" FontSize="11" VerticalAlignment="Bottom" Text="click to pick · double-click to play"/>
+            <TextBlock Text="Your builds" FontSize="20" FontWeight="SemiBold" Foreground="#EEE8F2"/></DockPanel>
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

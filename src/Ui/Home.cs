@@ -40,6 +40,8 @@ namespace Ltl
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); };
             WirePlaySettings(); WireBench();
+            // the hero's rounded corners clip its picture
+            var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = new RectangleGeometry(new Rect(0, 0, hero.ActualWidth, hero.ActualHeight), 12, 12);
             // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
             ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) =>
             {
@@ -90,7 +92,7 @@ namespace Ltl
         // Called on every refresh (from ShowBest), for the board shown.
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
-            TB("BuildsTitle").Text = $"ranked by Series {m} fps  ·  click to pick, double-click to play";
+            TB("BuildsTitle").Text = $"by Series {m} fps";
             var pick = ShowPlayView(rows, m);
             FillBuildCards(rows);
             ShowSay();
@@ -127,14 +129,14 @@ namespace Ltl
             var pretty = U.Pretty(playPick ?? "");
             TB("PlayName").Text = playPick == null ? "No build yet" : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
-            if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 15, FontWeight = FontWeights.Normal, Foreground = Brush("#7E7590") }); }
+            if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#B5ACC4") }); }
             // one line: its fps big, its 1% low, its place among the builds
             var stat = TB("PlayStat"); stat.Inlines.Clear();
             if (mine != null)
             {
-                stat.Inlines.Add(new System.Windows.Documents.Run(mine.Fps) { FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") });
-                stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 14, Foreground = Brush("#B5ACC4") });
-                stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#B5ACC4") });
+                stat.Inlines.Add(new System.Windows.Documents.Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") });
+                stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
+                stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
             var info = playPick == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
             if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't in the BUILD menu on this PC, so Play can't start it.";
