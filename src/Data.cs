@@ -227,7 +227,12 @@ namespace Ltl
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
                         string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) exeIn[tree] = exe = Engine.FindExe(tree); } if (exe == null || !File.Exists(exe)) continue;
-                        list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
+                        // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
+                        var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
+                        if (lc.Length >= 4)
+                            list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = $"{bn}   ({Regex.Replace(lc[0], @" \(.*$", "")})", Info = "local build", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = lc[2], Settings = lc.Skip(4).ToArray() });
+                        else
+                            list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
                     }
             }
             catch { }
