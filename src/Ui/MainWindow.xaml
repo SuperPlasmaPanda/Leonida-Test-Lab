@@ -47,7 +47,7 @@
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#332A40"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -433,7 +433,7 @@
     <GridSplitter x:Name="SplitCmp" Grid.Row="3" Grid.ColumnSpan="3" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="10" Margin="8,-5,8,0" Background="Transparent" ResizeBehavior="PreviousAndCurrent" ResizeDirection="Rows" Cursor="SizeNS" Panel.ZIndex="5" Focusable="False" FocusVisualStyle="{x:Null}"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Border Background="Transparent"><Border x:Name="g" Background="#3A3048" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Width="44" Height="3"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
     <Border Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="12,8,12,10">
      <Grid>
-      <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,3,0,0">
+      <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,1,0,0">
         <Button x:Name="CmpGrow" Height="28" Width="32" Padding="0" Margin="0" Background="#2C2538" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
           <TextBlock x:Name="CmpGrowIcon" Text="&#xE740;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#C4BBD1"/></Button>
         <Button x:Name="CmpAb" Padding="12,0" Height="28" VerticalContentAlignment="Center" IsEnabled="False" Foreground="#FFA45C" FontWeight="SemiBold" Background="#2C2538" Margin="6,0,0,0"
@@ -493,8 +493,8 @@
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock x:Name="CmpCurveT" Text="FRAME TIMES (ms)" Foreground="#A39AB3" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Every frame's time, fastest to slowest. Wheel: zoom. Drag: move. Double click: fit."/>
               <TextBlock x:Name="CmpSecsT" Grid.Column="1" Text="FPS, SECOND BY SECOND" Foreground="#A39AB3" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Fps second by second: the line is the middle of the runs, the band how far they spread. Wheel: zoom. Drag: move. Double click: fit."/>
-              <Canvas x:Name="CmpCurve" Grid.Row="1" ClipToBounds="True" Background="Transparent" Margin="0,0,10,0"/>
-              <Canvas x:Name="CmpSecs" Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="Transparent" Margin="0,0,10,0"/>
+              <Canvas x:Name="CmpCurve" Grid.Row="1" ClipToBounds="True" Background="Transparent" Margin="0,8,10,0"/>
+              <Canvas x:Name="CmpSecs" Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="Transparent" Margin="0,8,10,0"/>
               <StackPanel x:Name="CmpHint" Grid.RowSpan="2" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                   <Border Width="26" Height="26" CornerRadius="13" Background="#F2709C"><TextBlock Text="A" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -505,19 +505,19 @@
                 <TextBlock Text="Click a build on a leaderboard to mark it A, then another for B." Foreground="#A39AB3" HorizontalAlignment="Center" Margin="0,5,0,0"/>
                 <TextBlock Text="Right-click a build for more: analysis, benchmark again, add a note, archive." Foreground="#7B7190" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
               </StackPanel>
-              <StackPanel Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0">
-                <StackPanel Orientation="Horizontal">
+              <DockPanel Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Top">
                   <Border x:Name="CmpDeltaPill" CornerRadius="9" Padding="10,2,10,4" Background="#241E2E" VerticalAlignment="Center">
                     <TextBlock x:Name="CmpDelta" Foreground="#EEE8F2" FontSize="19" FontWeight="Bold"/></Border>
                   <TextBlock x:Name="CmpDeltaInfo" Foreground="#ADA4BC" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="185"/>
                 </StackPanel>
-                <Grid x:Name="CmpHead" Margin="8,10,8,2">
+                <Grid x:Name="CmpHead" DockPanel.Dock="Top" Margin="8,10,8,2">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="50"/><ColumnDefinition Width="50"/><ColumnDefinition Width="58"/></Grid.ColumnDefinitions>
                   <TextBlock Grid.Column="1" Text="A" Foreground="#F2709C" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
                   <TextBlock Grid.Column="2" Text="B" Foreground="#4FD1C5" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
                   <TextBlock Grid.Column="3" Text="B vs A" Foreground="#877D98" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                 </Grid>
-                <ItemsControl x:Name="CmpTable" AlternationCount="2">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="CmpTable" AlternationCount="2">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border x:Name="row" CornerRadius="5" Padding="8,3">
@@ -534,8 +534,8 @@
                       </DataTemplate.Triggers>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+                </ItemsControl></ScrollViewer>
+              </DockPanel>
             </Grid>
             <StackPanel Grid.Column="2">
               <Grid x:Name="CmpBSlot" Width="236" Height="133" AllowDrop="True" Background="Transparent">
@@ -591,7 +591,7 @@
                    FontSize="12" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
         </TabItem>
         <TabItem Header="THIS PC">
-          <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="SysInfo" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="4"/></ScrollViewer>
+          <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="SysInfo" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="0,4,4,4"/></ScrollViewer>
         </TabItem>
       </TabControl>
      </Grid>

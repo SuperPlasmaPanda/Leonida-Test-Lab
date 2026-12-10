@@ -554,7 +554,7 @@ namespace Ltl
             cmpReal = cmpReal; Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
             Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#A39AB3") });
             Func<Dictionary<string, string>, string, string> val = (s, k) => s.TryGetValue(k, out var v) && v != "" ? v : "not set";
-            TB("SetHeadA").Text = a != null ? "A · " + a.Key : ""; TB("SetHeadB").Text = b != null ? "B · " + b.Key : "";
+            TB("SetHeadA").Text = a != null ? "A · " + Shown(a.Key) : ""; TB("SetHeadB").Text = b != null ? "B · " + Shown(b.Key) : "";
             if (a != null && b != null)
             {
                 win.Cursor = System.Windows.Input.Cursors.Wait;
