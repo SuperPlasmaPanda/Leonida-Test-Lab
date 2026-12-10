@@ -30,9 +30,9 @@
       </Trigger></Style.Triggers>
     </Style>
     <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="#1A1623"/><Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Background" Value="#17141E"/><Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="5"/>
-      <Setter Property="BorderBrush" Value="#2A2433"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#2A2433"/><Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style x:Key="H" TargetType="TextBlock">
       <Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -411,7 +411,7 @@
      </StackPanel>
     </Border>
     <!-- now testing -->
-    <Border x:Name="NowCard" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Card}">
+    <Border x:Name="NowCard" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Card}" Background="Transparent" BorderThickness="0,0,0,1" CornerRadius="0">
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel>
@@ -445,7 +445,7 @@
     </Border>
 
     <!-- up next -->
-    <Border x:Name="NextCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}">
+    <Border x:Name="NextCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}" Background="Transparent" BorderThickness="0,0,0,1" CornerRadius="0">
       <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,-4,-4,2">
           <Button x:Name="BtnSkip" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" ToolTip="Skip: stop the run going on and go on with the next">

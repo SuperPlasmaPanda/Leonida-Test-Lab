@@ -108,11 +108,13 @@ namespace Ltl
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(340, Math.Min(460, win.ActualWidth * 0.3))) });
-            var table = Card(TableView(board)); table.Margin = new Thickness(0, 0, 8, 0); g.Children.Add(table);
+            var table = Plain(TableView(board)); table.Margin = new Thickness(0, 0, 20, 0); g.Children.Add(table);
             var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = cmp[0] != null || cmp[1] != null ? HeadToHead() : Timeline() };
-            var sc = Card(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
+            var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
             host.Child = g;
         }
+        // Fewer boxes: only what groups something (head to head) gets a surface; the rest is set apart by space.
+        static Border Plain(UIElement child) => new Border { Padding = new Thickness(4, 10, 4, 0), Child = child };
         Border Card(UIElement child) => new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Child = child };
         static TextBlock Tx(string text, double size = 13, string color = TxtC, FontWeight? w = null) => new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         static TextBlock Caps(string text) { var t = Tx(text.ToUpperInvariant(), 11, Txt3C, FontWeights.SemiBold); return t; }
@@ -122,7 +124,7 @@ namespace Ltl
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             if (icon != null) sp.Children.Add(new TextBlock { Text = icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, text == "" ? 0 : 6, 0), Foreground = Brush(primary ? "#17131F" : Txt2C) });
-            if (text != "") sp.Children.Add(new TextBlock { Text = text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(primary ? "#17131F" : TxtC), FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal });
+            if (text != "") sp.Children.Add(new TextBlock { Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(primary ? "#17131F" : TxtC), FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal });
             var b = new Button { Style = (Style)win.FindResource("Tool"), Content = sp, Height = 30, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 0), ToolTip = tip, Background = Brush(primary ? AccC : RaisedC) };
             b.Click += (s, e) => click(); return b;
         }
@@ -142,7 +144,7 @@ namespace Ltl
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
             var info = Tx("click a row: A, then B · ctrl-click: C · right-click: more", 11, Txt3C); DockPanel.SetDock(info, Dock.Right); head.Children.Add(info);
-            var title = new StackPanel { Orientation = Orientation.Horizontal }; title.Children.Add(Tx("Leaderboard", 16, TxtC, FontWeights.SemiBold)); title.Children.Add(Tx("   Series " + Series + (BoardSet != "" ? " · " + BoardSet : "") + " · fps is the median of the 30 timed seconds", 12, Txt3C)); head.Children.Add(title);
+            var title = new StackPanel { Orientation = Orientation.Horizontal }; title.Children.Add(Tx("Leaderboard", 20, TxtC, FontWeights.SemiBold)); title.Children.Add(Tx("   Series " + Series + (BoardSet != "" ? " · " + BoardSet : "") + " · fps is the median of the 30 timed seconds", 13, Txt3C)); head.Children.Add(title);
             dock.Children.Add(head);
             // header row (click: sort)
             var hg = ColGrid(); hg.Height = 28; DockPanel.SetDock(hg, Dock.Top);
@@ -205,7 +207,7 @@ namespace Ltl
             var nz = Num(ln.NoiseKnown ? "±" + U.F(ln.Noise, "0.0") : "–", 13, Txt3C); nz.Margin = new Thickness(0, 0, 8, 0); nz.ToolTip = ln.NoiseKnown ? "Its runs differ by about this much" : "One run: how much it varies isn't known yet"; Put(g, nz, "noise");
             Put(g, cell(ln.Runs.ToString()), "runs");
             Put(g, FairBadge(Timed(b).LastOrDefault()), "fair");
-            var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
             Put(g, chev, "chev");
             var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip };
@@ -243,7 +245,7 @@ namespace Ltl
             var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(new TextBlock { Text = text, FontFamily = f != null && f.Ok != null ? new FontFamily("Segoe MDL2 Assets") : new FontFamily("Segoe UI"), FontSize = f?.Ok != null ? 12 : 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             if (f?.Ok == false) sp.Children.Add(new TextBlock { Text = " " + Regex.Replace(f.Why, "^.*: ", "").Split(',')[0].Replace("Upscaler / RR", "RR"), FontSize = 11, Foreground = Brush(WarnC), VerticalAlignment = VerticalAlignment.Center, MaxWidth = big ? 400 : 46, TextTrimming = TextTrimming.CharacterEllipsis });
-            else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't check its settings" : ""), FontSize = 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
+            else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't check its settings" : ""), FontSize = 13, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             var b = new Border { Child = sp, Background = Brush(f?.Ok == true ? "#14302A" : f?.Ok == false ? "#33261A" : RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             b.ToolTip = f == null ? "Checking…" : f.Why + "\n" + string.Join("\n", f.Rows.Where(r => r.Diff != "build's own").Select(r => $"{r.Name}: {r.Diff}")) + "\n\nClick: the test's page";
             if (!big) b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (label != null) { benchDetail = label; benchSig = null; ShowBench(); } };
@@ -255,15 +257,15 @@ namespace Ltl
             var labels = ln.Setups.SelectMany(s => (s.Labels ?? "").Split('|').Where(l => l != "").Select(l => new { l, s })).OrderByDescending(x => FileTime(x.l)).ToList();
             var hg = ColGrid(); hg.Margin = new Thickness(-96, 0, -28, 2);
             foreach (var h in new[] { Tuple.Create("build", "RUN"), Tuple.Create("fps", "FPS"), Tuple.Create("low", "1% LOW"), Tuple.Create("low01", "0.1% LOW"), Tuple.Create("stut", "STUTTERS"), Tuple.Create("fair", "FAIR") })
-            { var t = h.Item1 == "build" ? Tx(h.Item2, 10, Txt3C, FontWeights.SemiBold) : Num(h.Item2, 10, Txt3C, FontWeights.SemiBold); if (h.Item1 != "build" && h.Item1 != "fair") t.Margin = new Thickness(0, 0, 8, 0); if (h.Item1 == "fair") t.HorizontalAlignment = HorizontalAlignment.Center; Put(hg, t, h.Item1); }
+            { var t = h.Item1 == "build" ? Tx(h.Item2, 11, Txt3C, FontWeights.SemiBold) : Num(h.Item2, 11, Txt3C, FontWeights.SemiBold); if (h.Item1 != "build" && h.Item1 != "fair") t.Margin = new Thickness(0, 0, 8, 0); if (h.Item1 == "fair") t.HorizontalAlignment = HorizontalAlignment.Center; Put(hg, t, h.Item1); }
             sp.Children.Add(hg);
             foreach (var x in labels)
             {
                 var g = ColGrid(); g.Margin = new Thickness(-96, 0, -28, 0); g.Height = 30; runInfo.TryGetValue(x.l, out var ri); var fr = Data.FramesOf(x.l); bool warm = x.l.EndsWith("-warm");
-                var nm = new TextBlock { FontSize = 12, Foreground = Brush(warm ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                var nm = new TextBlock { FontSize = 13, Foreground = Brush(warm ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 nm.Inlines.Add(new System.Windows.Documents.Run(Shown(x.l))); nm.Inlines.Add(new System.Windows.Documents.Run("   " + When(x.l) + (warm ? " · warm-up, not counted" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
                 Put(g, nm, "build");
-                Func<string, TextBlock> c = s => { var t = Num(s, 12, warm ? Txt3C : Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
+                Func<string, TextBlock> c = s => { var t = Num(s, 13, warm ? Txt3C : Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
                 Put(g, c(ri != null ? U.F(ri.Fps, "0.0") : "–"), "fps"); Put(g, c(ri?.Low != null ? U.F(ri.Low.Value, "0.0") : "–"), "low");
                 Put(g, c(StatOf(fr, "fps_01pct_low") is double l01 ? U.F(l01, "0.0") : "–"), "low01"); Put(g, c(StatOf(fr, "stutters") is double stv ? U.F(stv, "0") : "–"), "stut");
                 Put(g, FairBadge(x.l), "fair");
@@ -287,8 +289,7 @@ namespace Ltl
         UIElement Timeline()
         {
             var sp = new StackPanel();
-            var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 16, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
-            sp.Children.Add(new TextBlock { Text = "Click a row on the leaderboard to compare: A, then B.", FontSize = 12, Foreground = Brush(Txt3C), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap });
+            var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
             var shown = recent.Take(benchMore ? 40 : 8).ToList(); string day = null;
             foreach (var r in shown)
@@ -299,7 +300,7 @@ namespace Ltl
                 var dot = new Ellipse { Width = 7, Height = 7, Fill = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Series " + r.Mode }; g.Children.Add(dot);
                 var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = r.Dim }; Grid.SetColumn(tx, 1);
                 tx.Children.Add(Tx(r.Name, 13)); tx.Children.Add(Tx((t == DateTime.MinValue ? "" : t.ToString("HH:mm", U.Inv) + " · ") + Regex.Replace(r.Detail ?? "", @"^\d\d:\d\d · ", ""), 11, Txt3C)); g.Children.Add(tx);
-                var f = Num(r.Fps, 14, TxtC, FontWeights.SemiBold); f.Opacity = r.Dim; Grid.SetColumn(f, 2); g.Children.Add(f);
+                var f = Num(r.Fps, 13, TxtC, FontWeights.SemiBold); f.Opacity = r.Dim; Grid.SetColumn(f, 2); g.Children.Add(f);
                 var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 4, 0), ToolTip = (r.Why ?? "") + (r.Why != null ? "\n" : "") + "Click: the test's page" };
                 row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
                 row.MouseLeftButtonUp += (s, e) => { lastPicked = r.Labels; lastPickedRun = true; benchDetail = last; benchSig = null; ShowBench(); };
@@ -318,7 +319,7 @@ namespace Ltl
             var a = cmp[0]; var b = cmp[1]; var sp = new StackPanel();
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             var clear = Flat("Clear", "\uE711", () => { cmp[0] = cmp[1] = null; cmpC = null; MarkSlots(); ShowCompare(); benchSig = null; ShowBench(); }, "Unmark A, B and C"); clear.Margin = new Thickness(0); DockPanel.SetDock(clear, Dock.Right); top.Children.Add(clear);
-            top.Children.Add(Tx("Head to head", 16, TxtC, FontWeights.SemiBold)); sp.Children.Add(top);
+            top.Children.Add(Tx("Head to head", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(top);
             // the two sides
             var sides = new Grid(); sides.ColumnDefinitions.Add(new ColumnDefinition()); sides.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) }); sides.ColumnDefinitions.Add(new ColumnDefinition());
             int col = 0;
@@ -326,14 +327,14 @@ namespace Ltl
             {
                 var box = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), BorderBrush = Brush(x.Item3), BorderThickness = new Thickness(0, 2, 0, 0) };
                 var st = new StackPanel(); box.Child = st;
-                if (x.Item1 == null) { st.Children.Add(Tx(x.Item2, 12, x.Item3, FontWeights.Bold)); st.Children.Add(new TextBlock { Text = "Click a row to mark " + x.Item2, FontSize = 12, Foreground = Brush(Txt3C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6) }); }
+                if (x.Item1 == null) { st.Children.Add(Tx(x.Item2, 13, x.Item3, FontWeights.Bold)); st.Children.Add(new TextBlock { Text = "Click a row to mark " + x.Item2, FontSize = 13, Foreground = Brush(Txt3C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6) }); }
                 else
                 {
                     var p = U.Pretty(x.Item1.Build); var n = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), TextTrimming = TextTrimming.CharacterEllipsis };
                     n.Inlines.Add(new System.Windows.Documents.Run(x.Item2 + "  ") { Foreground = Brush(x.Item3), FontWeight = FontWeights.Bold }); n.Inlines.Add(new System.Windows.Documents.Run(p[0]) { FontWeight = FontWeights.SemiBold }); st.Children.Add(n);
                     st.Children.Add(Tx(Shown(x.Item1.Key) + " · " + x.Item1.Runs + (x.Item1.Runs == 1 ? " run" : " runs"), 11, Txt3C));
                     var f = new TextBlock { Margin = new Thickness(0, 4, 0, 0) }; System.Windows.Documents.Typography.SetNumeralAlignment(f, FontNumeralAlignment.Tabular);
-                    f.Inlines.Add(new System.Windows.Documents.Run(x.Item1.Fps) { FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 12, Foreground = Brush(Txt2C) }); st.Children.Add(f);
+                    f.Inlines.Add(new System.Windows.Documents.Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);
                 }
                 Grid.SetColumn(box, col); sides.Children.Add(box); col += 2;
             }
@@ -342,8 +343,8 @@ namespace Ltl
             {
                 bool real; var verdict = Verdict(a, b, out real); double d = (b.Med - a.Med) / Math.Max(a.Med, 0.1) * 100;
                 var v = new Border { Background = Brush(!real ? RaisedC : d >= 0 ? "#14302A" : "#3A2326"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 0) };
-                var vt = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brush(Txt2C) };
-                vt.Inlines.Add(new System.Windows.Documents.Run("B " + d.ToString("+0.0;-0.0;0.0", U.Inv) + "%  ") { FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Brush(!real ? TxtC : d >= 0 ? GoodC : BadC) });
+                var vt = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brush(Txt2C) };
+                vt.Inlines.Add(new System.Windows.Documents.Run("B " + d.ToString("+0.0;-0.0;0.0", U.Inv) + "%  ") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(!real ? TxtC : d >= 0 ? GoodC : BadC) });
                 vt.Inlines.Add(new System.Windows.Documents.Run(real ? "outside the noise: " : "inside the noise: ") { FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); vt.Inlines.Add(new System.Windows.Documents.Run(verdict));
                 v.Child = vt; sp.Children.Add(v);
                 // every number, B against A
@@ -354,7 +355,7 @@ namespace Ltl
                 foreach (var r in rows)
                 {
                     ri++; mt.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
-                    at(Tx(r.Name, 12, Txt2C), ri, 0); at(Num(r.A, 12), ri, 1); at(Num(r.B, 12), ri, 2); at(Num(r.Diff, 12, ((SolidColorBrush)r.DiffColor).Color == ((SolidColorBrush)Brush("#A39AB3")).Color ? Txt3C : r.DiffColor.ToString(), FontWeights.SemiBold), ri, 3);
+                    at(Tx(r.Name, 13, Txt2C), ri, 0); at(Num(r.A, 13), ri, 1); at(Num(r.B, 13), ri, 2); at(Num(r.Diff, 13, ((SolidColorBrush)r.DiffColor).Color == ((SolidColorBrush)Brush("#A39AB3")).Color ? Txt3C : r.DiffColor.ToString(), FontWeights.SemiBold), ri, 3);
                 }
                 sp.Children.Add(mt);
             }
@@ -407,9 +408,9 @@ namespace Ltl
                 double x0 = 30, pw = w - x0 - 4, ph = h - 18;
                 double secs = data.Max(d => d.f.Ms.Sum() / 1000.0);
                 var allMs = data.SelectMany(d => d.f.Ms).OrderBy(v => v).ToArray(); double yMax = Math.Max(20, Math.Ceiling(allMs[(int)((allMs.Length - 1) * 0.999)] * 1.15 / 5) * 5);
-                foreach (var t in NiceTicks(0, yMax, 4)) { double y = ph - ph * t / yMax; cv.Children.Add(new Line { X1 = x0, X2 = w - 4, Y1 = y, Y2 = y, Stroke = Brush("#241F2D"), StrokeThickness = 1 }); var lb = new TextBlock { Text = t.ToString("0", U.Inv), FontSize = 10, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, 0); Canvas.SetTop(lb, Math.Max(0, y - 7)); cv.Children.Add(lb); }
-                var unit = new TextBlock { Text = "ms", FontSize = 10, Foreground = Brush(Txt3C) }; Canvas.SetLeft(unit, 0); Canvas.SetTop(unit, ph + 3); cv.Children.Add(unit);
-                foreach (var t in NiceTicks(0, secs, 5)) { double x = x0 + pw * t / Math.Max(secs, 0.1); if (x > x0 + 10 && x < w - 20) { var lb = new TextBlock { Text = t.ToString("0", U.Inv) + " s", FontSize = 10, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, x - 8); Canvas.SetTop(lb, ph + 3); cv.Children.Add(lb); } }
+                foreach (var t in NiceTicks(0, yMax, 4)) { double y = ph - ph * t / yMax; cv.Children.Add(new Line { X1 = x0, X2 = w - 4, Y1 = y, Y2 = y, Stroke = Brush("#241F2D"), StrokeThickness = 1 }); var lb = new TextBlock { Text = t.ToString("0", U.Inv), FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, 0); Canvas.SetTop(lb, Math.Max(0, y - 7)); cv.Children.Add(lb); }
+                var unit = new TextBlock { Text = "ms", FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(unit, 0); Canvas.SetTop(unit, ph + 3); cv.Children.Add(unit);
+                foreach (var t in NiceTicks(0, secs, 5)) { double x = x0 + pw * t / Math.Max(secs, 0.1); if (x > x0 + 10 && x < w - 20) { var lb = new TextBlock { Text = t.ToString("0", U.Inv) + " s", FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, x - 8); Canvas.SetTop(lb, ph + 3); cv.Children.Add(lb); } }
                 foreach (var d in data)
                 {
                     var ms = d.f.Ms; double med = U.Median(ms); int buckets = Math.Max(50, (int)pw); var pts = new PointCollection(); double tAt = 0; int bi = -1; double bmax = 0, bt = 0;
@@ -455,22 +456,22 @@ namespace Ltl
             acts.Children.Add(Flat("Analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(label), Report.RunName(label)), null, true));
             bar.Children.Add(acts);
             var p = U.Pretty(ri?.Build ?? Report.BuildName(label)); var title = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
-            var tt = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }; tt.Inlines.Add(new System.Windows.Documents.Run(Shown(label))); tt.Inlines.Add(new System.Windows.Documents.Run("   " + p[0] + (p[1] != "" ? " " + p[1] : "")) { FontSize = 14, FontWeight = FontWeights.Normal, Foreground = Brush(Txt2C) });
-            title.Children.Add(tt); title.Children.Add(Tx("Series " + (ri?.Mode ?? "?") + " · " + When(label) + (ri != null ? " · " + ri.Method : "") + (string.IsNullOrEmpty(ri?.Why) ? "" : " · " + ri.Why), 12, Txt3C));
+            var tt = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }; tt.Inlines.Add(new System.Windows.Documents.Run(Shown(label))); tt.Inlines.Add(new System.Windows.Documents.Run("   " + p[0] + (p[1] != "" ? " " + p[1] : "")) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Brush(Txt2C) });
+            title.Children.Add(tt); title.Children.Add(Tx("Series " + (ri?.Mode ?? "?") + " · " + When(label) + (ri != null ? " · " + ri.Method : "") + (string.IsNullOrEmpty(ri?.Why) ? "" : " · " + ri.Why), 13, Txt3C));
             bar.Children.Add(title); outer.Children.Add(bar);
             var body = new StackPanel();
             // picture and numbers
             var top = new Grid(); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); top.ColumnDefinitions.Add(new ColumnDefinition());
             var picPath = Data.Picture(label); var picBox = new Border { CornerRadius = new CornerRadius(10), Background = Placeholder(ri?.Build ?? label), ClipToBounds = true, MinHeight = 180 };
             if (picPath != "" && File.Exists(picPath)) { var img = new Image { Source = BigPic(picPath), Stretch = Stretch.UniformToFill, Cursor = Cursors.Hand, ToolTip = "Open the picture" }; img.MouseLeftButtonUp += (s, e) => ShowPicture(picPath, label); picBox.Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = new Grid { Width = 640, Height = 360, Children = { img } } }; }
-            else picBox.Child = Tx("No picture of the deck for this run", 12, "#B3FFFFFF");
+            else picBox.Child = Tx("No picture of the deck for this run", 13, "#B3FFFFFF");
             top.Children.Add(picBox);
             var stats = new UniformGrid { Columns = 2 }; Grid.SetColumn(stats, 2);
             Action<string, string, string, string> stat = (cap, val, unit, col) =>
             {
                 var s = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; s.Children.Add(Caps(cap));
                 var v = new TextBlock { Margin = new Thickness(0, 2, 0, 0) }; System.Windows.Documents.Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular);
-                v.Inlines.Add(new System.Windows.Documents.Run(val) { FontSize = cap == "fps" ? 30 : 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(col ?? TxtC) }); if (unit != "") v.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 12, Foreground = Brush(Txt2C) });
+                v.Inlines.Add(new System.Windows.Documents.Run(val) { FontSize = cap == "fps" ? 32 : 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(col ?? TxtC) }); if (unit != "") v.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 13, Foreground = Brush(Txt2C) });
                 s.Children.Add(v); stats.Children.Add(s);
             };
             Func<string, string, string> fmt = (k, fm) => StatOf(f, k) is double d ? d.ToString(fm, U.Inv) : "–";
@@ -482,17 +483,17 @@ namespace Ltl
             top.Children.Add(stats); body.Children.Add(top);
             // frame times
             var fc = Caps("Frame times"); fc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(fc);
-            if (f != null) body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200)); else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 12, Txt3C));
+            if (f != null) body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200)); else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
             // its settings, and whether the game's log shows them
             var sc = Caps("Settings, checked in the game's log"); sc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(sc);
             var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) }; foreach (var c in Chips(label)) chips.Children.Add(Chip(c)); body.Children.Add(chips);
             foreach (var r in fair.Rows)
             {
                 var g = new Grid { MinHeight = 30 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-                g.Children.Add(Tx(r.Name, 12, TxtC));
+                g.Children.Add(Tx(r.Name, 13, TxtC));
                 var a = Tx(r.A, 11, Txt2C); a.FontFamily = new FontFamily("Consolas"); a.ToolTip = r.A; a.Margin = new Thickness(0, 0, 10, 0); Grid.SetColumn(a, 1); g.Children.Add(a);
                 var lg = Tx(r.B, 11, Txt3C); lg.FontFamily = new FontFamily("Consolas"); lg.ToolTip = r.B; lg.Margin = new Thickness(0, 0, 10, 0); Grid.SetColumn(lg, 2); g.Children.Add(lg);
-                var st = Num(r.Diff, 12, ((SolidColorBrush)r.DiffColor).Color.ToString(), FontWeights.SemiBold); Grid.SetColumn(st, 3); g.Children.Add(st);
+                var st = Num(r.Diff, 13, ((SolidColorBrush)r.DiffColor).Color.ToString(), FontWeights.SemiBold); Grid.SetColumn(st, 3); g.Children.Add(st);
                 body.Children.Add(new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) });
             }
             // the end of the game's log
@@ -502,14 +503,14 @@ namespace Ltl
             body.Children.Add(new Border { Background = Brush("#0B0A10"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Child = new TextBox { Text = tail, IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = Brush("#C4BBD1"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 11, TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto } });
             var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body, Padding = new Thickness(0, 0, 6, 0) };
             outer.Children.Add(sv);
-            return Card(outer);
+            return Plain(outer);
         }
 
         // ---------- the Lab menu: events and this PC, in a window of their own ----------
         void ShowLabText(string title, Func<string> text)
         {
             var w = new Window { Title = title, Width = 860, Height = 560, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush(SurfC) };
-            var box = new TextBox { Text = text(), IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
+            var box = new TextBox { Text = text(), IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, Padding = new Thickness(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
             w.Content = box; w.Loaded += (s, e) => box.ScrollToEnd(); w.Show();
         }
         void WireBench()
