@@ -21,7 +21,7 @@ namespace Ltl
         {
             var body = $"<TextBlock x:Name=\"Text\" TextWrapping=\"Wrap\" FontSize=\"13\" Foreground=\"#D9CFE3\"/><StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,20,0,0\">"
                 + (yes != null ? "<Button x:Name=\"No\" Content=\"Cancel\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/>" : "")
-                + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes ?? "OK")}\" Style=\"{{StaticResource Btn}}\" Background=\"{(danger ? "#E5484D" : "#F2709C")}\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
+                + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes ?? "OK")}\" Style=\"{{StaticResource Btn}}\" Background=\"{(danger ? "#E5484D" : "#FFA45C")}\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("Width=\"640\"", "Width=\"480\"").Replace("{BODY}", body));
             if (owner != null && owner.IsVisible) d.Owner = owner; else if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ((TextBlock)d.FindName("Text")).Text = text; bool ok = false;
@@ -60,8 +60,8 @@ namespace Ltl
                 new Junk { Name = "Game logs of old runs", Note = "Each run's full game log (the fps, charts and warnings lists are kept).", Files = () => { try { return Directory.GetFiles(Lab.Results, "*-ztrx.log").Concat(Directory.GetFiles(Lab.Results, "*-ztrx.err")).Concat(Directory.GetFiles(Lab.Results, "*-build.txt")).Concat(Directory.GetFiles(Lab.Export, "game-log.txt", SearchOption.AllDirectories)).ToArray(); } catch { return new string[0]; } } },
                 new Junk { Name = "What compiling needs (Rust, Microsoft's C++ files)", Note = "Downloaded again (about 1.2 GB) the next time a build is compiled from source code.", Dirs = () => SubDirs(Lab.Tools) },
                 new Junk { Name = lastBuild == "" ? "Every build but the one run last" : $"Every build but the one run last ({lastBuild})", Note = "The other builds' folders and shader caches go, source code and any change you made to it included. They leave the BUILD menu; their results and leaderboard entries stay. This one cannot be made again: add a build again to get it back.", Dirs = otherBuilds } };
-            var body = "<TextBlock TextWrapping=\"Wrap\" Foreground=\"#8D839C\" Text=\"Everything here can be made again, except the last item (other builds). Your results, leaderboards and saves are never touched.\"/><StackPanel x:Name=\"List\" Margin=\"0,12,0,0\"/>"
-                + "<StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,16,0,0\"><Button x:Name=\"No\" Content=\"Close\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/><Button x:Name=\"Yes\" Content=\"Delete the ticked\" Style=\"{StaticResource Btn}\" Background=\"#E5484D\" Foreground=\"#120F18\" FontWeight=\"SemiBold\"/></StackPanel><TextBlock x:Name=\"Err\" Foreground=\"#8D839C\" Margin=\"0,8,0,0\"/>";
+            var body = "<TextBlock TextWrapping=\"Wrap\" Foreground=\"#A39AB3\" Text=\"Everything here can be made again, except the last item (other builds). Your results, leaderboards and saves are never touched.\"/><StackPanel x:Name=\"List\" Margin=\"0,12,0,0\"/>"
+                + "<StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,16,0,0\"><Button x:Name=\"No\" Content=\"Close\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/><Button x:Name=\"Yes\" Content=\"Delete the ticked\" Style=\"{StaticResource Btn}\" Background=\"#E5484D\" Foreground=\"#120F18\" FontWeight=\"SemiBold\"/></StackPanel><TextBlock x:Name=\"Err\" Foreground=\"#A39AB3\" Margin=\"0,8,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Free up space").Replace("{BODY}", body)); d.Owner = win;
             var list = (StackPanel)d.FindName("List"); var info = (TextBlock)d.FindName("Err");
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close(); ((Button)d.FindName("No")).Click += (s, e) => d.Close();
@@ -69,7 +69,7 @@ namespace Ltl
             {
                 var tb = new TextBlock { TextWrapping = TextWrapping.Wrap };
                 tb.Inlines.Add(new System.Windows.Documents.Run(j.Name) { FontWeight = FontWeights.SemiBold }); tb.Inlines.Add(new System.Windows.Documents.Run("  counting...") { Foreground = Brush("#FFB36B") });
-                tb.Inlines.Add(new System.Windows.Documents.LineBreak()); tb.Inlines.Add(new System.Windows.Documents.Run(j.Note) { Foreground = Brush("#8D839C"), FontSize = 11 });
+                tb.Inlines.Add(new System.Windows.Documents.LineBreak()); tb.Inlines.Add(new System.Windows.Documents.Run(j.Note) { Foreground = Brush("#A39AB3"), FontSize = 11 });
                 j.Box = new CheckBox { Content = tb, Foreground = Brush("#EEE8F2"), Margin = new Thickness(0, 0, 0, 10), IsEnabled = false }; list.Children.Add(j.Box);
                 var jj = j;
                 Task.Run(() =>

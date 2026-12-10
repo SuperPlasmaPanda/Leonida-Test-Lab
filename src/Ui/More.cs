@@ -38,7 +38,7 @@ namespace Ltl
         {
             var body = "<TextBlock x:Name=\"Text\" TextWrapping=\"Wrap\" FontSize=\"13\" Foreground=\"#D9CFE3\"/><TextBox x:Name=\"In\" Margin=\"0,12,0,0\" MaxLength=\"120\"/><StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,20,0,0\">"
                 + "<Button x:Name=\"No\" Content=\"Cancel\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/>"
-                + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes)}\" Style=\"{{StaticResource Btn}}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
+                + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes)}\" Style=\"{{StaticResource Btn}}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("Width=\"640\"", "Width=\"520\"").Replace("{BODY}", body));
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ((TextBlock)d.FindName("Text")).Text = text; var box = (TextBox)d.FindName("In"); box.Text = initial ?? ""; string result = null;
@@ -286,18 +286,18 @@ namespace Ltl
                 + (RunTools.IsUsable(t.Id) ? $"<CheckBox x:Name=\"Use{i}\" DockPanel.Dock=\"Right\" Content=\"Use in every run\" VerticalAlignment=\"Center\" Margin=\"14,0,0,0\"/>" : $"<TextBlock DockPanel.Dock=\"Right\" Width=\"0\"/>")
                 + $"<TextBlock x:Name=\"State{i}\" DockPanel.Dock=\"Right\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/>"
                 + $"<StackPanel><TextBlock Text=\"{SecurityElement.Escape(t.Name)}\" Foreground=\"#EEE8F2\" FontWeight=\"SemiBold\"/>"
-                + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
+                + $"<TextBlock Text=\"{SecurityElement.Escape(char.ToUpper(t.What[0]) + t.What.Substring(1) + ".")}\" Foreground=\"#A39AB3\" TextWrapping=\"Wrap\" Margin=\"0,2,0,0\"/></StackPanel>"
                 + "</DockPanel></Border>"));
-            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Get it downloads one straight from its maker and installs it.\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\"/>"
+            var body = "<StackPanel><TextBlock Text=\"The tools the Test Lab uses, or that open what it records. Get it downloads one straight from its maker and installs it.\" Foreground=\"#A39AB3\" TextWrapping=\"Wrap\"/>"
                 + $"<TextBlock Text=\"{SecurityElement.Escape(RunTools.CostLine)}\" Foreground=\"#FFB36B\" TextWrapping=\"Wrap\" Margin=\"0,2,0,10\"/>"
-                + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
+                + rows + "<DockPanel Margin=\"0,14,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><TextBlock/></DockPanel></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Tools").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
             // (Opened from Settings: owned by Settings, the window that is enabled, so its buttons take clicks.)
             if (owner != null && owner.IsVisible) d.Owner = owner; else if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             for (int i = 0; i < Tools.All.Count; i++)
             {
                 var t = Tools.All[i]; var st = (TextBlock)d.FindName("State" + i); var b = (Button)d.FindName("Get" + i);
-                bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#8D839C");
+                bool here = t.Here; st.Text = here ? "On this PC" : "Not on this PC"; st.Foreground = Brush(here ? "#4FD1C5" : "#A39AB3");
                 // "Use in every run": the tools a run can use (PresentMon always: the leaderboards are its numbers).
                 var use = d.FindName("Use" + i) as CheckBox;
                 Action showUse = () =>
@@ -360,7 +360,7 @@ namespace Ltl
         // The cog: the Test Lab's own settings.
         void SettingsDialog()
         {
-            Func<string, string, string> row = (title, hint) => $"<TextBlock Text=\"{title}\" Style=\"{{StaticResource Lbl}}\" Margin=\"0,16,0,0\"/><TextBlock Text=\"{SecurityElement.Escape(hint)}\" Foreground=\"#8D839C\" TextWrapping=\"Wrap\" Margin=\"0,3,0,6\"/>";
+            Func<string, string, string> row = (title, hint) => $"<TextBlock Text=\"{title}\" Style=\"{{StaticResource Lbl}}\" Margin=\"0,16,0,0\"/><TextBlock Text=\"{SecurityElement.Escape(hint)}\" Foreground=\"#A39AB3\" TextWrapping=\"Wrap\" Margin=\"0,3,0,6\"/>";
             Func<string, int, string> combo = (n, from) => $"<Border Style=\"{{StaticResource SegBox}}\"><StackPanel x:Name=\"{n}\" Orientation=\"Horizontal\">" + string.Concat(Enumerable.Range(from, 6 - from).Select(i => $"<RadioButton GroupName=\"{n}\" Content=\"{i}\"/>")) + "</StackPanel></Border>";
             var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"32\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=\"GAME FOLDER (XBOX SERIES FILES)\" Style=\"{StaticResource Lbl}\"/><DockPanel Margin=\"0,6,0,0\"><Button x:Name=\"Change\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"Game\" IsReadOnly=\"True\"/></DockPanel><TextBlock x:Name=\"Ps5Lbl\" Text=\"PS5 GAME FOLDER\" Style=\"{StaticResource Lbl}\" Margin=\"0,14,0,0\"/><DockPanel x:Name=\"Ps5Row\" Margin=\"0,6,0,0\"><Button x:Name=\"ChangePs5\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"GamePs5\" IsReadOnly=\"True\" ToolTip=\"For PS5 builds (Kyty, AnyPS5): the folder of your PS5 copy that has eboot.bin in it.\"/></DockPanel>"
                 + row("BENCHMARK", "What the Benchmark window starts with.")
@@ -385,9 +385,9 @@ namespace Ltl
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
                 + row("TRACY CAPTURES", "A full timeline of every thread and frame. Needs Microsoft's C++ compiler and the Tracy tools: a large download into the Tools folder. Nothing is installed.")
                 + "<CheckBox x:Name=\"Markers\" Content=\"Add Tracy markers to the VIctory builds it compiles\" Margin=\"0,0,0,8\" ToolTip=\"They cost nothing in normal runs, and let any run take a Tracy capture. The build's source files are changed (originals kept in .ltl-tracy-backup).\"/>"
-                + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#8D839C\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
+                + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#A39AB3\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
                 + "</StackPanel></Grid>"
-                + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#F2709C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#6A6078\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
+                + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#877D98\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = Lab.Get("SkipIntros", "0") == "1";
@@ -486,7 +486,7 @@ namespace Ltl
         {
             var rows = new List<DiffRow>();
             Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
-            Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#8D839C") });
+            Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#A39AB3") });
             Func<Dictionary<string, string>, string, string> val = (s, k) => s.TryGetValue(k, out var v) && v != "" ? v : "not set";
             var sa = CompareExport.Load(CompareExport.Spec(a.Key, a.Mode, a.Labels)); var sb = CompareExport.Load(CompareExport.Spec(b.Key, b.Mode, b.Labels));
             var parts = new List<string>();
@@ -515,7 +515,7 @@ namespace Ltl
                 double pc = Math.Abs(va.Value) > 0.0001 ? 100 * (vb.Value - va.Value) / Math.Abs(va.Value) : (vb.Value == va.Value ? 0 : 100);
                 if (Math.Abs(pc) < 2) { same++; continue; }
                 string fmt = Math.Abs(va.Value) >= 100 || Math.Abs(vb.Value) >= 100 ? "0" : "0.0";
-                line(r.Item1, va.Value.ToString(fmt, U.Inv), vb.Value.ToString(fmt, U.Inv), pc.ToString("+0;-0;0", U.Inv) + "%" + (r.Item3 == null ? "" : (pc > 0) == r.Item3.Value ? "  better" : "  worse"), r.Item3 == null ? "#8D839C" : (pc > 0) == r.Item3.Value ? "#4FD1C5" : "#FF8A8A");
+                line(r.Item1, va.Value.ToString(fmt, U.Inv), vb.Value.ToString(fmt, U.Inv), pc.ToString("+0;-0;0", U.Inv) + "%" + (r.Item3 == null ? "" : (pc > 0) == r.Item3.Value ? "  better" : "  worse"), r.Item3 == null ? "#A39AB3" : (pc > 0) == r.Item3.Value ? "#4FD1C5" : "#FF8A8A");
             }
             int nRes = rows.Count - at;
             rows.Insert(at, new DiffRow { Name = $"RESULTS: {nRes} DIFFER BY 2% OR MORE, {same} ABOUT THE SAME", Sub = "The middle value of each one's runs. Green: B is better; red: B is worse; grey: neither good nor bad by itself (how busy the PC was, power, clocks). CPU busy against GPU busy shows which of the two holds the frames back.", HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
@@ -530,7 +530,7 @@ namespace Ltl
                 {
                     double pa = 100.0 * sa.AllFt.Count(v => v >= edges[i] && v < edges[i + 1]) / sa.AllFt.Count, pb = 100.0 * sb.AllFt.Count(v => v >= edges[i] && v < edges[i + 1]) / sb.AllFt.Count;
                     if (Math.Abs(pa - pb) < 1) continue;
-                    line("Frames at " + names[i], U.F(pa, "0.0") + "%", U.F(pb, "0.0") + "%", (pb - pa).ToString("+0.0;-0.0;0", U.Inv) + " pts", "#8D839C");
+                    line("Frames at " + names[i], U.F(pa, "0.0") + "%", U.F(pb, "0.0") + "%", (pb - pa).ToString("+0.0;-0.0;0", U.Inv) + " pts", "#A39AB3");
                 }
                 if (rows.Count > at) rows.Insert(at, new DiffRow { Name = "HOW THE FRAME TIMES SPREAD", Sub = "The share of all measured frames in each speed band (only the bands that differ by a point or more). More frames in the fast bands and fewer in the slow ones is smoother.", HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
             }
@@ -552,7 +552,7 @@ namespace Ltl
             string key = (a?.Mode + a?.Labels) + ">" + (b?.Mode + b?.Labels) + ">" + a?.Note + b?.Note; if (key == diffsFor) return; diffsFor = key;
             var rows = new List<DiffRow>(); string note;
             cmpReal = cmpReal; Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
-            Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#8D839C") });
+            Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#A39AB3") });
             Func<Dictionary<string, string>, string, string> val = (s, k) => s.TryGetValue(k, out var v) && v != "" ? v : "not set";
             TB("SetHeadA").Text = a != null ? "A · " + a.Key : ""; TB("SetHeadB").Text = b != null ? "B · " + b.Key : "";
             if (a != null && b != null)

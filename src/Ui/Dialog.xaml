@@ -6,13 +6,13 @@
     <Style TargetType="TextBox"><Setter Property="Padding" Value="7,5"/><Setter Property="Background" Value="#120F18"/><Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="BorderBrush" Value="#2E2639"/><Setter Property="CaretBrush" Value="#EEE8F2"/></Style>
     <!-- choices as a row of pills, and a tick box, in the window's look -->
     <Style TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#9A90A8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="#ADA4BC"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Border x:Name="s" Background="Transparent" CornerRadius="6" Padding="12,5" MinWidth="30"><ContentPresenter HorizontalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="s" Property="Background" Value="#241E2E"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="s" Property="Background" Value="#F2709C"/><Setter Property="Foreground" Value="#120F18"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="s" Property="Background" Value="#FFA45C"/><Setter Property="Foreground" Value="#120F18"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -27,12 +27,12 @@
             <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#F2709C"/><Setter TargetName="b" Property="BorderBrush" Value="#F2709C"/><Setter TargetName="t" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#FFA45C"/><Setter TargetName="b" Property="BorderBrush" Value="#FFA45C"/><Setter TargetName="t" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style x:Key="Lbl" TargetType="TextBlock"><Setter Property="Foreground" Value="#9A90A8"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="11"/></Style>
+    <Style x:Key="Lbl" TargetType="TextBlock"><Setter Property="Foreground" Value="#ADA4BC"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="11"/></Style>
     <Style x:Key="Btn" TargetType="Button">
       <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Background" Value="#2A2433"/><Setter Property="Padding" Value="14,6"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
@@ -45,11 +45,11 @@
     <Grid DockPanel.Dock="Top" Height="44" Background="#17131F">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
         <Border Width="26" Height="26" CornerRadius="7">
-          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#F2709C" Offset="0"/><GradientStop Color="#FFB36B" Offset="1"/></LinearGradientBrush></Border.Background>
+          <Border.Background><SolidColorBrush Color="#FFA45C"/></Border.Background>
           <TextBlock Text="LTL" FontSize="9.5" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <TextBlock x:Name="DlgTitle" Text="{TITLE}" FontSize="14" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
       </StackPanel>
-      <Button x:Name="DlgClose" HorizontalAlignment="Right" Width="44" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" Foreground="#B8AEC6">
+      <Button x:Name="DlgClose" HorizontalAlignment="Right" Width="44" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" Foreground="#C4BBD1">
         <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" Background="Transparent"><TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/></Border>
           <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#C42B1C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
     </Grid>

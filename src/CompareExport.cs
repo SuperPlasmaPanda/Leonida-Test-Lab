@@ -135,8 +135,8 @@ namespace Ltl
                     double ymax = Math.Max(40, Math.Ceiling(Frames.Pct(all, 0.998).Value * 1.1 / 10) * 10);
                     using (var grid = Frames.P("#2A2433", 1))
                     {
-                        foreach (var m in new[] { 16.7, 33.3, 50, 66.7, 100, 150, 200 }.Where(m => m <= ymax)) { float y = (float)(34 + 460 - 460 * m / ymax); g.DrawLine(grid, 70, y, 670, y); Frames.Txt(g, m.ToString(U.Inv) + " ms", 8, y - 8, "#8D839C", 8); }
-                        foreach (var pc in new[] { 0, 50, 90, 99 }) { float x = 70 + 600 * pc / 100f; g.DrawLine(grid, x, 34, x, 494); Frames.Txt(g, pc + "%", x - 6, 498, "#6A6078", 8); }
+                        foreach (var m in new[] { 16.7, 33.3, 50, 66.7, 100, 150, 200 }.Where(m => m <= ymax)) { float y = (float)(34 + 460 - 460 * m / ymax); g.DrawLine(grid, 70, y, 670, y); Frames.Txt(g, m.ToString(U.Inv) + " ms", 8, y - 8, "#A39AB3", 8); }
+                        foreach (var pc in new[] { 0, 50, 90, 99 }) { float x = 70 + 600 * pc / 100f; g.DrawLine(grid, x, 34, x, 494); Frames.Txt(g, pc + "%", x - 6, 498, "#877D98", 8); }
                         foreach (var pair in new[] { Tuple.Create(a, colA), Tuple.Create(b, colB) })
                         {
                             var s = pair.Item1.AllFt.OrderBy(v => v).ToArray(); if (s.Length == 0) continue;
@@ -144,7 +144,7 @@ namespace Ltl
                         }
                         double fmax = 1; foreach (var s in new[] { a, b }) foreach (var ps in s.PerSec) foreach (var v in ps) if (v > fmax) fmax = v;
                         fmax = Math.Ceiling(fmax * 1.15 / 5) * 5;
-                        foreach (var m in new[] { 0, 5, 10, 15, 20, 25, 30, 40, 50, 60 }.Where(m => m <= fmax)) { float y = (float)(34 + 460 - 460 * m / fmax); g.DrawLine(grid, 770, y, 1370, y); Frames.Txt(g, m.ToString(), 745, y - 8, "#8D839C", 8); }
+                        foreach (var m in new[] { 0, 5, 10, 15, 20, 25, 30, 40, 50, 60 }.Where(m => m <= fmax)) { float y = (float)(34 + 460 - 460 * m / fmax); g.DrawLine(grid, 770, y, 1370, y); Frames.Txt(g, m.ToString(), 745, y - 8, "#A39AB3", 8); }
                         foreach (var pair in new[] { Tuple.Create(a, colA), Tuple.Create(b, colB) })
                             foreach (var ps in pair.Item1.PerSec) { if (ps.Length < 2) continue; Frames.Lines(g, Enumerable.Range(0, ps.Length).Select(i => (double)i).ToArray(), ps.Select(v => (double?)v).ToArray(), 770, 34, 600, 460, Math.Max(1, ps.Length - 1), fmax, pair.Item2, 1.2f); }
                     }
