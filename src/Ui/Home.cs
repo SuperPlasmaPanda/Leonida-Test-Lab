@@ -27,6 +27,7 @@ namespace Ltl
         {
             foreach (var m in new[] { "S", "X" }) E<Button>("ViewBuilds" + m).Click += (s, e) => { buildsView = true; ShowSeries(); };
             E<Button>("ViewRuns").Click += (s, e) => { buildsView = false; ShowSeries(); };
+            E<Button>("FlipB").Click += (s, e) => { if (Series == "X") E<RadioButton>("PlayS").IsChecked = true; else E<RadioButton>("PlayX").IsChecked = true; };
             // A card's Play button plays that build; a click anywhere else on the card shows its tests on the leaderboard.
             ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) =>
             {
@@ -65,7 +66,7 @@ namespace Ltl
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
             TB("BuildsTitle").Text = "BUILDS · SERIES " + m;
-            TB("HomePlayText").Text = best != null ? "Play " + best.Build : "Play the best build";
+            TB("HomePlayText").Text = best != null ? "Play the best: " + best.Build : "Play the best build";
             FillBuildCards(rows);
             ShowSay();
             ShowLive();
@@ -100,7 +101,7 @@ namespace Ltl
             var br = board.FirstOrDefault(x => (x.Labels ?? "").Split('|').Contains(last)); var top = board.Where(x => !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
             string text;
             if (br == null || top == null) text = $"Newest test: {r0.Name}, {r0.Fps} fps.";
-            else if (ReferenceEquals(br, top)) text = $"Newest test: {br.Name} ({br.Build}) is the best on Series {r0.Mode}, {br.Fps} fps with a 1% low of {br.Low}.";
+            else if (ReferenceEquals(br, top)) text = $"Newest test: {br.Name} ({br.Build}) is the best so far.";
             else
             {
                 double gap = top.Med - br.Med; bool noise = gap < Math.Max(br.Noise, top.Noise);
@@ -160,40 +161,41 @@ namespace Ltl
             var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
             if (key == checkFor) return; checkFor = key;
             var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=")).ToList();
-            var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(400).ToArray();
+            var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(5000).ToArray();
             // the log's own summary lines ("upscaling   DLSS ...", "frame cap   60", ...) and any line naming the topic
             Func<string, string> fromLog = rx => string.Join("  |  ", log.Where(l => Regex.IsMatch(l, rx, RegexOptions.IgnoreCase)).Select(l => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ")).Distinct().Take(2));
-            var topics = new[]
-            {
-                Tuple.Create("Upscaler / RR", @"UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS", @"upscal|dlss|ray reconstruction|\brr\b|fsr|xess"),
-                Tuple.Create("Frame cap", @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?PACING|VSYNC", @"frame cap|fps cap|fps limit|frame limit|frame pacing|vsync|present interval"),
-                Tuple.Create("Motion blur", @"BLUR", @"motion blur|blur"),
-                Tuple.Create("Ray tracing / quality", @"QUALITY|_RT\b|RAYTRAC|HWRT|PRESET", @"ray trac|hwrt|quality|preset"),
-                Tuple.Create("Picture size", @"RESOLUTION|SCALE|RENDER_?SCALE|WIDTH|HEIGHT", @"^\s*display\s{2,}|resolution|render scale"),
-            };
+            string L(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
+            string First(string rx, string not = null) { var l = log.FirstOrDefault(x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && (not == null || !Regex.IsMatch(x, not, RegexOptions.IgnoreCase))); return l == null ? "" : L(l); }
+            string val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
             var rows = new List<CmpRow>();
-            foreach (var t in topics)
+            Action<string, string, string, Func<string, string, bool?>> add = (name, keyRx, said, judge) =>
             {
-                var a = asked.Where(l => Regex.IsMatch(l.Split('=')[0], t.Item2)).ToList(); var said = fromLog(t.Item3);
-                string status, color;
+                var a = asked.Where(l => Regex.IsMatch(l.Split('=')[0], keyRx)).ToList(); string status, color;
                 if (said == "") { status = a.Count > 0 ? "can't tell: not in the log" : "–"; color = a.Count > 0 ? "#FFB36B" : "#877D98"; }
-                else if (a.Count == 0) { status = "the build's default"; color = "#ADA4BC"; }
                 else
                 {
-                    // each asked value should appear in what the log says (on/off and numbers; "rr" as ray reconstruction)
-                    bool ok = a.All(l =>
-                    {
-                        var v = l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant(); if (v == "") return true;
-                        var lo = said.ToLowerInvariant();
-                        if (Regex.IsMatch(v, @"rr\b") && !Regex.IsMatch(lo, @"ray reconstruction|\brr\b")) return false;
-                        if ((v == "0" || v == "off" || v == "false") && Regex.IsMatch(t.Item1, "blur")) return Regex.IsMatch(lo, @"\b(off|disabled|0)\b");
-                        foreach (Match n in Regex.Matches(v, @"\d+(\.\d+)?")) if (!lo.Contains(n.Value)) return false;
-                        return true;
-                    });
-                    status = ok ? "yes" : "NO: check the log"; color = ok ? "#4FD1C5" : "#FF8A8A";
+                    var ok = judge(val(a), said.ToLowerInvariant());
+                    if (ok == null) { status = a.Count > 0 ? "see the log" : "the build's default"; color = "#ADA4BC"; }
+                    else { status = ok.Value ? "yes" : "NO: check the log"; color = ok.Value ? "#4FD1C5" : "#FF8A8A"; }
                 }
-                rows.Add(new CmpRow { Name = t.Item1, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
-            }
+                rows.Add(new CmpRow { Name = name, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
+            };
+            // upscaler and ray reconstruction: the game says ray_reconstruction=true/false, or names its upscaler
+            add("Upscaler / RR", @"UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS", First(@"ray_?reconstruction\s*=|ray reconstruction (on|off|active)|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", @"shader|replac"),
+                (v, lo) => v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction (on|active)") : v.Contains("dlss") ? lo.Contains("dlss") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null);
+            // frame cap: "a cap of 30 frames a second: made 60", "frame cap 60", ...
+            add("Frame cap", @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", First(@"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate"),
+                (v, lo) => { var n = Regex.Match(v, @"\d+"); return n.Success ? Regex.IsMatch(lo, @"\b" + n.Value + @"\b") : (bool?)null; });
+            add("Motion blur", @"BLUR", First(@"motion ?blur"), (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b"));
+            // picture size: the drawn size against the output size gives the scale (0.6667 = 1712x960 of 2560x1440)
+            add("Picture size", @"RESOLUTION|SCALE|RENDER_?SCALE", First(@"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+"),
+                (v, lo) =>
+                {
+                    var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
+                    var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
+                    if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
+                    return sc.Success || sizes.Count == 0 ? (bool?)null : true;
+                });
             table.ItemsSource = rows;
             note.Text = $"{Shown(row.Key)} ({row.Build}), its newest run" + (runDir == null ? ": no game log was kept for it, so nothing can be checked." : ". Mark another build A on the leaderboard to check that one instead.");
         }
