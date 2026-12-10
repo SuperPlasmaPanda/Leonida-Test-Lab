@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","HomeBtns","HomePlay","HomePlayText","HomeTest","HomeCompare","NowLive","NowGraph","NowFps","NowLeft","ViewBuildsS","ViewBuildsX","CardBuilds","BuildsTitle","ViewRuns","BuildCards","CheckNote","CheckTable" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -480,7 +480,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<RadioButton>("PlayX").Checked += (s, e) => ShowSeries(); E<RadioButton>("PlayS").Checked += (s, e) => ShowSeries();
             E<Button>("FlipX").Click += (s, e) => E<RadioButton>("PlayS").IsChecked = true; E<Button>("FlipS").Click += (s, e) => E<RadioButton>("PlayX").IsChecked = true;
             E<ComboBox>("BuildBox").SelectionChanged += (s, e) => ShowBest();
-            ShowSeries();
+            WireHome(); ShowSeries();
             E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
             E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == s) FitCompare(); }; FitCompare(); WireSplitters();
@@ -561,12 +561,6 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // A setup's name as shown: without the "claude-" every agent-queued run starts with (files and tools keep the full name).
         static string Shown(string key) => Regex.Replace(key ?? "", "^claude-", "");
         string Series => E<RadioButton>("PlayS")?.IsChecked == true ? "S" : "X";
-        void ShowSeries()
-        {
-            var m = Series;
-            ui["CardS"].Visibility = m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = m == "X" ? Visibility.Visible : Visibility.Collapsed;
-            ShowBest();
-        }
         // The best build: the top of the leaderboard shown, in the thin line when idle and beside the run going on;
         // with the build picked in the BUILD menu against it.
         void ShowBest()
@@ -575,6 +569,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 var m = Series; var rows = (E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
                 var best = rows.Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
+                try { HomeExtras(rows, best, m); } catch { }
                 ui["IdleBest"].Visibility = ui["RefPanel"].Visibility = best != null ? Visibility.Visible : Visibility.Collapsed;
                 if (best == null) return;
                 TB("RefHead").Text = "BEST ON SERIES " + m;
