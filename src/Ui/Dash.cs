@@ -150,25 +150,36 @@ namespace Ltl
             panels.Add(Tuple.Create(Panel("Fast or smooth", TradeOff()), false));
             panels.Add(Tuple.Create(Panel("Progress", ProgressTool()), false));
             panels.Add(Tuple.Create(Panel("Test conditions · " + who + (refRun != null ? "  vs #1" : ""), ConditionsTool(selRun, refRun ?? (first != null ? MiddleRun(first) : null), refRun == null)), false));
-            // two columns when there is room, one when not
-            var grid = new Grid { Margin = new Thickness(0, 8, 0, 12) };
+            // Wide (1500+): frame times over two thirds with the bottleneck and memory beside it, then three across.
+            // Middle (1100+, or 860+ beside the table): two columns. Narrow: one.
+            var grid = new Grid { Margin = new Thickness(0, 8, 0, 12) }; var side = new StackPanel();
             Action lay = () =>
             {
-                int cols = Cols3(grid.ActualWidth); grid.Children.Clear(); grid.RowDefinitions.Clear(); grid.ColumnDefinitions.Clear();
+                int mode = DashMode(grid.ActualWidth, dashBeside);
+                grid.Children.Clear(); grid.RowDefinitions.Clear(); grid.ColumnDefinitions.Clear(); side.Children.Clear();
+                int cols = mode == 3 ? 3 : mode;
                 for (int i = 0; i < cols; i++) { if (i > 0) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); grid.ColumnDefinitions.Add(new ColumnDefinition()); }
+                Action<UIElement, int, int, int> put = (el, r, c, span) => { while (grid.RowDefinitions.Count <= r) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Grid.SetRow(el, r); Grid.SetColumn(el, c * 2); Grid.SetColumnSpan(el, span * 2 - 1); grid.Children.Add(el); };
+                if (mode == 3)
+                {
+                    put(panels[0].Item1, 0, 0, 2); side.Children.Add(panels[1].Item1); side.Children.Add(panels[2].Item1); put(side, 0, 2, 1);
+                    for (int k = 3; k < panels.Count; k++) put(panels[k].Item1, 1 + (k - 3) / 3, (k - 3) % 3, 1);
+                    return;
+                }
                 int row = -1, col = cols;
                 foreach (var p in panels)
                 {
-                    if (p.Item2 || col >= cols) { row++; grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); col = 0; }
-                    Grid.SetRow(p.Item1, row); Grid.SetColumn(p.Item1, col * 2); Grid.SetColumnSpan(p.Item1, p.Item2 ? cols * 2 - 1 : 1); grid.Children.Add(p.Item1);
+                    if (p.Item2 || col >= cols) { row++; col = 0; }
+                    put(p.Item1, row, col, p.Item2 ? cols : 1);
                     col = p.Item2 ? cols : col + 1;
                 }
             };
-            int lastCols = -1;
-            grid.SizeChanged += (s, e) => { int c = Cols3(grid.ActualWidth); if (c != lastCols) { lastCols = c; lay(); } };
+            int lastMode = -1;
+            grid.SizeChanged += (s, e) => { int c = DashMode(grid.ActualWidth, dashBeside); if (c != lastMode) { lastMode = c; lay(); } };
             return grid;
         }
-        static int Cols3(double w) => w >= 1080 ? 3 : w >= 700 ? 2 : 1;
+        bool dashBeside;   // the tools stand beside the leaderboard (very wide windows)
+        static int DashMode(double w, bool beside) => w >= 1500 ? 3 : w >= (beside ? 860 : 1100) ? 2 : 1;
         FrameworkElement Panel(string title, UIElement body)
         {
             var sp = new StackPanel { Margin = new Thickness(0, 18, 0, 0) };
@@ -180,7 +191,7 @@ namespace Ltl
             if (sel == null) return Tx("No frame times for this build.", 13, Txt3C);
             var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, U.Pretty(runInfo.TryGetValue(sel, out var si) ? si.Build : Report.BuildName(sel))[0]) };
             if (refRun != null) runs.Add(Tuple.Create(refRun, "#8A8199", "#1 " + U.Pretty(first.Build)[0]));
-            return FrameChart(runs, 180, true);
+            return FrameChart(runs, Math.Max(220, Math.Min(320, (win.ActualHeight - 300) / 3)), true);
         }
         // every build: fps across, 1% low up; dot size: VRAM; A and B in their colours
         UIElement TradeOff()

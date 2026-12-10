@@ -142,7 +142,14 @@ namespace Ltl
             bool h2h = cmp[0] != null || cmp[1] != null;
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250) });
             // the leaderboard, and the tools under it, scroll together
-            var left = new StackPanel(); left.Children.Add(TableView(board)); left.Children.Add(Dashboard());
+            dashBeside = !h2h && win.ActualWidth >= 1900;
+            System.Windows.Controls.Panel left;
+            if (dashBeside)
+            {
+                var lg = new Grid(); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var tv = TableView(board); lg.Children.Add(tv); var db = Dashboard(); Grid.SetColumn(db, 2); ((FrameworkElement)db).Margin = new Thickness(0, 46, 0, 12); lg.Children.Add(db); left = lg;
+            }
+            else { var st = new StackPanel(); st.Children.Add(TableView(board)); st.Children.Add(Dashboard()); left = st; }
             var table = Plain(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Child = left, Padding = new Thickness(0, 0, 12, 0) } }); table.Margin = new Thickness(0, 0, h2h ? 20 : 12, 0); g.Children.Add(table);
             var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Padding = new Thickness(0, 0, h2h ? 12 : 6, 0), Child = h2h ? HeadToHead() : railShut ? RailStrip() : Timeline() } };
             var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
@@ -186,7 +193,7 @@ namespace Ltl
         void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (ColHidden(col)) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
-            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = win.ActualWidth >= 1300;
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = win.ActualWidth >= 1300 && !dashBeside;
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
