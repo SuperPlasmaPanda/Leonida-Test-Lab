@@ -290,7 +290,7 @@ namespace Ltl
                 ui[$"Cmp{l}Badge"].Opacity = r != null ? 1.0 : 0.35;
                 var img = E<Image>($"Cmp{l}Pic");
                 if (r == null) { img.Source = null; img.Tag = null; TB($"Cmp{l}Name").Text = ""; TB($"Cmp{l}Info").Text = ""; TB($"Cmp{l}Fps").Text = ""; continue; }
-                TB($"Cmp{l}Name").Text = r.Key; TB($"Cmp{l}Info").Text = $"Series {r.Mode} · {r.Build} · {r.Runs} run{(r.Runs != 1 ? "s" : "")} · {r.Method}" + (string.IsNullOrEmpty(r.Note) ? "" : "\n" + r.Note);
+                TB($"Cmp{l}Name").Text = Shown(r.Key); TB($"Cmp{l}Info").Text = $"Series {r.Mode} · {r.Build} · {r.Runs} run{(r.Runs != 1 ? "s" : "")} · {r.Method}" + (string.IsNullOrEmpty(r.Note) ? "" : "\n" + r.Note);
                 TB($"Cmp{l}Fps").Text = r.Fps + " fps";
                 LoadPic(img, r.Labels);
             }
