@@ -16,11 +16,12 @@ namespace Ltl
             if (args.Length > 0 && args[0] == "--helper") return Helper.Main(args);
             if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
             if (args.Length > 0 && args[0] == "agent") return Agent.Main(args.Skip(1).ToArray());
+            int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) MainUi.PlayArg = args[pi + 1];
             using (var m = new System.Threading.Mutex(true, "Local\\LeonidaTestLab.Window", out bool mine))
             {
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
-                if (!mine) { Native.BringToFront(); return 0; }
+                if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
                 Lab.MoveIntoData(); Engine.WriteList();
                 new MainUi().Run();
             }

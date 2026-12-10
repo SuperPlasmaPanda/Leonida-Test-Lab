@@ -314,6 +314,8 @@ namespace Ltl
             }
             m.Items.Add(new Separator());
             add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); }, !string.IsNullOrEmpty(k?.Dir));
+            add(Pins().Contains(build) ? "Unpin" : "Pin to the top", () => TogglePin(build), true);
+            add("Desktop shortcut", () => DesktopShortcut(build), k != null);
             add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
             var all = new[] { "X", "S" }.SelectMany(s => (E<ItemsControl>("Board" + s).ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);

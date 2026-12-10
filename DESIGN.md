@@ -46,3 +46,17 @@ card, numbers counting up when they first show. Off when Windows turns animation
 
 Short. A label says what it is; no description under things the person already knows.
 Defaults read as the value followed by "(Default)". Empty states: one short line and one action.
+
+## What other launchers do (studied for Play, Dec 2026)
+
+| Launcher | Idea worth taking | Taken? |
+|---|---|---|
+| Steam | Last played and total playtime on every game; "Continue" shelf; launch options per game; desktop shortcut that starts through the launcher; shader pre-caching with its own size and a clear button | Playtime, Continue, shortcut, shader cache panel |
+| Playnite | Per-game "when the game starts": minimize or keep the launcher, restore after; per-game notes; favourites float to the top; sessions kept for stats | Minimize and restore toggles, notes, pin |
+| Heroic | A clear "update available" badge with one click to update, keeping the old install as a fallback when asked; a per-game log button | Update badge that adds the new version as a new build (old one kept); log already in the menu |
+| GOG Galaxy | One feed of what you played and for how long; health/verify of the game files | Session history and a toast after each session; game-folder check before Play |
+| Lutris | Pre-launch checks (missing files, wrong runner) shown as warnings, never blocking | Pre-launch check: RAM, disk, heavy programs, driver change, missing exe |
+| RPCS3 / Ryujinx | Shader cache size per game, "build cache" and "purge cache" with a confirm; controller status in the status bar; release notes for each build | Shader cache panel (warm up through the benchmark's preload step, clear with a confirm), controller chip, changelog |
+| Xenia Manager | Per-game config, patches and a crash hint from the last log | Health badge from the last play log ("crashed after 12:40") |
+
+Skipped on purpose: anything needing accounts, cloud saves, achievements or telemetry.

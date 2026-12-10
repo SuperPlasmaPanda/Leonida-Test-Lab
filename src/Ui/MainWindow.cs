@@ -174,6 +174,7 @@ namespace Ltl
         {
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
+            PlayRequests(); ContinueToast();
             if (playProc != null && playProc.HasExited)
             {
                 playProc = null; Runner.PlayEnded();
@@ -663,6 +664,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             catch { log = null; }
             playProc = Process.Start(psi); playName = k.Name;
+            if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
             {
@@ -678,6 +680,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
+                        var lf = logFile; win.Dispatcher.BeginInvoke(new Action(() => PlayClosed(name, started, secs, code, end, lf)));
                     }
                     catch { }
                 };

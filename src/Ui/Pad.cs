@@ -56,6 +56,30 @@ namespace Ltl
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)] static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
 
         static readonly ushort[] SensePids = { 0x0CE6, 0x0DF2 };
+        // What controllers are connected, read-only (the device's name from its ids, USB or Bluetooth from its path; nothing is sent to it).
+        static string described; static DateTime describedAt;
+        public static string Describe()
+        {
+            if ((DateTime.UtcNow - describedAt).TotalSeconds < 5 && described != null) return described;
+            var found = new List<string>();
+            try
+            {
+                foreach (var p in HidPaths())
+                {
+                    using (var t = CreateFile(p, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                    {
+                        if (t.IsInvalid) continue; var a = new HidAttr { Size = Marshal.SizeOf(typeof(HidAttr)) };
+                        if (!HidD_GetAttributes(t, ref a) || a.Vid != 0x054C) continue;
+                        string n = a.Pid == 0x0CE6 ? "DualSense" : a.Pid == 0x0DF2 ? "DualSense Edge" : a.Pid == 0x05C4 || a.Pid == 0x09CC ? "DualShock 4" : null; if (n == null) continue;
+                        var how = p.IndexOf("00001124-0000-1000-8000-00805f9b34fb", StringComparison.OrdinalIgnoreCase) >= 0 || p.IndexOf("bth", StringComparison.OrdinalIgnoreCase) >= 0 ? "Bluetooth" : "USB";
+                        var s = n + " · " + how; if (!found.Contains(s)) found.Add(s);
+                    }
+                }
+            }
+            catch { }
+            try { for (int i = 0; i < 4 && xinputOk; i++) if (XInputGetState(i, out _) == 0) { found.Add("Xbox controller"); break; } } catch { }
+            describedAt = DateTime.UtcNow; return described = string.Join(", ", found);
+        }
         static volatile int sense;   // the DualSense's buttons now (PadB), from its reader thread
         static Thread reader; static volatile bool want;
 

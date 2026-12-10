@@ -188,6 +188,7 @@ namespace Ltl
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null;
+            FillPlayMore(k, playPick);
             try { FillPlaySettings(playPick, k, mine); } catch { }
             return mine;
         }
@@ -197,9 +198,10 @@ namespace Ltl
         {
             var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => FileTime(r.Key)) }).OrderByDescending(x => x.Best.Med).ToList();
             var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
-            if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
+            var pins = Pins(); if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
+            groups = groups.Where(g => pins.Contains(g.Build)).Concat(groups.Where(g => !pins.Contains(g.Build))).ToList();
             if (win.FindName("LibCount") is TextBlock lc) lc.Text = groups.Count + (groups.Count == 1 ? " build" : " builds");
-            var sig = libSort + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
+            var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
             if (sig == cardsSig) return; cardsSig = sig;
             int i = 0; var all = rows.Where(r => !r.Archived).ToList();
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
@@ -207,7 +209,7 @@ namespace Ltl
                 i = rank[g.Build]; var p = U.Pretty(g.Build); bool medal = i <= 3;
                 return new BuildCard
                 {
-                    Build = g.Build, Row = g.Best, Picked = g.Build == playPick, Title = p[0], Version = p[1],
+                    Build = g.Build, Row = g.Best, Picked = g.Build == playPick, Title = (pins.Contains(g.Build) ? "\u2605 " : "") + p[0], Version = p[1],
                     Pic = BigPic(NewestDeck(all.Where(r => r.Build == g.Build))), Placeholder = Placeholder(g.Build),
                     RankText = "#" + i, RankBg = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#B3120F18"), RankFg = Brush(medal ? "#17141E" : "#EEE8F2"),
                     Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
