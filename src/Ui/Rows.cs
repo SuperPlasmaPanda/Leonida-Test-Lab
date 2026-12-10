@@ -40,6 +40,7 @@ namespace Ltl
         public string Delta { get; set; } public Brush DeltaColor { get; set; }
         public string ModeText { get; set; } public string ModeTip { get; set; } public Brush ModeBg { get; set; } public Brush ModeFg { get; set; }
         public string Picture { get; set; } public Visibility PicVisible { get; set; }
+        public string Why { get; set; }   // (the test's purpose: on hover only)
         public string Labels { get; set; } = "";   // this line's runs (labels joined by |), for its right-click menu
     }
     // A row's small deck picture: the run's <label>-deck.jpg, made small in the background (older runs without one keep the icon).

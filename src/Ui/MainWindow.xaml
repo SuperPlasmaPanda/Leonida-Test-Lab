@@ -415,8 +415,8 @@
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
               <TextBlock Grid.Column="3" Text="{Binding Delta}" Foreground="{Binding DeltaColor}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Against the reference (grey: inside the noise)"/>
               <Button Style="{StaticResource PicBtn}" Tag="{Binding Picture}" Visibility="{Binding PicVisible}" ToolTip="This run's picture on the deck"><Image Source="{Binding Thumb}" Stretch="UniformToFill"/></Button>
-              <StackPanel Grid.Column="1" Margin="0,0,8,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding Detail}" Foreground="#A39AB3" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/></StackPanel>
+              <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="{Binding Why}"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Detail}" Foreground="#A39AB3" FontSize="11" TextTrimming="CharacterEllipsis"/></StackPanel>
               <Border Grid.Column="2" CornerRadius="6" Padding="6,1,6,2" Margin="0,0,8,0" Background="{Binding ModeBg}" ToolTip="{Binding ModeTip}"
                       VerticalAlignment="Center" HorizontalAlignment="Left">
                 <TextBlock Text="{Binding ModeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding ModeFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
