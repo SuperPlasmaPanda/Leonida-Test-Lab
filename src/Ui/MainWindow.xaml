@@ -591,7 +591,7 @@
                    FontSize="12" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
         </TabItem>
         <TabItem Header="THIS PC">
-          <TextBlock x:Name="SysInfo" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="4"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="SysInfo" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="4"/></ScrollViewer>
         </TabItem>
       </TabControl>
      </Grid>
