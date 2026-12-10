@@ -629,6 +629,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
             foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
+            // the player's own play settings for this build (Play mode's PLAY SETTINGS; empty value: not passed)
+            foreach (var kv in PlayOverrides(k.Name)) { if (!(kv.Key.StartsWith("VICTORY_") || kv.Key.StartsWith(eng.Env))) continue; if (kv.Value == "") psi.EnvironmentVariables.Remove(kv.Key); else psi.EnvironmentVariables[kv.Key] = kv.Value; }
             psi.EnvironmentVariables["VICTORY_DATA_DIR"] = mySave;
             // (the cog's "Skip the intro videos")
             if (Lab.Get("SkipIntros", "0") == "1")
