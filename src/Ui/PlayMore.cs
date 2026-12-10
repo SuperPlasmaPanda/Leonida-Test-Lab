@@ -132,6 +132,7 @@ namespace Ltl
                     var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "", () => ShowLabText("What's new: " + U.Pretty(build)[0], () => U.Read(log)), Path.GetFileName(log)));
                     var upd = UpdateFor(k); if (upd != null) { var ub = Tool("Update: " + upd.Item1, "", () => AddBuildDialog(upd.Item2), $"A newer release is out: {upd.Item1}\nGet it as a new build (this one stays)\n{upd.Item2}"); ub.Foreground = Brush(GoodC); playTools.Children.Add(ub); }
                 }
+                if (k != null && File.Exists(k.Exe)) BuildHelpers(k);
                 var pad = Pad.Describe();
                 var pc = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 6), Background = Brushes.Transparent, ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse still work" : "Connected (read only: nothing is sent to it)" };
                 pc.Children.Add(new TextBlock { Text = "\uE7FC", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush(pad == "" ? Txt3C : GoodC), VerticalAlignment = VerticalAlignment.Center });
@@ -171,6 +172,7 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(drive)) { var di = new DriveInfo(drive); if (di.IsReady && di.AvailableFreeSpace < 5L << 30) w.Add(Tuple.Create($"{Bytes(di.AvailableFreeSpace)} free on {drive.TrimEnd('\\')}", $"Low disk space on {drive}: shader caches and saves need room")); }
                 var heavy = Process.GetProcesses().Where(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.WorkingSet64 > 1.5 * (1L << 30) && !Engine.ProcNames.Contains(p.ProcessName); } catch { return false; } }).Select(p => p.ProcessName).Distinct().Take(3).ToList();
                 if (heavy.Count > 0) w.Add(Tuple.Create("heavy programs open", "Using more than 1.5 GB of RAM each: " + string.Join(", ", heavy)));
+                var nvf = k != null ? (Lab.Get("NvFix:" + k.Name, "") ?? "").Split('|')[0] : ""; if (nvf != "" && CurrentDriver() != null && nvf != CurrentDriver()) w.Add(Tuple.Create("re-apply NVIDIA fix", $"The NVIDIA crash fix was applied on driver {nvf}; the driver is {CurrentDriver()} now and may have reset it (Helpers menu)"));
                 var drv = CurrentDriver(); var last = LastTestedDriver();
                 if (drv != null && last != null && drv != last) w.Add(Tuple.Create("driver changed", $"The graphics driver is {drv} now; the newest test used {last}. Results may differ"));
             }
@@ -335,6 +337,91 @@ namespace Ltl
                 }
                 catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
                 win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; }));
+            });
+        }
+    
+        // ---------------- what the build's own launcher offers, found in its program (DESIGN.md: "GTA build launchers") ----------------
+        void SetOverride(string build, string key, string value)
+        {
+            try
+            {
+                var f = PlaySetFile(build); var lines = U.Lines(f).Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (value != null) lines.Add(key + "=" + value);
+                if (!lines.Any(l => l.Trim() != "" && !l.Trim().StartsWith("#"))) { if (File.Exists(f)) File.Delete(f); }
+                else { if (!lines.Any(l => l.StartsWith("#"))) lines.Insert(0, "# Play settings for " + build + " (Test Lab, Play mode). KEY=value; empty value: not passed."); U.Write(f, string.Join("\r\n", lines) + "\r\n"); }
+                setsFor = null; playMoreSig = null; ShowBest();
+            }
+            catch (Exception e) { Msg("Could not save: " + e.Message, "Play settings"); }
+        }
+        static string Family(string exe) => ExeHas(exe, "DARNER_ASPECT") ? "darner" : ExeHas(exe, "LARP_") ? "larp" : ExeHas(exe, "VICTORY_") ? "victory" : "";
+        void BuildHelpers(KnownBuild k)
+        {
+            var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
+            // warm-up mode (larp family, bandaid's warm_up): how many pipelines are made before play
+            if (ExeHas(exe, "LARP_WARM"))
+            {
+                ov.TryGetValue("LARP_WARM", out var w); w = string.IsNullOrEmpty(w) ? "off" : w;
+                var wb = Tool("Warm-up: " + (w == "all" ? "all" : w == "used" ? "used" : "off") + (w == "off" ? " (Default)" : ""), "\uE945", null, "Pipelines made before the game starts (LARP_WARM)\nused: the ones this game has used before. all: every one (longest wait, fewest stutters; bandaid's advice)\nThe game's default: off");
+                wb.Click += (s, e) => { var m = new ContextMenu { PlacementTarget = wb, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    foreach (var o in new[] { Tuple.Create("off", "Off (Default)"), Tuple.Create("used", "Used: the ones it has used before"), Tuple.Create("all", "All: every pipeline (fewest stutters)") })
+                    { var i = new MenuItem { Header = o.Item2, IsCheckable = true, IsChecked = o.Item1 == w }; var v = o.Item1; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_WARM", v == "off" ? null : v); m.Items.Add(i); }
+                    m.IsOpen = true; };
+                playTools.Children.Add(wb);
+            }
+            // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash: the build's own nv-profile, as administrator, after asking
+            bool nv = ExeHas(exe, "nv-profile") && (GpuIsNvidia());
+            var keys = Controls(exe, fam);
+            var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers" + (keys != "" ? "\n\nKeys in game:\n" + keys : ""));
+            hb.Click += (s, e) =>
+            {
+                var m = new ContextMenu { PlacementTarget = hb, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s2, e2) => a(); m.Items.Add(i); };
+                if (nv)
+                {
+                    add("Fix NVIDIA crash (shader heap 2048 MB)…", () => NvProfile(k, "--mb 2048"), true, "For the \"device lost\" crash (0x887A0005 / -2005270523): raises the NVIDIA driver's shader heap for this game. Re-apply after a driver update");
+                    add("Undo the NVIDIA fix…", () => NvProfile(k, "--remove"), true, "Puts the driver's setting back to its default");
+                    m.Items.Add(new Separator());
+                }
+                string dred = fam == "darner" ? "DARNER_D3D12_DRED" : "LARP_D3D12_DRED";
+                if (ExeHas(exe, dred)) { var on = PlayOverrides(k.Name).TryGetValue(dred, out var dv) && dv == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => SetOverride(k.Name, dred, on ? null : "1"); m.Items.Add(i); }
+                if (ExeHas(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = PlayOverrides(k.Name).TryGetValue("LARP_KEEP_GRAPHICS_PIPELINES", out var kv) && kv == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_KEEP_GRAPHICS_PIPELINES", on ? null : "1"); m.Items.Add(i); }
+                if (ExeHas(exe, "zip-logs")) add("Logs for a bug report (zip)", () => ZipLogs(k), Runner.Current == null, "The build's own zip-logs: its logs in one zip, for its makers");
+                if (keys != "") { m.Items.Add(new Separator()); foreach (var l in keys.Split('\n')) m.Items.Add(new MenuItem { Header = l, IsEnabled = false }); }
+                if (m.Items.Count == 0) m.Items.Add(new MenuItem { Header = "Nothing extra found in this build's program", IsEnabled = false });
+                m.IsOpen = true;
+            };
+            playTools.Children.Add(hb);
+        }
+        static bool GpuIsNvidia() => CurrentDriver() != null;
+        static string Controls(string exe, string fam)
+        {
+            var l = new List<string>();
+            if (fam == "darner") { l.Add("F1  settings menu (aspect ratio, shader heap, preload)"); l.Add("F2  what limits fps"); }
+            else if (fam == "victory") { l.Add("F1  settings menu"); l.Add("F3  stats panel"); }
+            else if (fam == "larp") { l.Add("F10  settings"); l.Add("F9  performance panel"); if (ExeHas(exe, "first_person") || ExeHas(exe, "LARP_FIRST_PERSON")) l.Add("F7  first person"); if (ExeHas(exe, "LARP_VEHICLE_CAMERA")) l.Add("F8  vehicle camera"); }
+            return string.Join("\n", l);
+        }
+        void NvProfile(KnownBuild k, string args)
+        {
+            bool undo = args.Contains("--remove");
+            if (!Box(undo ? $"Put the NVIDIA driver's shader heap for {U.Pretty(k.Name)[0]} back to its default?\n\nRuns: {Path.GetFileName(k.Exe)} nv-profile --remove\nWindows will ask for administrator rights."
+                : $"Raise the NVIDIA driver's shader heap for {U.Pretty(k.Name)[0]} to 2048 MB?\n\nThis is the build's own fix for the \"device lost\" crash (0x887A0005 / -2005270523). It changes one setting in the NVIDIA driver's profile for the game (setting 0x001ABC0F), nothing else.\n\nRuns: {Path.GetFileName(k.Exe)} nv-profile {args}\nWindows will ask for administrator rights.\nA driver update can reset it: apply it again after one.", "NVIDIA fix", undo ? "Undo" : "Apply")) return;
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo(k.Exe, "nv-profile " + args) { Verb = "runas", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(k.Exe), WindowStyle = ProcessWindowStyle.Hidden });
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => { bool ok = p.WaitForExit(60000) && p.ExitCode == 0; win.Dispatcher.BeginInvoke(new Action(() => { if (ok) Lab.Set("NvFix:" + k.Name, undo ? "" : (CurrentDriver() ?? "") + "|" + DateTime.Now.ToString("s")); Toast(ok ? (undo ? "NVIDIA fix undone" : "NVIDIA fix applied") : "NVIDIA fix didn't finish", ok ? U.Pretty(k.Name)[0] + (undo ? "" : ": re-apply after a driver update") : "Exit code " + (p.HasExited ? p.ExitCode.ToString() : "still running"), ok ? GoodC : BadC, null); })); });
+            }
+            catch (System.ComponentModel.Win32Exception) { Toast("NVIDIA fix not applied", "Windows' administrator prompt was declined", WarnC, null); }
+            catch (Exception e) { Msg("Could not run it: " + e.Message, "NVIDIA fix"); }
+        }
+        void ZipLogs(KnownBuild k)
+        {
+            var log = Lab.R("play\\" + k.Name + "-zip-logs.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                int id = LabProc.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); var t0 = DateTime.Now;
+                while (LabProc.Alive(id) && (DateTime.Now - t0).TotalSeconds < 120) System.Threading.Thread.Sleep(500);
+                win.Dispatcher.BeginInvoke(new Action(() => Toast("Logs zipped: " + U.Pretty(k.Name)[0], "Click to see where", GoodC, () => ShowLabText("zip-logs", () => U.Read(log) + "\r\n" + U.Read(log + ".err")))));
             });
         }
     }

@@ -60,3 +60,22 @@ Defaults read as the value followed by "(Default)". Empty states: one short line
 | Xenia Manager | Per-game config, patches and a crash hint from the last log | Health badge from the last play log ("crashed after 12:40") |
 
 Skipped on purpose: anything needing accounts, cloud saves, achievements or telemetry.
+
+## What the GTA builds' own launchers offer (read from their files, Dec 2026)
+
+Read only: their READMEs, options.ini files, launch scripts and the strings in their programs. Nothing was run.
+
+| Option or helper | Builds that have it | In the Test Lab |
+|---|---|---|
+| `nv-profile --mb 1024/2048`, `--remove` (admin): NVIDIA shader heap (driver setting 0x001ABC0F) against the 0x887A0005 / -2005270523 device-lost crash | larp family (LarpCity, Popstar, Popstar RR, LarpCeption, dilih), Darner (also `--status`, and an F1 row) | **Play › Helpers**: apply or undo, after a confirm, through Windows' admin prompt; a pre-launch warning to re-apply after a driver change |
+| Pipeline warm-up `LARP_WARM=used/all` (bandaid's `warm_up`) | bandaid, larp family builds whose program has it | **Play › Warm-up** selector (off/used/all), passed as a Play setting |
+| `preload` / `prepare-shaders` / dilih's "Precompile shaders" / Darner `preload --all/--used`, `clear-shaders` | VIctory, Darner, vodka, dilih launcher | Shaders menu: warm up (`preload`), clear (asks first), open folder |
+| `LARP_D3D12_DRED` / `DARNER_D3D12_DRED`: crash breadcrumbs | all larp family, Darner | Helpers › Crash breadcrumbs (on/off) |
+| `LARP_KEEP_GRAPHICS_PIPELINES` (`keep_graphics_pipelines`) | LarpCity, Popstar, Popstar RR, LarpCeption | Helpers › Keep graphics pipelines |
+| `zip-logs`: logs in one zip for a bug report | larp family, Darner | Helpers › Logs for a bug report |
+| In-game keys: F10 settings, F9 perf panel, F7 first person (larp/bandaid/vodka); F1 menu, F2 fps limits (Darner); F1 menu, F3 stats (VIctory) | per family | Helpers tooltip and menu list the keys |
+| `LARP_DLSS_PRESET`, `LARP_DLSS_RR_PRESET` (d/e/f, Popstar RR `rr_model`), `LARP_PIPELINE_WAIT_MS`, `DARNER_ASPECT`, frame rate, stream budget, upscaler, frame generation, HDR, display mode, monitor | per build | Main settings and Advanced (read from each build's own settings when its source is here; otherwise "Add a setting") |
+| options.ini as the build's own settings file (bandaid, LarpCity, Popstar, dilih) | those | Not edited: Play passes the same switches as environment settings, which the launch scripts also do. To do: write options.ini for builds that only read it |
+| Update check: vodka (GitHub releases, SHA-256), VIctoryLauncher (`launcher-v*` every 6 h), Darner | those | Update badge only from the link a build was downloaded from, at most once a day |
+| Darner `rig --apply` (auto-detect settings), `play-defaults`; VIctoryLauncher "Detect best settings" | Darner, VIctory | Not yet: candidates for a "Suggested settings" button |
+| Leads not found: `LARP_FRAME_PACING`, dilih `rt_ultra=raw`, Popstar's Create+Options combo | none | Skipped |
