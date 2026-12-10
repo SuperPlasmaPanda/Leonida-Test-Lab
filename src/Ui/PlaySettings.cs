@@ -190,9 +190,38 @@ namespace Ltl
                 }
                 row.Changed = SavePlaySets; rows.Add(row);
             }
+            // Motion blur is a main setting for every build that has one (from its source too, not only its launcher or tests).
+            // Play keeps blur off: a build whose default is on gets an Off override the first time it is shown.
+            blurKey = null; blurForced = false;
+            var blurRx = new Regex(@"MOTION_BLUR$|(^|_)BLUR$", RegexOptions.IgnoreCase);
+            var blur = rows.FirstOrDefault(r => blurRx.IsMatch(r.Key));
+            if (blur == null) { var sk = srcInfo.Keys.FirstOrDefault(x => blurRx.IsMatch(x) && (x.StartsWith("VICTORY_") || x.StartsWith(env))); if (sk != null) { var bi = SettingsInfo.Of(sk, srcInfo); blur = new PlaySet { Key = sk, Info = bi, Own = "", Name = bi.Label, Dflt = bi.Default, Value = "", Tip = bi.Label + (bi.Hint != "" ? "\n" + bi.Hint : "") + "\n\n" + sk + "\nNot set by the build", Last = "not played yet", LastColor = Brush("#7E7590") }; blur.Changed = SavePlaySets; rows.Add(blur); } }
+            if (blur != null)
+            {
+                blurKey = blur.Key; blur.Info.Kind = "bool";
+                var eff = blur.Value != "" ? blur.Value : blur.Dflt ?? "";
+                if (!mine.ContainsKey(blur.Key) && Regex.IsMatch(eff, "^(1|on|true|yes)$", RegexOptions.IgnoreCase)) { blur.Value = "0"; blurForced = true; blur.Tip += "\nPlay turns motion blur off (the build's default is on)."; }
+            }
             allSets = rows;
             var used = FillFriendly(rows, k);
             foreach (var r in rows) r.Hidden = used.Contains(r.Key);
+            if (blurForced) SavePlaySets(null);
+            // Graphics card: only when this PC has more than one; then a list of its cards
+            foreach (var r in rows.Where(x => adapterRx.IsMatch(x.Key)))
+            {
+                var cards = Gpus();
+                if (cards.Count <= 1) { r.Hidden = true; continue; }
+                var info = new SetInfo { Key = r.Info.Key, Label = r.Info.Label, Hint = r.Info.Hint, Group = r.Info.Group, Kind = "choice", Default = r.Info.Default, Where = r.Info.Where, FromSource = r.Info.FromSource };
+                var cur = r.Value != "" ? r.Value : r.Dflt ?? "";
+                info.Choices.Add(new KeyValuePair<string, string>("", "Windows decides"));
+                bool matched = false;
+                foreach (var c in cards)
+                {
+                    bool isCur = !matched && cur != "" && c.IndexOf(cur, StringComparison.OrdinalIgnoreCase) >= 0; if (isCur) matched = true;
+                    info.Choices.Add(new KeyValuePair<string, string>(isCur ? cur : ShortGpu(c, cards), c));
+                }
+                r.Info = info;
+            }
             FillAdvanced();
             note.Text = src == null ? "Reading what this build's settings do from its source…" : "";
             ui["PlaySetsNote"].Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
@@ -288,7 +317,7 @@ namespace Ltl
             var i = row.Info; var kind = i?.Kind ?? "text";
             if (kind == "bool") return SwitchFor(row);
             if (kind == "choice" && i.Choices.Count > 0)
-                return i.Choices.Count <= 4 && i.Choices.All(c => c.Value.Length <= 9) ? SegsFor(row, i.Choices) : DropFor(row, i.Choices, 170);
+                return i.Choices.Count <= 4 && i.Choices.All(c => c.Value.Length <= 9) ? SegsFor(row, i.Choices) : DropFor(row, i.Choices, i.Choices.Any(c => c.Value.Length > 18) ? 250 : 170);
             if (kind == "int" || kind == "float") return StepperFor(row, kind == "int");
             return TextFor(row);
         }
@@ -305,7 +334,7 @@ namespace Ltl
                 var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var played = row != null && row.Last != "not played yet";
                 var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Fill = played ? row.LastColor : Brush("#3A3346"),
-                    ToolTip = row == null ? "Which console's settings the game uses" : (played ? "The last Play: " + row.Last.Replace("last play: ", "") : "Not played with this yet: turns green when the game's log shows it took effect") };
+                    ToolTip = row == null ? (label == "Motion blur" ? "This build has no motion blur setting" : "Which console's settings the game uses") : (played ? "The last Play: " + row.Last.Replace("last play: ", "") : "Not played with this yet: turns green when the game's log shows it took effect") + string.Concat((row.Tip ?? "").Split('\n').Where(x => x.StartsWith("Its newest test used") || x.StartsWith("The game's log") || x.StartsWith("Play turns")).Select(x => "\n" + x)) };
                 var text = new TextBlock { Text = label, FontSize = 13, Foreground = Brush("#EEE8F2"), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip }; Grid.SetColumn(text, 1);
                 if (row != null && row.IsChanged) text.Inlines.Add(new System.Windows.Documents.Run("  •") { Foreground = Brush("#FFA45C"), ToolTip = "Changed from the build's own" });
                 control.VerticalAlignment = VerticalAlignment.Center; control.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(control, 2);
@@ -362,6 +391,11 @@ namespace Ltl
                 var row = find(t[0]); if (row == null) continue;
                 if (row.Value != "" && !Regex.IsMatch(row.Value, "^(0|1|on|off|true|false)$", RegexOptions.IgnoreCase)) { used.Remove(row.Key); continue; }
                 row.Info.Kind = "bool"; add(t[1], tipOf(row), row, SwitchFor(row));
+            }
+            if (blurKey == null)
+            {
+                var off = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = false, IsEnabled = false, ToolTip = "This build has no motion blur setting" };
+                add("Motion blur", "This build has no motion blur setting", null, off);
             }
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. The dot turns green when the game's log shows a setting took effect.";
             return used;
@@ -473,6 +507,24 @@ namespace Ltl
             public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
         }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+        string blurKey; bool blurForced;
+        static readonly Regex adapterRx = new Regex(@"(D3D12_|DXGI_|VK_|VULKAN_)?ADAPTER$|(^|_)GPU(_NAME|_INDEX|_PICK)?$", RegexOptions.IgnoreCase);
+        static List<string> gpus;
+        // the PC's real graphics cards (not Microsoft's basic or remote ones)
+        static List<string> Gpus()
+        {
+            if (gpus != null) return gpus;
+            var o = new List<string>();
+            try { using (var s = new System.Management.ManagementObjectSearcher("SELECT Name FROM Win32_VideoController")) foreach (System.Management.ManagementObject m in s.Get()) { var n = Convert.ToString(m["Name"]); if (n != "" && !Regex.IsMatch(n, "Basic|Virtual|Parsec|Remote|Meta|Software", RegexOptions.IgnoreCase)) o.Add(n); } }
+            catch { }
+            return gpus = o.Distinct().ToList();
+        }
+        // a short part of a card's name that no other card has ("RTX 5070 Ti", "R5 430")
+        static string ShortGpu(string name, List<string> all)
+        {
+            var words = Regex.Replace(name, @"^(NVIDIA|AMD|Intel\(R\)|Intel)\s+(GeForce\s+|Radeon\s+|Arc\s+)?", "", RegexOptions.IgnoreCase).Trim();
+            return all.Count(c => c.IndexOf(words, StringComparison.OrdinalIgnoreCase) >= 0) == 1 ? words : name;
+        }
         void SavePlaySets(PlaySet _)
         {
             var k = FindBuild(playPick); var rows = allSets; if (k == null || rows == null) return;
