@@ -19,10 +19,10 @@ namespace Ltl
         // ---------- memory: the timed seconds of pc-activity.csv (as ab_summary), GB ----------
         class MemInfo
         {
-            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree; public double Card = 16;
+            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree, Card;   // (Card: the card's own memory, from the run's nvidia-smi or its PC record)
             public List<double> T = new List<double>(), RamS = new List<double>(), VramS = new List<double>(), FreeS = new List<double>(), UsedS = new List<double>();
             public double? Vram => VramGame ?? VramUsed;
-            public bool Spill => VramUsed != null && VramUsed.Value >= Card - 0.5;
+            public bool Spill => VramUsed != null && Card != null && VramUsed.Value >= Card.Value - 0.5;
         }
         readonly Dictionary<string, MemInfo> memCache = new Dictionary<string, MemInfo>();
         static double? Avg(IEnumerable<double?> v) { var l = v.Where(x => x != null).Select(x => x.Value).ToList(); return l.Count > 0 ? l.Average() : (double?)null; }
@@ -51,6 +51,7 @@ namespace Ltl
                     var mem = U.Csv(Lab.R(label + "-memory.csv")); if (mem.Count > 0 && Dn(mem[mem.Count - 1], "game_committed_mb") is double cm) m.Commit = cm / 1024;
                     var nv = dir != null ? System.IO.Path.Combine(dir, "nvidia.csv") : Lab.R(label + "-nvidia.csv"); if (!File.Exists(nv)) nv = Lab.R(label + "-nvidia.csv");
                     var nt = NvCol(nv, "memory.total"); if (nt.Count > 0) m.Card = nt[0] / 1024;
+                    else { var rj = dir != null ? System.IO.Path.Combine(dir, "run.json") : null; if (rj != null && File.Exists(rj) && Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_vram_gb") is object gv && U.TryD(Convert.ToString(gv, U.Inv), out var gvd) && gvd > 0) m.Card = gvd; }
                     if (m.Ram == null && m.Vram == null) m = null;
                 }
             }
@@ -77,7 +78,7 @@ namespace Ltl
         {
             if (m == null) return "No memory counters for this run";
             return ram ? $"Game's RAM: {G(m.Ram)} GB (peak {G(m.RamPeak)})" + (m.Commit != null ? $" · committed {G(m.Commit)} GB" : "")
-                       : $"Game's VRAM: {G(m.Vram)} GB of the card's {m.Card:0} GB (card total used {G(m.VramUsed)} GB)" + (m.Spill ? "\nThe card is nearly full: textures may spill into system memory" : "");
+                       : $"Game's VRAM: {G(m.Vram)} GB" + (m.Card != null ? $" of the card's {m.Card:0} GB" : "") + $" (card total used {G(m.VramUsed)} GB)" + (m.Spill ? "\nThe card is nearly full: textures may spill into system memory" : "");
         }
         static string G(double? v) => v != null ? v.Value.ToString("0.0", U.Inv) : "–";
 
@@ -144,16 +145,16 @@ namespace Ltl
             var who = U.Pretty(sel.Build)[0];
             var panels = new List<Tuple<FrameworkElement, bool>>();   // (panel, full width)
             panels.Add(Tuple.Create(Panel("Frame times · " + who + (refRun != null ? "  vs #1" : ""), FrameTimesTool(selRun, refRun, first)), true));
-            panels.Add(Tuple.Create(Panel("Fast or smooth", TradeOff()), false));
-            panels.Add(Tuple.Create(Panel("Memory · " + who, MemoryTool(selRun)), false));
             panels.Add(Tuple.Create(Panel("What holds it back · " + who, BottleneckTool(selRun)), false));
+            panels.Add(Tuple.Create(Panel("Memory · " + who, MemoryTool(selRun)), false));
+            panels.Add(Tuple.Create(Panel("Fast or smooth", TradeOff()), false));
             panels.Add(Tuple.Create(Panel("Progress", ProgressTool()), false));
-            panels.Add(Tuple.Create(Panel("Test conditions · " + who + (refRun != null ? "  vs #1" : ""), ConditionsTool(selRun, refRun ?? (first != null ? MiddleRun(first) : null), refRun == null)), true));
+            panels.Add(Tuple.Create(Panel("Test conditions · " + who + (refRun != null ? "  vs #1" : ""), ConditionsTool(selRun, refRun ?? (first != null ? MiddleRun(first) : null), refRun == null)), false));
             // two columns when there is room, one when not
             var grid = new Grid { Margin = new Thickness(0, 8, 0, 12) };
             Action lay = () =>
             {
-                int cols = grid.ActualWidth >= 820 ? 2 : 1; grid.Children.Clear(); grid.RowDefinitions.Clear(); grid.ColumnDefinitions.Clear();
+                int cols = Cols3(grid.ActualWidth); grid.Children.Clear(); grid.RowDefinitions.Clear(); grid.ColumnDefinitions.Clear();
                 for (int i = 0; i < cols; i++) { if (i > 0) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); grid.ColumnDefinitions.Add(new ColumnDefinition()); }
                 int row = -1, col = cols;
                 foreach (var p in panels)
@@ -164,9 +165,10 @@ namespace Ltl
                 }
             };
             int lastCols = -1;
-            grid.SizeChanged += (s, e) => { int c = grid.ActualWidth >= 820 ? 2 : 1; if (c != lastCols) { lastCols = c; lay(); } };
+            grid.SizeChanged += (s, e) => { int c = Cols3(grid.ActualWidth); if (c != lastCols) { lastCols = c; lay(); } };
             return grid;
         }
+        static int Cols3(double w) => w >= 1080 ? 3 : w >= 700 ? 2 : 1;
         FrameworkElement Panel(string title, UIElement body)
         {
             var sp = new StackPanel { Margin = new Thickness(0, 18, 0, 0) };
@@ -176,7 +178,7 @@ namespace Ltl
         UIElement FrameTimesTool(string sel, string refRun, BoardRow first)
         {
             if (sel == null) return Tx("No frame times for this build.", 13, Txt3C);
-            var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, Shown(sel)) };
+            var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, U.Pretty(runInfo.TryGetValue(sel, out var si) ? si.Build : Report.BuildName(sel))[0]) };
             if (refRun != null) runs.Add(Tuple.Create(refRun, "#8A8199", "#1 " + U.Pretty(first.Build)[0]));
             return FrameChart(runs, 180, true);
         }
@@ -266,7 +268,7 @@ namespace Ltl
                 Tuple.Create(pts(m.RamS), "#C6A7FF", false, $"RAM {G(m.Ram)} GB"),
             };
             if (m.FreeS.Any(x => !double.IsNaN(x))) series.Add(Tuple.Create(pts(m.FreeS), "#6B6478", true, $"RAM free {G(m.RamFree)} GB"));
-            var marks = new List<Tuple<double, string, string>> { Tuple.Create(m.Card, $"the card's {m.Card:0} GB", m.Spill ? WarnC : "#8A8199") };
+            var marks = new List<Tuple<double, string, string>>(); if (m.Card != null) marks.Add(Tuple.Create(m.Card.Value, $"the card's {m.Card:0} GB", m.Spill ? WarnC : "#8A8199"));
             var el = Lines(series, marks, " s", "GB", 170);
             if (m.Spill) { var sp = new StackPanel(); sp.Children.Add(el); var w = Tx("⚠ The card was nearly full while timed: textures may spill into system memory.", 11, WarnC); w.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(w); return sp; }
             return el;

@@ -139,11 +139,12 @@ namespace Ltl
             if (sig == benchSig) return; benchSig = sig;
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
-            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(340, Math.Min(460, win.ActualWidth * 0.3))) });
+            bool h2h = cmp[0] != null || cmp[1] != null;
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250) });
             // the leaderboard, and the tools under it, scroll together
             var left = new StackPanel(); left.Children.Add(TableView(board)); left.Children.Add(Dashboard());
-            var table = Plain(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Child = left, Padding = new Thickness(0, 0, 12, 0) } }); table.Margin = new Thickness(0, 0, 20, 0); g.Children.Add(table);
-            var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = cmp[0] != null || cmp[1] != null ? HeadToHead() : Timeline() } };
+            var table = Plain(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Child = left, Padding = new Thickness(0, 0, 12, 0) } }); table.Margin = new Thickness(0, 0, h2h ? 20 : 12, 0); g.Children.Add(table);
+            var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Padding = new Thickness(0, 0, h2h ? 12 : 6, 0), Child = h2h ? HeadToHead() : railShut ? RailStrip() : Timeline() } };
             var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
             host.Child = g;
         }
@@ -178,7 +179,7 @@ namespace Ltl
         bool ColHidden(string c) => (c == "noise" && !showNoise) || ((c == "low01" || c == "runs") && !wideTable);
         Grid ColGrid()
         {
-            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); }
+            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(w < 0 ? new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star), MinWidth = 230 } : w == 0 || Cols[i] == "rank" || Cols[i] == "pic" || Cols[i] == "chev" ? new ColumnDefinition { Width = new GridLength(w) } : new ColumnDefinition { Width = new GridLength(w / 60.0, GridUnitType.Star), MinWidth = w }); }
             return g;
         }
         bool showNoise = true;   // (the ± column only when some build has 2 or more runs of one setup)
@@ -369,34 +370,49 @@ namespace Ltl
         string When(string label) { var t = FileTime(label); return t == DateTime.MinValue ? (runInfo.TryGetValue(label, out var r) ? r.When : "") : Day(t) + " " + t.ToString("HH:mm", U.Inv); }
 
         // ---------- the right side: recent tests by day ----------
+        bool railShut;
+        // The right rail: recent tests, one line each (time, build, fps), then the queue. It can shut to a thin strip.
         UIElement Timeline()
         {
             var sp = new StackPanel();
-            var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
-            if (!string.IsNullOrEmpty(sayBlock.Text) && !sayBlock.Text.StartsWith("Pick a build")) { var say = Tx(sayBlock.Text, 13, Txt2C); say.TextWrapping = TextWrapping.Wrap; say.TextTrimming = TextTrimming.None; say.Margin = new Thickness(0, 2, 0, 8); sp.Children.Add(say); }
+            var h = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var shut = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Hide recent tests and the queue", Width = 22, Child = new TextBlock { Text = "\uE76C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            shut.MouseLeftButtonUp += (s, e) => { railShut = true; Lab.Set("RailShut", "1"); benchSig = null; ShowBench(); };
+            DockPanel.SetDock(shut, Dock.Right); h.Children.Add(shut);
+            h.Children.Add(Tx("Recent tests", 13, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
-            int fit = Math.Max(8, (int)((win.ActualHeight - 420) / 44)); var shown = recent.Take(benchMore ? 40 : fit).ToList(); string day = null;
+            int fit = Math.Max(8, (int)((win.ActualHeight - 330) / 25)); var shown = recent.Take(benchMore ? 60 : fit).ToList(); string day = null;
+            bool manyDays = shown.Select(r => Day(FileTime((r.Labels ?? "").Split('|').Last()))).Distinct().Count() > 1;
             if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
+            bool firstRow = true;
             foreach (var r in shown)
             {
                 var last = (r.Labels ?? "").Split('|').Last(); var t = FileTime(last); var d = Day(t);
-                if (d != day) { day = d; var c = Caps(d); c.Margin = new Thickness(0, sp.Children.Count > 2 ? 12 : 2, 0, 4); sp.Children.Add(c); }
-                var g = new Grid { Height = 40 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var dot = new Ellipse { Width = 7, Height = 7, Fill = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Series " + r.Mode }; g.Children.Add(dot);
-                var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = r.Dim }; Grid.SetColumn(tx, 1);
-                tx.Children.Add(Tx(r.Name, 13)); tx.Children.Add(Tx((t == DateTime.MinValue ? "" : t.ToString("HH:mm", U.Inv) + " · ") + Regex.Replace(r.Detail ?? "", @"^\d\d:\d\d · ", ""), 11, Txt3C)); g.Children.Add(tx);
-                var f = Num(r.Fps, 13, TxtC, FontWeights.SemiBold); f.Opacity = r.Dim; Grid.SetColumn(f, 2); g.Children.Add(f);
-                var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 4, 0), ToolTip = (r.Why ?? "") + (r.Why != null ? "\n" : "") + "Click: the test's page" };
+                if (manyDays && d != day) { day = d; var c = Caps(d); c.Margin = new Thickness(0, sp.Children.Count > 1 ? 8 : 0, 0, 2); sp.Children.Add(c); }
+                runInfo.TryGetValue(last, out var ri); var name = U.Pretty(ri?.Build ?? Report.BuildName(last))[0];
+                var g = new Grid { Height = 24 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(Num(t == DateTime.MinValue ? "" : t.ToString("HH:mm", U.Inv), 11, Txt3C)); ((TextBlock)g.Children[0]).HorizontalAlignment = HorizontalAlignment.Left;
+                var nm = Tx(name, 13, r.Mode == "S" ? "#C6A7FF" : TxtC); nm.Opacity = r.Dim; Grid.SetColumn(nm, 1); g.Children.Add(nm);
+                var f = Num(r.Fps, 13, TxtC, FontWeights.SemiBold); f.Opacity = r.Dim; f.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(f, 2); g.Children.Add(f);
+                var tip = Shown(last) + (r.Mode == "S" ? " · Series S" : "") + (string.IsNullOrEmpty(r.Why) ? "" : "\n" + r.Why) + (firstRow && !string.IsNullOrEmpty(sayBlock.Text) && !sayBlock.Text.StartsWith("Pick a build") ? "\n" + sayBlock.Text : "") + "\nClick: the test's page";
+                var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 0, 4, 0), ToolTip = tip };
                 row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
                 row.MouseLeftButtonUp += (s, e) => { lastPicked = r.Labels; lastPickedRun = true; benchDetail = last; benchSig = null; ShowBench(); };
-                sp.Children.Add(row);
+                sp.Children.Add(row); firstRow = false;
             }
             if (recent.Count > fit)
             {
-                var more = Flat(benchMore ? "Show fewer" : $"Show more ({Math.Min(40, recent.Count) - fit})", null, () => { benchMore = !benchMore; benchSig = null; ShowBench(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(more);
+                var more = Flat(benchMore ? "Show fewer" : $"Show more ({Math.Min(60, recent.Count) - fit})", null, () => { benchMore = !benchMore; benchSig = null; ShowBench(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Height = 26; more.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(more);
             }
             sp.Children.Add(QueueTool());
             return sp;
+        }
+        UIElement RailStrip()
+        {
+            var b = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Show recent tests and the queue", Padding = new Thickness(0, 4, 0, 0),
+                Child = new TextBlock { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top } };
+            b.MouseLeftButtonUp += (s, e) => { railShut = false; Lab.Set("RailShut", "0"); benchSig = null; ShowBench(); };
+            return b;
         }
 
         // ---------- the right side: head-to-head ----------
@@ -535,7 +551,7 @@ namespace Ltl
                 var f = Data.FramesOf(r.Item1); var st = StatOf(f, "stutters");
                 var it = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2) };
                 it.Children.Add(new Border { Width = 14, Height = 3, CornerRadius = new CornerRadius(1.5), Background = Brush(r.Item2), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-                it.Children.Add(Tx(r.Item3 + "  " + Shown(r.Item1) + (st != null ? " · " + U.F(st.Value, "0") + " stutters" : ""), 11, Txt2C)); legend.Children.Add(it);
+                it.Children.Add(Tx((r.Item3 == "" ? Shown(r.Item1) : r.Item3 + " (" + Shown(r.Item1) + ")") + (st != null ? " · " + U.F(st.Value, "0") + " stutters" : ""), 11, Txt2C)); legend.Children.Add(it);
             }
             legend.Children.Add(Tx("dots: frames over 2× the median", 11, Txt3C));
             outer.Children.Add(legend);
@@ -633,6 +649,7 @@ namespace Ltl
                 if (!b.IsEmpty && b.Width > 0) Lab.Set("WindowPlace", string.Join(",", new[] { b.Left, b.Top, b.Width, b.Height }.Select(v => ((int)v).ToString())) + "," + (win.WindowState == WindowState.Maximized ? "1" : "0"));
             };
             var pick = Lab.Get("PlayPick", ""); if (pick != "") { playPick = pick; playPicked = true; }
+            railShut = Lab.Get("RailShut", "0") == "1";
             var so = Lab.Get("BenchSort", "").Split('|'); if (so.Length == 2 && Cols.Contains(so[0])) { benchSort = so[0]; benchDesc = so[1] == "1"; }
             var lab = E<Button>("BtnLab");
             lab.Click += (s, e) =>

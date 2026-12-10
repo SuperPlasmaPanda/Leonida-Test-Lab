@@ -523,8 +523,9 @@
               <Border x:Name="b" Background="Transparent" BorderBrush="#221E2B" BorderThickness="0,0,0,1" MinHeight="46" Padding="0,6,0,6"><ContentPresenter VerticalAlignment="Center"/></Border>
             </ControlTemplate></ToggleButton.Template>
             <DockPanel><TextBlock x:Name="PlayAdvIcon" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" VerticalAlignment="Center" Margin="0,0,4,0"/>
-              <TextBlock FontSize="13" Foreground="#B5ACC4" Margin="19,0,0,0" VerticalAlignment="Center"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/></TextBlock></DockPanel></ToggleButton>
-          <StackPanel x:Name="PlayAdv" Visibility="Collapsed" Margin="0,10,0,0">
+              <TextBlock FontSize="13" Foreground="#B5ACC4" Margin="23,0,0,0" VerticalAlignment="Center"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/></TextBlock></DockPanel></ToggleButton>
+          <Border x:Name="PlayAdv" Visibility="Collapsed" Margin="23,8,0,8" Background="#17141E" CornerRadius="10" Padding="14,12,14,12">
+            <StackPanel>
             <!-- search the build's settings by name, its own name or what it does -->
             <Grid Height="32" Margin="0,0,0,6">
               <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
@@ -538,7 +539,7 @@
             <DockPanel Margin="0,12,0,0">
               <Button x:Name="PlaySetsReset" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="30" Padding="12,0" Background="Transparent" ToolTip="Forget every change: Play uses the build's own settings again">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A7;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Foreground="#B5ACC4"/><TextBlock Text="Reset all" Margin="7,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center"/></StackPanel></Button>
-              <Button x:Name="PlayAddBtn" Style="{StaticResource Tool}" Height="30" Padding="12,0" Margin="0" HorizontalAlignment="Left" Background="#1F1B28" ToolTip="Add a setting this build reads">
+              <Button x:Name="PlayAddBtn" Style="{StaticResource Tool}" Height="30" Padding="0,0,12,0" Margin="0" HorizontalAlignment="Left" Background="Transparent" ToolTip="Add a setting this build reads">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Add a setting" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
             </DockPanel>
             <Popup x:Name="PlayAddPop" PlacementTarget="{Binding ElementName=PlayAddBtn}" Placement="Top" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
@@ -569,7 +570,7 @@
                   </DockPanel></Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
+          </StackPanel></Border>
         </StackPanel></ScrollViewer>
       </Border>
       <Border Grid.Column="1" Margin="6,0,0,0" Padding="0,0,0,6">

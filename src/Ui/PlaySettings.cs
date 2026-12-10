@@ -211,14 +211,14 @@ namespace Ltl
             {
                 var cards = Gpus();
                 if (cards.Count <= 1) { r.Hidden = true; continue; }
-                var info = new SetInfo { Key = r.Info.Key, Label = r.Info.Label, Hint = r.Info.Hint, Group = r.Info.Group, Kind = "choice", Default = r.Info.Default, Where = r.Info.Where, FromSource = r.Info.FromSource };
+                var info = new SetInfo { Key = r.Info.Key, Label = r.Info.Label, Hint = "", Group = r.Info.Group, Kind = "choice", Default = r.Info.Default, Where = r.Info.Where, FromSource = r.Info.FromSource };
                 var cur = r.Value != "" ? r.Value : r.Dflt ?? "";
                 info.Choices.Add(new KeyValuePair<string, string>("", "Windows decides"));
                 bool matched = false;
                 foreach (var c in cards)
                 {
                     bool isCur = !matched && cur != "" && c.IndexOf(cur, StringComparison.OrdinalIgnoreCase) >= 0; if (isCur) matched = true;
-                    info.Choices.Add(new KeyValuePair<string, string>(isCur ? cur : ShortGpu(c, cards), c));
+                    info.Choices.Add(new KeyValuePair<string, string>(isCur ? cur : ShortGpu(c, cards), c + (GpuMemGb(c) is double gb && gb <= 2 ? "  (weak, not for gaming)" : "")));
                 }
                 r.Info = info;
             }
@@ -339,7 +339,7 @@ namespace Ltl
                 if (row != null && row.IsChanged) text.Inlines.Add(new System.Windows.Documents.Run("  •") { Foreground = Brush("#FFA45C"), ToolTip = "Changed from the build's own" });
                 control.VerticalAlignment = VerticalAlignment.Center; control.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(control, 2);
                 g.Children.Add(dot); g.Children.Add(text); g.Children.Add(control);
-                host.Children.Add(new Border { Child = g, MinHeight = 46, Padding = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) });
+                host.Children.Add(new Border { Child = g, MinHeight = 46, Padding = new Thickness(4, 6, 0, 6), BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) });
             }
             string tipOf(PlaySet r) => r.Tip;
 
@@ -365,7 +365,8 @@ namespace Ltl
                 var names = new[] { "dlss-rr", "dlss", "dlaa", "fsr", "xess", "dittosr", "off" };
                 var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
                 var labels = up.Info.Choices.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
-                var opts = names.Where(n => have.Contains(n) || n == "off" || ExeHas(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, labels.TryGetValue(n, out var lb) ? lb : n)).ToList();
+                var main = Gpus().OrderByDescending(c => GpuMemGb(c) ?? 0).FirstOrDefault() ?? ""; bool nvidia = main == "" || main.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0;
+                var opts = names.Where(n => have.Contains(n) || n == "off" || ExeHas(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
                 add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));
             }
@@ -408,10 +409,11 @@ namespace Ltl
             var host = E<StackPanel>("PlayAdvList"); host.Children.Clear(); if (allSets == null) return;
             var q = (E<TextBox>("PlayAdvSearch")?.Text ?? "").Trim();
             var rows = allSets.Where(r => !r.Hidden).Where(r => q == "" || (r.Name + " " + r.Key + " " + r.Info?.Hint).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            var present = SettingsInfo.Groups.Where(gr => rows.Any(r => (r.Info?.Group ?? "Debug and other") == gr)).ToList();
             foreach (var grp in SettingsInfo.Groups)
             {
                 var inGroup = rows.Where(r => (r.Info?.Group ?? "Debug and other") == grp).OrderBy(r => r.IsChanged ? 0 : 1).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList(); if (inGroup.Count == 0) continue;
-                host.Children.Add(new TextBlock { Text = grp.ToUpperInvariant() + "   " + inGroup.Count, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#7E7590"), Margin = new Thickness(0, host.Children.Count == 0 ? 4 : 18, 0, 2) });
+                if (present.Count > 1) host.Children.Add(new TextBlock { Text = grp.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#7E7590"), Margin = new Thickness(0, host.Children.Count == 0 ? 4 : 18, 0, 2) });
                 foreach (var r in inGroup) host.Children.Add(AdvRow(r));
             }
             if (host.Children.Count == 0) host.Children.Add(new TextBlock { Text = q == "" ? "No other settings known for this build. Add one below." : "No setting matches \"" + q + "\".", Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
@@ -518,6 +520,17 @@ namespace Ltl
             try { using (var s = new System.Management.ManagementObjectSearcher("SELECT Name FROM Win32_VideoController")) foreach (System.Management.ManagementObject m in s.Get()) { var n = Convert.ToString(m["Name"]); if (n != "" && !Regex.IsMatch(n, "Basic|Virtual|Parsec|Remote|Meta|Software", RegexOptions.IgnoreCase)) o.Add(n); } }
             catch { }
             return gpus = o.Distinct().ToList();
+        }
+        // a card's own memory, GB (the display driver's registry entry), or null
+        static double? GpuMemGb(string name)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { if (s?.GetValue("DriverDesc") as string != name) continue; var m = s.GetValue("HardwareInformation.qwMemorySize") ?? s.GetValue("HardwareInformation.MemorySize"); if (m is byte[] b) m = b.Length >= 8 ? BitConverter.ToInt64(b, 0) : BitConverter.ToInt32(b, 0); if (m != null) return Convert.ToDouble(m) / (1L << 30); } } catch { } }
+            }
+            catch { }
+            return null;
         }
         // a short part of a card's name that no other card has ("RTX 5070 Ti", "R5 430")
         static string ShortGpu(string name, List<string> all)
