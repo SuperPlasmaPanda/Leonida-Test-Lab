@@ -32,8 +32,39 @@ namespace Ltl
             playMode = play; Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh(); Enter((FrameworkElement)ui[play ? "PlayView" : "BenchView"]);
         }
 
+        // The library's header: count, order, Add build. A build can also be dropped on the window or pasted (a link).
+        void WireLibrary()
+        {
+            var sort = (ComboBox)win.FindName("LibSort");
+            var opts = new[] { new KeyValuePair<string, string>("fps", "Best fps"), new KeyValuePair<string, string>("name", "Name"), new KeyValuePair<string, string>("new", "Newest") };
+            sort.ItemsSource = opts.Select(o => o.Value).ToList();
+            libSort = Lab.Get("LibSort", "fps"); sort.SelectedIndex = Math.Max(0, Array.FindIndex(opts, o => o.Key == libSort));
+            sort.SelectionChanged += (s, e) => { libSort = opts[Math.Max(0, sort.SelectedIndex)].Key; Lab.Set("LibSort", libSort); cardsSig = null; Refresh(); };
+            ((Button)win.FindName("LibAdd")).Click += (s, e) => AddBuildDialog();
+            var host = (FrameworkElement)win.FindName("DropHost");
+            Func<DragEventArgs, string> what = e =>
+            {
+                if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length == 1)
+                    return Directory.Exists(f[0]) || Regex.IsMatch(f[0], @"\.(zip|exe)$", RegexOptions.IgnoreCase) ? f[0] : null;
+                var tx = e.Data.GetDataPresent(DataFormats.UnicodeText) ? (e.Data.GetData(DataFormats.UnicodeText) as string ?? "").Trim() : "";
+                return Regex.IsMatch(tx, @"^https?://\S+$") ? tx : null;
+            };
+            win.AllowDrop = true;
+            win.PreviewDragEnter += (s, e) => { if (what(e) == null) return; host.Visibility = Visibility.Visible; };
+            win.PreviewDragOver += (s, e) => { if (host.Visibility != Visibility.Visible) return; e.Effects = DragDropEffects.Copy; e.Handled = true; };
+            win.PreviewDragLeave += (s, e) => { var p = e.GetPosition(win); if (p.X <= 0 || p.Y <= 0 || p.X >= win.ActualWidth || p.Y >= win.ActualHeight) host.Visibility = Visibility.Collapsed; };
+            win.PreviewDrop += (s, e) => { if (host.Visibility != Visibility.Visible) return; host.Visibility = Visibility.Collapsed; var v = what(e); if (v == null) return; e.Handled = true; win.Dispatcher.BeginInvoke(new Action(() => AddBuildDialog(v))); };
+            win.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.V || (Keyboard.Modifiers & ModifierKeys.Control) == 0 || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox) return;
+                string v = null;
+                try { if (Clipboard.ContainsText()) { var tx = Clipboard.GetText().Trim(); if (Regex.IsMatch(tx, @"^https?://\S+$")) v = tx; } else if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Count == 1) v = Clipboard.GetFileDropList()[0]; } catch { }
+                if (v == null) return; e.Handled = true; AddBuildDialog(v);
+            };
+        }
         void WireHome()
         {
+            WireLibrary();
             // The two halves: Play (launcher) and Benchmark (the technical side); remembered.
             playMode = Lab.Get("UiMode", "play") != "bench";
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
@@ -161,16 +192,19 @@ namespace Ltl
             return mine;
         }
 
-        string cardsSig;
+        string cardsSig; string libSort = "fps";
         void FillBuildCards(List<BoardRow> rows)
         {
-            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs) }).OrderByDescending(x => x.Best.Med).ToList();
-            var sig = playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
+            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => FileTime(r.Key)) }).OrderByDescending(x => x.Best.Med).ToList();
+            var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
+            if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
+            if (win.FindName("LibCount") is TextBlock lc) lc.Text = groups.Count + (groups.Count == 1 ? " build" : " builds");
+            var sig = libSort + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
             if (sig == cardsSig) return; cardsSig = sig;
             int i = 0; var all = rows.Where(r => !r.Archived).ToList();
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
             {
-                i++; var p = U.Pretty(g.Build); bool medal = i <= 3;
+                i = rank[g.Build]; var p = U.Pretty(g.Build); bool medal = i <= 3;
                 return new BuildCard
                 {
                     Build = g.Build, Row = g.Best, Picked = g.Build == playPick, Title = p[0], Version = p[1],
@@ -179,7 +213,7 @@ namespace Ltl
                     Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
                     MemLine = MemLineOf(g.Best), Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
                 };
-            }).Concat(new[] { new BuildCard { IsAdd = true } }).ToList();
+            }).Concat(groups.Count == 0 ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
             LayoutCards();
         }
 

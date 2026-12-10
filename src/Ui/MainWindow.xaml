@@ -487,6 +487,15 @@
     <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
     <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
     <StackPanel x:Name="ToastHost" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Width="340"/>
+    <Border x:Name="DropHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="190" Visibility="Collapsed" Background="#CC0B0A10" IsHitTestVisible="False">
+      <Border BorderBrush="#FFA45C" BorderThickness="2" CornerRadius="16" Margin="24">
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+          <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="28" Foreground="#FFA45C" HorizontalAlignment="Center"/>
+          <TextBlock Text="Drop to add a build" FontSize="20" FontWeight="SemiBold" Foreground="#EEE8F2" Margin="0,12,0,4" HorizontalAlignment="Center"/>
+          <TextBlock Text="a folder, a .zip, the build's exe or a link" FontSize="13" Foreground="#B5ACC4" HorizontalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+    </Border>
     <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
     <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
@@ -575,9 +584,14 @@
       </Border>
       <Border Grid.Column="1" Margin="6,0,0,0" Padding="0,0,0,6">
         <DockPanel>
-          <DockPanel DockPanel.Dock="Top" Margin="0">
+          <DockPanel DockPanel.Dock="Top" Margin="6,0,6,6" Height="32">
             <TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
-            </DockPanel>
+            <Button x:Name="LibAdd" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="30" Padding="10,0" Background="Transparent" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Add build" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+            </Button>
+            <ComboBox x:Name="LibSort" Style="{StaticResource Drop}" DockPanel.Dock="Right" Width="118" Height="30" Margin="0,0,8,0" ToolTip="Order of the cards (the # badges stay the fps rank)"/>
+            <TextBlock x:Name="LibCount" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center"/>
+          </DockPanel>
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

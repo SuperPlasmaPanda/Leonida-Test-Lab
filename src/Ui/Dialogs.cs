@@ -28,11 +28,14 @@ namespace Ltl
         const string AdminNote = "Windows will ask for its permission once when the first test starts: timing the frames needs it. Only the frame timer gets it, and nothing on this PC is changed.";
         static int SegIndex(Panel p) => p.Children.OfType<RadioButton>().ToList().FindIndex(r => r.IsChecked == true);
         static void SegSet(Panel p, int i) { var l = p.Children.OfType<RadioButton>().ToList(); if (i >= 0 && i < l.Count) l[i].IsChecked = true; }
-        void AddBuildDialog()
+        void AddBuildDialog() => AddBuildDialog(null);
+        // pre: a dropped or pasted folder, exe, .zip or link, filled in for the user to check
+        void AddBuildDialog(string pre)
         {
             var d = OpenDialog("Add a build", "AddBuild.xaml", new[] { "Browse", "BrowseExe", "Path", "Name", "Compile", "Cancel", "Ok", "Err" });
             var comp = d.Get<CheckBox>("Compile"); comp.IsChecked = Lab.Get("Compile", "0") == "1";
             var path = d.Get<TextBox>("Path"); var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
+            if (!string.IsNullOrEmpty(pre)) { path.Text = pre; name.Text = Data.NameFrom(pre); }
             path.LostFocus += (s, e) => { if (name.Text == "" && path.Text.Trim('"', ' ') != "") name.Text = Data.NameFrom(path.Text.Trim('"', ' ')); };
             d.Get<Button>("Browse").Click += (s, e) =>
             {

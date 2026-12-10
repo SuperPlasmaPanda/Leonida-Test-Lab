@@ -184,7 +184,7 @@ namespace Ltl
                     var other = BoardRows().Where(x => !x.Archived && x.Build != k.Name).OrderByDescending(x => x.Med).FirstOrDefault();
                     if (r != null && other != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {n} with {U.Pretty(other.Build)[0]}", Meta = "the best other build", Pick = () => compare(r, other) });
                 }
-                if (items.Count == 0) items.Add(new KItem { Icon = "\uE710", Title = "Add a build…", Meta = "nothing matches", Pick = AddBuildDialog });
+                if (items.Count == 0 || q == "" || "add a build".Contains(q.ToLowerInvariant())) items.Add(new KItem { Icon = "\uE710", Title = "Add a build…", Meta = items.Count == 0 ? "nothing matches" : "a link, a folder or an exe", Pick = AddBuildDialog });
                 sel = 0; render();
             };
             render = () =>
