@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote","PlaySets","PlaySetsNote","PlaySetsAdd","PlaySetsReset","PlayNewKey","PlayNewVal" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -367,7 +367,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
+                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, "warm|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
@@ -418,10 +418,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             else if (current != null) storageFor = current;
             ShowBest();
             var hi = TB("HeaderInfo");
-            { var ba = E<Button>("BtnAnalysis"); var want = AdvancedMode ? Visibility.Visible : Visibility.Collapsed; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
+            { var ba = E<Button>("BtnAnalysis"); var want = AdvancedMode && !playMode ? Visibility.Visible : Visibility.Collapsed; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
             if (playProc != null && !playProc.HasExited) { hi.Text = $"playing {playName}"; }
-            else hi.Text = needStart ? "tests waiting · press Start tests" : runnerDown && qFiles.Length > 0 ? "the test runner is not running" : $"{measured} runs{(storage != "" ? " · " + storage : "")}{(isPaused ? " · paused" : "")}";
-            hi.ToolTip = $"{measured} measured runs." + (storageTip == "" ? "" : "\n\n" + storageTip);
+            else hi.Text = needStart ? "tests waiting · press Start tests" : runnerDown && qFiles.Length > 0 ? "the test runner is not running" : $"{measured} runs{(isPaused ? " · paused" : "")}";
+            hi.ToolTip = $"{measured} measured runs." + (storage != "" ? " Results take " + storage + "." : "") + (storageTip == "" ? "" : "\n\n" + storageTip);
             hi.Foreground = Brush(runnerDown && qFiles.Length > 0 || needStart ? "#FF8A8A" : isPaused ? "#FFB36B" : "#A39AB3");
         }
 
@@ -449,6 +449,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("WinMin").Click += (s, e) => win.WindowState = WindowState.Minimized;
             E<Button>("WinMax").Click += (s, e) => win.WindowState = win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             E<Button>("WinClose").Click += (s, e) => win.Close();
+            // (no title bar of Windows' own: kept off the taskbar when maximized)
+            win.MaxHeight = SystemParameters.MaximizedPrimaryScreenHeight; win.MaxWidth = SystemParameters.MaximizedPrimaryScreenWidth;
             win.StateChanged += (s, e) =>
             {
                 ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 17 : 10);
@@ -637,7 +639,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 else if (!psi.EnvironmentVariables.ContainsKey("VICTORY_KEYS")) psi.EnvironmentVariables["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 19).Select(i => $"{i * 2}:Enter"));
             }
             // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
-            if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = eng.CacheDir(k.Name); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
+            if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = eng.CacheDir(k.Folder ?? k.Name); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a

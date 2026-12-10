@@ -145,6 +145,7 @@
     </Style>
     <!-- the two halves of the app: Play (a launcher) and Benchmark (the technical side) -->
     <Style x:Key="ModeTab" TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#C4BBD1"/><Setter Property="Cursor" Value="Hand"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/><Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
@@ -464,21 +465,43 @@
                 </DockPanel></Border>
             </DataTemplate></ItemsControl.ItemTemplate>
           </ItemsControl>
+          <DockPanel Margin="0,24,0,4">
+            <Button x:Name="PlaySetsReset" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="8,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Back to the build's own" ToolTip="Forget your changes: Play uses the build's own settings again"/>
+            <TextBlock Text="PLAY SETTINGS · USED WHEN YOU PRESS PLAY" Style="{StaticResource H}" Margin="0" VerticalAlignment="Center"/></DockPanel>
+          <TextBlock x:Name="PlaySetsNote" Foreground="#A39AB3" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <ItemsControl x:Name="PlaySets" Focusable="False">
+            <ItemsControl.ItemTemplate><DataTemplate>
+              <Border CornerRadius="5" Padding="10,5" Margin="0,0,0,2" Background="#1F1A28" ToolTip="{Binding Tip}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  <CheckBox Grid.Column="1" IsChecked="{Binding On}" Visibility="{Binding SwitchVis}" VerticalAlignment="Center" Content="on" Foreground="#EEE8F2"/>
+                  <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" Visibility="{Binding TextVis}" Height="24" Padding="4,0" VerticalContentAlignment="Center" Background="#120F18" Foreground="#EEE8F2" CaretBrush="#EEE8F2" BorderBrush="#2E2639"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Last}" Foreground="{Binding LastColor}" FontSize="11" Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                </Grid></Border>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid Margin="0,6,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Height="26" Margin="0,0,6,0"><TextBlock Text="Add a setting, e.g. VICTORY_DS_TRIGGERS" Foreground="#7B7190" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=PlayNewKey}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers><Setter Property="Visibility" Value="Collapsed"/></Style></TextBlock.Style></TextBlock>
+              <TextBox x:Name="PlayNewKey" Background="Transparent" BorderBrush="#2E2639" Foreground="#EEE8F2" CaretBrush="#EEE8F2" Padding="4,0" VerticalContentAlignment="Center"/></Grid>
+            <TextBox x:Name="PlayNewVal" Grid.Column="1" Height="26" Margin="0,0,6,0" Background="#120F18" BorderBrush="#2E2639" Foreground="#EEE8F2" CaretBrush="#EEE8F2" Padding="4,0" VerticalContentAlignment="Center" ToolTip="Its value (1 = on, 0 = off)"/>
+            <Button x:Name="PlaySetsAdd" Grid.Column="2" Style="{StaticResource Tool}" Height="26" Padding="12,0" Background="#2C2538" Content="Add"/>
+          </Grid>
         </StackPanel></ScrollViewer>
       </Border>
       <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,14">
         <DockPanel>
           <TextBlock x:Name="BuildsTitle" DockPanel.Dock="Top" Style="{StaticResource H}" Text="YOUR BUILDS" Margin="6,0,0,10"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <ItemsControl x:Name="BuildCards">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
+          <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate>
-              <Border Width="250" Margin="6,0,6,12" VerticalAlignment="Top" Background="#211B2B" CornerRadius="8" BorderBrush="#2E2639" BorderThickness="1" Cursor="Hand" Tag="{Binding Build}" ToolTip="Click: pick this build">
+              <Border Width="250" Margin="6,0,6,12" VerticalAlignment="Top" Background="#211B2B" CornerRadius="8" BorderThickness="1" Cursor="Hand" Tag="{Binding Build}" ToolTip="Click: pick this build">
+                <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#2E2639"/><Style.Triggers><DataTrigger Binding="{Binding Picked}" Value="True"><Setter Property="BorderBrush" Value="#FFA45C"/></DataTrigger></Style.Triggers></Style></Border.Style>
                 <StackPanel>
-                  <!-- (only when the build has a deck picture) -->
-                  <Border CornerRadius="8,8,0,0" ClipToBounds="True" Height="118">
-                    <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Row.Thumb}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
-                    <Image Source="{Binding Row.Thumb}" Stretch="UniformToFill"/></Border>
+                  <Border CornerRadius="8,8,0,0" ClipToBounds="True" Height="118" Background="#17131F">
+                    <Grid><TextBlock Text="No picture yet" Foreground="#7B7190" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Image Source="{Binding Row.Thumb}" Stretch="UniformToFill"/></Grid></Border>
                   <DockPanel Margin="12,10,12,12">
                     <Button DockPanel.Dock="Right" Tag="{Binding Build}" Height="30" Padding="12,0" Background="#2C2538" Foreground="#EEE8F2" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Play this build">
                       <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Play" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
@@ -503,7 +526,7 @@
         <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22"><TextBlock Style="{StaticResource H}" Text="RECENT TESTS" VerticalAlignment="Center" Margin="0" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (the middle fps, and from the lowest to the highest run)"/></DockPanel>
         <ListView x:Name="Recent">
           <ListView.ItemTemplate><DataTemplate>
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
+            <Grid Opacity="{Binding Dim}"><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
               <TextBlock Grid.Column="3" Text="{Binding Delta}" Foreground="{Binding DeltaColor}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Against the reference (grey: inside the noise)"/>
               <Button Style="{StaticResource PicBtn}" Tag="{Binding Picture}" Visibility="{Binding PicVisible}" ToolTip="This run's picture on the deck"><Image Source="{Binding Thumb}" Stretch="UniformToFill"/></Button>
               <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="{Binding Why}"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>

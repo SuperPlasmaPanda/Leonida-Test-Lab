@@ -87,6 +87,18 @@ namespace Ltl
         }
 
         public static string Leaf(string p) { try { return Path.GetFileName(p.TrimEnd('\\', '/')); } catch { return p; } }
+        // A build's own name from a path inside it: the folder under Builds\ (Builds\popstar-rr\Larp\bin -> popstar-rr), else
+        // the first folder up that is not a generic one (bin, src, target\release, ...).
+        public static string BuildName(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return p;
+            var t = p.Replace('/', '\\').TrimEnd('\\');
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"\\Builds\\([^\\]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success) return m.Groups[1].Value;
+            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            { string up; try { up = Path.GetDirectoryName(t); } catch { break; } if (string.IsNullOrEmpty(up) || up.Length <= 3) break; t = up; }
+            return Leaf(t);
+        }
 
         // A program started with no window; its output (stdout + stderr) returned.
         public static string Run(string exe, string args, string dir = null, int timeoutMs = 60000)
