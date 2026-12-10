@@ -26,6 +26,9 @@ namespace Ltl
         public string Value { get => v; set { value = (value ?? "").Trim(); if (value == v) return; v = value; Raise("Value"); Raise("On"); Changed?.Invoke(this); } }
         public bool On { get => Regex.IsMatch(v, "^(1|on|true|yes)$", RegexOptions.IgnoreCase); set => Value = value ? "1" : "0"; }
         public string Last { get; set; } public Brush LastColor { get; set; } public bool Hidden { get; set; }
+        internal SetInfo Info; internal string Own = "";   // what it is; the build's own value ("" = it sets none)
+        internal string Dflt;   // the value the game gets when Play passes nothing of its own (null: not known)
+        internal bool IsChanged => !string.Equals(v, Own ?? "", StringComparison.OrdinalIgnoreCase);
         void Raise(string p) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
     }
 
@@ -81,19 +84,58 @@ namespace Ltl
             var s = Regex.Replace(key, @"^[A-Z0-9]+?_", "").Replace('_', ' ').ToLowerInvariant(); return s == "" ? key : char.ToUpper(s[0]) + s.Substring(1);
         }
 
-        string setsFor;
+        string setsFor; Dictionary<string, SetInfo> srcInfo = new Dictionary<string, SetInfo>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, HashSet<string>> addedKeys = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);   // (settings added from the picker, listed until left)
+        static readonly string[] logs0 = new string[0];
+        // The game's log of the build's newest test (for the values it really ran with).
+        static string[] TestLog(BoardRow best)
+        {
+            try
+            {
+                if (best == null) return logs0; var dir = Path.Combine(Lab.Export, best.Key); if (!Directory.Exists(dir)) return logs0;
+                var f = Directory.GetDirectories(dir).Select(d => Path.Combine(d, "game-log.txt")).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                return f == null ? logs0 : File.ReadLines(f).Take(6000).ToArray();
+            }
+            catch { return logs0; }
+        }
+        // What the game ran with when nothing was asked, read from that log (resolution, upscaler, frame cap, render scale).
+        static string LogDefault(string key, string[] log)
+        {
+            if (log.Length == 0) return null; string first(string rx) { foreach (var l in log) { var m = Regex.Match(l, rx, RegexOptions.IgnoreCase); if (m.Success) return m.Groups[1].Value; } return null; }
+            if (Regex.IsMatch(key, @"(^|_)RESOLUTION$")) return first(@"\boutput=(\d{3,4}x\d{3,4})") ?? first(@"\bresolution[= ](\d{3,4}x\d{3,4})");
+            if (Regex.IsMatch(key, @"(^|_)UPSCALER$")) { if (log.Any(l => Regex.IsMatch(l, @"ray_?reconstruction=true", RegexOptions.IgnoreCase))) return "dlss-rr"; var u = first(@"upscaler=""?(\w+)"); return u?.ToLowerInvariant(); }
+            if (Regex.IsMatch(key, @"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|MAX_FPS)$")) return first(@": made (\d+) \(") ?? first(@"frame_rate (\d+)");
+            if (Regex.IsMatch(key, @"(UPSCALER_SCALE|RENDER_SCALE)$")) { foreach (var l in log) { var m = Regex.Match(l, @"render=(\d+)x\d+ output=(\d+)x"); if (m.Success) { double r = double.Parse(m.Groups[1].Value) / double.Parse(m.Groups[2].Value); var near = new[] { 1, 0.77, 0.6667, 0.58, 0.5, 0.333 }.OrderBy(x => Math.Abs(x - r)).First(); return near.ToString(U.Inv); } } }
+            return null;
+        }
+        static bool SameVal(string a, string b) => string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase) || (U.TryD(a, out var x) && U.TryD(b, out var y) && Math.Abs(x - y) < 0.006);
+        // A value as a person reads it: the setting's own name for it, a size with ×, on/off.
+        static string ValueText(PlaySet r, string v)
+        {
+            if (v == null) return null;
+            var c = r.Info?.Choices.FirstOrDefault(o => SameVal(o.Key, v)); if (c?.Key != null) return c.Value.Value;
+            if (Regex.IsMatch(v, @"^\d{3,4}x\d{3,4}$")) return v.Replace("x", " × ");
+            if (r.Info?.Kind == "bool") return Regex.IsMatch(v, "^(1|on|true|yes)$", RegexOptions.IgnoreCase) ? "On" : "Off";
+            return v;
+        }
+        string DefaultText(PlaySet r) => (r.Dflt != null ? ValueText(r, r.Dflt) : "Game decides") + " (Default)";
+
         // The picked build's play settings: its launcher's, the ones its tests used, and the player's own changes.
         void FillPlaySettings(string build, KnownBuild k, BoardRow best)
         {
-            var list = E<ItemsControl>("PlaySets"); var note = TB("PlaySetsNote");
+            var note = TB("PlaySetsNote");
             var label = best == null ? "" : (best.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
             var lastPlay = k == null || !Directory.Exists(Lab.R("play")) ? null : new DirectoryInfo(Lab.R("play")).GetFiles(k.Name + "-*.log").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
-            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0);
+            var env = k == null ? "VICTORY_" : (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
+            // what the build's source says about its settings (read once, in the background)
+            var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
+            srcInfo = src ?? new Dictionary<string, SetInfo>();
+            var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
+            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series;
             if (sig == setsFor) return; setsFor = sig;
-            if (k == null) { list.ItemsSource = null; ui["PlaySetsAdd"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't in the BUILD menu on this PC, so its play settings can't be set here."; return; }
-            ui["PlaySetsAdd"].IsEnabled = true;
+            if (k == null) { E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
+            ui["PlayAddBtn"].IsEnabled = true;
             // only what Play passes (StartPlay): VICTORY_ and the engine's own prefix; a test's queue keys (ARGS, KIND, FROM, ...) are not game settings
-            var env = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
             Func<IEnumerable<string>, Dictionary<string, string>> kv = ls =>
             {
                 var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -101,6 +143,7 @@ namespace Ltl
                 return d;
             };
             var own = kv(k.Settings); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
+            var testLog = TestLog(best);
             // the last Play: the settings it passed ("Settings: A=1 B=2" line) and the game's log after it
             Dictionary<string, string> passed = null; var log = new List<string>();
             if (lastPlay != null)
@@ -112,132 +155,286 @@ namespace Ltl
                     log = all.Skip(3).ToList();
                 }
                 catch { }
-            var keys = own.Keys.Concat(tested.Keys).Concat(mine.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(x => CheckRule.All.Any(c => Regex.IsMatch(x, c.KeyRx, RegexOptions.IgnoreCase)) || Regex.IsMatch(x, "DS_") ? 0 : 1).ThenBy(x => Friendly(x)).ToList();
+            var keys = own.Keys.Concat(tested.Keys).Concat(mine.Keys).Concat(added).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var rows = new List<PlaySet>();
             foreach (var key in keys)
             {
-                string start = mine.TryGetValue(key, out var a) ? a : own.TryGetValue(key, out var b) ? b : "";
-                string t = tested.TryGetValue(key, out var tv) ? tv : null, o = own.TryGetValue(key, out var ov) ? ov : null;
-                var row = new PlaySet { Key = key, Name = Friendly(key), IsSwitch = Regex.IsMatch(start == "" ? t ?? "" : start, "^(0|1|on|off|true|false)$", RegexOptions.IgnoreCase),
-                    Tip = key + (o != null ? "\nThe build's own: " + o : "\nNot set by the build") + (t != null ? "\nIts tests used: " + t : "") };
-                row.Value = start;
+                string o = own.TryGetValue(key, out var ov) ? ov : "", t = tested.TryGetValue(key, out var tv) ? tv : null;
+                var info = SettingsInfo.Of(key, srcInfo);
+                var row = new PlaySet { Key = key, Info = info, Own = o, Name = info.Label };
+                row.Dflt = o != "" ? o : !string.IsNullOrEmpty(info.Default) ? info.Default : LogDefault(key, testLog);
+                if (info.Kind == "text" && Regex.IsMatch(mine.TryGetValue(key, out var mv0) ? mv0 : o != "" ? o : t ?? "", "^(0|1|on|off|true|false)$", RegexOptions.IgnoreCase)) info.Kind = "bool";
+                if (info.Kind == "text" && info.Choices.Count == 0)
+                {
+                    // a few values seen for it (the build's, its tests', yours): offered as a list
+                    var seen = new[] { o, t, mine.TryGetValue(key, out var mv) ? mv : null }.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (seen.All(x => U.TryD(x, out _)) && seen.Count > 0) info.Kind = seen.All(x => Regex.IsMatch(x, @"^-?\d+$")) ? "int" : "float";
+                }
+                row.Tip = info.Label + (info.Hint != "" ? "\n" + info.Hint : "") + "\n\n" + key + (o != "" ? "\nThe build's own: " + o : "\nNot set by the build") + (t != null ? "\nIts newest test used: " + t : "") + (info.Where != null ? "\nRead in " + info.Where : "");
+                row.Value = mine.TryGetValue(key, out var a) ? a : o;
                 // did the last Play pass it, and does the game's log show it?
-                if (passed == null) { row.Last = "not played yet"; row.LastColor = Brush("#877D98"); }
+                if (passed == null) { row.Last = "not played yet"; row.LastColor = Brush("#7E7590"); }
                 else
                 {
                     var pv = passed.TryGetValue(key, out var x) ? x : null; var rule = CheckRule.All.FirstOrDefault(c => Regex.IsMatch(key, c.KeyRx, RegexOptions.IgnoreCase));
                     var said = rule == null || pv == null ? "" : rule.Find(log); bool? ok = said == "" ? null : rule.Judge(pv.ToLowerInvariant(), said.ToLowerInvariant());
                     row.Last = pv == null ? "last play: not set" : ok == true ? "last play: " + pv + " · took effect" : ok == false ? "last play: " + pv + " · log says no" : "last play: " + pv;
-                    row.LastColor = Brush(ok == true ? "#4FD1C5" : ok == false ? "#FF8A8A" : "#A39AB3");
+                    row.LastColor = Brush(ok == true ? "#4FD1A5" : ok == false ? "#FF7A7A" : "#B5ACC4");
                     if (said != "") row.Tip += "\nThe game's log: " + said;
                 }
                 row.Changed = SavePlaySets; rows.Add(row);
             }
-            var used = FillFriendly(rows, k, own, tested, mine);
+            allSets = rows;
+            var used = FillFriendly(rows, k);
             foreach (var r in rows) r.Hidden = used.Contains(r.Key);
-            list.ItemsSource = rows.Where(r => !r.Hidden).ToList(); allSets = rows;
-            note.Text = rows.Count == 0 ? "No settings known for this build yet: add one below." : "Every other setting Play passes, by its own name. Changes save at once and count from the next Play.";
+            FillAdvanced();
+            note.Text = src == null ? "Reading what this build's settings do from its source…" : "";
+            ui["PlaySetsNote"].Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            ui["PlaySetsReset"].Visibility = rows.Any(r => r.IsChanged) ? Visibility.Visible : Visibility.Collapsed;
         }
         List<PlaySet> allSets;   // (every row, the ones shown as controls above included: what is saved)
 
-        // The settings a player changes, as controls: shown only when the build has that setting (its launcher's, its tests', or yours).
-        HashSet<string> FillFriendly(List<PlaySet> rows, KnownBuild k, Dictionary<string, string> own, Dictionary<string, string> tested, Dictionary<string, string> mine)
+        // ---- the controls (both the main settings and Advanced) ----
+        void SetValue(PlaySet row, string v)
+        {
+            // (picking the default itself means "pass nothing of your own": the row goes back to the build's)
+            if (row.Own == "" && row.Dflt != null && SameVal(v, row.Dflt)) v = "";
+            row.Value = v; win.Dispatcher.BeginInvoke(new Action(SafeRefresh));
+        }
+        FrameworkElement DropFor(PlaySet row, List<KeyValuePair<string, string>> opts, double width)
+        {
+            var cb = new ComboBox { Style = (Style)win.FindResource("Drop"), Width = width, MinWidth = 0 };
+            var list = opts.Select(o => new KeyValuePair<string, string>(o.Key, o.Value + (row.Dflt != null && SameVal(o.Key, row.Dflt) ? " (Default)" : ""))).ToList();
+            if (row.Dflt == null || !opts.Any(o => SameVal(o.Key, row.Dflt))) list.Insert(0, new KeyValuePair<string, string>("", DefaultText(row)));
+            var eff = row.Value != "" ? row.Value : row.Dflt ?? "";
+            int at = list.FindIndex(o => SameVal(o.Key, eff)); if (at < 0 && row.Value == "") at = 0;
+            if (at < 0) { list.Add(new KeyValuePair<string, string>(row.Value, ValueText(row, row.Value))); at = list.Count - 1; }
+            foreach (var o in list) cb.Items.Add(new ComboBoxItem { Content = o.Value, Tag = o.Key });
+            cb.SelectedIndex = at;
+            cb.SelectionChanged += (s, e) => { if (cb.SelectedItem is ComboBoxItem it) SetValue(row, (string)it.Tag); };
+            return cb;
+        }
+        FrameworkElement SegsFor(PlaySet row, List<KeyValuePair<string, string>> opts)
+        {
+            var bar = new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(2) };
+            var sp = new StackPanel { Orientation = Orientation.Horizontal }; bar.Child = sp; var group = "seg-" + row.Key + "-" + Guid.NewGuid().ToString("N");
+            var eff = row.Value != "" ? row.Value : row.Dflt; bool tagged = row.Dflt != null && opts.Any(o => SameVal(o.Key, row.Dflt));
+            foreach (var o in opts)
+            {
+                bool isDef = row.Dflt != null && SameVal(o.Key, row.Dflt);
+                object content = o.Value;
+                if (tagged)
+                {
+                    var st = new StackPanel(); st.Children.Add(new TextBlock { Text = o.Value, HorizontalAlignment = HorizontalAlignment.Center });
+                    st.Children.Add(new TextBlock { Text = isDef ? "Default" : " ", FontSize = 9, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) });
+                    content = st;
+                }
+                var rb = new RadioButton { Style = (Style)win.FindResource("Opt"), Content = content, GroupName = group, IsChecked = eff != null && SameVal(eff, o.Key), ToolTip = isDef ? o.Value + ": what the game uses when Play passes nothing" : null };
+                if (tagged) rb.Height = 36;
+                rb.Checked += (s, e) => { if (!(row.Value != "" ? SameVal(row.Value, o.Key) : row.Dflt != null && SameVal(row.Dflt, o.Key))) SetValue(row, o.Key); }; sp.Children.Add(rb);
+            }
+            if (row.Value == "" && !tagged) bar.ToolTip = DefaultText(row) + " until you pick one";
+            return bar;
+        }
+        FrameworkElement SwitchFor(PlaySet row)
+        {
+            var eff = row.Value != "" ? row.Value : row.Dflt ?? "";
+            var cb = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = Regex.IsMatch(eff, "^(1|on|true|yes)$", RegexOptions.IgnoreCase), ToolTip = DefaultText(row) };
+            cb.Checked += (s, e) => SetValue(row, "1"); cb.Unchecked += (s, e) => SetValue(row, "0"); return cb;
+        }
+        FrameworkElement StepperFor(PlaySet row, bool isInt)
+        {
+            var eff = row.Value != "" ? row.Value : row.Dflt ?? "";
+            var g = new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Height = 30 };
+            var dp = new DockPanel(); g.Child = dp;
+            var box = new TextBox { Text = row.Value, Width = 64, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#EEE8F2"), CaretBrush = Brush("#EEE8F2"), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 12 };
+            var ph = new TextBlock { Text = eff == "" ? "auto" : eff, Foreground = Brush("#7E7590"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
+            Func<string, Button> btn = t => new Button { Style = (Style)win.FindResource("Tool"), Content = new TextBlock { Text = t, FontSize = 14, Foreground = Brush("#B5ACC4") }, Width = 26, Height = 28, Padding = new Thickness(0), Margin = new Thickness(0), Focusable = false };
+            var minus = btn("−"); var plus = btn("+"); DockPanel.SetDock(minus, Dock.Left); DockPanel.SetDock(plus, Dock.Right);
+            Action<int> step = dir =>
+            {
+                double cur = U.TryD(row.Value != "" ? row.Value : row.Dflt, out var c) ? c : 0;
+                double st = isInt ? Math.Max(1, Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, Math.Abs(cur)))) - 1)) : Math.Abs(cur) < 2 ? 0.05 : Math.Abs(cur) < 20 ? 0.5 : 5;
+                var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); SetValue(row, nv.ToString(isInt ? "0" : "0.###", U.Inv));
+            };
+            minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
+            box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "" || U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
+            box.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { System.Windows.Input.Keyboard.ClearFocus(); win.Focus(); } };
+            box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+            var mid = new Grid(); mid.Children.Add(box); mid.Children.Add(ph);
+            dp.Children.Add(minus); dp.Children.Add(plus); dp.Children.Add(mid);
+            g.ToolTip = DefaultText(row) + "\n−/+ step it, or type a number";
+            return g;
+        }
+        FrameworkElement TextFor(PlaySet row)
+        {
+            var grid = new Grid { Width = 160, Height = 30 };
+            var box = new TextBox { Text = row.Value, Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), Foreground = Brush("#EEE8F2"), CaretBrush = Brush("#EEE8F2"), Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center, FontSize = 12 };
+            var ph = new TextBlock { Text = DefaultText(row), Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(9, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
+            box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+            box.LostFocus += (s, e) => SetValue(row, box.Text);
+            box.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { System.Windows.Input.Keyboard.ClearFocus(); win.Focus(); } };
+            grid.Children.Add(box); grid.Children.Add(ph); return grid;
+        }
+        // The right control for what the setting is.
+        FrameworkElement ControlFor(PlaySet row)
+        {
+            var i = row.Info; var kind = i?.Kind ?? "text";
+            if (kind == "bool") return SwitchFor(row);
+            if (kind == "choice" && i.Choices.Count > 0)
+                return i.Choices.Count <= 4 && i.Choices.All(c => c.Value.Length <= 9) ? SegsFor(row, i.Choices) : DropFor(row, i.Choices, 170);
+            if (kind == "int" || kind == "float") return StepperFor(row, kind == "int");
+            return TextFor(row);
+        }
+
+        // The settings a player changes, as controls, just a name and the control: shown only when the build has that setting.
+        HashSet<string> FillFriendly(List<PlaySet> rows, KnownBuild k)
         {
             var host = E<StackPanel>("PlayFriendly"); host.Children.Clear();
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             PlaySet find(string rx) { var r = rows.FirstOrDefault(x => !used.Contains(x.Key) && Regex.IsMatch(x.Key, rx, RegexOptions.IgnoreCase)); if (r != null) used.Add(r.Key); return r; }
-            IEnumerable<string> seen(string key) => new[] { own, tested, mine }.Select(d => d.TryGetValue(key, out var v) ? v : null).Where(v => !string.IsNullOrEmpty(v));
-            Action<PlaySet, string> set = (row, v) => { row.Value = v; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
 
-            void add(string label, string sub, PlaySet row, FrameworkElement control)
+            void add(string label, string tip, PlaySet row, FrameworkElement control)
             {
                 var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var played = row.Last != "not played yet";
-                var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Fill = played ? row.LastColor : Brush("#4A4157"),
-                    ToolTip = (played ? "The last Play: " + row.Last.Replace("last play: ", "") : "Not played with this yet: the dot turns green when the game's log shows it took effect") + "\n\n" + row.Tip };
-                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(text, 1);
-                text.Children.Add(new TextBlock { Text = label, FontSize = 13, Foreground = Brush("#EEE8F2") });
-                if (!string.IsNullOrEmpty(sub) && !(control is CheckBox)) text.ToolTip = sub; else if (!string.IsNullOrEmpty(sub)) text.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = Brush("#7E7590"), Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                var played = row != null && row.Last != "not played yet";
+                var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Fill = played ? row.LastColor : Brush("#3A3346"),
+                    ToolTip = row == null ? "Which console's settings the game uses" : (played ? "The last Play: " + row.Last.Replace("last play: ", "") : "Not played with this yet: turns green when the game's log shows it took effect") };
+                var text = new TextBlock { Text = label, FontSize = 13, Foreground = Brush("#EEE8F2"), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip }; Grid.SetColumn(text, 1);
+                if (row != null && row.IsChanged) text.Inlines.Add(new System.Windows.Documents.Run("  •") { Foreground = Brush("#FFA45C"), ToolTip = "Changed from the build's own" });
                 control.VerticalAlignment = VerticalAlignment.Center; control.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(control, 2);
                 g.Children.Add(dot); g.Children.Add(text); g.Children.Add(control);
-                host.Children.Add(new Border { Child = g, Padding = new Thickness(0, 10, 0, 10), BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), ToolTip = null });
+                host.Children.Add(new Border { Child = g, MinHeight = 46, Padding = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) });
             }
-            FrameworkElement drop(PlaySet row, List<KeyValuePair<string, string>> opts, double width)
-            {
-                var cb = new ComboBox { Style = (Style)win.FindResource("Drop"), Width = width };
-                foreach (var o in opts) cb.Items.Add(new ComboBoxItem { Content = o.Value, Tag = o.Key });
-                int at = opts.FindIndex(o => string.Equals(o.Key, row.Value, StringComparison.OrdinalIgnoreCase)); cb.SelectedIndex = at;
-                cb.SelectionChanged += (s, e) => { if (cb.SelectedItem is ComboBoxItem it) set(row, (string)it.Tag); };
-                return cb;
-            }
-            FrameworkElement segs(PlaySet row, List<KeyValuePair<string, string>> opts, Func<string, string, bool> same)
+            string tipOf(PlaySet r) => r.Tip;
+
+            // Console profile: Series X or S (Play passes --console; the X/S also picks the leaderboard the cards are ranked on)
             {
                 var bar = new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(2) };
-                var sp = new StackPanel { Orientation = Orientation.Horizontal }; bar.Child = sp; var group = "seg-" + row.Key;
-                foreach (var o in opts)
+                var sp = new StackPanel { Orientation = Orientation.Horizontal }; bar.Child = sp; bool s = Series == "S";
+                foreach (var o in new[] { "X", "S" })
                 {
-                    var rb = new RadioButton { Style = (Style)win.FindResource("Opt"), Content = o.Value, GroupName = group, IsChecked = same(row.Value, o.Key) };
-                    rb.Checked += (s, e) => { if (!same(row.Value, o.Key)) set(row, o.Key); }; sp.Children.Add(rb);
+                    var st = new StackPanel(); st.Children.Add(new TextBlock { Text = "Series " + o, HorizontalAlignment = HorizontalAlignment.Center });
+                    st.Children.Add(new TextBlock { Text = o == "X" ? "Default" : " ", FontSize = 9, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) });
+                    var rb = new RadioButton { Style = (Style)win.FindResource("Opt"), Content = st, Height = 36, GroupName = "seg-console-" + Guid.NewGuid().ToString("N"), IsChecked = (o == "S") == s };
+                    rb.Checked += (s2, e2) => { var target = E<RadioButton>(o == "S" ? "PlayS" : "PlayX"); if (target.IsChecked != true) target.IsChecked = true; };
+                    sp.Children.Add(rb);
                 }
-                return bar;
+                add("Console profile", "Which console's settings the game runs with: Series X (the default) or the lighter Series S.", null, bar);
             }
-            FrameworkElement toggle(PlaySet row)
-            {
-                var cb = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = row.On };
-                cb.Checked += (s, e) => set(row, "1"); cb.Unchecked += (s, e) => set(row, "0"); return cb;
-            }
-            Func<string, bool> isSwitch = v => v == "" || Regex.IsMatch(v, "^(0|1|on|off|true|false)$", RegexOptions.IgnoreCase);
-            var dflt = new KeyValuePair<string, string>("", "The build's default");
-
-            // Upscaler: by plain name, only what this build has (its settings' values, and the names its program knows)
             var up = find(@"(^|_)UPSCALER$");
-            string upVal = up?.Value.ToLowerInvariant() ?? "";
+            string upVal = up == null ? "" : (up.Value != "" ? up.Value : up.Dflt ?? "").ToLowerInvariant();
             if (up != null)
             {
+                // by plain name, only what this build has (its settings' values, and the names its program knows)
                 var names = new[] { "dlss-rr", "dlss", "dlaa", "fsr", "xess", "dittosr", "off" };
-                var labels = new Dictionary<string, string> { { "dlss-rr", "DLSS + Ray Reconstruction" }, { "dlss", "DLSS" }, { "dlaa", "DLAA" }, { "fsr", "AMD FSR" }, { "xess", "Intel XeSS" }, { "dittosr", "DittoSR" }, { "off", "Off (native)" } };
-                var have = new HashSet<string>(seen(up.Key).Select(v => v.ToLowerInvariant())); if (upVal != "") have.Add(upVal);
-                var opts = names.Where(n => have.Contains(n) || n == "off" || (n != "off" && ExeHas(k.Exe, n))).Select(n => new KeyValuePair<string, string>(n, labels[n])).ToList();
+                var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
+                var labels = up.Info.Choices.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
+                var opts = names.Where(n => have.Contains(n) || n == "off" || ExeHas(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, labels.TryGetValue(n, out var lb) ? lb : n)).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
-                if (upVal == "") opts.Insert(0, dflt);
-                add("Upscaler", "what makes the picture sharp at a lower cost", up, drop(up, opts, 210));
+                add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));
             }
-            // Render scale: how big the game draws before the upscaler (none for DLAA or off)
             var sc = find(@"(UPSCALER_SCALE|RENDER_SCALE|RESOLUTION_SCALE)$");
             if (sc != null && !(upVal == "dlaa" || upVal == "off"))
-            {
-                Func<string, string, bool> near = (a, b) => U.TryD(a, out var x) && U.TryD(b, out var y) && Math.Abs(x - y) < 0.01;
-                add("Render scale", "lower draws fewer pixels: faster, softer", sc, segs(sc, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("0.6667", "Quality"), new KeyValuePair<string, string>("0.58", "Balanced"), new KeyValuePair<string, string>("0.5", "Performance") }, near));
-            }
+                add("Render scale", tipOf(sc), sc, SegsFor(sc, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("0.6667", "Quality"), new KeyValuePair<string, string>("0.58", "Balanced"), new KeyValuePair<string, string>("0.5", "Performance") }));
             else if (sc != null) used.Remove(sc.Key);
-            // Resolution: what this monitor can show
             var res = find(@"(^|_)RESOLUTION$");
             if (res != null)
             {
-                var modes = Win32Modes(); var native = modes.FirstOrDefault(m => m.Value.EndsWith("(native)")).Key;
-                var opts = modes.ToList(); var cur = Regex.Replace(res.Value, @"\s*[x×]\s*", "x");
-                if (cur != "" && !opts.Any(o => o.Key == cur)) opts.Add(new KeyValuePair<string, string>(cur, cur.Replace("x", " × ")));
-                if (res.Value == "") opts.Insert(0, dflt);
-                add("Resolution", native == null ? "the size of the game's picture" : "the size of the game's picture; your monitor is " + native.Replace("x", " × "), res, drop(res, opts, 210));
+                var modes = Win32Modes().Select(m => new KeyValuePair<string, string>(m.Key, m.Value.Replace(" (native)", ""))).ToList();
+                foreach (var v in new[] { res.Value, res.Dflt }) { var cur = Regex.Replace(v ?? "", @"\s*[x×]\s*", "x"); if (cur != "" && !modes.Any(o => o.Key == cur)) modes.Add(new KeyValuePair<string, string>(cur, cur.Replace("x", " × "))); }
+                add("Resolution", tipOf(res), res, DropFor(res, modes, 230));
             }
-            // Frame cap
             var cap = find(@"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$");
             if (cap != null)
             {
                 var unl = Regex.IsMatch(cap.Value, "^(unlimited|0)$", RegexOptions.IgnoreCase) ? cap.Value : ExeHas(k.Exe, "unlimited") ? "unlimited" : "0";
-                add("Frame cap", "frames a second the game aims for", cap, segs(cap, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("30", "30"), new KeyValuePair<string, string>("40", "40"), new KeyValuePair<string, string>("60", "60"), new KeyValuePair<string, string>("120", "120"), new KeyValuePair<string, string>(unl, "Off") },
-                    (a, b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase)));
+                add("Frame cap", tipOf(cap), cap, SegsFor(cap, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("30", "30"), new KeyValuePair<string, string>("40", "40"), new KeyValuePair<string, string>("60", "60"), new KeyValuePair<string, string>("120", "120"), new KeyValuePair<string, string>(unl, "Off") }));
             }
-            // On/off settings
-            foreach (var t in new[] { new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur", "" }, new[] { @"DS_TRIGGERS?$", "DualSense triggers", "resistance in the adaptive triggers" }, new[] { @"DS_LIGHT(BAR)?$", "DualSense light bar", "" }, new[] { @"PERF_OVERLAY$", "Performance overlay", "fps and frame times on screen" } })
+            foreach (var t in new[] { new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" }, new[] { @"DS_TRIGGERS?$", "DualSense triggers" }, new[] { @"DS_LIGHT(BAR)?$", "DualSense light bar" }, new[] { @"PERF_OVERLAY$", "Performance overlay" } })
             {
                 var row = find(t[0]); if (row == null) continue;
-                if (!isSwitch(row.Value)) { used.Remove(row.Key); continue; }
-                add(t[1], t[2], row, toggle(row));
+                if (row.Value != "" && !Regex.IsMatch(row.Value, "^(0|1|on|off|true|false)$", RegexOptions.IgnoreCase)) { used.Remove(row.Key); continue; }
+                row.Info.Kind = "bool"; add(t[1], tipOf(row), row, SwitchFor(row));
             }
-            TB("PlayFriendlyNote").Text = host.Children.Count == 0 ? "This build has no settings Play knows how to show here yet. Advanced lists every setting it has." : "Saved at once, used the next time you press Play; tests keep their own. The dot turns green when the game's log shows a setting took effect.";
+            TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. The dot turns green when the game's log shows a setting took effect.";
             return used;
+        }
+
+        // Advanced: every other setting the build has, grouped, each with a plain name, a hint only where the name is not enough,
+        // its own name small under it, the right control, and a reset when it is changed from the build's.
+        void FillAdvanced()
+        {
+            var host = E<StackPanel>("PlayAdvList"); host.Children.Clear(); if (allSets == null) return;
+            var q = (E<TextBox>("PlayAdvSearch")?.Text ?? "").Trim();
+            var rows = allSets.Where(r => !r.Hidden).Where(r => q == "" || (r.Name + " " + r.Key + " " + r.Info?.Hint).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            foreach (var grp in SettingsInfo.Groups)
+            {
+                var inGroup = rows.Where(r => (r.Info?.Group ?? "Debug and other") == grp).OrderBy(r => r.IsChanged ? 0 : 1).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList(); if (inGroup.Count == 0) continue;
+                host.Children.Add(new TextBlock { Text = grp.ToUpperInvariant() + "   " + inGroup.Count, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#7E7590"), Margin = new Thickness(0, host.Children.Count == 0 ? 4 : 18, 0, 2) });
+                foreach (var r in inGroup) host.Children.Add(AdvRow(r));
+            }
+            if (host.Children.Count == 0) host.Children.Add(new TextBlock { Text = q == "" ? "No other settings known for this build. Add one below." : "No setting matches \"" + q + "\".", Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
+        }
+        FrameworkElement AdvRow(PlaySet r)
+        {
+            var g = new Grid { Margin = new Thickness(0) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+            var mark = new Border { Background = Brush(r.IsChanged ? "#FFA45C" : "Transparent"), CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 4), ToolTip = r.IsChanged ? "Changed from the build's own" : null };
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), ToolTip = r.Tip }; Grid.SetColumn(text, 1);
+            text.Children.Add(new TextBlock { Text = r.Name, FontSize = 13, Foreground = Brush("#EEE8F2"), TextTrimming = TextTrimming.CharacterEllipsis });
+            var hint = r.Info?.Hint ?? "";
+            // (a hint only when it says more than the name)
+            if (hint != "" && !(hint.Length < r.Name.Length + 18 && hint.IndexOf(r.Name, StringComparison.OrdinalIgnoreCase) >= 0))
+                text.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = Brush("#B5ACC4"), TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+            text.Children.Add(new TextBlock { Text = r.Key, FontSize = 10, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#5E5670"), Margin = new Thickness(0, 2, 0, 0) });
+            var ctl = ControlFor(r); ctl.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ctl, 2);
+            var reset = new Button { Style = (Style)win.FindResource("Tool"), Width = 26, Height = 26, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0), Visibility = r.IsChanged ? Visibility.Visible : Visibility.Hidden,
+                Content = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush("#B5ACC4") }, ToolTip = "Back to the build's own: " + (r.Own != "" ? ValueText(r, r.Own) : DefaultText(r)) };
+            reset.Click += (s, e) => { r.Value = r.Own ?? ""; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
+            Grid.SetColumn(reset, 3);
+            g.Children.Add(mark); g.Children.Add(text); g.Children.Add(ctl); g.Children.Add(reset);
+            return new Border { Child = g, Padding = new Thickness(0, 8, 0, 8), BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        }
+        // The add picker: every setting this build reads (from its source) that is not listed yet, searchable; or a name typed in.
+        void FillAddList()
+        {
+            var list = E<StackPanel>("PlayAddList"); list.Children.Clear(); var k = FindBuild(playPick); if (k == null) return;
+            var q = (E<TextBox>("PlayAddSearch").Text ?? "").Trim(); var env = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
+            var listed = new HashSet<string>((allSets ?? new List<PlaySet>()).Select(r => r.Key), StringComparer.OrdinalIgnoreCase);
+            var cands = srcInfo.Keys.Where(x => !listed.Contains(x) && !notForPlay.IsMatch(x) && (x.StartsWith("VICTORY_") || x.StartsWith(env))).Select(x => SettingsInfo.Of(x, srcInfo))
+                .Where(i => q == "" || (i.Label + " " + i.Key + " " + i.Hint).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(i => Array.IndexOf(SettingsInfo.Groups, i.Group)).ThenBy(i => i.Label).Take(120).ToList();
+            Action<string> pick = key =>
+            {
+                if (!addedKeys.TryGetValue(k.Name, out var set)) addedKeys[k.Name] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                set.Add(key); ((System.Windows.Controls.Primitives.Popup)ui["PlayAddPop"]).IsOpen = false; E<TextBox>("PlayAddSearch").Text = "";
+                E<TextBox>("PlayAdvSearch").Text = ""; setsFor = null; SafeRefresh();
+            };
+            string lastGroup = null;
+            foreach (var i in cands)
+            {
+                if (i.Group != lastGroup) { list.Children.Add(new TextBlock { Text = i.Group.ToUpperInvariant(), FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brush("#7E7590"), Margin = new Thickness(10, list.Children.Count == 0 ? 2 : 10, 0, 2) }); lastGroup = i.Group; }
+                var sp = new StackPanel(); sp.Children.Add(new TextBlock { Text = i.Label, FontSize = 12, Foreground = Brush("#EEE8F2") });
+                if (i.Hint != "") sp.Children.Add(new TextBlock { Text = i.Hint, FontSize = 11, Foreground = Brush("#B5ACC4"), TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis });
+                sp.Children.Add(new TextBlock { Text = i.Key, FontSize = 10, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#5E5670") });
+                var b = new Button { Style = (Style)win.FindResource("Tool"), Height = double.NaN, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0), Content = sp };
+                b.Template = AddItemTemplate(); var key = i.Key; b.Click += (s, e) => pick(key); list.Children.Add(b);
+            }
+            var typed = q.ToUpperInvariant();
+            if (Regex.IsMatch(typed, @"^[A-Z][A-Z0-9_]{2,}$") && !listed.Contains(typed) && !cands.Any(c => c.Key == typed))
+            {
+                var b = new Button { Style = (Style)win.FindResource("Tool"), Height = double.NaN, Padding = new Thickness(10, 8, 10, 8), Content = new TextBlock { Text = "Add " + typed + " as typed (a name this list doesn't know)", FontSize = 12, Foreground = Brush("#FFA45C"), TextWrapping = TextWrapping.Wrap } };
+                b.Template = AddItemTemplate(); b.Click += (s, e) => pick(typed); list.Children.Add(b);
+            }
+            if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = srcInfo.Count == 0 ? "This build's source isn't on this PC, so its settings aren't known. Type a setting's full name (e.g. " + env + "HDR) to add it." : "Nothing matches. Type a setting's full name to add it as typed.", Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(10, 8, 10, 8), TextWrapping = TextWrapping.Wrap });
+        }
+        static ControlTemplate addItemTpl;
+        static ControlTemplate AddItemTemplate()
+        {
+            if (addItemTpl != null) return addItemTpl;
+            addItemTpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border x:Name=\"b\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" Background=\"Transparent\" CornerRadius=\"6\" Padding=\"{TemplateBinding Padding}\" Cursor=\"Hand\"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#2A2533\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+            return addItemTpl;
         }
 
         // The screen sizes this monitor can show, at its own shape, largest first: { "2560x1440", "2560 × 1440 (native)" }.
@@ -273,9 +470,8 @@ namespace Ltl
         void SavePlaySets(PlaySet _)
         {
             var k = FindBuild(playPick); var rows = allSets; if (k == null || rows == null) return;
-            var own = k.Settings.Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last()[1].Trim(), StringComparer.OrdinalIgnoreCase);
             // only what differs from the build's own is kept (an empty value: not passed at all)
-            var lines = rows.Where(r => !(own.TryGetValue(r.Key, out var o) ? o == r.Value : r.Value == "")).Select(r => r.Key + "=" + r.Value).ToList();
+            var lines = rows.Where(r => r.IsChanged && !(r.Own == "" && r.Value == "")).Select(r => r.Key + "=" + r.Value).ToList();
             try
             {
                 var f = PlaySetFile(k.Name); Directory.CreateDirectory(Path.GetDirectoryName(f));
@@ -286,22 +482,16 @@ namespace Ltl
         }
         void WirePlaySettings()
         {
-            E<Button>("PlaySetsAdd").Click += (s, e) =>
-            {
-                var key = (E<TextBox>("PlayNewKey").Text ?? "").Trim().ToUpperInvariant(); var val = (E<TextBox>("PlayNewVal").Text ?? "").Trim();
-                if (!Regex.IsMatch(key, @"^[A-Z][A-Z0-9_]*$")) { Msg("A setting's name is letters, numbers and _ (for example VICTORY_DS_TRIGGERS).", "Play settings"); return; }
-                var rows = allSets ?? new List<PlaySet>();
-                var row = rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
-                if (row == null) { row = new PlaySet { Key = key, Name = Friendly(key), Tip = key, Last = "", LastColor = Brush("#877D98") }; rows.Add(row); }
-                row.Changed = null; row.Value = val; SavePlaySets(row);
-                E<TextBox>("PlayNewKey").Text = E<TextBox>("PlayNewVal").Text = "";
-                SafeRefresh();
-            };
+            var pop = (System.Windows.Controls.Primitives.Popup)ui["PlayAddPop"];
+            E<Button>("PlayAddBtn").Click += (s, e) => { FillAddList(); pop.IsOpen = true; win.Dispatcher.BeginInvoke(new Action(() => E<TextBox>("PlayAddSearch").Focus()), System.Windows.Threading.DispatcherPriority.Input); };
+            E<TextBox>("PlayAddSearch").TextChanged += (s, e) => { ui["PlayAddHint"].Visibility = E<TextBox>("PlayAddSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAddList(); };
+            E<TextBox>("PlayAdvSearch").TextChanged += (s, e) => { ui["PlayAdvHint"].Visibility = E<TextBox>("PlayAdvSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAdvanced(); };
+            E<TextBox>("PlayAdvSearch").KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) E<TextBox>("PlayAdvSearch").Text = ""; };
             E<Button>("PlaySetsReset").Click += (s, e) =>
             {
                 var k = FindBuild(playPick); if (k == null) return;
                 try { var f = PlaySetFile(k.Name); if (File.Exists(f)) File.Delete(f); } catch { }
-                setsFor = null; SafeRefresh();
+                addedKeys.Remove(k.Name); setsFor = null; SafeRefresh();
             };
         }
     }

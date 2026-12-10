@@ -323,42 +323,9 @@
         <Button x:Name="WinMax" Style="{StaticResource WinBtn}" Content="&#xE922;" ToolTip="Maximize"/>
         <Button x:Name="WinClose" Style="{StaticResource WinBtn}" Content="&#xE8BB;" ToolTip="Close"/>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,10,0">
-        <Button x:Name="BtnPlay" Visibility="Collapsed" Height="32" Margin="2,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#EEE8F2" FontWeight="SemiBold" ToolTip="Play a build normally: its own settings, your controller and keyboard, your own save (not timed)">
-          <Button.Template><ControlTemplate TargetType="Button">
-            <!-- (the second button: quiet, so Benchmark is the one that stands out) -->
-            <Border x:Name="b" CornerRadius="8" Padding="12,0" Background="#262032" BorderBrush="#4A3F5A" BorderThickness="1">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#332A40"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers>
-          </ControlTemplate></Button.Template>
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/>
-            <TextBlock Text="Play" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnAdd" Height="32" Margin="4,0,2,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark the build picked in the BUILD menu">
-          <Button.Template><ControlTemplate TargetType="Button">
-            <Border x:Name="b" CornerRadius="8" Padding="14,0" Background="#FFA45C">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger></ControlTemplate.Triggers>
-          </ControlTemplate></Button.Template>
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE916;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
-            <TextBlock Text="Run a test" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnSettings" DockPanel.Dock="Right" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
-        <Button x:Name="BtnAnalysis" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTip="Charts and breakdowns of a run: frames, CPU, memory, graphics card, inside the frame. Opens the build marked A, or the newest test.">
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Foreground="#F2709C"/>
-            <TextBlock Text="Analysis" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnFolder" Style="{StaticResource Tool}" ToolTip="The results: the report, every run's folder">
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
-            <TextBlock Text="Results" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel>
-          <Button.ContextMenu>
-            <ContextMenu x:Name="ResultsMenu">
-              <MenuItem x:Name="MenuOpen" Header="Open the Results folder" ToolTip="Report.md, results.csv, a folder per build and run with its logs, frame times and screenshots"/>
-              <MenuItem x:Name="BtnCopy" Header="Copy the report" ToolTip="Report.md: this PC, how runs are measured, every build and run, problems. Paste it into a chat or an AI"/>
-              <MenuItem x:Name="MenuReport" Header="Open the report" ToolTip="Report.md in your text editor"/>
-              <Separator/>
-              <MenuItem x:Name="BtnClean" Header="Free up space…" ToolTip="Delete what the Test Lab can make again (caches, compiler leftovers, extra pictures)"/>
-            </ContextMenu>
-          </Button.ContextMenu>
-        </Button>
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+        <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
+        <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
@@ -366,31 +333,63 @@
         <TextBlock FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center" Text="Leonida" FontWeight="Bold"/>
         <!-- (set a pixel lower than "Leonida": the lighter letters read as sitting higher otherwise) -->
         <TextBlock FontSize="15" Margin="5,0,0,0" VerticalAlignment="Center" Text="Test Lab" Foreground="#FFA45C"><TextBlock.RenderTransform><TranslateTransform Y="1"/></TextBlock.RenderTransform></TextBlock>
-        <TextBlock x:Name="HeaderInfo" Margin="16,0,0,0" Foreground="#A39AB3" VerticalAlignment="Center"/>
-        <ComboBox x:Name="BuildBox" Style="{StaticResource BuildBox}" Margin="18,0,0,0" ToolTip="The build Play starts and Benchmark tests: every build benchmarked on this PC">
-          <ComboBox.ItemTemplate><DataTemplate><DockPanel ToolTip="{Binding Tip}" MinWidth="220">
-            <Border DockPanel.Dock="Right" Visibility="{Binding NewVis}" CornerRadius="4" BorderBrush="#3A3346" BorderThickness="1" Padding="5,0" Margin="12,0,0,0" VerticalAlignment="Center">
-              <TextBlock Text="new" FontSize="10" Foreground="#7E7590"/></Border>
-            <TextBlock FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Version, Mode=OneWay}" FontSize="11" Foreground="#7E7590"/></TextBlock></DockPanel></DataTemplate></ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" Width="32" Padding="0" Margin="4,0,0,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
-          <!-- a plus drawn as two bars of the same length, crossing in the middle -->
-          <Grid Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="True">
-            <Rectangle Width="14" Height="2" RadiusX="1" RadiusY="1" Fill="#D9CFE3"/>
-            <Rectangle Width="2" Height="14" RadiusX="1" RadiusY="1" Fill="#D9CFE3"/>
-          </Grid></Button>
-        <Border Background="#211B2B" CornerRadius="8" Padding="2" Margin="6,0,4,0" Height="32">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
-            <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
-          </StackPanel></Border>
-        <Border Background="#211B2B" CornerRadius="9" Padding="2" Margin="4,0,6,0" Height="32">
+        <!-- the mode switch: the same place in both modes -->
+        <Border Background="#211B2B" CornerRadius="9" Padding="2" Margin="18,0,0,0" Height="32">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <RadioButton x:Name="ModePlay" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Play: your builds as a launcher, with Play on each">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Play" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="ModeBench" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Benchmark: leaderboards, tests, compare and the numbers">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Benchmark" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
           </StackPanel></Border>
+        <!-- (the current pick, kept for Play, the Benchmark window and agents; never shown: a card or a leaderboard row picks it) -->
+        <ComboBox x:Name="BuildBox" Style="{StaticResource BuildBox}" Visibility="Collapsed">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <!-- Benchmark's tools: run, add; which board and what's on it; dig in; the results -->
+        <StackPanel x:Name="BenchBar" Orientation="Horizontal" VerticalAlignment="Center">
+          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="14,0,12,0"/>
+          <Button x:Name="BtnAdd" Height="32" Margin="0,0,4,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark a build: warm-up plus timed runs">
+            <Button.Template><ControlTemplate TargetType="Button">
+              <Border x:Name="b" CornerRadius="8" Padding="12,0" Background="#FFA45C">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></Button.Template>
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock Text="Run a test" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock x:Name="LblNewBuild" Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="8,0,12,0"/>
+          <Border Background="#211B2B" CornerRadius="8" Padding="2" Height="32" ToolTip="Which leaderboard: Series X or Series S runs">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
+              <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
+            </StackPanel></Border>
+          <Grid Height="32" Width="170" Margin="8,0,0,0">
+            <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
+            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="HeadSearchHint" Text="Find a build" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBox x:Name="HeadSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Filters the leaderboard: a build's name, a run's name or a note"/>
+          </Grid>
+          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="12,0,8,0"/>
+          <Button x:Name="BtnAnalysis" Style="{StaticResource Tool}" ToolTip="Charts and breakdowns of a run: frames, CPU, memory, graphics card, inside the frame. Opens the row picked last, or the newest test.">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/>
+              <TextBlock x:Name="LblAnalysis" Text="Analysis" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="BtnFolder" Style="{StaticResource Tool}" ToolTip="The results: the report, every run's folder, free up space">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock x:Name="LblResults" Text="Results" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel>
+            <Button.ContextMenu>
+              <ContextMenu x:Name="ResultsMenu">
+                <MenuItem x:Name="MenuOpen" Header="Open the Results folder" ToolTip="Report.md, results.csv, a folder per build and run with its logs, frame times and screenshots"/>
+                <MenuItem x:Name="BtnCopy" Header="Copy the report" ToolTip="Report.md: this PC, how runs are measured, every build and run, problems. Paste it into a chat or an AI"/>
+                <MenuItem x:Name="MenuReport" Header="Open the report" ToolTip="Report.md in your text editor"/>
+                <Separator/>
+                <MenuItem x:Name="BtnClean" Header="Free up space…" ToolTip="Delete what the Test Lab can make again (caches, compiler leftovers, extra pictures)"/>
+              </ContextMenu>
+            </Button.ContextMenu>
+          </Button>
+          <TextBlock x:Name="HeaderInfo" Margin="10,0,0,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+        </StackPanel>
       </StackPanel>
     </DockPanel>
 
@@ -537,36 +536,48 @@
             </ControlTemplate></ToggleButton.Template>
             <DockPanel><TextBlock x:Name="PlayAdvIcon" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" VerticalAlignment="Center"/>
               <TextBlock FontSize="13" Foreground="#B5ACC4"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/><Run Text="   every setting, raw, and the last test's check"/></TextBlock></DockPanel></ToggleButton>
-          <StackPanel x:Name="PlayAdv" Visibility="Collapsed" Margin="0,8,0,0">
-            <TextBlock x:Name="PlaySetsNote" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <ItemsControl x:Name="PlaySets" Focusable="False">
-              <ItemsControl.ItemTemplate><DataTemplate>
-                <Border BorderBrush="#221E2B" BorderThickness="0,0,0,1" Padding="0,6" ToolTip="{Binding Tip}">
-                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="#EEE8F2" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Text="{Binding Key}" Foreground="#7E7590" FontSize="10" FontFamily="Consolas" TextTrimming="CharacterEllipsis"/></StackPanel>
-                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding On}" Visibility="{Binding SwitchVis}" VerticalAlignment="Center"/>
-                    <TextBox Grid.Column="1" Width="150" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" Visibility="{Binding TextVis}" Height="26" Padding="6,0" VerticalContentAlignment="Center" Background="#0F0D14" Foreground="#EEE8F2" CaretBrush="#EEE8F2" BorderBrush="#2A2533" FontFamily="Consolas" FontSize="12"/>
-                  </Grid></Border>
-              </DataTemplate></ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Grid Margin="0,10,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Grid Height="28" Margin="0,0,6,0"><TextBlock Text="Add a setting, e.g. VICTORY_DS_TRIGGERS" Foreground="#7E7590" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
-                  <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=PlayNewKey}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers><Setter Property="Visibility" Value="Collapsed"/></Style></TextBlock.Style></TextBlock>
-                <TextBox x:Name="PlayNewKey" Background="Transparent" BorderBrush="#2A2533" Foreground="#EEE8F2" CaretBrush="#EEE8F2" Padding="6,0" VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="12"/></Grid>
-              <TextBox x:Name="PlayNewVal" Grid.Column="1" Height="28" Margin="0,0,6,0" Background="#0F0D14" BorderBrush="#2A2533" Foreground="#EEE8F2" CaretBrush="#EEE8F2" Padding="6,0" VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="12" ToolTip="Its value (1 = on, 0 = off)"/>
-              <Button x:Name="PlaySetsAdd" Grid.Column="2" Style="{StaticResource Tool}" Height="28" Padding="14,0" Background="#1F1B28" Content="Add"/>
+          <StackPanel x:Name="PlayAdv" Visibility="Collapsed" Margin="0,10,0,0">
+            <!-- search the build's settings by name, its own name or what it does -->
+            <Grid Height="32" Margin="0,0,0,6">
+              <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
+              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <TextBlock x:Name="PlayAdvHint" Text="Search settings" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <TextBox x:Name="PlayAdvSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center"/>
             </Grid>
-            <Button x:Name="PlaySetsReset" Style="{StaticResource Tool}" Height="28" Padding="12,0" Margin="0,10,0,0" HorizontalAlignment="Left" Background="#1F1B28" Foreground="#B5ACC4" Content="Back to the build's own settings" ToolTip="Forget your changes: Play uses the build's own settings again"/>
-            <TextBlock Text="Its newest test: what it asked for, and whether the game's log shows it" FontSize="12" FontWeight="SemiBold" Foreground="#EEE8F2" Margin="0,20,0,2"/>
-            <TextBlock x:Name="PlayCheckNote" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
+            <TextBlock x:Name="PlaySetsNote" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,4"/>
+            <StackPanel x:Name="PlayAdvList"/>
+            <ItemsControl x:Name="PlaySets" Visibility="Collapsed"/>
+            <DockPanel Margin="0,12,0,0">
+              <Button x:Name="PlaySetsReset" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="30" Padding="12,0" Background="Transparent" ToolTip="Forget every change: Play uses the build's own settings again">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A7;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Foreground="#B5ACC4"/><TextBlock Text="Reset all" Margin="7,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="PlayAddBtn" Style="{StaticResource Tool}" Height="30" Padding="12,0" Margin="0" HorizontalAlignment="Left" Background="#1F1B28" ToolTip="Add a setting this build reads">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Add a setting" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+            </DockPanel>
+            <Popup x:Name="PlayAddPop" PlacementTarget="{Binding ElementName=PlayAddBtn}" Placement="Top" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+              <Border Background="#1F1B28" BorderBrush="#3A3346" BorderThickness="1" CornerRadius="10" Padding="6" Margin="0,0,0,6" Width="390">
+                <DockPanel>
+                  <Grid DockPanel.Dock="Top" Height="32" Margin="0,0,0,6">
+                    <Border Background="#0F0D14" CornerRadius="7" BorderBrush="#2A2533" BorderThickness="1"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="PlayAddHint" Text="Find a setting, or type its full name" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBox x:Name="PlayAddSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center"/>
+                  </Grid>
+                  <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PlayAddList"/></ScrollViewer>
+                </DockPanel>
+              </Border>
+            </Popup>
+            <TextBlock Text="LAST TEST'S SETTINGS CHECK" FontSize="11" FontWeight="SemiBold" Foreground="#7E7590" Margin="0,26,0,2"/>
+            <TextBlock x:Name="PlayCheckNote" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>
             <ItemsControl x:Name="PlayCheck">
               <ItemsControl.ItemTemplate><DataTemplate>
-                <Border BorderBrush="#221E2B" BorderThickness="0,0,0,1" Padding="0,6" ToolTip="{Binding B}">
+                <Border BorderBrush="#221E2B" BorderThickness="0,0,0,1" Padding="0,8" ToolTip="{Binding B}">
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontWeight="SemiBold" FontSize="12" Margin="12,0,0,0"/>
-                    <TextBlock Text="{Binding Name}" Foreground="#B5ACC4" FontSize="12" Width="110"/>
-                    <TextBlock Text="{Binding A}" Foreground="#EEE8F2" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"/>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontWeight="SemiBold" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Top" MaxWidth="130" TextWrapping="Wrap" TextAlignment="Right"/>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" Foreground="#EEE8F2" FontSize="13"/>
+                      <TextBlock Foreground="#B5ACC4" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"><Run Text="asked for "/><Run Text="{Binding A, Mode=OneWay}" FontFamily="Consolas" Foreground="#EEE8F2"/></TextBlock>
+                      <TextBlock Foreground="#7E7590" FontSize="10" FontFamily="Consolas" TextTrimming="CharacterEllipsis" Text="{Binding B}" Margin="0,1,0,0"/>
+                    </StackPanel>
                   </DockPanel></Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -581,8 +592,20 @@
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate><DataTemplate>
-              <Border Margin="6" Padding="6" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}">
+            <ItemsControl.ItemTemplate><DataTemplate><Grid>
+              <!-- the last tile: add a build (a link, a folder or an exe) -->
+              <Button Visibility="{Binding AddVis}" Tag="add-build" Margin="6" Cursor="Hand" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+                <Button.Template><ControlTemplate TargetType="Button">
+                  <Grid Background="Transparent">
+                    <Rectangle x:Name="r" RadiusX="12" RadiusY="12" Stroke="#3A3346" StrokeThickness="2" StrokeDashArray="4 3" Fill="#141119"/>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                      <Border Width="44" Height="44" CornerRadius="22" Background="#221D2C" HorizontalAlignment="Center">
+                        <Grid Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle Width="16" Height="2" RadiusX="1" RadiusY="1" Fill="#FFA45C"/><Rectangle Width="2" Height="16" RadiusX="1" RadiusY="1" Fill="#FFA45C"/></Grid></Border>
+                      <TextBlock Text="Add a build" FontSize="14" FontWeight="SemiBold" Foreground="#EEE8F2" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                      <TextBlock Text="a link, a folder or an exe" FontSize="12" Foreground="#7E7590" HorizontalAlignment="Center" Margin="0,3,0,0"/></StackPanel></Grid>
+                  <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="r" Property="Stroke" Value="#FFA45C"/><Setter TargetName="r" Property="Fill" Value="#1C1824"/></Trigger></ControlTemplate.Triggers>
+                </ControlTemplate></Button.Template></Button>
+              <Border Visibility="{Binding CardVis}" Margin="6" Padding="6" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}">
                 <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Background" Value="#1C1824"/>
                   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#231E2D"/><Setter Property="BorderBrush" Value="#3A3346"/></Trigger>
                     <DataTrigger Binding="{Binding Picked}" Value="True"><Setter Property="BorderBrush" Value="#FFA45C"/><Setter Property="Background" Value="#231E2D"/></DataTrigger></Style.Triggers></Style></Border.Style>
@@ -604,7 +627,7 @@
                     <TextBlock Margin="0,6,0,0" Typography.NumeralAlignment="Tabular"><Run Text="{Binding Fps, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{Binding FpsColor, Mode=OneWay}"/><Run Text="{Binding FpsUnit, Mode=OneWay}" FontSize="12" Foreground="#B5ACC4"/><Run Text="{Binding LowText, Mode=OneWay}" FontSize="12" Foreground="#7E7590"/></TextBlock>
                   </StackPanel>
                 </StackPanel>
-              </Border>
+              </Border></Grid>
             </DataTemplate></ItemsControl.ItemTemplate>
           </ItemsControl>
           </ScrollViewer>

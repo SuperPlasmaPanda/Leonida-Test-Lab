@@ -73,10 +73,20 @@ namespace Ltl
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with the + next to the BUILD menu.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark " + k.Name, "Benchmark.xaml", new[] { "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "Cancel", "Ok", "Err" });
-            var tree = Data.TreeOf(k.Dir);
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "Cancel", "Ok", "Err" });
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err"); var tracy = d.Get<CheckBox>("Tracy");
-            name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
+            // which build: every build on this PC by its clean name, one line each; the current pick chosen
+            var pickBox = d.Get<ComboBox>("Build"); pickBox.Style = (Style)win.FindResource("Drop"); pickBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var builds = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild> { k };
+            foreach (var b in builds) { var p = U.Pretty(b.Name); pickBox.Items.Add(new ComboBoxItem { Tag = b, ToolTip = b.Name, Content = p[1] == "" ? p[0] : p[0] + "   " + p[1] }); }
+            pickBox.SelectedIndex = Math.Max(0, builds.IndexOf(k));
+            string tree = null;
+            Action setBuild = () =>
+            {
+                k = (pickBox.SelectedItem as ComboBoxItem)?.Tag as KnownBuild ?? k; tree = Data.TreeOf(k.Dir);
+                name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
+            };
+            setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
             // A VIctory-family build with source code gets its Tracy markers on the run itself (it is then compiled with them).

@@ -20,6 +20,8 @@ namespace Ltl
         public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version;
         public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
         public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
+        public bool IsAdd { get; set; }
+        public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public partial class MainUi
@@ -45,6 +47,7 @@ namespace Ltl
                 e.Handled = true; PlayBuild((string)card.Tag);
             };
             ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
+            ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => { if ((e.OriginalSource as FrameworkElement)?.Tag as string == "add-build") AddBuildDialog(); }));
             // Advanced: every setting raw, and the newest test's check (closed until opened)
             var adv = E<ToggleButton>("PlayAdvBtn");
             adv.Checked += (s, e) => { ui["PlayAdv"].Visibility = Visibility.Visible; TB("PlayAdvIcon").Text = ""; };
@@ -101,7 +104,7 @@ namespace Ltl
         {
             var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BtnAdd", "BtnFolder" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BenchBar" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
             ui["CardS"].Visibility = !playMode && m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = !playMode && m == "X" ? Visibility.Visible : Visibility.Collapsed;
             ShowBest();
         }
@@ -162,7 +165,7 @@ namespace Ltl
                     Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
                     Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
                 };
-            }).ToList();
+            }).Concat(new[] { new BuildCard { IsAdd = true } }).ToList();
             LayoutCards();
         }
 

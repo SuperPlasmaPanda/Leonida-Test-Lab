@@ -1,3 +1,5 @@
+      <TextBlock Text="BUILD" Style="{StaticResource Lbl}"/>
+      <ComboBox x:Name="Build" Margin="0,5,0,16" Height="32" FontSize="13"/>
       <TextBlock Text="NAME" Style="{StaticResource Lbl}"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
       <TextBlock Text="The runs are kept under this name (name-warm, name-r1, ...)." Foreground="#A39AB3" Margin="0,4,0,0"/>
