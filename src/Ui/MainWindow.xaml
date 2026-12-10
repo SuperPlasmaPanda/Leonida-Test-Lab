@@ -388,6 +388,9 @@
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
+          <Button x:Name="BtnLab" Style="{StaticResource Tool}" ToolTip="The Lab: the test runner's events and this PC's details">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock x:Name="LblLab" Text="Lab" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel></Button>
           <TextBlock x:Name="HeaderInfo" Margin="10,0,0,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
         </StackPanel>
       </StackPanel>
@@ -499,6 +502,8 @@
     </Border>
 
     <!-- PLAY mode: the picked build (picture, result, Play, its settings) beside a library of every build -->
+    <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
+    <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
     <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="430"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Border Background="#17141E" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="10" Margin="0,0,6,0">

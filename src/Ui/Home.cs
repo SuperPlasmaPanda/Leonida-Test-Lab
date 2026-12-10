@@ -39,7 +39,7 @@ namespace Ltl
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); };
-            WirePlaySettings();
+            WirePlaySettings(); WireBench();
             // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
             ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) =>
             {
@@ -96,6 +96,7 @@ namespace Ltl
             ShowSay();
             ShowLive();
             FillSettingsCheck(playMode ? pick : cmp[0] ?? best);
+            ShowBench();
             // Play mode: the benchmark side is tucked away (Refresh shows its top cards again each time)
             if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard", "NextCard" }) ui[n].Visibility = Visibility.Collapsed;
         }
@@ -104,8 +105,10 @@ namespace Ltl
         {
             var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BenchBar" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
-            ui["CardS"].Visibility = !playMode && m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = !playMode && m == "X" ? Visibility.Visible : Visibility.Collapsed;
+            ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
+            // (the old leaderboards, Recent tests and Compare stay filled for agents, sharing and export; the Benchmark view shows them its own way)
+            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "SplitSX", "CardS", "CardX" }) if (win.FindName(n) is UIElement el) el.Visibility = Visibility.Collapsed;
+            benchSig = null;
             ShowBest();
         }
 
