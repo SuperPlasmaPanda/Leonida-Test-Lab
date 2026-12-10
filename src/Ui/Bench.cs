@@ -370,7 +370,7 @@ namespace Ltl
         string When(string label) { var t = FileTime(label); return t == DateTime.MinValue ? (runInfo.TryGetValue(label, out var r) ? r.When : "") : Day(t) + " " + t.ToString("HH:mm", U.Inv); }
 
         // ---------- the right side: recent tests by day ----------
-        bool railShut;
+        bool railShut; int railCount = 10;   // the rail starts at the last 10 tests each launch
         // The right rail: recent tests, one line each (time, build, fps), then the queue. It can shut to a thin strip.
         UIElement Timeline()
         {
@@ -381,7 +381,7 @@ namespace Ltl
             DockPanel.SetDock(shut, Dock.Right); h.Children.Add(shut);
             h.Children.Add(Tx("Recent tests", 13, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
-            int fit = Math.Max(8, (int)((win.ActualHeight - 330) / 25)); var shown = recent.Take(benchMore ? 60 : fit).ToList(); string day = null;
+            var shown = recent.Take(railCount).ToList(); string day = null;
             bool manyDays = shown.Select(r => Day(FileTime((r.Labels ?? "").Split('|').Last()))).Distinct().Count() > 1;
             if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
             bool firstRow = true;
@@ -400,9 +400,13 @@ namespace Ltl
                 row.MouseLeftButtonUp += (s, e) => { lastPicked = r.Labels; lastPickedRun = true; benchDetail = last; benchSig = null; ShowBench(); };
                 sp.Children.Add(row); firstRow = false;
             }
-            if (recent.Count > fit)
+            if (recent.Count > 10)
             {
-                var more = Flat(benchMore ? "Show fewer" : $"Show more ({Math.Min(60, recent.Count) - fit})", null, () => { benchMore = !benchMore; benchSig = null; ShowBench(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Height = 26; more.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(more);
+                var links = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 4, 0, 0) };
+                Func<string, Action, TextBlock> link = (s, go) => { var l = Tx(s, 11, Txt3C); l.Cursor = Cursors.Hand; l.Margin = new Thickness(0, 0, 14, 0); l.MouseEnter += (a, e) => l.Foreground = Brush(AccC); l.MouseLeave += (a, e) => l.Foreground = Brush(Txt3C); l.MouseLeftButtonUp += (a, e) => { go(); benchSig = null; ShowBench(); }; return l; };
+                if (recent.Count > railCount) links.Children.Add(link("Show more", () => railCount += 10));
+                if (railCount > 10) links.Children.Add(link("Show less", () => railCount = 10));
+                sp.Children.Add(links);
             }
             sp.Children.Add(QueueTool());
             return sp;

@@ -349,7 +349,7 @@ namespace Ltl
         // ---------- the queue, under Recent tests ----------
         UIElement QueueTool()
         {
-            var sp = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+            var sp = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
             var q = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToList();
             var paused = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt").OrderBy(f => f, StringComparer.Ordinal).ToList() : new List<string>();
             var files = q.Count > 0 ? q : paused; bool isPaused = q.Count == 0 && paused.Count > 0;
@@ -359,10 +359,10 @@ namespace Ltl
                 var pb = Flat(isPaused ? "Resume" : "Pause", isPaused ? "" : "", () => { E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); benchSig = null; }, isPaused ? "Start the tests that are waiting" : "The run going on finishes; the next waits");
                 pb.Height = 26; pb.Margin = new Thickness(0); DockPanel.SetDock(pb, Dock.Right); head.Children.Add(pb);
             }
-            head.Children.Add(Tx("Queue", 20, TxtC, FontWeights.SemiBold));
-            if (files.Count > 0) { var n = Tx($"   {files.Count} · about {Math.Round(files.Count * 3.0)} min" + (isPaused ? " · paused" : ""), 13, isPaused ? WarnC : Txt3C); head.Children.Add(n); }
+            head.Children.Add(Tx("Queue", 13, TxtC, FontWeights.SemiBold));
+            if (files.Count > 0) { var n = Tx($"  {files.Count} · ~ {Math.Round(files.Count * 3.0)} min" + (isPaused ? " · paused" : ""), 13, isPaused ? WarnC : Txt3C); head.Children.Add(n); }
             sp.Children.Add(head);
-            if (files.Count == 0) { sp.Children.Add(Tx("Nothing queued. Run a test and it waits here.", 13, Txt3C)); return sp; }
+            if (files.Count == 0) { var e0 = Tx("Nothing queued. Run a test and it waits here.", 11, Txt3C); e0.TextWrapping = TextWrapping.Wrap; e0.TextTrimming = TextTrimming.None; sp.Children.Add(e0); return sp; }
             var list = new StackPanel(); sp.Children.Add(list); Border dragging = null;
             int i = 0;
             foreach (var f in files.Take(20))
