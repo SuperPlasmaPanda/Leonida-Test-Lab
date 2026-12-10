@@ -24,7 +24,7 @@ namespace Ltl
                 {
                     var t = l.Trim('﻿').Trim();
                     if (t.StartsWith("ARGS=")) r.Mode = t.Contains("series-s") ? "S" : "X";
-                    else if (t.StartsWith("REPO=")) r.Build = U.Leaf(t.Substring(5));
+                    else if (t.StartsWith("REPO=")) r.Build = U.BuildName(t.Substring(5));
                     else if (t.StartsWith("WHY=") && r.Why == "") r.Why = t.Substring(4);
                 }
                 lock (infoCache) infoCache[label] = r;
@@ -181,6 +181,7 @@ namespace Ltl
         public static string GroupKey(string label) => Regex.Replace(label, @"(-r\d+|-round\d+)$", "");
 
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
+        static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)
         public static List<KnownBuild> KnownBuilds()
         {
             var list = new List<KnownBuild>();
@@ -192,10 +193,10 @@ namespace Ltl
                 var exe = c[1]; var d = c[3].TrimEnd('\\');
                 if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
                 if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) d = Path.GetDirectoryName(exe);
-                var name = U.Leaf(Regex.Replace(d, @"\\target\\(release|debug)$", ""));
+                var folder = U.Leaf(Regex.Replace(d, @"\\target\\(release|debug)$", "")); var name = U.BuildName(d);
                 string src = "";
                 foreach (var l in U.Lines(Path.Combine(d, "downloaded-from.txt"))) if (l.StartsWith("link: ")) src = Regex.Replace(l, @"^link: (https?://)?(github\.com/)?", "");
-                list.Add(new KnownBuild { Name = name, Label = $"{name}   ({Regex.Replace(c[0], @" \(.*$", "")})", Info = src != "" ? src : "local build", Dir = d, Exe = exe, Args = c[2], Settings = c.Skip(4).ToArray() });
+                list.Add(new KnownBuild { Name = name, Folder = folder, Label = $"{name}   ({Regex.Replace(c[0], @" \(.*$", "")})", Info = src != "" ? src : "local build", Dir = d, Exe = exe, Args = c[2], Settings = c.Skip(4).ToArray() });
             }
             // Presets (Data\Presets\<name>.txt): a build tested before, played with settings of its own on top of its
             // launcher's. Line 1: the build's folder name (as in Data\Builds); then KEY=value lines (VICTORY_ settings;
@@ -217,6 +218,22 @@ namespace Ltl
                     list.Add(new KnownBuild { Name = name, Label = $"{name}   (preset: {c[0]} + {c.Length - 1} settings)", Info = "preset of " + c[0], Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "",
                         Settings = lc.Skip(4).Where(l => !keys.Contains(l.Split('=')[0])).Concat(c.Skip(1)).ToArray() });
                 }
+            // Builds\<name> folders never benchmarked: listed too, with the game exe found inside (no launcher settings yet)
+            try
+            {
+                var bdir = Path.Combine(Lab.Data, "Builds");
+                if (Directory.Exists(bdir))
+                    foreach (var tree in Directory.GetDirectories(bdir))
+                    {
+                        var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) exeIn[tree] = exe = Engine.FindExe(tree); } if (exe == null || !File.Exists(exe)) continue;
+                        list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
+                    }
+            }
+            catch { }
+            // two folders of one build (Builds\x\bin and Builds\x\src): told apart by their own folder
+            foreach (var g in list.GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+                foreach (var b in g.Where(b => b.Folder != null && !string.Equals(b.Folder, b.Name, StringComparison.OrdinalIgnoreCase))) { b.Name = b.Name + " (" + b.Folder + ")"; b.Label = b.Name + "   " + Regex.Replace(b.Label, @"^\S+\s+", ""); }
             return list.OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 

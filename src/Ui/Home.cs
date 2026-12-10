@@ -16,7 +16,7 @@ namespace Ltl
 {
     public class BuildCard
     {
-        public string Build { get; set; } public BoardRow Row { get; set; } public string RankText { get; set; } public Brush RankColor { get; set; } public string Tests { get; set; }
+        public string Build { get; set; } public bool Picked { get; set; } public BoardRow Row { get; set; } public string RankText { get; set; } public Brush RankColor { get; set; } public string Tests { get; set; }
     }
 
     public partial class MainUi
@@ -33,7 +33,8 @@ namespace Ltl
             playMode = Lab.Get("UiMode", "play") != "bench";
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
-            E<Button>("PlayBig").Click += (s, e) => E<Button>("BtnPlay").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); };
+            WirePlaySettings();
             // A card's Play button plays that build; a click anywhere else on the card shows its tests on the leaderboard.
             ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) =>
             {
@@ -43,7 +44,8 @@ namespace Ltl
             ui["BuildCards"].MouseLeftButtonUp += (s, e) =>
             {
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
-                var k = FindBuild((string)card.Tag); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
+                playPick = (string)card.Tag; var k = FindBuild(playPick); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
+                SafeRefresh();
             };
         }
         static T Up<T>(DependencyObject d, Func<T, bool> ok = null) where T : DependencyObject
@@ -70,10 +72,10 @@ namespace Ltl
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
             TB("BuildsTitle").Text = $"YOUR BUILDS · BEST RESULT ON SERIES {m}";
+            var pick = ShowPlayView(rows, m);
             FillBuildCards(rows);
             ShowSay();
             ShowLive();
-            var pick = ShowPlayView(rows, m);
             FillSettingsCheck(playMode ? pick : cmp[0] ?? best);
             // Play mode: the benchmark side is tucked away (Refresh shows its top cards again each time)
             if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard", "NextCard" }) ui[n].Visibility = Visibility.Collapsed;
@@ -83,25 +85,31 @@ namespace Ltl
         {
             var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BtnAdd" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BtnAdd", "BtnFolder" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
             ui["CardS"].Visibility = !playMode && m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = !playMode && m == "X" ? Visibility.Visible : Visibility.Collapsed;
             ShowBest();
         }
 
-        // The build picked in the BUILD menu, big: its picture, its best result, Play.
+        // The picked build, big: its picture, its best result, Play, its settings. Opens on the best build; a card click picks another.
+        string playPick;
         BoardRow ShowPlayView(List<BoardRow> rows, string m)
         {
-            var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
-            var mine = k == null ? null : rows.Where(r => !r.Archived && (r.Build == k.Name || string.Equals(r.Build, Path.GetFileName((k.Dir ?? "").TrimEnd('\\')), StringComparison.OrdinalIgnoreCase))).OrderByDescending(r => r.Med).FirstOrDefault();
-            var ranked = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
-            TB("PlayName").Text = k?.Name ?? "No build yet";
-            TB("PlayInfo").Text = k == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet. Switch to Benchmark to test it." :
-                $"Best result on Series {m}: {mine.Fps} fps, 1% low {mine.Low}. Number {ranked.IndexOf(mine.Med) + 1} of {ranked.Count} builds.";
-            TB("PlayBigText").Text = k == null ? "Play" : "Play " + k.Name;
+            var live = rows.Where(r => !r.Archived).ToList();
+            if (playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
+                playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
+            var k = playPick == null ? null : FindBuild(playPick);
+            var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
+            var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
+            TB("PlayName").Text = playPick ?? "No build yet";
+            TB("PlayInfo").Text = (playPick == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet. Switch to Benchmark to test it." :
+                $"Best result on Series {m}: {mine.Fps} fps, 1% low {mine.Low}. Number {ranked.IndexOf(mine.Med) + 1} of {ranked.Count} builds.")
+                + (playPick != null && k == null ? " It isn't in the BUILD menu on this PC, so Play can't start it." : "");
+            TB("PlayBigText").Text = playPick == null ? "Play" : "Play " + playPick;
             var pic = E<Image>("PlayPic"); var th = mine?.Thumb; if (!ReferenceEquals(pic.Source, th)) pic.Source = th; ui["PlayNoPic"].Visibility = th == null ? Visibility.Visible : Visibility.Collapsed;
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null;
+            try { FillPlaySettings(playPick, k, mine); } catch { }
             return mine;
         }
 
@@ -109,10 +117,10 @@ namespace Ltl
         void FillBuildCards(List<BoardRow> rows)
         {
             var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs) }).OrderByDescending(x => x.Best.Med).ToList();
-            var sig = string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
+            var sig = playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
             if (sig == cardsSig) return; cardsSig = sig;
             int i = 0;
-            E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g => { i++; return new BuildCard { Build = g.Build, Row = g.Best, RankText = "#" + i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#C4BBD1"), Tests = $"{g.N} run{(g.N == 1 ? "" : "s")} · best: {g.Best.Name}" }; }).ToList();
+            E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g => { i++; return new BuildCard { Build = g.Build, Row = g.Best, Picked = g.Build == playPick, RankText = "#" + i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#C4BBD1"), Tests = $"{g.N} run{(g.N == 1 ? "" : "s")} · best: {g.Best.Name}" }; }).ToList();
         }
 
         // The newest test in plain words, against the best on its leaderboard.
@@ -186,17 +194,6 @@ namespace Ltl
             if (key == checkFor) return; checkFor = key;
             var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
             var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(5000).ToArray();
-            // the log's own summary lines ("upscaling   DLSS ...", "frame cap   60", ...) and any line naming the topic
-            Func<string, string> fromLog = rx => string.Join("  |  ", log.Where(l => Regex.IsMatch(l, rx, RegexOptions.IgnoreCase)).Select(l => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ")).Distinct().Take(2));
-            string L(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
-            // the first line matching rx (lines matching prefer first, if any); quoted around the match, not the whole line
-            string First(string rx, string not = null, string prefer = null)
-            {
-                Func<string, bool> okL = x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && (not == null || !Regex.IsMatch(x, not, RegexOptions.IgnoreCase));
-                var l = (prefer == null ? null : log.FirstOrDefault(x => okL(x) && Regex.IsMatch(x, prefer, RegexOptions.IgnoreCase))) ?? log.FirstOrDefault(okL); if (l == null) return "";
-                var t = L(l); var mm = Regex.Match(t, rx, RegexOptions.IgnoreCase); if (t.Length <= 170 || !mm.Success) return t;
-                int a0 = Math.Max(0, mm.Index - 70); return (a0 > 0 ? "…" : "") + t.Substring(a0, Math.Min(170, t.Length - a0)) + (a0 + 170 < t.Length ? "…" : "");
-            }
             string val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
             var rows = new List<CmpRow>();
             Action<string, string, string, Func<string, string, bool?>> add = (name, keyRx, said, judge) =>
@@ -211,22 +208,7 @@ namespace Ltl
                 }
                 rows.Add(new CmpRow { Name = name, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
             };
-            // upscaler and ray reconstruction: the game says ray_reconstruction=true/false, or names its upscaler
-            add("Upscaler / RR", @"UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS", First(@"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", @"shader|replac", @"ray_?reconstruction\s*=\s*true"),
-                (v, lo) => v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? lo.Contains("dlss") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null);
-            // frame cap: "a cap of 30 frames a second: made 60", "frame cap 60", ...
-            add("Frame cap", @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", First(@"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate"),
-                (v, lo) => { var n = Regex.Match(v, @"\d+"); return n.Success ? Regex.IsMatch(lo, @"\b" + n.Value + @"\b") : (bool?)null; });
-            add("Motion blur", @"BLUR", First(@"motion ?blur"), (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b"));
-            // picture size: the drawn size against the output size gives the scale (0.6667 = 1712x960 of 2560x1440)
-            add("Picture size", @"RESOLUTION|SCALE|RENDER_?SCALE", First(@"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+", null, @"ray_?reconstruction\s*=\s*true"),
-                (v, lo) =>
-                {
-                    var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
-                    var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
-                    if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
-                    return sc.Success || sizes.Count == 0 ? (bool?)null : true;
-                });
+            foreach (var c in CheckRule.All) add(c.Name, c.KeyRx, c.Find(log), c.Judge);
             table.ItemsSource = rows; E<ItemsControl>("PlayCheck").ItemsSource = rows; TB("PlayCheckNote").Text = runDir == null ? "No game log was kept for its newest test, so nothing can be checked." : "What its newest test asked for, and whether the game's own log shows it took effect. Hover a row for the log line.";
             note.Text = $"{Shown(row.Key)} ({row.Build}), its newest run" + (runDir == null ? ": no game log was kept for it, so nothing can be checked." : ". Mark another build A on the leaderboard to check that one instead.");
         }

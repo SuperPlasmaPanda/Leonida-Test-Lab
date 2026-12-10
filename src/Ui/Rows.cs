@@ -41,6 +41,7 @@ namespace Ltl
         public string ModeText { get; set; } public string ModeTip { get; set; } public Brush ModeBg { get; set; } public Brush ModeFg { get; set; }
         public string Picture { get; set; } public Visibility PicVisible { get; set; }
         public string Why { get; set; }   // (the test's purpose: on hover only)
+        public double Dim { get; set; } = 1;   // (a run that was not counted: faded)
         public string Labels { get; set; } = "";   // this line's runs (labels joined by |), for its right-click menu
     }
     // A row's small deck picture: the run's <label>-deck.jpg, made small in the background (older runs without one keep the icon).
@@ -87,6 +88,7 @@ namespace Ltl
     {
         public string Name { get; set; } public string Label { get; set; } public string Info { get; set; }
         public string Dir { get; set; } public string Exe { get; set; } public string Args { get; set; } public string[] Settings { get; set; }
+        public string Folder { get; set; }   // (its own folder's name: the shader cache is kept under it)
         public override string ToString() => Name;
     }
 }
