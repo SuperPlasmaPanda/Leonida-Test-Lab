@@ -515,7 +515,7 @@
                 <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="15" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
             </StackPanel>
           </Grid>
-          <TextBlock Text="SETTINGS" FontSize="11" FontWeight="SemiBold" Foreground="#7E7590" Margin="0,28,0,4"/>
+          <Border Height="20"/>
           <StackPanel x:Name="PlayFriendly"/>
           <TextBlock x:Name="PlayFriendlyNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
           <ToggleButton x:Name="PlayAdvBtn" Margin="0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
@@ -574,9 +574,9 @@
       </Border>
       <Border Grid.Column="1" Margin="6,0,0,0" Padding="0,0,0,6">
         <DockPanel>
-          <DockPanel DockPanel.Dock="Top" Margin="6,0,6,10">
-            <TextBlock x:Name="BuildsTitle" DockPanel.Dock="Right" Foreground="#7E7590" FontSize="11" VerticalAlignment="Bottom" Text="click to pick · double-click to play"/>
-            <TextBlock Text="Your builds" FontSize="20" FontWeight="SemiBold" Foreground="#EEE8F2"/></DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0">
+            <TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
+            </DockPanel>
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
