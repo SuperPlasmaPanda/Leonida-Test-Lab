@@ -47,7 +47,7 @@
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#332A40"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.3"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -433,12 +433,12 @@
     <GridSplitter x:Name="SplitCmp" Grid.Row="3" Grid.ColumnSpan="3" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="10" Margin="8,-5,8,0" Background="Transparent" ResizeBehavior="PreviousAndCurrent" ResizeDirection="Rows" Cursor="SizeNS" Panel.ZIndex="5" Focusable="False" FocusVisualStyle="{x:Null}"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Border Background="Transparent"><Border x:Name="g" Background="#3A3048" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Width="44" Height="3"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
     <Border Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="12,8,12,10">
      <Grid>
-      <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,-2,0,0">
-        <Button x:Name="CmpGrow" Style="{StaticResource Tool}" Height="28" Padding="8,0" Margin="0,0,4,0" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
-          <TextBlock x:Name="CmpGrowIcon" Text="&#xE740;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
-        <Button x:Name="CmpAb" Padding="12,0" Height="28" VerticalContentAlignment="Center" IsEnabled="False" Foreground="#120F18" FontWeight="SemiBold"
+      <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,3,0,0">
+        <Button x:Name="CmpGrow" Height="28" Width="32" Padding="0" Margin="0" Background="#2C2538" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
+          <TextBlock x:Name="CmpGrowIcon" Text="&#xE740;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#C4BBD1"/></Button>
+        <Button x:Name="CmpAb" Padding="12,0" Height="28" VerticalContentAlignment="Center" IsEnabled="False" Foreground="#FFA45C" FontWeight="SemiBold" Background="#2C2538" Margin="6,0,0,0"
                 ToolTip="The fair way to test a change: A and B are run again in turns (A, B, A, B, A, B), so heat and background work hit both the same. Compare then says if the gap is real or noise.">
-          <Button.Background><SolidColorBrush Color="#FFA45C"/></Button.Background>
+          
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0"/><TextBlock Text="Fair A/B test"/></StackPanel></Button>
         <Button x:Name="CmpPics" Content="Compare pictures" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
                 ToolTip="A and B's pictures on top of each other, with a divider to drag across"/>
@@ -463,7 +463,7 @@
           <Style TargetType="TabItem">
             <Setter Property="Template"><Setter.Value>
               <ControlTemplate TargetType="TabItem">
-                <Border x:Name="t" Padding="2,2,2,7" Margin="0,0,22,-1" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
+                <Border x:Name="t" Padding="2,9,2,10" Margin="0,0,22,-1" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
                   <ContentPresenter x:Name="c" ContentSource="Header" TextElement.Foreground="#A39AB3" TextElement.FontWeight="SemiBold" TextElement.FontSize="11"/></Border>
                 <ControlTemplate.Triggers>
                   <Trigger Property="IsSelected" Value="True"><Setter TargetName="t" Property="BorderBrush" Value="#FFA45C"/><Setter TargetName="c" Property="TextElement.Foreground" Value="#EEE8F2"/></Trigger>
