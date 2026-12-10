@@ -518,12 +518,12 @@
           <TextBlock Text="SETTINGS" FontSize="11" FontWeight="SemiBold" Foreground="#7E7590" Margin="0,28,0,4"/>
           <StackPanel x:Name="PlayFriendly"/>
           <TextBlock x:Name="PlayFriendlyNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
-          <ToggleButton x:Name="PlayAdvBtn" Margin="0,18,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
+          <ToggleButton x:Name="PlayAdvBtn" Margin="0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
             <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-              <Border x:Name="b" Background="Transparent" BorderBrush="#2A2533" BorderThickness="0,1,0,0" Padding="0,12,0,4"><ContentPresenter/></Border>
+              <Border x:Name="b" Background="Transparent" BorderBrush="#221E2B" BorderThickness="0,0,0,1" MinHeight="46" Padding="0,6,0,6"><ContentPresenter VerticalAlignment="Center"/></Border>
             </ControlTemplate></ToggleButton.Template>
-            <DockPanel><TextBlock x:Name="PlayAdvIcon" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" VerticalAlignment="Center"/>
-              <TextBlock FontSize="13" Foreground="#B5ACC4"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/></TextBlock></DockPanel></ToggleButton>
+            <DockPanel><TextBlock x:Name="PlayAdvIcon" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" VerticalAlignment="Center" Margin="0,0,4,0"/>
+              <TextBlock FontSize="13" Foreground="#B5ACC4" Margin="19,0,0,0" VerticalAlignment="Center"><Run Text="Advanced" FontWeight="SemiBold" Foreground="#EEE8F2"/></TextBlock></DockPanel></ToggleButton>
           <StackPanel x:Name="PlayAdv" Visibility="Collapsed" Margin="0,10,0,0">
             <!-- search the build's settings by name, its own name or what it does -->
             <Grid Height="32" Margin="0,0,0,6">
