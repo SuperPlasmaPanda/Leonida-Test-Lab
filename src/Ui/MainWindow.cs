@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","HomeBtns","HomePlay","HomePlayText","HomeTest","HomeCompare","NowLive","NowGraph","NowFps","NowLeft","ViewBuildsS","ViewBuildsX","CardBuilds","BuildsTitle","ViewRuns","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -560,6 +560,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         ContextMenu menu0() => E<Button>("BtnFolder").ContextMenu;
         // A setup's name as shown: without the "claude-" every agent-queued run starts with (files and tools keep the full name).
         static string Shown(string key) => Regex.Replace(key ?? "", "^claude-", "");
+        // A name people can read: the build, with the test's short name after it when that adds something.
+        static string Nice(BoardRow r) => string.IsNullOrEmpty(r.Build) || r.Build == r.Name ? r.Name : r.Build + " (" + r.Name + ")";
         string Series => E<RadioButton>("PlayS")?.IsChecked == true ? "S" : "X";
         // The best build: the top of the leaderboard shown, in the thin line when idle and beside the run going on;
         // with the build picked in the BUILD menu against it.
@@ -573,7 +575,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 ui["IdleBest"].Visibility = ui["RefPanel"].Visibility = best != null ? Visibility.Visible : Visibility.Collapsed;
                 if (best == null) return;
                 TB("RefHead").Text = "BEST ON SERIES " + m;
-                TB("RefFps").Text = best.Fps + " fps"; TB("RefInfo").Text = best.Name + "\n1% low " + best.Low + " · " + best.RunsText;
+                TB("RefFps").Text = best.Fps + " fps"; TB("RefInfo").Text = Nice(best) + "\n1% low " + best.Low + " · " + best.RunsText;
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 var mine = k == null ? null : rows.Where(r => !r.Archived && (r.Build == k.Name || r.Key == k.Name)).OrderByDescending(r => r.Med).FirstOrDefault();
                 // One line of text: the label, the name, the fps and the 1% low share one baseline.
@@ -583,9 +585,9 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 else if (mine != null)
                 {
                     double pct = 100 * (mine.Med - best.Med) / Math.Max(best.Med, 0.1); bool noise = Math.Abs(mine.Med - best.Med) < Math.Max(mine.Noise, best.Noise);
-                    add($"your pick {mine.Name}: {mine.Fps} fps ({pct.ToString("+0;-0;0", U.Inv)}%{(noise ? ", inside the noise" : "")})      ", noise ? "#ADA4BC" : "#FF8A8A", 12, false);
+                    add($"your pick {Nice(mine)}: {mine.Fps} fps ({pct.ToString("+0;-0;0", U.Inv)}%{(noise ? ", inside the noise" : "")})      ", noise ? "#ADA4BC" : "#FF8A8A", 12, false);
                 }
-                add("BEST ON SERIES " + m + "   ", "#A39AB3", 10, true); add(best.Name + "   ", "#EEE8F2", 12, true); add(best.Fps + " fps", "#FFA45C", 18, true); add("   1% low " + best.Low, "#ADA4BC", 12, false);
+                add("BEST ON SERIES " + m + "   ", "#A39AB3", 10, true); add(Nice(best) + "   ", "#EEE8F2", 12, true); add(best.Fps + " fps", "#FFA45C", 18, true); add("   1% low " + best.Low, "#ADA4BC", 12, false);
             }
             catch { }
         }

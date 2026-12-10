@@ -45,12 +45,6 @@ namespace Ltl
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
                 var k = FindBuild((string)card.Tag); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
             };
-            E<Button>("HomeTest").Click += (s, e) => BenchmarkDialog();
-            E<Button>("HomeCompare").Click += (s, e) =>
-            {
-                var top = BoardRows().Where(r => !r.Archived).OrderByDescending(r => r.Med).Take(2).ToList(); if (top.Count < 2) { Msg("Compare needs two setups on the leaderboard.", "Compare"); return; }
-                cmp[0] = top[0]; cmp[1] = top[1]; MarkSlots(); E<TabControl>("Tabs").SelectedIndex = 0; ShowCompare();
-            };
         }
         static T Up<T>(DependencyObject d, Func<T, bool> ok = null) where T : DependencyObject
         {
