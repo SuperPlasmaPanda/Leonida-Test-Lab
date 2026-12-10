@@ -21,24 +21,30 @@ namespace Ltl
 
     public partial class MainUi
     {
-        bool buildsView;
+        bool playMode;
+        void SetMode(bool play)
+        {
+            playMode = play; Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh();
+        }
 
         void WireHome()
         {
-            foreach (var m in new[] { "S", "X" }) E<Button>("ViewBuilds" + m).Click += (s, e) => { buildsView = true; ShowSeries(); };
-            E<Button>("ViewRuns").Click += (s, e) => { buildsView = false; ShowSeries(); };
-            E<Button>("FlipB").Click += (s, e) => { if (Series == "X") E<RadioButton>("PlayS").IsChecked = true; else E<RadioButton>("PlayX").IsChecked = true; };
+            // The two halves: Play (launcher) and Benchmark (the technical side); remembered.
+            playMode = Lab.Get("UiMode", "play") != "bench";
+            E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
+            E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
+            E<Button>("PlayBig").Click += (s, e) => E<Button>("BtnPlay").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             // A card's Play button plays that build; a click anywhere else on the card shows its tests on the leaderboard.
             ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) =>
             {
                 var b = Up<Button>(e.OriginalSource as DependencyObject); if (b?.Tag is string build) { e.Handled = true; PlayBuild(build); }
             }));
+            // A click on a card picks that build (the big panel on the left shows it).
             ui["BuildCards"].MouseLeftButtonUp += (s, e) =>
             {
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
-                buildsView = false; ShowSeries(); var box = E<TextBox>("Search" + Series); if (box != null) { box.Text = (string)card.Tag; box.Focus(); box.CaretIndex = box.Text.Length; }
+                var k = FindBuild((string)card.Tag); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
             };
-            E<Button>("HomePlay").Click += (s, e) => { var best = BestRow(); if (best == null) Msg("Nothing on the leaderboard yet: run a test first.", "Play"); else PlayBuild(best.Build); };
             E<Button>("HomeTest").Click += (s, e) => BenchmarkDialog();
             E<Button>("HomeCompare").Click += (s, e) =>
             {
@@ -54,10 +60,14 @@ namespace Ltl
         List<BoardRow> BoardRows() => (E<ItemsControl>("Board" + Series).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
         BoardRow BestRow() => BoardRows().Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
 
+        KnownBuild FindBuild(string build)
+        {
+            var items = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild>();
+            return items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase));
+        }
         void PlayBuild(string build)
         {
-            var box = E<ComboBox>("BuildBox"); var items = (box.ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild>();
-            var k = items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase));
+            var box = E<ComboBox>("BuildBox"); var k = FindBuild(build);
             if (k == null) { Msg($"{build} is not in the BUILD menu, so the Test Lab does not know how to start it.", "Play"); return; }
             box.SelectedItem = k; E<Button>("BtnPlay").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         }
@@ -65,20 +75,40 @@ namespace Ltl
         // Called on every refresh (from ShowBest), for the board shown.
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
-            TB("BuildsTitle").Text = "BUILDS · SERIES " + m;
-            TB("HomePlayText").Text = best != null ? "Play the best: " + best.Build : "Play the best build";
+            TB("BuildsTitle").Text = $"YOUR BUILDS · BEST RESULT ON SERIES {m}";
             FillBuildCards(rows);
             ShowSay();
             ShowLive();
-            FillSettingsCheck(cmp[0] ?? best);
+            var pick = ShowPlayView(rows, m);
+            FillSettingsCheck(playMode ? pick : cmp[0] ?? best);
+            // Play mode: the benchmark side is tucked away (Refresh shows its top cards again each time)
+            if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard", "NextCard" }) ui[n].Visibility = Visibility.Collapsed;
         }
 
         void ShowSeries()
         {
             var m = Series;
-            ui["CardBuilds"].Visibility = buildsView ? Visibility.Visible : Visibility.Collapsed;
-            ui["CardS"].Visibility = !buildsView && m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = !buildsView && m == "X" ? Visibility.Visible : Visibility.Collapsed;
+            ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "BtnAdd" }) if (ui[n] != null) ui[n].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
+            ui["CardS"].Visibility = !playMode && m == "S" ? Visibility.Visible : Visibility.Collapsed; ui["CardX"].Visibility = !playMode && m == "X" ? Visibility.Visible : Visibility.Collapsed;
             ShowBest();
+        }
+
+        // The build picked in the BUILD menu, big: its picture, its best result, Play.
+        BoardRow ShowPlayView(List<BoardRow> rows, string m)
+        {
+            var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
+            var mine = k == null ? null : rows.Where(r => !r.Archived && (r.Build == k.Name || string.Equals(r.Build, Path.GetFileName((k.Dir ?? "").TrimEnd('\\')), StringComparison.OrdinalIgnoreCase))).OrderByDescending(r => r.Med).FirstOrDefault();
+            var ranked = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
+            TB("PlayName").Text = k?.Name ?? "No build yet";
+            TB("PlayInfo").Text = k == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet. Switch to Benchmark to test it." :
+                $"Best result on Series {m}: {mine.Fps} fps, 1% low {mine.Low}. Number {ranked.IndexOf(mine.Med) + 1} of {ranked.Count} builds.";
+            TB("PlayBigText").Text = k == null ? "Play" : "Play " + k.Name;
+            var pic = E<Image>("PlayPic"); var th = mine?.Thumb; if (!ReferenceEquals(pic.Source, th)) pic.Source = th; ui["PlayNoPic"].Visibility = th == null ? Visibility.Visible : Visibility.Collapsed;
+            var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
+            if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
+            ui["PlayBig"].IsEnabled = k != null;
+            return mine;
         }
 
         string cardsSig;
@@ -154,18 +184,25 @@ namespace Ltl
         void FillSettingsCheck(BoardRow row)
         {
             var note = TB("CheckNote"); var table = E<ItemsControl>("CheckTable");
-            if (row == null) { note.Text = "Mark a build A on the leaderboard (or run a test) to check its settings."; table.ItemsSource = null; checkFor = null; return; }
+            if (row == null) { note.Text = "Mark a build A on the leaderboard (or run a test) to check its settings."; table.ItemsSource = null; E<ItemsControl>("PlayCheck").ItemsSource = null; TB("PlayCheckNote").Text = "Not tested yet: a benchmark of this build makes the check."; checkFor = null; return; }
             var label = (row.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
             var dir = Path.Combine(Lab.Export, row.Key);
             var runDir = Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
             var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
             if (key == checkFor) return; checkFor = key;
-            var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=")).ToList();
+            var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
             var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(5000).ToArray();
             // the log's own summary lines ("upscaling   DLSS ...", "frame cap   60", ...) and any line naming the topic
             Func<string, string> fromLog = rx => string.Join("  |  ", log.Where(l => Regex.IsMatch(l, rx, RegexOptions.IgnoreCase)).Select(l => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ")).Distinct().Take(2));
             string L(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
-            string First(string rx, string not = null) { var l = log.FirstOrDefault(x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && (not == null || !Regex.IsMatch(x, not, RegexOptions.IgnoreCase))); return l == null ? "" : L(l); }
+            // the first line matching rx (lines matching prefer first, if any); quoted around the match, not the whole line
+            string First(string rx, string not = null, string prefer = null)
+            {
+                Func<string, bool> okL = x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && (not == null || !Regex.IsMatch(x, not, RegexOptions.IgnoreCase));
+                var l = (prefer == null ? null : log.FirstOrDefault(x => okL(x) && Regex.IsMatch(x, prefer, RegexOptions.IgnoreCase))) ?? log.FirstOrDefault(okL); if (l == null) return "";
+                var t = L(l); var mm = Regex.Match(t, rx, RegexOptions.IgnoreCase); if (t.Length <= 170 || !mm.Success) return t;
+                int a0 = Math.Max(0, mm.Index - 70); return (a0 > 0 ? "…" : "") + t.Substring(a0, Math.Min(170, t.Length - a0)) + (a0 + 170 < t.Length ? "…" : "");
+            }
             string val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
             var rows = new List<CmpRow>();
             Action<string, string, string, Func<string, string, bool?>> add = (name, keyRx, said, judge) =>
@@ -181,14 +218,14 @@ namespace Ltl
                 rows.Add(new CmpRow { Name = name, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
             };
             // upscaler and ray reconstruction: the game says ray_reconstruction=true/false, or names its upscaler
-            add("Upscaler / RR", @"UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS", First(@"ray_?reconstruction\s*=|ray reconstruction (on|off|active)|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", @"shader|replac"),
-                (v, lo) => v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction (on|active)") : v.Contains("dlss") ? lo.Contains("dlss") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null);
+            add("Upscaler / RR", @"UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS", First(@"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", @"shader|replac", @"ray_?reconstruction\s*=\s*true"),
+                (v, lo) => v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? lo.Contains("dlss") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null);
             // frame cap: "a cap of 30 frames a second: made 60", "frame cap 60", ...
             add("Frame cap", @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", First(@"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate"),
                 (v, lo) => { var n = Regex.Match(v, @"\d+"); return n.Success ? Regex.IsMatch(lo, @"\b" + n.Value + @"\b") : (bool?)null; });
             add("Motion blur", @"BLUR", First(@"motion ?blur"), (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b"));
             // picture size: the drawn size against the output size gives the scale (0.6667 = 1712x960 of 2560x1440)
-            add("Picture size", @"RESOLUTION|SCALE|RENDER_?SCALE", First(@"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+"),
+            add("Picture size", @"RESOLUTION|SCALE|RENDER_?SCALE", First(@"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+", null, @"ray_?reconstruction\s*=\s*true"),
                 (v, lo) =>
                 {
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
@@ -196,7 +233,7 @@ namespace Ltl
                     if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
                     return sc.Success || sizes.Count == 0 ? (bool?)null : true;
                 });
-            table.ItemsSource = rows;
+            table.ItemsSource = rows; E<ItemsControl>("PlayCheck").ItemsSource = rows; TB("PlayCheckNote").Text = runDir == null ? "No game log was kept for its newest test, so nothing can be checked." : "What its newest test asked for, and whether the game's own log shows it took effect. Hover a row for the log line.";
             note.Text = $"{Shown(row.Key)} ({row.Build}), its newest run" + (runDir == null ? ": no game log was kept for it, so nothing can be checked." : ". Mark another build A on the leaderboard to check that one instead.");
         }
     }
