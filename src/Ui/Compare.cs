@@ -357,7 +357,7 @@ namespace Ltl
             Func<double, double> px = x => pw * (x - xa) / Math.Max(xb - xa, 1e-9);
             Func<double, double> py = y => ph - ph * (y - ya) / Math.Max(yb - ya, 1e-9);
             var plot = new Canvas { Width = pw, Height = ph, ClipToBounds = true }; Canvas.SetLeft(plot, x0); Canvas.SetTop(plot, 0);
-            foreach (var t in NiceTicks(ya, yb, 5)) { double y = py(t); plot.Children.Add(new Line { X1 = 0, X2 = pw, Y1 = y, Y2 = y, Stroke = Brush("#2A2433"), StrokeThickness = 1 }); Label(cv, t.ToString("0.#", U.Inv), 0, y - 7); }
+            foreach (var t in NiceTicks(ya, yb, 5)) { double y = py(t); plot.Children.Add(new Line { X1 = 0, X2 = pw, Y1 = y, Y2 = y, Stroke = Brush("#2A2433"), StrokeThickness = 1 }); Label(cv, t.ToString("0.#", U.Inv), 0, Math.Max(0, y - 7)); }
             foreach (var t in NiceTicks(xa, xb, 5)) { double lx = x0 + px(t) - 8; if (lx > x0 + 6 && lx < w - 26) Label(cv, xFmt(t), lx, ph + 2); }
             Label(cv, yUnit, 0, ph + 2);
             foreach (var sr in series)
