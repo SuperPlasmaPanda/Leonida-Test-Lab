@@ -19,7 +19,7 @@ namespace Ltl
         public string Build { get; set; } public bool Picked { get; set; } public BoardRow Row { get; set; } public string RankText { get; set; } public Brush RankColor { get; set; } public string Tests { get; set; }
         public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version;
         public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
-        public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
+        public string MemLine { get; set; } public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
         public bool IsAdd { get; set; }
         public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -177,7 +177,7 @@ namespace Ltl
                     Pic = BigPic(NewestDeck(all.Where(r => r.Build == g.Build))), Placeholder = Placeholder(g.Build),
                     RankText = "#" + i, RankBg = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#B3120F18"), RankFg = Brush(medal ? "#17141E" : "#EEE8F2"),
                     Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
-                    Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
+                    MemLine = MemLineOf(g.Best), Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
                 };
             }).Concat(new[] { new BuildCard { IsAdd = true } }).ToList();
             LayoutCards();
@@ -213,6 +213,7 @@ namespace Ltl
             catch { }
             return best;
         }
+        string MemLineOf(BoardRow r) { var m = SetupMem(r); return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
         static readonly Dictionary<string, ImageSource> bigPics = new Dictionary<string, ImageSource>();
         static ImageSource BigPic(string path)
         {

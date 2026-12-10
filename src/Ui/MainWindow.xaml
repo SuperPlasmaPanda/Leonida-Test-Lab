@@ -613,6 +613,7 @@
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" Foreground="#EEE8F2" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding VersionLine}" FontSize="12" Foreground="#7E7590" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                     <TextBlock Margin="0,6,0,0" Typography.NumeralAlignment="Tabular"><Run Text="{Binding Fps, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{Binding FpsColor, Mode=OneWay}"/><Run Text="{Binding FpsUnit, Mode=OneWay}" FontSize="12" Foreground="#B5ACC4"/><Run Text="{Binding LowText, Mode=OneWay}" FontSize="12" Foreground="#7E7590"/></TextBlock>
+                    <TextBlock Text="{Binding MemLine}" FontSize="11" Foreground="#7E7590" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
                   </StackPanel>
                 </StackPanel>
               </Border></Grid>

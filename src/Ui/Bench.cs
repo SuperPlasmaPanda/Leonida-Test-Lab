@@ -28,7 +28,7 @@ namespace Ltl
         readonly HashSet<string> benchAsked = new HashSet<string>();
 
         class Fair { public bool? Ok; public string Why = ""; public Dictionary<string, bool?> State = new Dictionary<string, bool?>(); public Dictionary<string, string> Said = new Dictionary<string, string>(); public List<CmpRow> Rows = new List<CmpRow>(); public string RunDir; }
-        class BuildLine { public string Build; public BoardRow Best; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; }
+        class BuildLine { public string Build; public BoardRow Best; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; public double? Ram, Vram; public bool Spill; public string Bound; public double BoundPct; public string Tie; }
 
         // ---------- data ----------
         static List<string> Timed(BoardRow r) => (r?.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).ToList();
@@ -140,8 +140,10 @@ namespace Ltl
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(340, Math.Min(460, win.ActualWidth * 0.3))) });
-            var table = Plain(TableView(board)); table.Margin = new Thickness(0, 0, 20, 0); g.Children.Add(table);
-            var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = cmp[0] != null || cmp[1] != null ? HeadToHead() : Timeline() };
+            // the leaderboard, and the tools under it, scroll together
+            var left = new StackPanel(); left.Children.Add(TableView(board)); left.Children.Add(Dashboard());
+            var table = Plain(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Child = left, Padding = new Thickness(0, 0, 12, 0) } }); table.Margin = new Thickness(0, 0, 20, 0); g.Children.Add(table);
+            var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = cmp[0] != null || cmp[1] != null ? HeadToHead() : Timeline() } };
             var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
             host.Child = g;
         }
@@ -170,18 +172,20 @@ namespace Ltl
         }
 
         // The table: rank, picture, build (its best setup and settings under it), fps, 1% low, 0.1% low, stutters, ±, runs, fair.
-        static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "runs", "fair", "chev" };
-        static readonly double[] ColW = { 30, 66, -1, 66, 60, 62, 70, 54, 46, 84, 28 };
+        static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "ram", "vram", "bound", "runs", "fair", "chev" };
+        static readonly double[] ColW = { 34, 66, -1, 66, 60, 62, 64, 54, 56, 60, 58, 46, 84, 28 };
+        bool wideTable = true;   // (0.1% low and runs only when the window is 1300 wide or more: they are in the row's tooltip)
+        bool ColHidden(string c) => (c == "noise" && !showNoise) || ((c == "low01" || c == "runs") && !wideTable);
         Grid ColGrid()
         {
-            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = Cols[i] == "noise" && !showNoise ? 0 : ColW[i]; g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); }
+            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); }
             return g;
         }
         bool showNoise = true;   // (the ± column only when some build has 2 or more runs of one setup)
-        void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (col == "noise" && !showNoise) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
+        void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (ColHidden(col)) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
-            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown);
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = win.ActualWidth >= 1300;
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
@@ -191,13 +195,13 @@ namespace Ltl
             // header row (click: sort)
             var hg = ColGrid(); hg.Height = 28; DockPanel.SetDock(hg, Dock.Top);
             var hb = new Border { Child = hg, BorderBrush = Brush(LineC), BorderThickness = new Thickness(0, 0, 0, 1), ToolTip = "Click a row: A, then B · Ctrl-click: C · right-click: more · click a heading: sort" }; DockPanel.SetDock(hb, Dock.Top);
-            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "FPS", "fps", "fps: the median of the 30 timed seconds (its best setup)"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
+            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "FPS", "fps", "fps: the median of the 30 timed seconds (its best setup)"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("ram", "RAM", "ram", "The game's RAM while timed, GB (median of its runs)"), Tuple.Create("vram", "VRAM", "vram", "The game's video memory while timed, GB (median of its runs). Amber: the card is nearly full"), Tuple.Create("bound", "BOUND", "bound", "What holds it back: GPU (the card is busy almost all of each frame), CPU (the card waits for work) or mixed"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
             {
                 var key = c.Item3; bool on = benchSort == key && c.Item1 != "rank";
                 var t = c.Item1 == "build" || c.Item1 == "rank" ? Tx(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold) : Num(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold);
                 if (c.Item1 == "fair") { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }
                 var hit = new Border { Background = Brushes.Transparent, Child = t, Cursor = Cursors.Hand, ToolTip = c.Item4, Padding = new Thickness(c.Item1 == "build" ? 0 : 0, 0, c.Item1 == "build" || c.Item1 == "rank" || c.Item1 == "fair" ? 0 : 8, 0) };
-                hit.MouseLeftButtonUp += (s, e) => { if (benchSort == key) benchDesc = !benchDesc; else { benchSort = key; benchDesc = key != "build" && key != "stut" && key != "noise"; } Lab.Set("BenchSort", benchSort + "|" + (benchDesc ? "1" : "0")); benchSig = null; ShowBench(); };
+                hit.MouseLeftButtonUp += (s, e) => { if (benchSort == key) benchDesc = !benchDesc; else { benchSort = key; benchDesc = key != "build" && key != "stut" && key != "noise" && key != "ram" && key != "vram"; } Lab.Set("BenchSort", benchSort + "|" + (benchDesc ? "1" : "0")); benchSig = null; ShowBench(); };
                 Put(hg, hit, c.Item1);
             }
             dock.Children.Add(hb);
@@ -205,10 +209,19 @@ namespace Ltl
             var lines = board.GroupBy(b => b.Build).Select(gr =>
             {
                 var best = gr.OrderByDescending(b => b.Med).First();
-                return new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = best.Med, Low = U.TryD(best.Low, out var lw) ? lw : 0, Low01 = SetupStat(best, "fps_01pct_low"), Stutters = SetupStat(best, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = Spread(best) ?? best.Noise, NoiseKnown = Spread(best) != null || best.NoiseKnown };
+                var ln = new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = best.Med, Low = U.TryD(best.Low, out var lw) ? lw : 0, Low01 = SetupStat(best, "fps_01pct_low"), Stutters = SetupStat(best, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = Spread(best) ?? best.Noise, NoiseKnown = Spread(best) != null || best.NoiseKnown };
+                var mem = SetupMem(best); ln.Ram = mem.Item1; ln.Vram = mem.Item2; ln.Spill = mem.Item3; var mr = MiddleRun(best); ln.Bound = mr == null ? null : BoundOf(Data.FramesOf(mr), out ln.BoundPct);
+                return ln;
             }).OrderByDescending(x => x.Fps).ToList();
             for (int i = 0; i < lines.Count; i++) lines[i].Rank = i + 1;
-            Func<BuildLine, double> sortBy = benchSort == "low" ? (x => x.Low) : benchSort == "low01" ? (x => x.Low01 ?? -1) : benchSort == "stut" ? (x => x.Stutters ?? 1e9) : benchSort == "noise" ? (x => x.NoiseKnown ? x.Noise : 1e9) : benchSort == "runs" ? (x => (double)x.Runs) : benchSort == "fair" ? (x => { var f = FairCached(Timed(x.Best).LastOrDefault() ?? ""); return f?.Ok == true ? 2 : f?.Ok == null ? 1 : 0; }) : (Func<BuildLine, double>)(x => x.Fps);
+            // close calls: a build within the noise of the one above it (its runs' spread, else the usual 2%) is a tie
+            for (int i = 1; i < lines.Count; i++)
+            {
+                double gap = lines[i - 1].Fps - lines[i].Fps, noise = Math.Max(lines[i - 1].NoiseKnown ? lines[i - 1].Noise : lines[i - 1].Fps * 0.02, lines[i].NoiseKnown ? lines[i].Noise : lines[i].Fps * 0.02);
+                if (gap <= noise) lines[i].Tie = $"Within the noise of #{lines[i - 1].Rank} ({gap:0.0} fps apart, noise about ±{noise:0.0}): treat them as a tie" + (lines[i].NoiseKnown && lines[i - 1].NoiseKnown ? "" : "\n(one run: the usual 2% noise is assumed)");
+            }
+            benchLines = lines.ToList();
+            Func<BuildLine, double> sortBy = benchSort == "low" ? (x => x.Low) : benchSort == "low01" ? (x => x.Low01 ?? -1) : benchSort == "stut" ? (x => x.Stutters ?? 1e9) : benchSort == "noise" ? (x => x.NoiseKnown ? x.Noise : 1e9) : benchSort == "runs" ? (x => (double)x.Runs) : benchSort == "ram" ? (x => x.Ram ?? 1e9) : benchSort == "vram" ? (x => x.Vram ?? 1e9) : benchSort == "bound" ? (x => x.Bound == "GPU" ? 2 : x.Bound == "Mixed" ? 1 : x.Bound == "CPU" ? 0 : -1) : benchSort == "fair" ? (x => { var f = FairCached(Timed(x.Best).LastOrDefault() ?? ""); return f?.Ok == true ? 2 : f?.Ok == null ? 1 : 0; }) : (Func<BuildLine, double>)(x => x.Fps);
             if (benchSort == "build") lines = (benchDesc ? lines.OrderByDescending(x => U.Pretty(x.Build)[0]) : lines.OrderBy(x => U.Pretty(x.Build)[0])).ToList();
             else lines = (benchDesc ? lines.OrderByDescending(sortBy) : lines.OrderBy(sortBy)).ThenByDescending(x => x.Fps).ToList();
             var list = new StackPanel();
@@ -217,15 +230,16 @@ namespace Ltl
             if (lines.Count == 0) list.Children.Add(filters[Series] != ""
                 ? Empty("No build matches \"" + filters[Series] + "\".", "Clear the search", () => { var hs = E<TextBox>("HeadSearch"); if (hs != null) hs.Text = ""; filters[Series] = ""; SafeRefresh(); })
                 : Empty(board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet.", "Run a test", BenchmarkDialog));
-            var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
-            dock.Children.Add(sv); return dock;
+            dock.Children.Add(list); return dock;
         }
         UIElement BuildRowView(BuildLine ln, double top)
         {
             var b = ln.Best; bool isA = Same(cmp[0], b) || ln.Setups.Any(x => Same(cmp[0], x)), isB = Same(cmp[1], b) || ln.Setups.Any(x => Same(cmp[1], x)), isC = ln.Setups.Any(x => Same(cmpC, x));
             var g = ColGrid(); g.MinHeight = 50;
             var mark = isA ? "#F2709C" : isB ? "#4FD1C5" : isC ? ColC : null;
-            var rank = Tx(ln.Rank.ToString(), 13, ln.Rank == 1 ? AccC : Txt3C, ln.Rank <= 3 ? FontWeights.SemiBold : FontWeights.Normal); rank.Margin = new Thickness(8, 0, 0, 0); Put(g, rank, "rank");
+            var rank = Tx(ln.Rank.ToString(), 13, ln.Rank == 1 ? AccC : Txt3C, ln.Rank <= 3 ? FontWeights.SemiBold : FontWeights.Normal); rank.Margin = new Thickness(8, 0, 0, 0);
+            if (ln.Tie != null) { var rk = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, ToolTip = ln.Tie }; rk.Children.Add(rank); var tie = Tx("≈", 13, Txt3C); tie.Margin = new Thickness(3, 0, 0, 0); rk.Children.Add(tie); Put(g, rk, "rank"); }
+            else Put(g, rank, "rank");
             // picture 56×32 (the newest deck picture of its runs, else its colours)
             var pic = new Border { Width = 56, Height = 32, CornerRadius = new CornerRadius(5), Background = Placeholder(ln.Build), HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true };
             var th = BigPic(NewestDeck(ln.Setups)); if (th != null) pic.Child = new Image { Source = th, Stretch = Stretch.UniformToFill };
@@ -246,16 +260,20 @@ namespace Ltl
             fp.Children.Add(Num(U.F(ln.Fps, "0.0"), 15, ln.Rank == 1 ? AccC : TxtC, FontWeights.SemiBold));
             fp.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = Brush(ln.Rank == 1 ? AccC : "#4A3F5E"), Width = Math.Max(4, 50 * ln.Fps / Math.Max(top, 0.1)), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 0, 0) });
             Put(g, fp, "fps");
-            Func<string, UIElement> cell = s => { var t = Num(s, 13, Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
+            Func<string, TextBlock> cell = s => { var t = Num(s, 13, Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
             Put(g, cell(b.Low), "low"); Put(g, cell(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : "…"), "low01");
             var st = Num(ln.Stutters != null ? U.F(ln.Stutters.Value, "0") : "…", 13, ln.Stutters > 20 ? WarnC : Txt2C); st.Margin = new Thickness(0, 0, 8, 0); Put(g, st, "stut");
             var nz = Num(ln.NoiseKnown ? "±" + U.F(ln.Noise, "0.0") : "–", 13, Txt3C); nz.Margin = new Thickness(0, 0, 8, 0); nz.ToolTip = ln.NoiseKnown ? "Its runs differ by about this much" : "One run: how much it varies isn't known yet"; Put(g, nz, "noise");
+            var mm = MemOf(MiddleRun(b));
+            var rc = cell(ln.Ram != null ? U.F(ln.Ram.Value, "0.0") : "–"); rc.ToolTip = MemTip(mm, true); Put(g, rc, "ram");
+            var vc = (TextBlock)cell(ln.Vram != null ? U.F(ln.Vram.Value, "0.0") : "–"); if (ln.Spill) vc.Foreground = Brush(WarnC); vc.ToolTip = MemTip(mm, false); Put(g, vc, "vram");
+            Put(g, BoundChip(ln.Bound, ln.BoundPct), "bound");
             Put(g, cell(ln.Runs.ToString()), "runs");
             Put(g, FairBadge(Timed(b).LastOrDefault()), "fair");
             var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
             Put(g, chev, "chev");
-            var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip };
+            var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + (wideTable ? "" : $"\n0.1% low {(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : "–")} · {ln.Runs} runs") };
             if (mark != null) { row.Background = new SolidColorBrush(Color.FromArgb(0x16, ((SolidColorBrush)Brush(mark)).Color.R, ((SolidColorBrush)Brush(mark)).Color.G, ((SolidColorBrush)Brush(mark)).Color.B)); row.BorderBrush = Brush(mark); row.BorderThickness = new Thickness(2, 0, 0, 1); }
             else { row.Background = Brushes.Transparent; row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonUp += (s, e) =>
@@ -319,7 +337,7 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(96, 2, 28, 8) };
             var labels = ln.Setups.SelectMany(s => (s.Labels ?? "").Split('|').Where(l => l != "").Select(l => new { l, s })).OrderByDescending(x => FileTime(x.l)).ToList();
             var hg = ColGrid(); hg.Margin = new Thickness(-96, 0, -28, 2);
-            foreach (var h in new[] { Tuple.Create("build", "RUN"), Tuple.Create("fps", "FPS"), Tuple.Create("low", "1% LOW"), Tuple.Create("low01", "0.1% LOW"), Tuple.Create("stut", "STUTTERS"), Tuple.Create("fair", "FAIR") })
+            foreach (var h in new[] { Tuple.Create("build", "RUN"), Tuple.Create("fps", "FPS"), Tuple.Create("low", "1% LOW"), Tuple.Create("low01", "0.1% LOW"), Tuple.Create("stut", "STUTTERS"), Tuple.Create("ram", "RAM"), Tuple.Create("vram", "VRAM"), Tuple.Create("bound", "BOUND"), Tuple.Create("fair", "FAIR") })
             { var t = h.Item1 == "build" ? Tx(h.Item2, 11, Txt3C, FontWeights.SemiBold) : Num(h.Item2, 11, Txt3C, FontWeights.SemiBold); if (h.Item1 != "build" && h.Item1 != "fair") t.Margin = new Thickness(0, 0, 8, 0); if (h.Item1 == "fair") t.HorizontalAlignment = HorizontalAlignment.Center; Put(hg, t, h.Item1); }
             sp.Children.Add(hg);
             foreach (var x in labels)
@@ -331,6 +349,8 @@ namespace Ltl
                 Func<string, TextBlock> c = s => { var t = Num(s, 13, warm ? Txt3C : Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
                 Put(g, c(ri != null ? U.F(ri.Fps, "0.0") : "–"), "fps"); Put(g, c(ri?.Low != null ? U.F(ri.Low.Value, "0.0") : "–"), "low");
                 Put(g, c(StatOf(fr, "fps_01pct_low") is double l01 ? U.F(l01, "0.0") : "–"), "low01"); Put(g, c(StatOf(fr, "stutters") is double stv ? U.F(stv, "0") : "–"), "stut");
+                var xm = MemOf(x.l); var rr = c(G(xm?.Ram)); rr.ToolTip = MemTip(xm, true); Put(g, rr, "ram"); var vv = c(G(xm?.Vram)); if (xm?.Spill == true) vv.Foreground = Brush(WarnC); vv.ToolTip = MemTip(xm, false); Put(g, vv, "vram");
+                Put(g, BoundChip(BoundOf(fr, out var bpx), bpx), "bound");
                 Put(g, FairBadge(x.l), "fair");
                 var open = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Open this test's page", Child = new TextBlock { Text = "\uE8A7", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }; Put(g, open, "chev");
                 var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5) };
@@ -355,7 +375,7 @@ namespace Ltl
             var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
             if (!string.IsNullOrEmpty(sayBlock.Text) && !sayBlock.Text.StartsWith("Pick a build")) { var say = Tx(sayBlock.Text, 13, Txt2C); say.TextWrapping = TextWrapping.Wrap; say.TextTrimming = TextTrimming.None; say.Margin = new Thickness(0, 2, 0, 8); sp.Children.Add(say); }
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
-            var shown = recent.Take(benchMore ? 40 : 8).ToList(); string day = null;
+            int fit = Math.Max(8, (int)((win.ActualHeight - 420) / 44)); var shown = recent.Take(benchMore ? 40 : fit).ToList(); string day = null;
             if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
             foreach (var r in shown)
             {
@@ -371,10 +391,11 @@ namespace Ltl
                 row.MouseLeftButtonUp += (s, e) => { lastPicked = r.Labels; lastPickedRun = true; benchDetail = last; benchSig = null; ShowBench(); };
                 sp.Children.Add(row);
             }
-            if (recent.Count > 8)
+            if (recent.Count > fit)
             {
-                var more = Flat(benchMore ? "Show fewer" : $"Show more ({Math.Min(40, recent.Count) - 8})", null, () => { benchMore = !benchMore; benchSig = null; ShowBench(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(more);
+                var more = Flat(benchMore ? "Show fewer" : $"Show more ({Math.Min(40, recent.Count) - fit})", null, () => { benchMore = !benchMore; benchSig = null; ShowBench(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(more);
             }
+            sp.Children.Add(QueueTool());
             return sp;
         }
 
@@ -422,6 +443,15 @@ namespace Ltl
                     ri++; mt.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
                     at(Tx(r.Name, 13, Txt2C), ri, 0); at(Num(r.A, 13), ri, 1); at(Num(r.B, 13), ri, 2); at(Num(r.Diff, 13, ((SolidColorBrush)r.DiffColor).Color == ((SolidColorBrush)Brush("#A39AB3")).Color ? Txt3C : r.DiffColor.ToString(), FontWeights.SemiBold), ri, 3);
                 }
+                // memory: lower is better
+                Func<BoardRow, Tuple<double?, double?, bool>> sm = SetupMem; var ma = sm(a); var mb = sm(b);
+                foreach (var x in new[] { Tuple.Create("RAM GB", ma.Item1, mb.Item1), Tuple.Create("VRAM GB", ma.Item2, mb.Item2) })
+                {
+                    ri++; mt.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
+                    at(Tx(x.Item1, 13, Txt2C), ri, 0); at(Num(G(x.Item2), 13), ri, 1); at(Num(G(x.Item3), 13), ri, 2);
+                    string dtx = "", dc = Txt3C; if (x.Item2 > 0 && x.Item3 != null) { var pd = (x.Item3.Value - x.Item2.Value) / x.Item2.Value * 100; dtx = pd.ToString("+0;-0;0", U.Inv) + "%"; dc = Math.Abs(pd) < 2 ? Txt3C : pd < 0 ? GoodC : BadC; }
+                    at(Num(dtx, 13, dc, FontWeights.SemiBold), ri, 3);
+                }
                 sp.Children.Add(mt);
             }
             // frame times of A, B (and C): one run each, the one with the middle fps
@@ -462,7 +492,7 @@ namespace Ltl
             return ls.Count == 0 ? null : ls[ls.Count / 2].l;
         }
         // Frame time over the timed seconds: a line per run (the slowest frame of each slice, so spikes stay), stutters as dots.
-        FrameworkElement FrameChart(List<Tuple<string, string, string>> runs, double height)
+        FrameworkElement FrameChart(List<Tuple<string, string, string>> runs, double height, bool fpsLines = false)
         {
             var outer = new StackPanel();
             var cv = new Canvas { Height = height, ClipToBounds = true, Background = Brushes.Transparent };
@@ -476,6 +506,12 @@ namespace Ltl
                 foreach (var t in NiceTicks(0, yMax, 4)) { double y = ph - ph * t / yMax; cv.Children.Add(new Line { X1 = x0, X2 = w - 4, Y1 = y, Y2 = y, Stroke = Brush("#241F2D"), StrokeThickness = 1 }); var lb = new TextBlock { Text = t.ToString("0", U.Inv), FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, 0); Canvas.SetTop(lb, Math.Max(0, y - 7)); cv.Children.Add(lb); }
                 var unit = new TextBlock { Text = "ms", FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(unit, 0); Canvas.SetTop(unit, ph + 3); cv.Children.Add(unit);
                 foreach (var t in NiceTicks(0, secs, 5)) { double x = x0 + pw * t / Math.Max(secs, 0.1); if (x > x0 + 10 && x < w - 20) { var lb = new TextBlock { Text = t.ToString("0", U.Inv) + " s", FontSize = 11, Foreground = Brush(Txt3C) }; Canvas.SetLeft(lb, x - 8); Canvas.SetTop(lb, ph + 3); cv.Children.Add(lb); } }
+                if (fpsLines) foreach (var fl in new[] { Tuple.Create(1000 / 60.0, "60 fps"), Tuple.Create(1000 / 30.0, "30 fps") })
+                {
+                    if (fl.Item1 >= yMax) continue; double y = ph - ph * fl.Item1 / yMax;
+                    cv.Children.Add(new Line { X1 = x0, X2 = w - 4, Y1 = y, Y2 = y, Stroke = Brush("#5A5068"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 3 } });
+                    var lb = new TextBlock { Text = fl.Item2, FontSize = 11, Foreground = Brush(Txt3C) }; lb.Measure(new Size(200, 40)); Canvas.SetLeft(lb, w - 6 - lb.DesiredSize.Width); Canvas.SetTop(lb, y - 15); cv.Children.Add(lb);
+                }
                 foreach (var d in data)
                 {
                     var ms = d.f.Ms; double med = U.Median(ms); int buckets = Math.Max(50, (int)pw); var pts = new PointCollection(); double tAt = 0; int bi = -1; double bmax = 0, bt = 0;
@@ -487,8 +523,8 @@ namespace Ltl
                         if (ms[i] > bmax) { bmax = ms[i]; bt = tAt; }
                         if (ms[i] > 2 * med) dots.Add(new Point(x0 + pw * tAt / Math.Max(secs, 0.1), ph - ph * Math.Min(ms[i], yMax) / yMax));
                     }
-                    cv.Children.Add(new Polyline { Points = pts, Stroke = Brush(d.x.Item2), StrokeThickness = 1.4, Opacity = 0.9, StrokeLineJoin = PenLineJoin.Round });
-                    foreach (var p in dots.Take(300)) { var e = new Ellipse { Width = 6, Height = 6, Fill = Brush(d.x.Item2), Stroke = Brush(BgC), StrokeThickness = 1 }; Canvas.SetLeft(e, p.X - 3); Canvas.SetTop(e, p.Y - 3); cv.Children.Add(e); }
+                    bool faint = d.x.Item3.StartsWith("#1 "); cv.Children.Add(new Polyline { Points = pts, Stroke = Brush(d.x.Item2), StrokeThickness = faint ? 1 : 1.4, Opacity = faint ? 0.5 : 0.9, StrokeLineJoin = PenLineJoin.Round });
+                    if (!faint) foreach (var p in dots.Take(300)) { var e = new Ellipse { Width = 6, Height = 6, Fill = Brush(d.x.Item2), Stroke = Brush(BgC), StrokeThickness = 1 }; Canvas.SetLeft(e, p.X - 3); Canvas.SetTop(e, p.Y - 3); cv.Children.Add(e); }
                 }
             };
             cv.SizeChanged += (s, e) => draw(); cv.Loaded += (s, e) => draw();
@@ -543,12 +579,14 @@ namespace Ltl
             stat("fps", ri != null ? U.F(ri.Fps, "0.0") : fmt("fps_median", "0.0"), "", AccC); stat("1% low", ri?.Low != null ? U.F(ri.Low.Value, "0.0") : fmt("fps_1pct_low", "0.0"), "fps", null);
             stat("0.1% low", fmt("fps_01pct_low", "0.0"), "fps", null); stat("stutters", fmt("stutters", "0"), "", StatOf(f, "stutters") > 20 ? WarnC : null);
             stat("99% frame time", fmt("frametime_p99_ms", "0.0"), "ms", null); stat("CPU · GPU busy", fmt("cpu_busy_ms_median", "0.0") + " · " + fmt("gpu_busy_ms_median", "0.0"), "ms", null);
-            stat("game memory", f?.Ram != null ? (f.Ram.Value / 1024).ToString("0.0", U.Inv) : "–", "GB", null);
+            var mem = MemOf(label); stat("RAM · VRAM", G(mem?.Ram) + " · " + G(mem?.Vram), "GB", mem?.Spill == true ? WarnC : null); ((FrameworkElement)stats.Children[stats.Children.Count - 1]).ToolTip = MemTip(mem, true) + "\n" + MemTip(mem, false);
             var fb = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; fb.Children.Add(Caps("fair")); var fbb = FairBadge(label, true); fbb.HorizontalAlignment = HorizontalAlignment.Left; fbb.Margin = new Thickness(0, 4, 0, 0); fb.Children.Add(fbb); stats.Children.Add(fb);
             top.Children.Add(stats); body.Children.Add(top);
             // frame times
             var fc = Caps("Frame times"); fc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(fc);
             if (f != null) body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200)); else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
+            if (mem != null && mem.T.Count > 1) { var mc = Caps("Memory"); mc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(mc); body.Children.Add(MemoryTool(label)); }
+            var bc = Caps("What holds it back"); bc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(bc); body.Children.Add(BottleneckTool(label));
             // its settings, and whether the game's log shows them
             var sc = Caps("Settings, checked in the game's log"); sc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(sc);
             var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) }; foreach (var c in Chips(label)) chips.Children.Add(CheckedChip(c, label)); body.Children.Add(chips);
