@@ -99,6 +99,8 @@ namespace Ltl
             if (!playPicked || playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
                 playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
             var k = playPick == null ? null : FindBuild(playPick);
+            // (the BUILD menu shows the build the panel shows, also before a card is clicked)
+            if (playMode && !playPicked && k != null && !ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k;
             var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             TB("PlayName").Text = playPick ?? "No build yet";

@@ -474,7 +474,7 @@
               <Border CornerRadius="5" Padding="10,5" Margin="0,0,0,2" Background="#1F1A28" ToolTip="{Binding Tip}">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                  <CheckBox Grid.Column="1" IsChecked="{Binding On}" Visibility="{Binding SwitchVis}" VerticalAlignment="Center" Content="on" Foreground="#EEE8F2"/>
+                  <CheckBox Grid.Column="1" IsChecked="{Binding On}" Visibility="{Binding SwitchVis}" VerticalAlignment="Center" Foreground="#EEE8F2"/>
                   <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" Visibility="{Binding TextVis}" Height="24" Padding="4,0" VerticalContentAlignment="Center" Background="#120F18" Foreground="#EEE8F2" CaretBrush="#EEE8F2" BorderBrush="#2E2639"/>
                   <TextBlock Grid.Column="2" Text="{Binding Last}" Foreground="{Binding LastColor}" FontSize="11" Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
                 </Grid></Border>
