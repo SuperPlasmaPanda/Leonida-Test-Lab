@@ -133,7 +133,9 @@ namespace Ltl
                     var upd = UpdateFor(k); if (upd != null) { var ub = Tool("Update: " + upd.Item1, "", () => AddBuildDialog(upd.Item2), $"A newer release is out: {upd.Item1}\nGet it as a new build (this one stays)\n{upd.Item2}"); ub.Foreground = Brush(GoodC); playTools.Children.Add(ub); }
                 }
                 var pad = Pad.Describe();
-                var pc = new TextBlock { Text = (pad == "" ? "  no controller" : "  " + pad), FontFamily = new FontFamily("Segoe MDL2 Assets, Segoe UI"), FontSize = 11, Foreground = Brush(pad == "" ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse still work" : "Connected (read only: nothing is sent to it)" };
+                var pc = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 6), Background = Brushes.Transparent, ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse still work" : "Connected (read only: nothing is sent to it)" };
+                pc.Children.Add(new TextBlock { Text = "\uE7FC", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush(pad == "" ? Txt3C : GoodC), VerticalAlignment = VerticalAlignment.Center });
+                pc.Children.Add(new TextBlock { Text = pad == "" ? "no controller" : pad, FontSize = 11, Foreground = Brush(pad == "" ? Txt3C : Txt2C), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
                 playTools.Children.Add(pc);
             }
             catch { }
