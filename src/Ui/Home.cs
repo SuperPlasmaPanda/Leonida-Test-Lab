@@ -39,7 +39,7 @@ namespace Ltl
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
-            WirePlaySettings(); WireBench(); WireCardLift(); WireSwitcher();
+            WirePlaySettings(); WireBench(); WireCardLift(); WireSwitcher(); WirePad();
             // the hero's rounded corners clip its picture
             var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = new RectangleGeometry(new Rect(0, 0, hero.ActualWidth, hero.ActualHeight), 12, 12);
             // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
