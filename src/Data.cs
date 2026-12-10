@@ -236,10 +236,19 @@ namespace Ltl
                     }
             }
             catch { }
-            // two folders of one build (Builds\x\bin and Builds\x\src): told apart by their own folder
+            // two folders of one build (Builds\x\Larp\bin and Builds\x\src): the ready one keeps the name; a source tree (its exe
+            // under target\) is "x (source)", listed last; any other is told apart by its own folder
+            Func<KnownBuild, bool> built = b => Regex.IsMatch(b.Exe ?? "", @"\\target[^\\]*\\(release|debug)\\", RegexOptions.IgnoreCase);
             foreach (var g in list.GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
-                foreach (var b in g.Where(b => b.Folder != null && !string.Equals(b.Folder, b.Name, StringComparison.OrdinalIgnoreCase))) { b.Name = b.Name + " (" + b.Folder + ")"; b.Label = b.Name + "   " + Regex.Replace(b.Label, @"^\S+\s+", ""); }
-            return list.OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            {
+                var main = g.FirstOrDefault(b => !built(b)) ?? g.First();
+                foreach (var b in g.Where(b => b != main))
+                {
+                    b.Source = built(b); b.Name = b.Name + " (" + (b.Source ? "source" : b.Folder) + ")";
+                    b.Label = b.Name + "   " + Regex.Replace(b.Label, @"^\S+\s+", "");
+                }
+            }
+            return list.OrderBy(b => b.Source).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         public static string NameFrom(string p)

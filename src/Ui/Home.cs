@@ -17,6 +17,9 @@ namespace Ltl
     public class BuildCard
     {
         public string Build { get; set; } public bool Picked { get; set; } public BoardRow Row { get; set; } public string RankText { get; set; } public Brush RankColor { get; set; } public string Tests { get; set; }
+        public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version;
+        public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
+        public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
     }
 
     public partial class MainUi
@@ -35,11 +38,20 @@ namespace Ltl
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); };
             WirePlaySettings();
-            // A card's Play button plays that build; a click anywhere else on the card shows its tests on the leaderboard.
-            ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) =>
+            // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
+            ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) =>
             {
-                var b = Up<Button>(e.OriginalSource as DependencyObject); if (b?.Tag is string build) { e.Handled = true; PlayBuild(build); }
-            }));
+                if (e.ClickCount != 2) return; var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
+                e.Handled = true; PlayBuild((string)card.Tag);
+            };
+            ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
+            // Advanced: every setting raw, and the newest test's check (closed until opened)
+            var adv = E<ToggleButton>("PlayAdvBtn");
+            adv.Checked += (s, e) => { ui["PlayAdv"].Visibility = Visibility.Visible; TB("PlayAdvIcon").Text = ""; };
+            adv.Unchecked += (s, e) => { ui["PlayAdv"].Visibility = Visibility.Collapsed; TB("PlayAdvIcon").Text = ""; };
+            // the wheel scrolls the panel even over a text box or a dropdown (they would keep it)
+            var sv = E<ScrollViewer>("PlayScroll");
+            sv.PreviewMouseWheel += (s, e) => { if (Mouse.Captured is ComboBox) return; sv.ScrollToVerticalOffset(sv.VerticalOffset - e.Delta * 0.6); e.Handled = true; };
             // A click on a card picks that build (the big panel on the left shows it).
             ui["BuildCards"].MouseLeftButtonUp += (s, e) =>
             {
@@ -59,6 +71,9 @@ namespace Ltl
         KnownBuild FindBuild(string build)
         {
             var items = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild>();
+            // (a folder merged into another of the same clean name, in the menu: that one)
+            var hidden = (allBuilds ?? new List<KnownBuild>()).FirstOrDefault(x => x.Name == build && !items.Contains(x));
+            if (hidden != null) { var rep = items.FirstOrDefault(x => string.Equals(U.PrettyFull(x.Name), U.PrettyFull(hidden.Name), StringComparison.OrdinalIgnoreCase)); if (rep != null) return rep; }
             return items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase))
                 ?? items.FirstOrDefault(x => string.Equals(U.BuildName(x.Dir), build, StringComparison.OrdinalIgnoreCase));   // (a build with two folders: "popstar-rr (bin)")
         }
@@ -72,7 +87,7 @@ namespace Ltl
         // Called on every refresh (from ShowBest), for the board shown.
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
-            TB("BuildsTitle").Text = $"YOUR BUILDS · BEST RESULT ON SERIES {m}";
+            TB("BuildsTitle").Text = $"ranked by Series {m} fps  ·  click to pick, double-click to play";
             var pick = ShowPlayView(rows, m);
             FillBuildCards(rows);
             ShowSay();
@@ -103,12 +118,25 @@ namespace Ltl
             if (playMode && !playPicked && k != null && !ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k;
             var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
-            TB("PlayName").Text = playPick ?? "No build yet";
-            TB("PlayInfo").Text = (playPick == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet. Switch to Benchmark to test it." :
-                $"Best result on Series {m}: {mine.Fps} fps, 1% low {mine.Low}. Number {ranked.IndexOf(mine.Med) + 1} of {ranked.Count} builds.")
-                + (playPick != null && k == null ? " It isn't in the BUILD menu on this PC, so Play can't start it." : "");
-            TB("PlayBigText").Text = playPick == null ? "Play" : "Play " + playPick;
-            var pic = E<Image>("PlayPic"); var th = mine?.Thumb; if (!ReferenceEquals(pic.Source, th)) pic.Source = th; ui["PlayNoPic"].Visibility = th == null ? Visibility.Visible : Visibility.Collapsed;
+            var pretty = U.Pretty(playPick ?? "");
+            TB("PlayName").Text = playPick == null ? "No build yet" : pretty[0]; TB("PlayName").ToolTip = playPick;
+            ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
+            if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 15, FontWeight = FontWeights.Normal, Foreground = Brush("#7E7590") }); }
+            // one line: its fps big, its 1% low, its place among the builds
+            var stat = TB("PlayStat"); stat.Inlines.Clear();
+            if (mine != null)
+            {
+                stat.Inlines.Add(new System.Windows.Documents.Run(mine.Fps) { FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") });
+                stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 14, Foreground = Brush("#B5ACC4") });
+                stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#B5ACC4") });
+            }
+            var info = playPick == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
+            if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't in the BUILD menu on this PC, so Play can't start it.";
+            TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
+            TB("PlayBigText").Text = playPick == null ? "Play" : "Play " + pretty[0];
+            // the picture: the newest deck picture of any of its runs, else its own colours with its name
+            var pic = E<Image>("PlayPic"); var th = BigPic(NewestDeck(live.Where(r => r.Build == playPick))); if (!ReferenceEquals(pic.Source, th)) pic.Source = th;
+            ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null;
@@ -122,8 +150,77 @@ namespace Ltl
             var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs) }).OrderByDescending(x => x.Best.Med).ToList();
             var sig = playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
             if (sig == cardsSig) return; cardsSig = sig;
-            int i = 0;
-            E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g => { i++; return new BuildCard { Build = g.Build, Row = g.Best, Picked = g.Build == playPick, RankText = "#" + i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#C4BBD1"), Tests = $"{g.N} run{(g.N == 1 ? "" : "s")} · best: {g.Best.Name}" }; }).ToList();
+            int i = 0; var all = rows.Where(r => !r.Archived).ToList();
+            E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
+            {
+                i++; var p = U.Pretty(g.Build); bool medal = i <= 3;
+                return new BuildCard
+                {
+                    Build = g.Build, Row = g.Best, Picked = g.Build == playPick, Title = p[0], Version = p[1],
+                    Pic = BigPic(NewestDeck(all.Where(r => r.Build == g.Build))), Placeholder = Placeholder(g.Build),
+                    RankText = "#" + i, RankBg = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#B3120F18"), RankFg = Brush(medal ? "#17141E" : "#EEE8F2"),
+                    Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
+                    Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
+                };
+            }).ToList();
+            LayoutCards();
+        }
+
+        // The cards fill the library: the fewest columns (so the biggest cards) that still fit without scrolling, at least 2.
+        void LayoutCards()
+        {
+            var sv = E<ScrollViewer>("CardsScroll"); var ic = E<ItemsControl>("BuildCards"); int n = (ic.ItemsSource as System.Collections.ICollection)?.Count ?? 0;
+            double w = sv.ActualWidth - 2, h = sv.ActualHeight; if (w < 100 || n == 0) return;
+            int cols = Math.Max(2, (int)(w / 360)), most = Math.Max(cols, (int)(w / 200));
+            for (; cols < most; cols++)
+            {
+                double cw = w / cols, cardH = (cw - 28) * 9 / 16 + 108;   // (margins, border and padding 28; the text under the picture 108 with margins)
+                if (Math.Ceiling(n / (double)cols) * cardH <= h * 1.03) break;
+            }
+            if (!Equals(ic.Tag, cols)) ic.Tag = cols;
+        }
+
+        // The newest deck picture of a build's runs (any of them, not only its best), big enough for a card; cached.
+        static string NewestDeck(IEnumerable<BoardRow> rows)
+        {
+            string best = null; DateTime when = DateTime.MinValue;
+            try
+            {
+                var idx = Data.Index();
+                foreach (var r in rows) foreach (var l in (r.Picture ?? "").Split('|'))
+                {
+                    if (l == "" || !idx.TryGetValue(l, out var files)) continue; var f = files.FirstOrDefault(x => x.Name == l + "-deck.jpg");
+                    if (f != null && f.Exists && f.LastWriteTimeUtc > when) { when = f.LastWriteTimeUtc; best = f.FullName; }
+                }
+            }
+            catch { }
+            return best;
+        }
+        static readonly Dictionary<string, ImageSource> bigPics = new Dictionary<string, ImageSource>();
+        static ImageSource BigPic(string path)
+        {
+            if (path == null) return null; if (bigPics.TryGetValue(path, out var have)) return have;
+            ImageSource img = null;
+            try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 720; bi.UriSource = new Uri(path); bi.EndInit(); bi.Freeze(); img = bi; } catch { }
+            return bigPics[path] = img;
+        }
+        // A build with no picture yet gets its own colours: a dark diagonal gradient in a hue from its name.
+        static readonly Dictionary<string, Brush> placeholders = new Dictionary<string, Brush>();
+        internal static Brush Placeholder(string build)
+        {
+            var key = U.Pretty(build)[0];   // (the same colours for every version of a build)
+            if (placeholders.TryGetValue(key, out var b)) return b;
+            uint hash = 2166136261; foreach (var c in key.ToLowerInvariant()) hash = (hash ^ c) * 16777619;
+            double hue = hash % 360;
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            g.GradientStops.Add(new GradientStop(Hsl(hue, 0.55, 0.34), 0)); g.GradientStops.Add(new GradientStop(Hsl(hue + 35, 0.6, 0.16), 0.7)); g.GradientStops.Add(new GradientStop(Hsl(hue + 50, 0.6, 0.11), 1));
+            g.Freeze(); return placeholders[key] = g;
+        }
+        static Color Hsl(double h, double s, double l)
+        {
+            h = ((h % 360) + 360) % 360 / 360; double q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+            Func<double, double> f = t => { t = t < 0 ? t + 1 : t > 1 ? t - 1 : t; return t < 1 / 6.0 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3.0 ? p + (q - p) * (2 / 3.0 - t) * 6 : p; };
+            return Color.FromRgb((byte)(f(h + 1 / 3.0) * 255), (byte)(f(h) * 255), (byte)(f(h - 1 / 3.0) * 255));
         }
 
         // The newest test in plain words, against the best on its leaderboard.

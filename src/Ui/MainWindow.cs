@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote","PlaySets","PlaySetsNote","PlaySetsAdd","PlaySetsReset","PlayNewKey","PlayNewVal" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon","IdleSay","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote","PlaySets","PlaySetsNote","PlaySetsAdd","PlaySetsReset","PlayNewKey","PlayNewVal","PlayScroll","PlayPhTitle","PlayPhVer","PlayVer","PlayVerChip","PlayStat","PlayFriendly","PlayFriendlyNote","PlayAdvBtn","PlayAdvIcon","PlayAdv","CardsScroll" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -563,7 +563,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // A setup's name as shown: without the "claude-" every agent-queued run starts with (files and tools keep the full name).
         static string Shown(string key) => Regex.Replace(key ?? "", "^claude-", "");
         // A name people can read: the build, with the test's short name after it when that adds something.
-        static string Nice(BoardRow r) => string.IsNullOrEmpty(r.Build) || r.Build == r.Name ? r.Name : r.Build + " (" + r.Name + ")";
+        static string Nice(BoardRow r) => string.IsNullOrEmpty(r.Build) || r.Build == r.Name ? r.Name : U.PrettyFull(r.Build) + " (" + r.Name + ")";
         string Series => E<RadioButton>("PlayS")?.IsChecked == true ? "S" : "X";
         // The best build: the top of the leaderboard shown, in the thin line when idle and beside the run going on;
         // with the build picked in the BUILD menu against it.
@@ -594,11 +594,21 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             catch { }
         }
 
+        List<KnownBuild> allBuilds;   // (every build the menu knows, also the folders it shows as one)
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");
-            var builds = Data.KnownBuilds();
-            var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir));
+            // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
+            // launcher); best first by its best fps on this series, never benchmarked after (a "new" tag), by name.
+            allBuilds = Data.KnownBuilds();
+            var fps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in BoardRows().Where(r => !r.Archived && r.Build != null)) if (!fps.TryGetValue(r.Build, out var v) || r.Med > v) fps[r.Build] = r.Med;
+            double best(KnownBuild b) => fps.TryGetValue(b.Name, out var v) ? v : fps.TryGetValue(U.BuildName(b.Dir) ?? "", out var w) ? w : 0;
+            var builds = allBuilds.Where(b => !b.Source).GroupBy(b => U.PrettyFull(b.Name), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(best).ThenBy(b => (b.Info ?? "").StartsWith("not benchmarked") ? 1 : 0).First()).ToList();
+            foreach (var b in builds) b.New = best(b) <= 0;
+            builds = builds.OrderBy(b => b.New).ThenByDescending(best).ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
             if (box.Tag is string ts && ts == sig) return;
             var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;

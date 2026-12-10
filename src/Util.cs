@@ -86,6 +86,30 @@ namespace Ltl
             return v;
         }
 
+        // A build's name for people, as { title, version }: "larpception-1.2.0-rea-super2" -> { "LarpCeption", "1.2.0 · rea-super2" },
+        // "dilih-1.3-rc4" -> { "dilih", "1.3 RC4" }, "popstar-rr" -> { "Popstar RR", "" }. A "(source)" after the name goes to the version.
+        static readonly Dictionary<string, string> knownNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            { { "larpcity", "LarpCity" }, { "larpception", "LarpCeption" }, { "vodka", "VODKA" }, { "popstar", "Popstar" }, { "bandaid", "bandaid" },
+              { "dilih", "dilih" }, { "darner", "Darner" }, { "onehome", "OneHome" }, { "pengvin", "PengVIn" }, { "victory", "VIctory" }, { "larp", "Larp" } };
+        static readonly HashSet<string> upperWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rr", "rt", "ds", "rc", "hwrt", "lto", "vi", "dlss", "fsr", "xcl", "gpu", "tracy" };
+        static bool IsVersionPart(string t) => Regex.IsMatch(t, @"^(v?\d+(\.\d+)+|rc\d+|\d+|(?=[0-9a-f]*\d)[0-9a-f]{7,40})$", RegexOptions.IgnoreCase);
+        public static string[] Pretty(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return new[] { name ?? "", "" };
+            var n = name.Trim(); string tail = "";
+            var pm = Regex.Match(n, @"\s*\(([^)]*)\)$"); if (pm.Success) { tail = pm.Groups[1].Value; n = n.Substring(0, pm.Index); }
+            var toks = Regex.Split(n, @"[-_ ]+").Where(t => t != "").ToList();
+            int vi = toks.FindIndex(1, Math.Max(0, toks.Count - 1), IsVersionPart); if (vi < 0) vi = toks.Count;
+            string word(string t) => knownNames.TryGetValue(t, out var k) ? k : upperWords.Contains(t) || t.Length == 1 ? t.ToUpperInvariant() : char.ToUpperInvariant(t[0]) + t.Substring(1);
+            var title = string.Join(" ", toks.Take(vi).Select(word));
+            var rest = toks.Skip(vi).ToList(); int nv = 0; while (nv < rest.Count && IsVersionPart(rest[nv])) nv++;
+            var ver = string.Join(" ", rest.Take(nv).Select(t => Regex.IsMatch(t, @"^rc\d+$", RegexOptions.IgnoreCase) ? t.ToUpperInvariant() : t));
+            var more = string.Join("-", rest.Skip(nv)); if (more != "") ver = ver == "" ? more : ver + " · " + more;
+            if (tail != "") ver = ver == "" ? tail : ver + " · " + tail;
+            return new[] { title == "" ? name : title, ver };
+        }
+        public static string PrettyFull(string name) { var p = Pretty(name); return p[1] == "" ? p[0] : p[0] + " " + p[1]; }
+
         public static string Leaf(string p) { try { return Path.GetFileName(p.TrimEnd('\\', '/')); } catch { return p; } }
         // A build's own name from a path inside it: the folder under Builds\ (Builds\popstar-rr\Larp\bin -> popstar-rr), else
         // the first folder up that is not a generic one (bin, src, target\release, ...).
