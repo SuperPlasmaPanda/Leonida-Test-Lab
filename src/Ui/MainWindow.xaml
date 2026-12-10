@@ -487,6 +487,7 @@
     <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
     <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
     <StackPanel x:Name="ToastHost" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Width="340"/>
+    <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
     <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
       <Border Background="Transparent" Margin="0,0,14,0">

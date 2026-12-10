@@ -128,5 +128,102 @@ namespace Ltl
                 Toast($"Build added: {U.Pretty(n)[0]}", U.Pretty(n)[1], AccC, () => { if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = name; playPicked = true; Lab.Set("PlayPick", name); SafeRefresh(); });
             }
         }
+
+        // ---- Ctrl+K: the quick switcher. Type a build's name: Enter picks it, Ctrl+Enter plays it (Play) or opens its
+        // row (Benchmark); "Run a test on …" and "Compare … with …" are in the list too ("a vs b" compares those two). ----
+        class KItem { public string Title, Meta, Icon; public Action Pick, Ctrl; }
+        void WireSwitcher()
+        {
+            var host = E<Grid>("KHost");
+            var box = new TextBox { FontSize = 15, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), Padding = new Thickness(36, 0, 12, 0), VerticalContentAlignment = VerticalAlignment.Center, Height = 46 };
+            var hint = new TextBlock { Text = "Find a build, or type an action…", FontSize = 15, Foreground = Brush(Txt3C), Margin = new Thickness(38, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var icon = new TextBlock { Text = "\uE721", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brush(Txt3C), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var top = new Grid(); top.Children.Add(icon); top.Children.Add(hint); top.Children.Add(box);
+            var list = new StackPanel { Margin = new Thickness(6) };
+            var foot = new TextBlock { Text = "↑↓ move   Enter pick   Ctrl+Enter play / open its row   Esc close", FontSize = 11, Foreground = Brush(Txt3C), Margin = new Thickness(16, 2, 16, 10) };
+            var panel = new DockPanel(); DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
+            var line = new Border { Height = 1, Background = Brush(LineC) }; DockPanel.SetDock(line, Dock.Top); panel.Children.Add(line);
+            DockPanel.SetDock(foot, Dock.Bottom); panel.Children.Add(foot); panel.Children.Add(list);
+            var card = new Border { Width = 560, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 90, 0, 0), Background = Brush(RaisedC), BorderBrush = Brush("#3A3346"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Child = panel,
+                Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 10, Direction = 270, Opacity = 0.6, Color = Colors.Black } };
+            host.Children.Add(card);
+            List<KItem> items = new List<KItem>(); int sel = 0;
+            Action close = () => { host.Visibility = Visibility.Collapsed; win.Focus(); };
+            Func<string, List<KnownBuild>> find = q =>
+            {
+                var all = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).ToList();
+                q = (q ?? "").Trim().ToLowerInvariant(); if (q == "") return all;
+                Func<string, bool> sub = s => { int i = 0; foreach (var ch in s) if (i < q.Length && ch == q[i]) i++; return i == q.Length; };
+                return all.Select(k => new { k, n = U.PrettyFull(k.Name).ToLowerInvariant() }).Where(x => x.n.Contains(q) || x.k.Name.ToLowerInvariant().Contains(q) || sub(x.n))
+                          .OrderBy(x => x.n.StartsWith(q) ? 0 : x.n.Contains(q) ? 1 : 2).Select(x => x.k).ToList();
+            };
+            Func<string, BoardRow> bestOf = b => BoardRows().Where(x => x.Build == b && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
+            Action<BoardRow, BoardRow> compare = (a, b) => { cmp[0] = null; cmp[1] = null; SetSlot(0, a); SetSlot(1, b); benchDetail = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
+            Action render = null;
+            Action fill = () =>
+            {
+                items.Clear(); var q = box.Text;
+                var vs = System.Text.RegularExpressions.Regex.Split(q, @"\s+(?:vs\.?|with|against)\s+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (vs.Length == 2 && vs[0].Trim() != "" && vs[1].Trim() != "")
+                {
+                    var a = find(vs[0]).Select(k => bestOf(k.Name)).FirstOrDefault(r => r != null); var b = find(vs[1]).Select(k => bestOf(k.Name)).FirstOrDefault(r => r != null && r.Build != a?.Build);
+                    if (a != null && b != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {U.Pretty(a.Build)[0]} with {U.Pretty(b.Build)[0]}", Meta = $"{a.Fps} vs {b.Fps} fps", Pick = () => compare(a, b) });
+                }
+                var found = find(vs[0]).Take(6).ToList();
+                foreach (var k in found)
+                {
+                    var kk = k; var r = bestOf(k.Name); var p = U.Pretty(k.Name);
+                    items.Add(new KItem { Icon = "\uE7FC", Title = p[0] + (p[1] != "" ? "  " + p[1] : ""), Meta = r != null ? r.Fps + " fps" : "not tested yet",
+                        Pick = () => { E<ComboBox>("BuildBox").SelectedItem = kk; if (playMode) { playPick = kk.Name; playPicked = true; Lab.Set("PlayPick", kk.Name); SafeRefresh(); } else if (r != null) { ToggleRow(r); benchSig = null; ShowBench(); } },
+                        Ctrl = () => { if (playMode) PlayBuild(kk.Name); else { benchOpen.Add(kk.Name); benchSig = null; ShowBench(); } } });
+                }
+                if (found.Count > 0 && box.Text.Trim() != "")
+                {
+                    var k = found[0]; var r = bestOf(k.Name); var n = U.Pretty(k.Name)[0];
+                    items.Add(new KItem { Icon = "\uE768", Title = "Run a test on " + n, Meta = "Benchmark", Pick = () => { E<ComboBox>("BuildBox").SelectedItem = k; BenchmarkDialog(); } });
+                    var other = BoardRows().Where(x => !x.Archived && x.Build != k.Name).OrderByDescending(x => x.Med).FirstOrDefault();
+                    if (r != null && other != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {n} with {U.Pretty(other.Build)[0]}", Meta = "the best other build", Pick = () => compare(r, other) });
+                }
+                if (items.Count == 0) items.Add(new KItem { Icon = "\uE710", Title = "Add a build…", Meta = "nothing matches", Pick = AddBuildDialog });
+                sel = 0; render();
+            };
+            render = () =>
+            {
+                list.Children.Clear();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var it = items[i]; int idx = i;
+                    var row = new DockPanel { Margin = new Thickness(0) };
+                    row.Children.Add(new TextBlock { Text = it.Icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = Brush(i == sel ? AccC : Txt2C), Width = 26, VerticalAlignment = VerticalAlignment.Center });
+                    var meta = new TextBlock { Text = it.Meta, FontSize = 11, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(meta, Dock.Right); row.Children.Add(meta);
+                    row.Children.Add(new TextBlock { Text = it.Title, FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                    var b = new Border { Child = row, Padding = new Thickness(10, 9, 12, 9), CornerRadius = new CornerRadius(8), Background = i == sel ? Brush("#2E2639") : Brushes.Transparent, Cursor = Cursors.Hand };
+                    b.MouseLeftButtonUp += (s, e) => { close(); it.Pick?.Invoke(); };
+                    b.MouseEnter += (s, e) => { if (sel != idx) { sel = idx; render(); } };
+                    list.Children.Add(b);
+                }
+            };
+            box.TextChanged += (s, e) => { hint.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed; fill(); };
+            box.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape) { close(); e.Handled = true; }
+                else if (e.Key == Key.Down) { sel = Math.Min(items.Count - 1, sel + 1); render(); e.Handled = true; }
+                else if (e.Key == Key.Up) { sel = Math.Max(0, sel - 1); render(); e.Handled = true; }
+                else if (e.Key == Key.Enter && items.Count > 0)
+                {
+                    var it = items[sel]; close(); e.Handled = true;
+                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && it.Ctrl != null) it.Ctrl(); else it.Pick?.Invoke();
+                }
+            };
+            host.MouseLeftButtonDown += (s, e) => { if (ReferenceEquals(e.OriginalSource, host)) close(); };
+            win.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+                {
+                    e.Handled = true; box.Text = ""; fill(); host.Visibility = Visibility.Visible; Enter(card);
+                    win.Dispatcher.BeginInvoke(new Action(() => { box.Focus(); Keyboard.Focus(box); }), DispatcherPriority.Input);
+                }
+            };
+        }
     }
 }
