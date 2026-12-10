@@ -60,6 +60,8 @@ namespace Ltl
             var adv = E<ToggleButton>("PlayAdvBtn");
             adv.Checked += (s, e) => { ui["PlayAdv"].Visibility = Visibility.Visible; TB("PlayAdvIcon").Text = ""; };
             adv.Unchecked += (s, e) => { ui["PlayAdv"].Visibility = Visibility.Collapsed; TB("PlayAdvIcon").Text = ""; };
+            adv.Checked += (s, e) => Lab.Set("PlayAdvOpen", "1"); adv.Unchecked += (s, e) => Lab.Set("PlayAdvOpen", "0");
+            if (Lab.Get("PlayAdvOpen", "0") == "1") adv.IsChecked = true;
             // the wheel scrolls the panel even over a text box or a dropdown (they would keep it)
             var sv = E<ScrollViewer>("PlayScroll");
             sv.PreviewMouseWheel += (s, e) => { if (Mouse.Captured is ComboBox) return; sv.ScrollToVerticalOffset(sv.VerticalOffset - e.Delta * 0.6); e.Handled = true; };
@@ -67,7 +69,7 @@ namespace Ltl
             ui["BuildCards"].MouseLeftButtonUp += (s, e) =>
             {
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
-                playPick = (string)card.Tag; playPicked = true; var k = FindBuild(playPick); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
+                playPick = (string)card.Tag; playPicked = true; Lab.Set("PlayPick", playPick); var k = FindBuild(playPick); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
                 SafeRefresh();
             };
         }

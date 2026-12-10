@@ -38,6 +38,20 @@ namespace Ltl
             var v = Timed(r).Select(Data.FramesOf).Select(f => StatOf(f, k)).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
             return v.Length == 0 ? (double?)null : U.Median(v);
         }
+        // ± : half the gap between the fastest and slowest timed run of a setup (2 runs or more)
+        double? Spread(BoardRow r)
+        {
+            var v = Timed(r).Select(Data.FramesOf).Select(f => StatOf(f, "fps_median")).Where(x => x != null).Select(x => x.Value).ToArray();
+            return v.Length < 2 ? (double?)null : (v.Max() - v.Min()) / 2;
+        }
+        // the short tag a fair badge shows for a setting that didn't take (the whole reason is in its tooltip)
+        static string FairTag(string why)
+        {
+            var bad = Regex.Replace(why ?? "", "^.*?: ", "").Split(',').Select(x => x.Trim()).Where(x => x != "").ToList();
+            if (bad.Count == 0) return "";
+            Func<string, string> tag = n => { var l = n.ToLowerInvariant(); return l.Contains("cap") || l.Contains("frame rate") ? "Cap" : l.Contains("upscal") || l.Contains("rr") || l.Contains("dlss") ? "RR" : l.Contains("blur") ? "Blur" : l.Contains("resolution") ? "Size" : l.Contains("scale") ? "Scale" : l.Contains("frame gen") ? "FG" : l.Contains("console") ? "Cons" : n.Length <= 5 ? n : n.Substring(0, 4); };
+            return tag(bad[0]) + (bad.Count > 1 ? " +" + (bad.Count - 1) : "");
+        }
         static string RunDir(string label) { var d = Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label)); return Directory.Exists(d) ? d : null; }
         static Dictionary<string, string> Switches(string label)
         {
@@ -77,7 +91,7 @@ namespace Ltl
                 f.Rows.Add(new CmpRow { Name = c.Name, A = a.Count > 0 ? string.Join(", ", a) : "not asked", B = said == "" ? "not in the log" : said, Diff = ok == true ? "took effect" : ok == false ? "NOT in effect" : a.Count == 0 ? "build's own" : "can't tell", DiffColor = Brush(ok == true ? GoodC : ok == false ? BadC : Txt3C) });
             }
             f.Ok = bad.Count > 0 ? false : checkedN > 0 ? true : (bool?)null;
-            f.Why = bad.Count > 0 ? "The game's log doesn't show: " + string.Join(", ", bad) : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Nothing it asked for could be checked in the log.";
+            f.Why = bad.Count > 0 ? "The game's log doesn't show: " + string.Join(", ", bad) : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
             return f;
         }
         Fair FairCached(string label) { lock (fairs) return fairs.TryGetValue(label, out var f) ? f : null; }
@@ -119,7 +133,8 @@ namespace Ltl
         static TextBlock Tx(string text, double size = 13, string color = TxtC, FontWeight? w = null) => new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         static TextBlock Caps(string text) { var t = Tx(text.ToUpperInvariant(), 11, Txt3C, FontWeights.SemiBold); return t; }
         static TextBlock Num(string text, double size = 13, string color = TxtC, FontWeight? w = null) { var t = Tx(text, size, color, w); t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular); return t; }
-        Border Chip(string text, string fg = Txt2C, string bg = RaisedC) => new Border { Background = Brush(bg), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 0, 4, 0), Child = Tx(text, 11, fg) };
+        static TextBlock NoTrim(TextBlock t) { t.TextTrimming = TextTrimming.None; return t; }
+        Border Chip(string text, string fg = Txt2C, string bg = RaisedC) => new Border { Background = Brush(bg), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 0, 4, 2), Child = NoTrim(Tx(text, 11, fg)) };
         Button Flat(string text, string icon, Action click, string tip = null, bool primary = false)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
@@ -131,15 +146,17 @@ namespace Ltl
 
         // The table: rank, picture, build (its best setup and settings under it), fps, 1% low, 0.1% low, stutters, ±, runs, fair.
         static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "runs", "fair", "chev" };
-        static readonly double[] ColW = { 30, 66, -1, 66, 60, 62, 70, 50, 46, 70, 28 };
+        static readonly double[] ColW = { 30, 66, -1, 66, 60, 62, 70, 54, 46, 84, 28 };
         Grid ColGrid()
         {
-            var g = new Grid(); foreach (var w in ColW) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = Cols[i] == "noise" && !showNoise ? 0 : ColW[i]; g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); }
             return g;
         }
-        static void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); g.Children.Add(e); }
+        bool showNoise = true;   // (the ± column only when some build has 2 or more runs of one setup)
+        void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (col == "noise" && !showNoise) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown);
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
@@ -155,7 +172,7 @@ namespace Ltl
                 var t = c.Item1 == "build" || c.Item1 == "rank" ? Tx(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold) : Num(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold);
                 if (c.Item1 == "fair") { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }
                 var hit = new Border { Background = Brushes.Transparent, Child = t, Cursor = Cursors.Hand, ToolTip = c.Item4, Padding = new Thickness(c.Item1 == "build" ? 0 : 0, 0, c.Item1 == "build" || c.Item1 == "rank" || c.Item1 == "fair" ? 0 : 8, 0) };
-                hit.MouseLeftButtonUp += (s, e) => { if (benchSort == key) benchDesc = !benchDesc; else { benchSort = key; benchDesc = key != "build" && key != "stut" && key != "noise"; } benchSig = null; ShowBench(); };
+                hit.MouseLeftButtonUp += (s, e) => { if (benchSort == key) benchDesc = !benchDesc; else { benchSort = key; benchDesc = key != "build" && key != "stut" && key != "noise"; } Lab.Set("BenchSort", benchSort + "|" + (benchDesc ? "1" : "0")); benchSig = null; ShowBench(); };
                 Put(hg, hit, c.Item1);
             }
             dock.Children.Add(hb);
@@ -163,7 +180,7 @@ namespace Ltl
             var lines = board.GroupBy(b => b.Build).Select(gr =>
             {
                 var best = gr.OrderByDescending(b => b.Med).First();
-                return new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = best.Med, Low = U.TryD(best.Low, out var lw) ? lw : 0, Low01 = SetupStat(best, "fps_01pct_low"), Stutters = SetupStat(best, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = best.Noise, NoiseKnown = best.NoiseKnown };
+                return new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = best.Med, Low = U.TryD(best.Low, out var lw) ? lw : 0, Low01 = SetupStat(best, "fps_01pct_low"), Stutters = SetupStat(best, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = Spread(best) ?? best.Noise, NoiseKnown = Spread(best) != null || best.NoiseKnown };
             }).OrderByDescending(x => x.Fps).ToList();
             for (int i = 0; i < lines.Count; i++) lines[i].Rank = i + 1;
             Func<BuildLine, double> sortBy = benchSort == "low" ? (x => x.Low) : benchSort == "low01" ? (x => x.Low01 ?? -1) : benchSort == "stut" ? (x => x.Stutters ?? 1e9) : benchSort == "noise" ? (x => x.NoiseKnown ? x.Noise : 1e9) : benchSort == "runs" ? (x => (double)x.Runs) : benchSort == "fair" ? (x => { var f = FairCached(Timed(x.Best).LastOrDefault() ?? ""); return f?.Ok == true ? 2 : f?.Ok == null ? 1 : 0; }) : (Func<BuildLine, double>)(x => x.Fps);
@@ -191,7 +208,8 @@ namespace Ltl
             if (mark != null) nt.Inlines.Add(new System.Windows.Documents.Run((isA ? "A" : isB ? "B" : "C") + "  ") { Foreground = Brush(mark), FontWeight = FontWeights.Bold });
             nt.Inlines.Add(new System.Windows.Documents.Run(p[0]) { FontWeight = FontWeights.SemiBold }); if (p[1] != "") nt.Inlines.Add(new System.Windows.Documents.Run("  " + p[1]) { Foreground = Brush(Txt3C), FontSize = 11 });
             name.Children.Add(nt);
-            var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            // (one line: a chip that does not fit whole is left off, never cut)
+            var chips = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0), Height = 19, ClipToBounds = true };
             chips.Children.Add(Tx(Shown(b.Key), 11, Txt3C)); ((TextBlock)chips.Children[0]).Margin = new Thickness(0, 0, 8, 0);
             foreach (var c in Chips(Timed(b).LastOrDefault() ?? "")) chips.Children.Add(Chip(c));
             if (!string.IsNullOrEmpty(b.Note)) chips.Children.Add(Tx("· " + b.Note, 11, "#B9A4DE"));
@@ -262,10 +280,10 @@ namespace Ltl
             string text = f == null ? "…" : f.Ok == true ? "\uE73E" : f.Ok == false ? "\uE7BA" : "?", fg = f == null ? Txt3C : f.Ok == true ? GoodC : f.Ok == false ? WarnC : Txt3C;
             var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(new TextBlock { Text = text, FontFamily = f != null && f.Ok != null ? new FontFamily("Segoe MDL2 Assets") : new FontFamily("Segoe UI"), FontSize = f?.Ok != null ? 12 : 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
-            if (f?.Ok == false) sp.Children.Add(new TextBlock { Text = " " + Regex.Replace(f.Why, "^.*: ", "").Split(',')[0].Replace("Upscaler / RR", "RR"), FontSize = 11, Foreground = Brush(WarnC), VerticalAlignment = VerticalAlignment.Center, MaxWidth = big ? 400 : 46, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (f?.Ok == false) sp.Children.Add(new TextBlock { Text = " " + (big ? Regex.Replace(f.Why, "^.*?: ", "") : FairTag(f.Why)), FontSize = 11, Foreground = Brush(WarnC), VerticalAlignment = VerticalAlignment.Center });
             else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't check its settings" : ""), FontSize = 13, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             var b = new Border { Child = sp, Background = Brush(f?.Ok == true ? "#14302A" : f?.Ok == false ? "#33261A" : RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
-            b.ToolTip = f == null ? "Checking…" : f.Why + "\n" + string.Join("\n", f.Rows.Where(r => r.Diff != "build's own").Select(r => $"{r.Name}: {r.Diff}")) + "\n\nClick: the test's page";
+            b.ToolTip = f == null ? "Checking…" : f.Ok == null ? f.Why : f.Why + "\n" + string.Join("\n", f.Rows.Where(r => r.Diff != "build's own").Select(r => $"{r.Name}: {r.Diff}")) + "\n\nClick: the test's page";
             if (!big) b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (label != null) { benchDetail = label; benchSig = null; ShowBench(); } };
             return b;
         }
@@ -533,6 +551,22 @@ namespace Ltl
         }
         void WireBench()
         {
+            // Remembered between starts: where the window was (and maximized or not), the build picked, the table's sort.
+            var pl = Lab.Get("WindowPlace", "").Split(',').Select(x => U.TryD(x, out var d) ? d : double.NaN).ToArray();
+            if (pl.Length == 5 && !pl.Any(double.IsNaN) && pl[2] >= 640 && pl[3] >= 420)
+            {
+                var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+                var place = new Rect(pl[0], pl[1], pl[2], pl[3]);
+                if (screen.Contains(new Point(place.Left + 60, place.Top + 20)))
+                { win.WindowStartupLocation = WindowStartupLocation.Manual; win.Left = place.Left; win.Top = place.Top; win.Width = place.Width; win.Height = place.Height; if (pl[4] == 1) win.WindowState = WindowState.Maximized; }
+            }
+            win.Closing += (s, e) =>
+            {
+                var b = win.WindowState == WindowState.Normal ? new Rect(win.Left, win.Top, win.ActualWidth, win.ActualHeight) : win.RestoreBounds;
+                if (!b.IsEmpty && b.Width > 0) Lab.Set("WindowPlace", string.Join(",", new[] { b.Left, b.Top, b.Width, b.Height }.Select(v => ((int)v).ToString())) + "," + (win.WindowState == WindowState.Maximized ? "1" : "0"));
+            };
+            var pick = Lab.Get("PlayPick", ""); if (pick != "") { playPick = pick; playPicked = true; }
+            var so = Lab.Get("BenchSort", "").Split('|'); if (so.Length == 2 && Cols.Contains(so[0])) { benchSort = so[0]; benchDesc = so[1] == "1"; }
             var lab = E<Button>("BtnLab");
             lab.Click += (s, e) =>
             {
