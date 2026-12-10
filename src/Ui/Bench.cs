@@ -133,6 +133,13 @@ namespace Ltl
         static TextBlock Tx(string text, double size = 13, string color = TxtC, FontWeight? w = null) => new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         static TextBlock Caps(string text) { var t = Tx(text.ToUpperInvariant(), 11, Txt3C, FontWeights.SemiBold); return t; }
         static TextBlock Num(string text, double size = 13, string color = TxtC, FontWeight? w = null) { var t = Tx(text, size, color, w); t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular); return t; }
+        // An empty state: one short line and one clear action.
+        UIElement Empty(string line, string action, Action click)
+        {
+            var sp = new StackPanel { Margin = new Thickness(4, 28, 4, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            sp.Children.Add(Tx(line, 13, Txt2C)); var b = Flat(action, null, click, null, true); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 12, 0, 0); sp.Children.Add(b);
+            return sp;
+        }
         static TextBlock NoTrim(TextBlock t) { t.TextTrimming = TextTrimming.None; return t; }
         Border Chip(string text, string fg = Txt2C, string bg = RaisedC) => new Border { Background = Brush(bg), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 0, 4, 2), Child = NoTrim(Tx(text, 11, fg)) };
         Button Flat(string text, string icon, Action click, string tip = null, bool primary = false)
@@ -189,7 +196,9 @@ namespace Ltl
             var list = new StackPanel();
             double top = lines.Count > 0 ? lines.Max(x => x.Fps) : 1;
             foreach (var ln in lines) { list.Children.Add(BuildRowView(ln, top)); if (benchOpen.Contains(ln.Build)) list.Children.Add(RunsView(ln)); }
-            if (lines.Count == 0) list.Children.Add(new TextBlock { Text = filters[Series] != "" ? "No build matches \"" + filters[Series] + "\"." : "No timed runs on Series " + Series + " yet: Run a test.", Foreground = Brush(Txt3C), FontSize = 13, Margin = new Thickness(4, 16, 4, 0) });
+            if (lines.Count == 0) list.Children.Add(filters[Series] != ""
+                ? Empty("No build matches \"" + filters[Series] + "\".", "Clear the search", () => { var hs = E<TextBox>("HeadSearch"); if (hs != null) hs.Text = ""; filters[Series] = ""; SafeRefresh(); })
+                : Empty(board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet.", "Run a test", BenchmarkDialog));
             var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
             dock.Children.Add(sv); return dock;
         }
@@ -328,6 +337,7 @@ namespace Ltl
             var h = new DockPanel { Margin = new Thickness(0, 0, 0, 4) }; h.Children.Add(Tx("Recent tests", 20, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
             var shown = recent.Take(benchMore ? 40 : 8).ToList(); string day = null;
+            if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
             foreach (var r in shown)
             {
                 var last = (r.Labels ?? "").Split('|').Last(); var t = FileTime(last); var d = Day(t);

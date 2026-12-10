@@ -38,7 +38,7 @@ namespace Ltl
             playMode = Lab.Get("UiMode", "play") != "bench";
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
-            E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); };
+            E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
             WirePlaySettings(); WireBench();
             // the hero's rounded corners clip its picture
             var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = new RectangleGeometry(new Rect(0, 0, hero.ActualWidth, hero.ActualHeight), 12, 12);
@@ -146,10 +146,10 @@ namespace Ltl
                 stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
                 stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
-            var info = playPick == null ? "Add a build with the + button at the top." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
+            var info = playPick == null ? "Add one from a link, a folder or an exe." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
             if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't in the BUILD menu on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
-            TB("PlayBigText").Text = playPick == null ? "Play" : "Play " + pretty[0];
+            TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
             // the picture: the newest deck picture of any of its runs, else its own colours with its name
             var pic = E<Image>("PlayPic"); var th = BigPic(NewestDeck(live.Where(r => r.Build == playPick))); if (!ReferenceEquals(pic.Source, th)) pic.Source = th;
             ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
