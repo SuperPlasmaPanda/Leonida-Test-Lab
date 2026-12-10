@@ -409,7 +409,7 @@
     <!-- recent results -->
     <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Style="{StaticResource H}" Text="RECENT TESTS" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (the middle fps, and from the lowest to the highest run)"/>
+        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22"><TextBlock Style="{StaticResource H}" Text="RECENT TESTS" VerticalAlignment="Center" Margin="0" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (the middle fps, and from the lowest to the highest run)"/></DockPanel>
         <ListView x:Name="Recent">
           <ListView.ItemTemplate><DataTemplate>
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
