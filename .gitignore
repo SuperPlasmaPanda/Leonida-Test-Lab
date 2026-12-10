@@ -3,3 +3,7 @@ obj/
 target/
 *.user
 .vs/
+
+# Impeccable: local-only files
+.claude/settings.local.json
+.impeccable/config.local.json

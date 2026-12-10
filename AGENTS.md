@@ -38,7 +38,7 @@ Claude Desktop (`claude_desktop_config.json`), and most other MCP clients the sa
     {
       "mcpServers": {
         "leonida-test-lab": {
-          "command": "E:\\Games\\GTA 6\\Leonida Test Lab\\Leonida Test Lab.exe",
+          "command": "C:\\Games\\Leonida Test Lab\\Leonida Test Lab.exe",
           "args": ["agent", "mcp"]
         }
       }
@@ -47,7 +47,7 @@ Claude Desktop (`claude_desktop_config.json`), and most other MCP clients the sa
 Codex (`~/.codex/config.toml`):
 
     [mcp_servers.leonida-test-lab]
-    command = "E:\\Games\\GTA 6\\Leonida Test Lab\\Leonida Test Lab.exe"
+    command = "C:\\Games\\Leonida Test Lab\\Leonida Test Lab.exe"
     args = ["agent", "mcp"]
 
 ## The tools
