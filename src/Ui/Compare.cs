@@ -209,7 +209,7 @@ namespace Ltl
             try
             {
                 var row = win.FindName("CmpRow") as RowDefinition; if (row == null) return;
-                int h = Lab.GetInt("PanelHeight", 240, 200, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
+                int h = Lab.GetInt("PanelHeight", 300, 200, 900); if (Math.Abs(row.Height.Value - h) > 0.5) row.Height = new GridLength(h);
                 bool none = cmp[0] == null && cmp[1] == null;
                 // The pictures keep 16:9 and leave room for the build's name under them at every panel height.
                 // (a tall panel, from the grow button or a drag: bigger pictures)
