@@ -218,6 +218,8 @@ namespace Ltl
                 foreach (var n in new[] { "CmpAName", "CmpBName" }) { var t = ui[n] as FrameworkElement; if (t != null) t.MaxWidth = pw; }
                 // (the big fps under each picture only when the panel is tall enough for it; the table has the same number)
                 foreach (var n in new[] { "CmpAFps", "CmpBFps" }) { var t = ui[n] as FrameworkElement; if (t != null) t.Visibility = h >= 290 ? Visibility.Visible : Visibility.Collapsed; }
+                // (nothing marked: the empty A and B boxes sit level with the "Compare two builds" text between them)
+                foreach (var n in new[] { "CmpASlot", "CmpBSlot" }) { var col = (ui[n] as FrameworkElement)?.Parent as FrameworkElement; if (col != null) col.VerticalAlignment = none ? VerticalAlignment.Center : VerticalAlignment.Top; }
                 var gi = win.FindName("CmpGrowIcon") as TextBlock; if (gi != null) gi.Text = h >= 420 ? "\uE73F" : "\uE740";
                 var hint = ui["CmpHint"] as StackPanel; if (hint != null && hint.Children.Count > 0) hint.Children[0].Visibility = none && h < 250 ? Visibility.Collapsed : Visibility.Visible;   // (the A vs B badges: the slots already show them)
             }

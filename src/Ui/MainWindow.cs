@@ -84,7 +84,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","IdlePick","IdleBestHead","IdleRefLow","RefHead","CmpGrow","CmpGrowIcon" })
+            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","IdleRefName","IdleRefFps","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","IdleBest","RefHead","CmpGrow","CmpGrowIcon" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -566,20 +566,20 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 var best = rows.Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
                 ui["IdleBest"].Visibility = ui["RefPanel"].Visibility = best != null ? Visibility.Visible : Visibility.Collapsed;
                 if (best == null) return;
-                TB("IdleBestHead").Text = TB("RefHead").Text = "BEST ON SERIES " + m;
-                TB("IdleRefName").Text = best.Name; TB("IdleRefFps").Text = best.Fps + " fps"; TB("IdleRefLow").Text = "1% low " + best.Low;
+                TB("RefHead").Text = "BEST ON SERIES " + m;
                 TB("RefFps").Text = best.Fps + " fps"; TB("RefInfo").Text = best.Name + "\n1% low " + best.Low + " · " + best.RunsText;
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 var mine = k == null ? null : rows.Where(r => !r.Archived && (r.Build == k.Name || r.Key == k.Name)).OrderByDescending(r => r.Med).FirstOrDefault();
-                var pick = TB("IdlePick");
-                if (mine == null || ReferenceEquals(mine, best)) { pick.Text = mine != null ? "your pick is the best" : ""; pick.Foreground = Brush("#4FD1C5"); }
-                else
+                // One line of text: the label, the name, the fps and the 1% low share one baseline.
+                var line = TB("IdleBest"); line.Inlines.Clear();
+                Action<string, string, double, bool> add = (t, c, size, bold) => line.Inlines.Add(new System.Windows.Documents.Run(t) { Foreground = Brush(c), FontSize = size, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal });
+                if (mine != null && ReferenceEquals(mine, best)) add("your pick is the best      ", "#4FD1C5", 12, false);
+                else if (mine != null)
                 {
                     double pct = 100 * (mine.Med - best.Med) / Math.Max(best.Med, 0.1); bool noise = Math.Abs(mine.Med - best.Med) < Math.Max(mine.Noise, best.Noise);
-                    pick.Text = $"your pick {mine.Name}: {mine.Fps} fps ({pct.ToString("+0;-0;0", U.Inv)}%{(noise ? ", inside the noise" : "")})";
-                    pick.Foreground = Brush(noise ? "#ADA4BC" : "#FF8A8A");
+                    add($"your pick {mine.Name}: {mine.Fps} fps ({pct.ToString("+0;-0;0", U.Inv)}%{(noise ? ", inside the noise" : "")})      ", noise ? "#ADA4BC" : "#FF8A8A", 12, false);
                 }
-                pick.ToolTip = k == null ? null : "The build picked in the BUILD menu, against the best on this leaderboard";
+                add("BEST ON SERIES " + m + "   ", "#A39AB3", 10, true); add(best.Name + "   ", "#EEE8F2", 12, true); add(best.Fps + " fps", "#FFA45C", 18, true); add("   1% low " + best.Low, "#ADA4BC", 12, false);
             }
             catch { }
         }

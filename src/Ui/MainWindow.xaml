@@ -196,13 +196,13 @@
     <DataTemplate x:Key="BoardRow">
       <Grid>
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="26"/><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="{DynamicResource BarW}"/><ColumnDefinition Width="86"/>
+          <ColumnDefinition Width="26"/><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="28"/><ColumnDefinition Width="{DynamicResource BarW}"/><ColumnDefinition Width="86"/>
         </Grid.ColumnDefinitions>
         <!-- in Compare: the row is tinted in its slot's colour -->
-        <Border Grid.ColumnSpan="6" Margin="-4,-2" CornerRadius="6" Background="#1CF2709C" BorderBrush="#55F2709C" BorderThickness="1" IsHitTestVisible="False">
+        <Border Grid.ColumnSpan="7" Margin="-4,-2" CornerRadius="6" Background="#1CF2709C" BorderBrush="#55F2709C" BorderThickness="1" IsHitTestVisible="False">
           <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers><DataTrigger Binding="{Binding IsA}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
-        <Border Grid.ColumnSpan="6" Margin="-4,-2" CornerRadius="6" Background="#1C4FD1C5" BorderBrush="#554FD1C5" BorderThickness="1" IsHitTestVisible="False">
+        <Border Grid.ColumnSpan="7" Margin="-4,-2" CornerRadius="6" Background="#1C4FD1C5" BorderBrush="#554FD1C5" BorderThickness="1" IsHitTestVisible="False">
           <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers><DataTrigger Binding="{Binding IsB}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
         <TextBlock Text="{Binding Rank}" Foreground="{Binding RankColor}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
@@ -213,13 +213,11 @@
               <TextBlock Text="REF" FontSize="9" FontWeight="Bold" Foreground="#FFB36B"/></Border>
             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"/>
           </DockPanel>
-          <DockPanel>
-            <Border DockPanel.Dock="Right" Visibility="{DynamicResource ChipVis}" CornerRadius="5" Padding="6,0,6,1" Margin="6,1,0,0" Background="#262032" VerticalAlignment="Center" ToolTip="How many runs were measured: the fps is the middle one">
-              <TextBlock Text="{Binding RunsText}" FontSize="9" FontWeight="SemiBold" Foreground="#ADA4BC"/></Border>
-            <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailColor}" FontSize="11" TextTrimming="CharacterEllipsis"/>
-          </DockPanel>
+          <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailColor}" FontSize="11" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <Grid Grid.Column="3" VerticalAlignment="Center" ToolTip="In Compare as A or B (click the row to take it out)">
+        <Border Grid.Column="3" Visibility="{DynamicResource ChipVis}" CornerRadius="5" Padding="6,1,6,2" Margin="0,0,10,0" Background="#262032" VerticalAlignment="Center" ToolTip="How many runs were measured: the fps is the middle one">
+          <TextBlock Text="{Binding RunsText}" FontSize="10" FontWeight="SemiBold" Foreground="#ADA4BC"/></Border>
+        <Grid Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTip="In Compare as A or B (click the row to take it out)">
           <Border Width="20" Height="20" CornerRadius="10" Background="#F2709C" Margin="0,0,8,0">
             <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
               <Style.Triggers><DataTrigger Binding="{Binding IsA}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style>
@@ -229,13 +227,13 @@
               <Style.Triggers><DataTrigger Binding="{Binding IsB}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style>
             <TextBlock Text="B" FontSize="10" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         </Grid>
-        <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,10,0" ClipToBounds="True" Opacity="{Binding Dim}" ToolTip="Its fps against the others on this board">
+        <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,10,0" ClipToBounds="True" Opacity="{Binding Dim}" ToolTip="Its fps against the others on this board">
           <Grid>
             <Border Background="#2A2433" CornerRadius="3" Height="6"/>
             <Border Background="{Binding BarColor}" CornerRadius="3" Height="6" HorizontalAlignment="Left" Width="{Binding Bar}"/>
           </Grid>
         </StackPanel>
-        <StackPanel Grid.Column="5" VerticalAlignment="Center" ToolTip="Median fps. Below it: how much this setup's own runs differ (its noise), and the 1% low (the slowest 1% of frames)">
+        <StackPanel Grid.Column="6" VerticalAlignment="Center" ToolTip="Median fps. Below it: how much this setup's own runs differ (its noise), and the 1% low (the slowest 1% of frames)">
           <TextBlock Text="{Binding Fps}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right"/>
           <TextBlock Text="{Binding LowText}" FontSize="10" Foreground="#A39AB3" HorizontalAlignment="Right"/></StackPanel>
       </Grid>
@@ -318,13 +316,7 @@
     <!-- nothing running, nothing queued: one thin line, and the room goes to the leaderboards -->
     <Border x:Name="IdleStrip" Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="14,8" Visibility="Collapsed">
       <DockPanel>
-        <StackPanel x:Name="IdleBest" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" ToolTip="The top of the leaderboard shown below, and the build picked in the BUILD menu against it">
-          <TextBlock x:Name="IdlePick" Foreground="#ADA4BC" Margin="0,0,18,0" VerticalAlignment="Center"/>
-          <TextBlock x:Name="IdleBestHead" Text="BEST" Foreground="#A39AB3" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          <TextBlock x:Name="IdleRefName" Foreground="#EEE8F2" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock x:Name="IdleRefFps" Foreground="#FFA45C" FontWeight="Bold" FontSize="18" Margin="10,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock x:Name="IdleRefLow" Foreground="#ADA4BC" Margin="8,2,0,0" VerticalAlignment="Center"/>
-        </StackPanel>
+        <TextBlock x:Name="IdleBest" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="The top of the leaderboard shown below, and the build picked in the BUILD menu against it"/>
         <Button x:Name="IdleResume" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="24" Padding="10,0" Visibility="Collapsed" ToolTip="Start the tests that are waiting">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Resume" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="IdlePaused" DockPanel.Dock="Right" Foreground="#FFB36B" Margin="0,0,12,0" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -442,19 +434,19 @@
     <Border Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="12,8,12,10">
      <Grid>
       <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,-2,0,0">
-        <Button x:Name="CmpGrow" Style="{StaticResource Tool}" Height="26" Padding="8,0" Margin="0,0,4,0" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
+        <Button x:Name="CmpGrow" Style="{StaticResource Tool}" Height="28" Padding="8,0" Margin="0,0,4,0" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
           <TextBlock x:Name="CmpGrowIcon" Text="&#xE740;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
-        <Button x:Name="CmpAb" Padding="12,4" IsEnabled="False" Foreground="#120F18" FontWeight="SemiBold"
+        <Button x:Name="CmpAb" Padding="12,0" Height="28" VerticalContentAlignment="Center" IsEnabled="False" Foreground="#120F18" FontWeight="SemiBold"
                 ToolTip="The fair way to test a change: A and B are run again in turns (A, B, A, B, A, B), so heat and background work hit both the same. Compare then says if the gap is real or noise.">
           <Button.Background><SolidColorBrush Color="#FFA45C"/></Button.Background>
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0"/><TextBlock Text="Fair A/B test"/></StackPanel></Button>
-        <Button x:Name="CmpPics" Content="Compare pictures" Padding="12,4" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
+        <Button x:Name="CmpPics" Content="Compare pictures" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
                 ToolTip="A and B's pictures on top of each other, with a divider to drag across"/>
-        <Button x:Name="CmpShare" Content="Share picture" Padding="12,4" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
+        <Button x:Name="CmpShare" Content="Share picture" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
                 ToolTip="A picture of the result to post: the build marked A alone, or A against B. Copied, and saved in Results\Shared"/>
-        <Button x:Name="CmpText" Content="Copy as text" Padding="12,4" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
+        <Button x:Name="CmpText" Content="Copy as text" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
                 ToolTip="Copies the numbers as plain text, ready to paste into Discord or a GitHub post"/>
-        <Button x:Name="CmpFull" Content="Export" Padding="12,4" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
+        <Button x:Name="CmpFull" Content="Export" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
                 ToolTip="Saves the full comparison (every number, how the frame times spread, the settings and game warnings that differ, every run, and the charts as a picture) in Results\Comparisons, and copies it for pasting into a chat or an AI."/>
       </StackPanel>
       <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0" Foreground="#EEE8F2" TextElement.Foreground="#EEE8F2">
