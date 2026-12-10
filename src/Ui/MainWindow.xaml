@@ -240,7 +240,7 @@
     </DataTemplate>
   </Window.Resources>
   <Grid Margin="10">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="150"/><RowDefinition x:Name="CmpRow" Height="240" MinHeight="200"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="150"/><RowDefinition x:Name="CmpRow" Height="300" MinHeight="200"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="ColS" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColX" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColR" Width="*" MinWidth="270"/></Grid.ColumnDefinitions>
 
     <!-- title bar: the logo, the controls, the window buttons (the window draws its own) -->
