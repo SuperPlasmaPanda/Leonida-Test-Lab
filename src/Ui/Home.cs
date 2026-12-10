@@ -44,7 +44,7 @@ namespace Ltl
             ui["BuildCards"].MouseLeftButtonUp += (s, e) =>
             {
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
-                playPick = (string)card.Tag; var k = FindBuild(playPick); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
+                playPick = (string)card.Tag; playPicked = true; var k = FindBuild(playPick); if (k != null) E<ComboBox>("BuildBox").SelectedItem = k;
                 SafeRefresh();
             };
         }
@@ -91,11 +91,11 @@ namespace Ltl
         }
 
         // The picked build, big: its picture, its best result, Play, its settings. Opens on the best build; a card click picks another.
-        string playPick;
+        string playPick; bool playPicked;   // (picked by a card click; until then the best build, once the boards are filled)
         BoardRow ShowPlayView(List<BoardRow> rows, string m)
         {
             var live = rows.Where(r => !r.Archived).ToList();
-            if (playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
+            if (!playPicked || playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
                 playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
             var k = playPick == null ? null : FindBuild(playPick);
             var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
