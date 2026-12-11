@@ -637,7 +637,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
             // the player's own play settings for this build (Play mode's PLAY SETTINGS; empty value: not passed)
             foreach (var kv in PlayOverrides(k.Name)) { if (!(kv.Key.StartsWith("VICTORY_") || kv.Key.StartsWith(eng.Env))) continue; if (kv.Value == "") psi.EnvironmentVariables.Remove(kv.Key); else psi.EnvironmentVariables[kv.Key] = kv.Value; }
-            psi.EnvironmentVariables["VICTORY_DATA_DIR"] = mySave;
+            // The save folder under the build's own prefix too (bandaid and the other packs read LARP_DATA_DIR, not
+            // VICTORY_DATA_DIR). A DATA_DIR from the build's play settings wins (e.g. a copy of the test save).
+            var ownDir = eng.Env + "DATA_DIR";
+            string playDir = null; foreach (var kv in PlayOverrides(k.Name)) if (kv.Key == ownDir && kv.Value != "") playDir = kv.Value;
+            if (playDir == null) playDir = mySave;
+            psi.EnvironmentVariables["VICTORY_DATA_DIR"] = playDir; psi.EnvironmentVariables[ownDir] = playDir;
             // (the cog's "Skip the intro videos")
             if (Lab.Get("SkipIntros", "0") == "1")
             {
