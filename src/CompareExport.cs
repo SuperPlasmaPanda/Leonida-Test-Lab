@@ -18,6 +18,7 @@ namespace Ltl
         {
             public string Name, Console, Source = "", Commit = ""; public List<RunNums> Runs = new List<RunNums>(); public List<double> AllFt = new List<double>(); public List<int[]> PerSec = new List<int[]>();
             public Dictionary<string, string> Settings = new Dictionary<string, string>(); public Dictionary<string, int> Warn = new Dictionary<string, int>();
+            public Dictionary<string, string> Pc = new Dictionary<string, string>();   // the PC as the newest run recorded it (driver, Windows, power plan...)
         }
         public static string Spec(string key, string mode, string labels) => $"{key}|Series {mode}|{labels.Replace('|', ',')}";
 
@@ -55,7 +56,7 @@ namespace Ltl
             }
             var bdir = Path.Combine(Lab.Export, Report.BuildName(last));
             var rj = Directory.Exists(bdir) ? Directory.GetFiles(bdir, "run.json", SearchOption.AllDirectories).LastOrDefault() : null;
-            if (rj != null) { try { var j = Json.Parse(U.Read(rj)); s.Source = Json.S(j, "source") ?? ""; s.Commit = Json.S(j, "commit") ?? ""; } catch { } }
+            if (rj != null) { try { var j = Json.Parse(U.Read(rj)); s.Source = Json.S(j, "source") ?? ""; s.Commit = Json.S(j, "commit") ?? ""; if (Json.At(j, "pc") is Dictionary<string, object> pc) foreach (var kv in pc) s.Pc[kv.Key] = Convert.ToString(kv.Value, U.Inv); } catch (Exception e) { s.Pc["(not read)"] = e.Message; } }
             return s;
         }
 
@@ -116,6 +117,12 @@ namespace Ltl
             var diffs = a.Settings.Keys.Concat(b.Settings.Keys).Distinct().OrderBy(k => k).Where(k => (a.Settings.TryGetValue(k, out var x) ? x : null) != (b.Settings.TryGetValue(k, out var y) ? y : null)).ToList();
             if (diffs.Count > 0) { md.Add("| setting | A | B |"); md.Add("|---|---|---|"); foreach (var k in diffs) md.Add($"| {k} | {(a.Settings.TryGetValue(k, out var x) ? x : "(not set)")} | {(b.Settings.TryGetValue(k, out var y) ? y : "(not set)")} |"); }
             else md.Add("None: both run with the same settings.");
+            // What changed around the game: the PC itself (driver, Windows, power plan, display) as each side's newest run recorded it.
+            md.AddRange(new[] { "", "## What changed on the PC between them", "" });
+            var pcDiff = a.Pc.Keys.Union(b.Pc.Keys).Where(k => (a.Pc.TryGetValue(k, out var x) ? x : "") != (b.Pc.TryGetValue(k, out var y) ? y : "")).ToList();
+            if (a.Pc.Count == 0 || b.Pc.Count == 0) md.Add("Not known: one of them has no record of the PC.");
+            else if (pcDiff.Count == 0) md.Add("Nothing: same graphics driver, Windows, power plan and hardware. A difference in the numbers comes from the game or its settings (or heat and memory: see the rows for temperature, clock and free memory above).");
+            else { md.Add("| | A | B |"); md.Add("|---|---|---|"); foreach (var k in pcDiff) md.Add($"| {k.Replace('_', ' ')} | {(a.Pc.TryGetValue(k, out var x) ? x : "")} | {(b.Pc.TryGetValue(k, out var y) ? y : "")} |"); md.Add(""); md.Add("These changed on the PC, not in the game: a difference in the numbers may come from them."); }
             md.AddRange(new[] { "", "## Game warnings and errors that only one of them shows (newest run of each)", "" });
             foreach (var pair in new[] { Tuple.Create("A", a, b), Tuple.Create("B", b, a) })
             {
