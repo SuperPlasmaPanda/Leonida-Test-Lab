@@ -365,7 +365,7 @@ namespace Ltl
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
-            bool ownKeys = !r.Has("PRESS=0") && eng.PressEnter; int lastPress = 0;
+            bool ownKeys = !r.Has("PRESS=0"); int lastPress = 0, pressed = 0;   // (any build: the Test Lab presses, whatever the build's own key script does)
             // Memory through the whole run, every 5 s: <run>-memory.csv. "Committed" is memory Windows has promised to programs
             // (RAM plus the page file); when it reaches its limit, programs are closed. One warning at 90% of the limit.
             var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb" };
@@ -436,7 +436,9 @@ namespace Ltl
                 // The game's own "N ms/frame" in its window title, once a second while timed: used only when PresentMon
                 // sees no frames (it sees none while the PC is locked or its screen is off).
                 if (timedFrom >= 0 && secs <= timingStart + timedSecs) { var cm = Regex.Match(ZWin.Caption(gw), @"([\d.]+)\s*ms/frame"); if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cms) && cms > 0) captionMs.Add(cms); }
-                if (ownKeys && deckSeen == null && timedFrom < 0 && secs >= 8 && secs <= 150 && (int)secs - lastPress >= 2) { lastPress = (int)secs; ZWin.PressEnter(gw); }
+                // For as long as the game is not in its world (compiling can take half an hour): no time window.
+                if (ownKeys && deckSeen == null && worldSeen == null && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 4) { lastPress = (int)secs; ZWin.PressEnter(gw); if (++pressed == 1) Event($"{r.Label}: the Test Lab presses Enter in the game's window every 4 s until the game is in its world"); }
+                ZWin.SetThreadExecutionState(3);   // (the PC and its screen stay awake while a game is tested: system + display required)
                 // The window that was in front before the game opened gets the focus back (once).
                 if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && ZWin.IsWindow(prevFront)) ZWin.GiveFocus(prevFront); }
                 int every = byDeck && timedFrom < 0 ? 5 : 15;
