@@ -145,6 +145,20 @@ namespace Ltl
             State = Classify(seen, changes, WorldAt != null);
             return s;
         }
+        // How a run went, in one line, from its state recording (the rows of <run>-state.csv): how long each state
+        // lasted and how much the game wrote to disk (compiled shaders are written; a build with a full cache writes little).
+        public static string Summary(IList<string> csv)
+        {
+            var secs = new Dictionary<string, double>(); double last = 0, written = 0, world = -1;
+            foreach (var line in csv.Skip(1))
+            {
+                var c = line.Split(','); if (c.Length < 7 || !U.TryD(c[0], out var t)) continue; double dt = Math.Max(0, t - last); last = t;
+                secs[c[1]] = (secs.TryGetValue(c[1], out var s) ? s : 0) + dt; if (U.TryD(c[6], out var w)) written += w * dt;
+                if (world < 0 && c[1].StartsWith("in game")) world = t;
+            }
+            if (last <= 0) return null;
+            return (world >= 0 ? $"in the world after {world:0} s" : "never reached the world") + "; " + string.Join(", ", secs.Where(k => k.Value >= 2).OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value:0} s")) + $"; {written:0} MB written to disk";
+        }
         public void Close() { foreach (var c in gpu.Values) { try { c.Dispose(); } catch { } } gpu.Clear(); }
 
         static double Median(IEnumerable<double> v) { var l = v.Where(x => x >= 0).OrderBy(x => x).ToList(); return l.Count == 0 ? -1 : l[l.Count / 2]; }

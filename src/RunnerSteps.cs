@@ -624,6 +624,7 @@ namespace Ltl
                 if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
             }
             watchSave(); watch.Close();
+            { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
             // pixtool turns its recording into a .wpix after its seconds are over (waited for here up to 3 minutes while
             // the game still runs, then after the game is closed).
