@@ -73,6 +73,38 @@ namespace Ltl
             return rows.OrderByDescending(r => (r.Best == reference || double.IsNaN(r.RefMs) ? r.SecondMs : r.RefMs) - r.BestMs).ToList();
         }
 
+        // "Which update changed what": the parts of a frame that got faster or slower between two versions of a build
+        // (5% and 0.2 ms at least), the largest change first. Positive ChangeMs: the new version is slower.
+        public class Change { public string Metric; public double OldMs, NewMs; public double ChangeMs => NewMs - OldMs; public List<string> Notes = new List<string>(); }
+        public static List<Change> Changes(Dictionary<string, double> oldM, Dictionary<string, double> newM, IEnumerable<string> releaseNotes)
+        {
+            var notes = (releaseNotes ?? new string[0]).Select(l => l.Trim()).Where(l => l.Length > 8).ToList(); var list = new List<Change>();
+            foreach (var k in oldM.Keys.Where(newM.ContainsKey))
+            {
+                double o = oldM[k], n = newM[k]; if (Math.Abs(n - o) < 0.2 || Math.Abs(n - o) < 0.05 * Math.Max(o, n)) continue;
+                var c = new Change { Metric = k, OldMs = o, NewMs = n };
+                // (the release's own lines that speak of the same thing: a word of four letters or more in common, small words left out)
+                var words = Regex.Matches(k.ToLowerInvariant(), @"[a-z]{4,}").Cast<Match>().Select(m => m.Value).Where(w => !Regex.IsMatch(w, "^(whole|frame|usual|work|card|host|slowest|waiting|from|with|next|time|times|over)$")).Select(w => w.TrimEnd('s')).Distinct().ToList();
+                c.Notes = notes.Where(l => words.Any(w => Regex.IsMatch(l, @"(?i)\b" + Regex.Escape(w)))).Take(3).ToList();
+                list.Add(c);
+            }
+            return list.OrderByDescending(c => Math.Abs(c.ChangeMs)).ToList();
+        }
+        public static List<string> ChangesPage(string oldName, string newName, double oldFps, double newFps, List<Change> ch, bool hadNotes)
+        {
+            var md = new List<string> { $"# What the update changed: {oldName} to {newName}", "", $"{oldName}: {oldFps:0.0} fps. {newName}: {newFps:0.0} fps ({100 * (newFps - oldFps) / oldFps:+0.0;-0.0}%). Each build's newest timed run; compare only runs made with the same settings and timed length.", "" };
+            foreach (var side in new[] { true, false })
+            {
+                var part = ch.Where(c => (c.ChangeMs > 0) == side).ToList(); if (part.Count == 0) continue;
+                md.Add(side ? "## Slower in the new version" : "## Faster in the new version"); md.Add(""); md.Add("| Part of the frame | Before (ms) | Now (ms) | Change (ms) | What the release says about it |"); md.Add("|---|---|---|---|---|");
+                foreach (var c in part) md.Add($"| {c.Metric} | {c.OldMs:0.00} | {c.NewMs:0.00} | {c.ChangeMs:+0.00;-0.00} ({100 * c.ChangeMs / c.OldMs:+0;-0}%) | {(c.Notes.Count > 0 ? string.Join(" / ", c.Notes.Select(n => n.Replace("|", "/").Length > 160 ? n.Replace("|", "/").Substring(0, 160) + " …" : n.Replace("|", "/"))) : hadNotes ? "nothing found" : "")} |");
+                md.Add("");
+            }
+            if (ch.Count == 0) { md.Add("No part of the frame changed by 5% and 0.2 ms."); md.Add(""); }
+            md.Add(hadNotes ? "The last column quotes lines of the release notes that share a word with the part's name. It is a pointer for a person to check, not proof that the line caused the change." : "No release notes were given (notes, or a release-notes.txt in the new build's folder), so the changes are not lined up with what the release says.");
+            return md;
+        }
+
         // The map as a page (Markdown). used: build -> the run its numbers came from and that run's fps.
         public static List<string> Page(string reference, List<Row> rows, Dictionary<string, Tuple<string, double>> used)
         {

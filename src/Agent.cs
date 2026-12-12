@@ -500,6 +500,21 @@ namespace Ltl
                     ["reference_is_fastest_at"] = table.Where(r => r.Best == reference).Select(r => (object)r.Metric).ToList() };
             });
 
+            Add("update_changes", "Which update changed what: the parts of a frame that got faster or slower between an old and a new version of a build, each lined up with the lines of the release notes that speak of it. Give two builds (their newest timed runs are used) or two run names. The release notes come from notes, or from release-notes.txt in the new build's folder. Also written as a page in Results\\Comparisons.",
+                new[] { "old:string:The old version: a build's folder name or a run's name", "new:string:The new version: a build's folder name or a run's name", "notes:string:The release notes or changelog of the new version, as text" }, new[] { "old", "new" }, a =>
+            {
+                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0).ToList();
+                Func<string, RunRow> pick = n => all.LastOrDefault(r => r.Label == n) ?? all.LastOrDefault(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase));
+                var o = pick(S(a, "old")); var nw = pick(S(a, "new"));
+                if (o == null || nw == null) return $"No timed run found for '{(o == null ? S(a, "old") : S(a, "new"))}' (a build's folder name or a run's name; list_runs shows them).";
+                var om = BuildMap.Metrics(ExportDir(o.Label)); var nm = BuildMap.Metrics(ExportDir(nw.Label)); if (om.Count == 0 || nm.Count == 0) return "One of the two runs has no analysis yet (a run gets it when it ends).";
+                string notes = S(a, "notes"); var nf = Path.Combine(Lab.Builds, nw.Build ?? "", "release-notes.txt"); if (notes == null && File.Exists(nf)) notes = U.Read(nf);
+                var ch = BuildMap.Changes(om, nm, notes?.Split('\n')); var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, $"update-{Safe(o.Label)}-to-{Safe(nw.Label)}.md");
+                File.WriteAllLines(page, BuildMap.ChangesPage(o.Label, nw.Label, o.Fps, nw.Fps, ch, notes != null));
+                return new D { ["old_run"] = o.Label, ["new_run"] = nw.Label, ["fps_before"] = o.Fps, ["fps_now"] = nw.Fps, ["page"] = page, ["release_notes_used"] = notes != null,
+                    ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
+            });
+
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";

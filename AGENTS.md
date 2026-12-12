@@ -70,6 +70,14 @@ Codex (`~/.codex/config.toml`):
 | `add_build` | the window's +: add a build (link, folder or exe); VIctory-family source builds get Tracy timing markers |
 | `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy; `settings_tools: false` writes `TOOLS=0` |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
+| `explore_setting` | settings explorer: one build, one game setting at 2 to 6 values, a warm-up and N runs each (then `explore_result`) |
+| `explore_result` | each value's fps, the best, REAL or NOISE; for a scale or resolution setting also what holds the game back |
+| `bottleneck_test` | measures the limit: the same build with few pixels against many (then `explore_result`) |
+| `best_of_builds` | which build is fastest at each part of a frame, against a reference build (page in `Results\Comparisons`) |
+| `update_changes` | what got faster or slower between an old and a new version, lined up with the release notes (`notes`, or `release-notes.txt` in the build's folder) |
+| `note_run` | a note on a run, shown at the top of its analysis |
+| `export_run` | one .zip to share a run (no game log unless `with_log`) |
+| `open_capture` | opens a run's PIX, Windows recorder or Tracy capture in its own program |
 | `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
 | `ab_summary` | one table for an A/B set (a stem or labels): fps, lows, stutters, RAM, VRAM, shared, commit, copystat memory/windows, picture; means of test and reference and the difference; sanity flags (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
@@ -508,3 +516,7 @@ Where a decision lives:
 | `src/Ui/SettingsInfo.cs` | 202 | What a setting is, for Play mode's Advanced list: a plain name, a one-line hint, a group, the kind of value and the values it takes |
 | `src/Ui/Share.cs` | 215 | Share: a picture of a result (one setup, or A against B) to post anywhere: the fps and lows, where the frame time goes, this PC's parts, and the se... |
 | `src/Ui/Slider.cs` | 84 | Compare pictures: A and B's deck screenshots on top of each other, with a divider to drag: left of it is A, right of it is B |
+
+## When a game crashes
+
+A game that closes by itself or freezes gets a crash record, `<run>-crash.txt` (`crash.txt` in the run's folder, and `crash_record` in `get_run`): what Windows' own event log says (the exception and the module it was in, a display driver reset, memory running out), a crash dump when one was written, the card's memory at the end and the game's last lines. Its first lines name the likely cause. The signs are Windows' own, the same for every build; the build's log is quoted and only read as a last resort. The code is `Crash.cs`.
