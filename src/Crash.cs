@@ -42,7 +42,7 @@ namespace Ltl
                 foreach (var dir in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, Path.GetDirectoryName(exe ?? "") }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase))
                     foreach (var d in new DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1))
                     {
-                        if (d.Length < 300L << 20) { var to = Path.ChangeExtension(outFile, ".dmp"); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
+                        if (d.Length < 300L << 20 && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, ".dmp"); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
                         else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
                     }
                 o.Add("last lines of the game's own output:");

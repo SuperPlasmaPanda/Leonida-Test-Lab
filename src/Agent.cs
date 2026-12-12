@@ -621,6 +621,13 @@ namespace Ltl
                 return res;
             });
 
+            Add("recordings_storage", "The storage limit for raw recordings (Windows' recorder, PIX, Tracy, crash dumps): the limit, what is used now, the free space, and the files. The Test Lab keeps under the limit by itself: before each recording it deletes the oldest ones, and a recording that cannot fit is skipped and the run says so. With limit_gb, sets the limit (2 to 500 GB; the CaptureBudgetGB setting).",
+                new[] { "limit_gb:integer:A new limit in GB" }, null, a =>
+            {
+                if (Json.At(a, "limit_gb") != null) { int g = I(a, "limit_gb", 0); if (g < 2 || g > 500) return "limit_gb must be 2 to 500."; Lab.Set("CaptureBudgetGB", g.ToString()); }
+                return Captures.Status();
+            });
+
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";

@@ -187,6 +187,7 @@ namespace Ltl
                         var rl = new List<string>(); Tracy.RemoveMarkers(r.Tree, rl); U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", rl) + "\r\n");
                         U.Write(Path.Combine(r.Tree, ".ltl-no-tracy"), $"The Test Lab took its Tracy markers out of this build ({DateTime.Now:s}): it did not compile with them. Delete this file to try again.\r\n");
                         Event($"{r.Label}: it did not compile with the Test Lab's Tracy markers: they were taken out and it is compiled again without them" + (tracy ? " (no Tracy capture this run)" : ""));
+                        if (tracy && Captures.MakeRoom(4096, r.Label, Event) is string noTracy) { Event($"{r.Label}: no Tracy capture: {noTracy}"); tracy = false; }
                         if (tracy) { tracy = false; tracyTarget = null; features = (r.Key("FEATURES") ?? "").Trim(); builtExe = eng.Built(r.Tree); builtNote = builtExe + ".features.txt"; cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : ""); }
                         try { File.Copy(buildLog, Lab.R(r.Label + "-build-with-markers.txt"), true); } catch { }
                         rc = Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r);
@@ -335,6 +336,7 @@ namespace Ltl
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
             var wprProfiles = plan.Wpr; bool wprOn = false;
+            if (wprProfiles != "" && Captures.MakeRoom(150L * 300, r.Label, Event) is string noWpr) { Event($"{r.Label}: no WPR trace: {noWpr}"); wprProfiles = ""; }
             if (wprProfiles != "")
             {
                 var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
@@ -510,6 +512,7 @@ namespace Ltl
                     try { File.Delete(doneFile); } catch { }
                     // PIX's timing capture starts just before PresentMon (pixtool attaches to the game; a few seconds more
                     // than the timed seconds, as attaching takes a moment).
+                    if (plan.Pix && Captures.MakeRoom(40L * (timedSecs + 5), r.Label, Event) is string noPix) { Event($"{r.Label}: no PIX capture: {noPix}"); plan.Pix = false; }
                     if (plan.Pix)
                     {
                         var pa = Helper.Request("pix", new[] { "start", r.Label, pid.ToString(), (timedSecs * 1000 + PixMarginMs).ToString() }, 15000);
@@ -645,6 +648,7 @@ namespace Ltl
                 afterSecs = afterSecs == 1 ? 10 : Math.Min(afterSecs, 60); r.Progress("Recording for diagnosis, after the timed seconds", 98);
                 try
                 {
+                    if (Captures.MakeRoom(185L * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
                     var ws = Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO" }, 90000); bool wOn = ws.StartsWith("ok");
                     bool pOn = false; if (Tools.PixTool() != null) pOn = Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
                     for (int i = 0; i < afterSecs && LabProc.Alive(pid); i++) Sleep(1000);
