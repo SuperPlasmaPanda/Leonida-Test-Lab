@@ -250,7 +250,12 @@ namespace Ltl
             EnumWindows((h, l) =>
             {
                 GetWindowThreadProcessId(h, out var p);
-                if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out var r)) { long a = (long)(r.R - r.L) * (r.B - r.T); if (a > area) { area = a; best = h; } }
+                if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out var r))
+                {
+                    // (a window with a title beats one without: VODKA puts a larger, black, untitled backdrop behind its game window)
+                    long a = (long)(r.R - r.L) * (r.B - r.T) + (Caption(h).Trim() != "" ? 1L << 40 : 0);
+                    if (a > area) { area = a; best = h; }
+                }
                 return true;
             }, IntPtr.Zero);
             return best;

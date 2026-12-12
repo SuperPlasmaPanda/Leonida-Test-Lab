@@ -477,7 +477,7 @@ namespace Ltl
                 if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && ZWin.IsWindow(prevFront)) ZWin.GiveFocus(prevFront); }
                 // (the keyboard goes back to the person's window, but the game stays visible above it: covered, 96% of its
                 //  frames never reached the screen and the recording showed one-second gaps, 12 Dec 2026. ONTOP=0: not kept above.)
-                if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) ZWin.KeepOnTop(gw);
+                if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) ZWin.KeepOnTop(ZWin.Largest((uint)pid));   // (asked again each time: a build can open its game window after a first one)
                 int every = byDeck && timedFrom < 0 ? 5 : 15;
                 int tick = (int)(Math.Floor(secs / every) * every);
                 if (tick >= 10 && shots.Add(tick))
