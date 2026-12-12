@@ -17,7 +17,7 @@ namespace Ltl
     public partial class MainUi
     {
         public static bool AdvancedMode => Lab.Get("Advanced", "0") == "1";
-        class RunItem { public string Name { get; set; } public override string ToString() => Name; }
+        class RunItem { public string Name { get; set; } public string Title => Name; public override string ToString() => Name; }
 
         // "done (external: timed by PresentMon for 20 s from the deck (95 s), 01:56 in all)" -> "Timed for 20 s by PresentMon, from the deck (95 s) · 01:56 in all"
         static string NiceResult(string r, string label = null)
@@ -58,28 +58,21 @@ namespace Ltl
             if (!Directory.Exists(bdir)) { if (fail != null) fail($"no results folder {build}"); else Msg(U.Lines(Lab.R("summary.csv")).Any(l => l.StartsWith(build + "-")) ? "This setup's runs are older than the Analysis window: they have no results folder to analyse. Benchmark it again (right-click > Benchmark again) to get one." : "This setup has no results folder yet: benchmark it first.", "Analysis"); return; }
             var runs = Directory.GetDirectories(bdir).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "run.json"))).Select(d => new RunItem { Name = Path.GetFileName(d) }).ToList();
             if (runs.Count == 0) { if (fail != null) fail($"no runs in {build}"); else Msg("This setup has no runs yet.", "Analysis"); return; }
-            // The dialog's frame (title bar, colours, buttons) with the main window's scroll bars, cards and drop-down.
-            var main = Res("MainWindow.xaml");
-            var extra = Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + Between(main, "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"")
+            // The Test Lab's frame with the main window's drop-down and a left column of categories.
+            var extra = BuildBoxStyle()
                 + "<Style x:Key=\"Nav\" TargetType=\"RadioButton\"><Setter Property=\"Foreground\" Value=\"#ADA4BC\"/><Setter Property=\"Cursor\" Value=\"Hand\"/><Setter Property=\"FontSize\" Value=\"14\"/><Setter Property=\"Margin\" Value=\"0,1\"/>"
                 + "<Setter Property=\"Template\"><Setter.Value><ControlTemplate TargetType=\"RadioButton\"><Border x:Name=\"s\" Background=\"Transparent\" CornerRadius=\"7\" Padding=\"12,7\"><ContentPresenter/></Border>"
                 + "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#241E2E\"/></Trigger><Trigger Property=\"IsChecked\" Value=\"True\"><Setter TargetName=\"s\" Property=\"Background\" Value=\"#2A2238\"/><Setter Property=\"Foreground\" Value=\"#FFA45C\"/><Setter Property=\"FontWeight\" Value=\"SemiBold\"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
             var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"228\"/><ColumnDefinition/></Grid.ColumnDefinitions>"
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
-                + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"RUN\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"CATEGORY\" Margin=\"4,18,0,6\"/></StackPanel>"
+                + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Run\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Category\" Margin=\"4,18,0,6\"/></StackPanel>"
                 + "<StackPanel DockPanel.Dock=\"Bottom\"><Button x:Name=\"BTracy\" Content=\"Open in the Tracy profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/>"
                 + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
-                + "<Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
+                + "<Button x:Name=\"BLog\" Content=\"Open the game's log\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
-            var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape("Analysis · " + build))
-                .Replace("Width=\"640\" SizeToContent=\"Height\"", "Width=\"1372\" Height=\"920\" MinWidth=\"900\" MinHeight=\"560\"").Replace("ResizeMode=\"NoResize\"", "ResizeMode=\"CanResize\"").Replace("ResizeBorderThickness=\"0\"", "ResizeBorderThickness=\"6\"").Replace("ShowInTaskbar=\"False\"", "ShowInTaskbar=\"True\"")
-                .Replace("</Window.Resources>", extra + "</Window.Resources>");
-            int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
-            xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
-            try { analysisWin?.Close(); } catch { } var w = (Window)XamlReader.Parse(xaml); analysisWin = w; w.Owner = win; w.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); var display = new FontFamily("Segoe UI Variable Display, Segoe UI"); try { w.Icon = win.Icon; } catch { }
-            ((Button)w.FindName("DlgClose")).Click += (s, e) => w.Close();
-            w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
+            try { analysisWin?.Close(); } catch { }
+            var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; var display = DisplayF;
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
             var bTracy = (Button)w.FindName("BTracy"); var bPix = (Button)w.FindName("BPix"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
             pick.ItemsSource = runs;
@@ -90,8 +83,8 @@ namespace Ltl
             {
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
-                bodyP.Children.Add(new TextBlock { Text = $"{build} · {Path.GetFileName(dir)} · {cat}", Foreground = Brush("#EEE8F2"), FontSize = 24, FontWeight = FontWeights.SemiBold, FontFamily = display });
-                bodyP.Children.Add(new TextBlock { Text = NiceResult(Json.S(run, "result"), Json.S(run, "label")) + (string.IsNullOrEmpty(Json.S(run, "reached")) ? "" : $"\nGot as far as: {Json.S(run, "reached")}") + (string.IsNullOrEmpty(Json.S(run, "memory")) ? "" : $"\nMemory: {Json.S(run, "memory")}"), Foreground = Brush("#ADA4BC"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10), LineHeight = 19 });
+                bodyP.Children.Add(RunHeader(run, dir));
+                if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle); return; }
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
@@ -174,6 +167,7 @@ namespace Ltl
             };
             pick.SelectionChanged += (s, e) => fill();
             bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
+            ((Button)w.FindName("BLog")).Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "game-log.txt")));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
             bTracy.Click += (s, e) => { var v = Tracy.Viewer(); var c = capture(); if (v != null && File.Exists(c)) U.Open(v, U.Quote(c)); };
             foreach (var bc in new[] { bPix, bWpa })

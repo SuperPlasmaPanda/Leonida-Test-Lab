@@ -82,7 +82,10 @@ namespace Ltl
                              : $"not run: no source (Cargo.toml) or game exe ({string.Join(", ", Engine.All.SelectMany(e => e.Exes))}) found in {r.Tree}"); return null;
             }
             if (!prepare && !eng.GameOk) { r.Done("not run: " + eng.Missing); return null; }
-            if (eng != Engine.Victory) Event($"{r.Label}: this build is {eng.Shown}");
+            // A pack is found by its exe, so every fork that shares it (larp.exe: dilih, larp-winner, GIMZZY...) matches the same
+            // pack: name the pack only for its own build, else the family, never another build's name.
+            if (eng != Engine.Victory) Event($"{r.Label}: " + (CurrentBuild.IndexOf(eng.Name, StringComparison.OrdinalIgnoreCase) >= 0 || Engine.All.Count(e => e.Exes.Intersect(eng.Exes, StringComparer.OrdinalIgnoreCase).Any()) == 1
+                ? $"this build is {eng.Shown}" : $"a {Path.GetFileNameWithoutExtension(eng.Exe)} fork ({eng.Exe}, {eng.Env} settings)"));
             // Every VIctory-family build with source code gets Tracy timing markers (TRACY_PATCH=0: not this one). Without the
             // "tracy" feature they compile to nothing, so the normal game is the same; a Tracy run builds its own copy with them
             // (target-tracy). When the normal game was up to date before the markers went in, it is kept as built.

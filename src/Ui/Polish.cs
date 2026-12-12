@@ -128,7 +128,7 @@ namespace Ltl
             foreach (var w in toastWait.Where(w => (DateTime.UtcNow - w.Value).TotalSeconds > 30).ToList())
             {
                 toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key)) continue; toastRuns.Add(w.Key);
-                Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, () => ShowLabText("Events", () => string.Join("\r\n", U.Tail(Lab.R("runner-events.txt"), 400))));
+                Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, EventsWindow);
             }
             foreach (var n in builds.Where(n => !toastBuilds.Contains(n)).ToList())
             {

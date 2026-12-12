@@ -48,6 +48,20 @@ namespace Ltl
         }
 
         static Dictionary<string, object> hwCache; static DateTime hwAt;
+        // Every graphics card, the one with the most video memory first (the one the game uses): name, video memory GB, driver.
+        public static List<Tuple<string, double, string, ManagementObject>> Gpus()
+        {
+            var vr = new Dictionary<string, double>();
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = s?.GetValue("HardwareInformation.qwMemorySize"); if (d != null && m != null) vr[d] = Convert.ToDouble(m); } } catch { } }
+            }
+            catch { }
+            return WmiAll("Win32_VideoController").Where(g => !Regex.IsMatch(Convert.ToString(g["Name"]), "Basic|Virtual|Parsec|Remote|Meta"))
+                .Select(g => { var n = Convert.ToString(g["Name"]); return Tuple.Create(n, (vr.TryGetValue(n, out var v) ? v : Convert.ToDouble(g["AdapterRAM"] ?? 0)) / (1L << 30), Convert.ToString(g["DriverVersion"]), g); })
+                .OrderByDescending(t => t.Item2).ToList();
+        }
         // This PC: everything that changes a benchmark. Read only.
         public static Dictionary<string, object> Hardware()
         {
@@ -57,22 +71,13 @@ namespace Ltl
             {
                 var cpu = WmiAll("Win32_Processor").FirstOrDefault();
                 if (cpu != null) { h["cpu"] = Convert.ToString(cpu["Name"]).Trim(); h["cpu_cores"] = cpu["NumberOfCores"]; h["cpu_threads"] = cpu["NumberOfLogicalProcessors"]; h["cpu_max_mhz"] = cpu["MaxClockSpeed"]; }
-                var vr = new Dictionary<string, double>();
-                try
-                {
-                    using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                        foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = s?.GetValue("HardwareInformation.qwMemorySize"); if (d != null && m != null) vr[d] = Convert.ToDouble(m); } } catch { } }
-                }
-                catch { }
-                var gpus = WmiAll("Win32_VideoController").Where(g => !Regex.IsMatch(Convert.ToString(g["Name"]), "Basic|Virtual|Parsec|Remote|Meta"))
-                    .OrderByDescending(g => vr.TryGetValue(Convert.ToString(g["Name"]), out var v) ? v : Convert.ToDouble(g["AdapterRAM"] ?? 0)).ToList();
-                var g0 = gpus.FirstOrDefault();
+                var gl = Gpus(); var g0 = gl.Count > 0 ? gl[0].Item4 : null;
                 if (g0 != null)
                 {
                     string gn = Convert.ToString(g0["Name"]);
                     h["gpu"] = gn; h["gpu_driver"] = g0["DriverVersion"];
-                    h["gpu_vram_gb"] = vr.TryGetValue(gn, out var vv) ? (object)Math.Round(vv / (1L << 30)) : null;
-                    if (gpus.Count > 1) h["other_gpus"] = string.Join(", ", gpus.Skip(1).Select(x => x["Name"]));
+                    h["gpu_vram_gb"] = gl[0].Item2 > 0 ? (object)Math.Round(gl[0].Item2) : null;
+                    if (gl.Count > 1) h["other_gpus"] = string.Join(", ", gl.Skip(1).Select(x => x.Item1));
                     h["display"] = $"{g0["CurrentHorizontalResolution"]}x{g0["CurrentVerticalResolution"]} at {g0["CurrentRefreshRate"]} Hz";
                 }
                 var mem = WmiAll("Win32_PhysicalMemory");
@@ -235,7 +240,7 @@ namespace Ltl
         }
 
         // Windows settings that change how a game runs (read only; nothing is changed).
-        static Dictionary<string, object> WindowsFacts()
+        public static Dictionary<string, object> WindowsFacts()
         {
             var d = new Dictionary<string, object>();
             Func<Microsoft.Win32.RegistryKey, string, string, object> rg = (root, key, name) => { try { using (var k = root.OpenSubKey(key)) return k?.GetValue(name); } catch { return null; } };

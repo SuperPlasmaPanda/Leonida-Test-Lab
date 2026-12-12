@@ -714,8 +714,8 @@ namespace Ltl
             lab.Click += (s, e) =>
             {
                 var m = new ContextMenu { PlacementTarget = lab, Placement = PlacementMode.Bottom };
-                var ev = new MenuItem { Header = "Events", ToolTip = "The test runner's log: what it did and why" }; ev.Click += (s2, e2) => ShowLabText("Events", () => string.Join("\r\n", U.Tail(Lab.R("runner-events.txt"), 400))); m.Items.Add(ev);
-                var pc = new MenuItem { Header = "This PC", ToolTip = "The hardware and Windows settings the numbers come from" }; pc.Click += (s2, e2) => ShowLabText("This PC", () => TB("SysInfo").Text); m.Items.Add(pc);
+                var ev = new MenuItem { Header = "Events", ToolTip = "The test runner's log: what it did and why" }; ev.Click += (s2, e2) => EventsWindow(); m.Items.Add(ev);
+                var pc = new MenuItem { Header = "This PC", ToolTip = "The hardware and Windows settings the numbers come from" }; pc.Click += (s2, e2) => ThisPcWindow(); m.Items.Add(pc);
                 m.IsOpen = true;
             };
             win.SizeChanged += (s, e) => { if (!playMode) ShowBench(); };
