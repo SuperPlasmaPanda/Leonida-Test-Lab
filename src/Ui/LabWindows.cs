@@ -113,9 +113,8 @@ namespace Ltl
             string src = U.Key(U.Lines(Lab.R(r.Label + "-switches.txt")), "REPO");
             try
             {
-                var bd = System.IO.Path.Combine(Lab.Export, r.Label);
-                var rd = Directory.Exists(bd) ? Directory.GetDirectories(bd).FirstOrDefault(x => File.Exists(System.IO.Path.Combine(x, "run.json"))) : null;
-                if (rd != null)
+                var rd = RunDir(r.Label);   // Results\<build>\<run>: the label without its -warm / -rN end, then that end
+                if (rd != null && File.Exists(System.IO.Path.Combine(rd, "run.json")))
                 {
                     r.Dir = rd; var j = Json.Parse(U.Read(System.IO.Path.Combine(rd, "run.json"))); var f = Json.At(j, "frames");
                     if (Json.N(f, "fps_median") > 0) { r.Fps = Json.N(f, "fps_median").Value.ToString("0.0", U.Inv); r.Low = (Json.N(f, "fps_1pct_low") ?? 0).ToString("0.0", U.Inv); }
@@ -235,10 +234,10 @@ namespace Ltl
                 foreach (var st in r.Steps) { var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 2) }; sp.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = Brush(st.Item2 == "Done" ? r.Color : AccC), Margin = new Thickness(0, 0, 6, 0) }); sp.Children.Add(Tx(st.Item2, 12, TxtC)); var tm = Tx(" " + st.Item1, 12, Txt3C); System.Windows.Documents.Typography.SetNumeralAlignment(tm, FontNumeralAlignment.Tabular); sp.Children.Add(tm); steps.Children.Add(sp); }
                 below.Children.Add(steps);
                 below.Children.Add(new Border { Background = Brush(BgC), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Child = new TextBox { Text = string.Join("\n", r.Lines), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
-                if (r.Dir != null) { var ab = Flat("Open its analysis", "\uE9D9", () => ShowAnalysis(r.Label)); ab.HorizontalAlignment = HorizontalAlignment.Left; ab.Margin = new Thickness(0, 8, 0, 0); below.Children.Add(ab); }
+                if (r.Dir != null) { var ab = Flat("Open its analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(r.Label), Report.RunName(r.Label))); ab.HorizontalAlignment = HorizontalAlignment.Left; ab.Margin = new Thickness(0, 8, 0, 0); below.Children.Add(ab); }
             }
             var card = new Border { Background = Brush(SurfC), BorderBrush = Brush(r.Status == "Running" ? "#5A4330" : LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 10, 10), Margin = new Thickness(0, 0, 0, 6), Child = g };
-            if (r.Dir != null) { card.Cursor = Cursors.Hand; card.ToolTip = "Open its analysis"; card.MouseLeftButtonUp += (s, e) => { if (!(e.OriginalSource is TextBox) && !e.Handled) ShowAnalysis(r.Label); }; }
+            if (r.Dir != null) { card.Cursor = Cursors.Hand; card.ToolTip = "Open its analysis"; card.MouseLeftButtonUp += (s, e) => { if (Up<TextBox>(e.OriginalSource as DependencyObject) == null && !e.Handled) ShowAnalysis(Report.BuildName(r.Label), Report.RunName(r.Label)); }; }
             card.MouseEnter += (s, e) => card.Background = Brush(RaisedC); card.MouseLeave += (s, e) => card.Background = Brush(SurfC);
             return card;
         }

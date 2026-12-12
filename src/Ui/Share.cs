@@ -76,14 +76,14 @@ namespace Ltl
             var src = Regex.Replace(s.Source ?? "", @"^https?://(github\.com/)?", ""); if (src != "" && !src.Contains(":\\")) l.Add(new[] { "Source", src });
             if (!string.IsNullOrEmpty(s.Commit)) l.Add(new[] { "Version", s.Commit.Split(' ')[0].Substring(0, Math.Min(10, s.Commit.Split(' ')[0].Length)) });
             var last = r.Labels.Split('|').LastOrDefault(x => x != "" && !x.EndsWith("-warm")) ?? "";
-            var lines = U.Lines(Lab.R(last + "-switches.txt")).Select(x => x.Trim()).Where(x => x.StartsWith("VICTORY_")).ToList();
+            var lines = U.Lines(Lab.R(last + "-switches.txt")).Select(x => x.Trim()).Where(QueueCheck.GameSetting).ToList();
             int fromLauncher = lines.Count(x => x.EndsWith("(from its launcher)"));
             string launcher = ""; try { launcher = Json.S(Json.Parse(U.Read(Path.Combine(Lab.Export, Report.BuildName(last), Report.RunName(last), "run.json"))), "launcher") ?? ""; } catch { }
             if (launcher != "") l.Add(new[] { "Started as", Regex.Replace(launcher, @" \(.*$", "") });
             if (fromLauncher > 0) l.Add(new[] { "Launcher settings", fromLauncher.ToString() });
             var st = U.Read(Lab.R(last + "-status.txt")); var dm = Regex.Match(st, @"from the deck \((\d+) s\)"); if (dm.Success) l.Add(new[] { "Reached the deck", dm.Groups[1].Value + " s after the start" });
-            var own = lines.Where(x => !x.EndsWith("(from its launcher)")).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2 && x[1] != "" && !Regex.IsMatch(x[0], "DIR$|_KEYS$|SKIP_BINK|AUTO_A|FRAMETIME_DUMP|SHOT_"))
-                .Select(x => new[] { Regex.Replace(x[0], "^VICTORY_", "").Replace('_', ' ').ToLowerInvariant(), x[1] }).ToList();
+            var own = lines.Where(x => !x.EndsWith("(from its launcher)")).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2 && x[1] != "" && !Regex.IsMatch(x[0], "DIR$|_PATH$|_KEYS$|SKIP_BINK|AUTO_A|FRAMETIME_DUMP|SHOT_|SHADER_REPLACE|INPUT_SCRIPT"))
+                .Select(x => new[] { Regex.Replace(x[0], "^[A-Z0-9]+?_", "").Replace('_', ' ').ToLowerInvariant(), x[1] }).ToList();
             l.Add(new[] { "Added settings", own.Count == 0 ? "none" : own.Count.ToString() });
             l.AddRange(own.Take(max)); if (own.Count > max) l.Add(new[] { "", $"and {own.Count - max} more" });
             return l;
@@ -184,9 +184,9 @@ namespace Ltl
                     var fa = SettingRows(sa, a, 0).Where(x => x[0] != "").ToDictionary(x => x[0], x => x[1]); var fb = SettingRows(sb, b, 0).Where(x => x[0] != "").ToDictionary(x => x[0], x => x[1]);
                     var rows = fa.Keys.Concat(fb.Keys).Distinct().Select(k => new[] { k, fa.TryGetValue(k, out var x1) ? x1 : "-", fb.TryGetValue(k, out var x2) ? x2 : "-" }).ToList();
                     rows.Insert(2, new[] { "Runs", a.Runs.ToString(), b.Runs.ToString() });
-                    var keys = sa.Settings.Keys.Concat(sb.Settings.Keys).Distinct().Where(k => k.StartsWith("VICTORY_") && !Regex.IsMatch(k, "DIR$|_KEYS$|FRAMETIME_DUMP|SHOT_")).OrderBy(k => k).Where(k => val(sa, k) != val(sb, k)).ToList();
+                    var keys = sa.Settings.Keys.Concat(sb.Settings.Keys).Distinct().Where(k => QueueCheck.GameSetting(k) && !Regex.IsMatch(k, "DIR$|_PATH$|_KEYS$|FRAMETIME_DUMP|SHOT_|SHADER_REPLACE|INPUT_SCRIPT")).OrderBy(k => k).Where(k => val(sa, k) != val(sb, k)).ToList();
                     int room = Math.Max(0, 8 - rows.Count);
-                    rows.AddRange(keys.Take(room).Select(k => new[] { Regex.Replace(k, "^VICTORY_", "").Replace('_', ' ').ToLowerInvariant(), val(sa, k), val(sb, k) }));
+                    rows.AddRange(keys.Take(room).Select(k => new[] { Regex.Replace(k, "^[A-Z0-9]+?_", "").Replace('_', ' ').ToLowerInvariant(), val(sa, k), val(sb, k) }));
                     var tbl = new Grid(); tbl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) }); tbl.ColumnDefinitions.Add(new ColumnDefinition()); tbl.ColumnDefinitions.Add(new ColumnDefinition());
                     Action<int, int, TextBlock> put = (r0, c0, tb) => { while (tbl.RowDefinitions.Count <= r0) tbl.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); tb.Margin = new Thickness(0, r0 == 0 ? 0 : 3, 10, 0); Grid.SetRow(tb, r0); Grid.SetColumn(tb, c0); tbl.Children.Add(tb); };
                     put(0, 0, T("HOW THEY RAN", 12, "#ADA4BC", FontWeights.SemiBold)); put(0, 1, T("A", 12, ColA, FontWeights.Bold)); put(0, 2, T("B", 12, ColB, FontWeights.Bold));

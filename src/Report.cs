@@ -143,7 +143,7 @@ namespace Ltl
             string status = x.Result ?? U.Read(In("-status.txt")).Trim(' ', '\r', '\n');
             bool counted = U.Lines(Lab.R("summary.csv")).Any(l => l.StartsWith(label + ","));
             var stats = Frames.Stats(In("-presentmon.csv"));
-            var settings = x.Lines.Where(l => l.StartsWith("VICTORY_")).ToArray();
+            var settings = x.Lines.Skip(1).Where(QueueCheck.GameSetting).ToArray();   // (a fork's own prefix too)
             string src = "", commit = "";
             var df = Path.Combine(x.Tree ?? "", "downloaded-from.txt");
             foreach (var l in U.Lines(df)) { if (l.StartsWith("link: ")) src = l.Substring(6); else if (l.StartsWith("commit: ")) commit = l.Substring(8); }

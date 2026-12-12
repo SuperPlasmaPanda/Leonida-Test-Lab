@@ -23,7 +23,7 @@ namespace Ltl
         Dictionary<string, Row> runInfo = new Dictionary<string, Row>();
         BoardRow cmpC;   // (a third line on the frame-time chart: ctrl-click a row)
         string benchSort = "fps"; bool benchDesc = true; readonly HashSet<string> benchOpen = new HashSet<string>();
-        string benchDetail; bool benchMore; string benchSig; int benchReady;
+        string benchDetail; string benchSig; int benchReady;
         readonly Dictionary<string, Fair> fairs = new Dictionary<string, Fair>();
         readonly HashSet<string> benchAsked = new HashSet<string>();
 
@@ -135,7 +135,7 @@ namespace Ltl
             if (playMode) return;
             var host = E<Border>("BenchView"); if (host == null) return;
             var board = BoardRows();
-            var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchMore + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
+            var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
             if (sig == benchSig) return; benchSig = sig;
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }

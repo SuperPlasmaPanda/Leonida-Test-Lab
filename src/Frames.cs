@@ -37,7 +37,7 @@ namespace Ltl
             var tc = new[] { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" }.FirstOrDefault(Has);
             var t = new double[Count];
             if (tc == null) return t;
-            double scale = tc.EndsWith("Ms") ? 0.001 : 1.0; double? t0 = null;
+            double scale = tc.EndsWith("Ms") ? 0.001 : 1.0;
             // PresentMon now and then writes a start time that wrapped below zero (1.8e15 ms): such a value is taken as
             // missing and filled in from its neighbours, so the times stay in order.
             var raw = new double?[Count];

@@ -109,7 +109,7 @@ namespace Ltl
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
-                var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^VICTORY_[A-Z0-9_]+=")).ToList();
+                var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[A-Z][A-Z0-9_]*=") && QueueCheck.GameSetting(x)).ToList();   // (VICTORY_, or a fork's own prefix: LARP_, DARNER_)
                 if (!BusyOk()) return;
                 QueueBenchmark(n, k.Name, tree, d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x", SegIndex(d.Get<Panel>("Runs")) + 1, d.Get<CheckBox>("Warm").IsChecked == true, tracy.IsChecked == true, settings);
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);

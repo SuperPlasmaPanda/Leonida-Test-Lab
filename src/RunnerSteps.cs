@@ -248,9 +248,12 @@ namespace Ltl
             var benchKeys = new[] { "VICTORY_DATA_DIR", "VICTORY_KEYS", "VICTORY_SKIP_BINK", "VICTORY_FRAMETIME_DUMP" };
             env["VICTORY_AUTO_A"] = "150";
             var launcherLines = launch?.Lines ?? new string[0];
-            foreach (var l in launcherLines.Where(l => !benchKeys.Contains(l.Split('=')[0])).Concat(r.Lines.Skip(1)))
+            // (a fork's launcher writes its settings under the fork's own prefix, LARP_ or DARNER_: those count too)
+            string own = eng != Engine.Victory && !string.IsNullOrEmpty(eng.Env) ? eng.Env : null;
+            Func<string, string> asVictory = k => own != null && k.StartsWith(own) ? "VICTORY_" + k.Substring(own.Length) : k;
+            foreach (var l in launcherLines.Where(l => !benchKeys.Contains(asVictory(l.Split('=')[0]))).Concat(r.Lines.Skip(1)))
             {
-                if (!Regex.IsMatch(l, @"^VICTORY_\w+=")) continue;
+                if (!Regex.IsMatch(l, @"^VICTORY_\w+=") && !(own != null && Regex.IsMatch(l, "^" + Regex.Escape(own) + @"\w+="))) continue;
                 var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1];
             }
             // A launcher that keeps its cache inside the build's own folder (Neptune: %~dp0cache): some builds refuse game data
@@ -308,9 +311,12 @@ namespace Ltl
             // (other engines: their own NAME=value settings from the test are passed on as they are)
             // (a VIctory fork that renamed its settings, SCARLETT_ or VILOCITY_: every VICTORY_ setting the Test Lab or the
             //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
-            if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = kv.Value; }
+            if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
             foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
+            // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
+            // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
+            if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
@@ -1061,21 +1067,6 @@ namespace Ltl
             }
             return order.Where(k => k != "VICTORY_GAME_DIR").Select(k => k + "=" + Environment.ExpandEnvironmentVariables(set[k].Replace("%~dp0", dir))).ToArray();
         }
-        // A .ps1 launcher's parameters that take the game's path or folder (from its param(...) block).
-        static string Ps1Args(string f)
-        {
-            var s = U.Read(f); int i = s.IndexOf("param(", StringComparison.OrdinalIgnoreCase); if (i < 0) return "";
-            int depth = 0, j = i + 5; for (; j < s.Length; j++) { if (s[j] == '(') depth++; else if (s[j] == ')' && --depth == 0) break; }
-            var block = s.Substring(i, Math.Min(s.Length, j + 1) - i); var a = new List<string>();
-            var game = Path.Combine(Lab.GameDir, "game_scarlett_master.exe");
-            foreach (Match m in Regex.Matches(block, @"\$(\w+)"))
-            {
-                var n = m.Groups[1].Value; if (a.Contains("-" + n)) continue;
-                if (Regex.IsMatch(n, "^(Exe|Game|GameExe|GamePath|Title)$", RegexOptions.IgnoreCase)) { a.Add("-" + n); a.Add($"\"{game}\""); }
-                else if (Regex.IsMatch(n, "^(GameDir|Dump|DumpDir)$", RegexOptions.IgnoreCase)) { a.Add("-" + n); a.Add($"\"{Lab.GameDir}\""); }
-            }
-            return string.Join(" ", a);
-        }
         // The build's own launcher is started once for real; when it has started victory.exe, that
         // process's settings, exe, extra arguments and folder are read and the game is closed. Kept in
         // Results\Internal\launchers for the build's next runs. If that fails, its text is read instead.
@@ -1097,8 +1088,7 @@ namespace Ltl
                 var win = Environment.GetEnvironmentVariable("windir"); var dir = Path.GetDirectoryName(f);
                 // (A launcher written as a PowerShell script is not run: the Test Lab starts no PowerShell. Its text is read instead.)
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("a .ps1 launcher is read, not run");
-                if (false) lid = LabProc.Start(Path.Combine(win, @"System32\WindowsPowerShell\v1.0\powershell.exe"), $"-NoProfile -ExecutionPolicy Bypass -File \"{f}\" {Ps1Args(f)}", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
-                else lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{f}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
+                lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{f}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
                 Process g = null; var t0 = DateTime.Now;
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {

@@ -45,7 +45,7 @@ namespace Ltl
             }
             var last = labels.LastOrDefault(); if (last == null) return s;
             foreach (var x0 in U.Lines(Lab.R(last + "-switches.txt")))
-            { var m = Regex.Match(Regex.Replace(x0, @"\s+\(from its launcher\)$", "").Trim(), "^(VICTORY_[A-Z0-9_]+|ARGS)=(.*)$"); if (m.Success) s.Settings[m.Groups[1].Value] = m.Groups[2].Value; }
+            { var m = Regex.Match(Regex.Replace(x0, @"\s+\(from its launcher\)$", "").Trim(), "^([A-Z][A-Z0-9_]*)=(.*)$"); if (m.Success && (m.Groups[1].Value == "ARGS" || QueueCheck.GameSetting(m.Groups[1].Value))) s.Settings[m.Groups[1].Value] = m.Groups[2].Value; }
             foreach (var x in Regex.Replace(U.Read(Lab.R(last + "-ztrx.err")), "\u001b\\[[0-9;]*m", "").Replace("\r\n", "\n").Split('\n'))
             {
                 if (!Regex.IsMatch(x, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:")) continue;

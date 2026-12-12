@@ -474,7 +474,7 @@ namespace Ltl
             var last = r.Labels.Split('|').LastOrDefault(l => File.Exists(Lab.R(l + "-switches.txt"))); if (last == null) return d;
             foreach (var x0 in U.Lines(Lab.R(last + "-switches.txt")))
             {
-                var m = Regex.Match(Regex.Replace(x0.Trim('﻿'), @"\s+\(from its launcher\)$", "").Trim(), "^(VICTORY_[A-Z0-9_]+|ARGS|FEATURES|TIMED)=(.*)$");
+                var m = Regex.Match(Regex.Replace(x0.Trim('﻿'), @"\s+\(from its launcher\)$", "").Trim(), "^([A-Z][A-Z0-9_]*)=(.*)$"); if (m.Success && !Regex.IsMatch(m.Groups[1].Value, "^(ARGS|FEATURES|TIMED)$") && !QueueCheck.GameSetting(m.Groups[1].Value)) continue;
                 if (m.Success && !Regex.IsMatch(m.Groups[1].Value, "DIR$|_KEYS$|FRAMETIME_DUMP|SHOT_|AUTO_A$|SKIP_BINK")) d[m.Groups[1].Value] = m.Groups[2].Value;
             }
             return d;
@@ -551,7 +551,7 @@ namespace Ltl
             var a = cmp[0]; var b = cmp[1];
             string key = (a?.Mode + a?.Labels) + ">" + (b?.Mode + b?.Labels) + ">" + a?.Note + b?.Note; if (key == diffsFor) return; diffsFor = key;
             var rows = new List<DiffRow>(); string note;
-            cmpReal = cmpReal; Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
+            Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
             Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#A39AB3") });
             Func<Dictionary<string, string>, string, string> val = (s, k) => s.TryGetValue(k, out var v) && v != "" ? v : "not set";
             TB("SetHeadA").Text = a != null ? "A · " + Shown(a.Key) : ""; TB("SetHeadB").Text = b != null ? "B · " + Shown(b.Key) : "";

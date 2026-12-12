@@ -50,7 +50,7 @@ namespace Ltl
         string selectWhenAdded;
         string sysText = "";
         bool wasTesting;
-        readonly Dictionary<string, string> filters = new Dictionary<string, string> { ["S"] = "", ["X"] = "" }; bool showArchived; string boardMode = null; double typicalNoise = 0.5;
+        readonly Dictionary<string, string> filters = new Dictionary<string, string> { ["S"] = "", ["X"] = "" }; bool showArchived; double typicalNoise = 0.5;
         IEnumerable<BoardRow> AllRows() => new[] { "BoardS", "BoardX" }.SelectMany(n => (E<ItemsControl>(n).ItemsSource as IEnumerable<BoardRow>) ?? new BoardRow[0]);
 
         T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) ? e as T : null;

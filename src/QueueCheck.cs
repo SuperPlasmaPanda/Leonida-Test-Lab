@@ -33,7 +33,7 @@ namespace Ltl
         static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
         static readonly string[] NumberKeys = { "MAXSECONDS", "ENTERFROM", "TIMED", "PRELOAD_MINUTES", "REDO" };
 
-        static bool GameSetting(string key)
+        public static bool GameSetting(string key)   // (also true for a whole KEY=value line)
         {
             if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
             try { return Engine.All.Any(e => !string.IsNullOrEmpty(e.Env) && key.StartsWith(e.Env)); } catch { return false; }
