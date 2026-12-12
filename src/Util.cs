@@ -160,17 +160,19 @@ namespace Ltl
         {
             try { var psi = new ProcessStartInfo(target) { UseShellExecute = true }; if (args != null) psi.Arguments = args; Process.Start(psi); } catch { }
         }
+        // The game draws on the PC's fast graphics card: Windows' own choice for one program (Settings, Display, Graphics,
+        // "High performance"), set for this exe unless the person already chose for it. True when it was set now.
+        public static bool FastGpu(string exe)
+        {
+            try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; k.SetValue(exe, "GpuPreference=2;"); return true; } } catch { return false; }
+        }
         // Ends the games this program started itself (OwnGames): never one the person started, with Play or by hand.
         // One started with administrator rights (a Tracy run) is ended by the helper, which is told which (id and start).
         public static void KillGame()
         {
             var denied = new List<string>();
-            foreach (var n in Engine.ProcNames) foreach (var p in Process.GetProcessesByName(n))
-            {
-                if (n != "victory" && !GameProc(p)) continue;
-                if (!OwnGames.Is(p.Id)) continue;   // (the person's game)
-                try { p.Kill(); } catch { denied.Add(OwnGames.Ticket(p.Id)); }
-            }
+            // (by who started it, not by its name: a build whose program has a name of its own is closed too)
+            foreach (var id in OwnGames.Pids()) { try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch (ArgumentException) { } catch (InvalidOperationException) { } catch { denied.Add(OwnGames.Ticket(id)); } }   // (gone already: nothing to do)
             if (denied.Count > 0 && Helper.Running()) Helper.Request("kill", denied, 5000);
         }
         // A game running that this program did not start (Play's, or one started by hand), as "<name>.exe, process <id>";

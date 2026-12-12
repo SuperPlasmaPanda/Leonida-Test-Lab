@@ -112,6 +112,18 @@ namespace Ltl
             }
             finally { CloseHandle(h); }
         }
+        [DllImport("kernel32.dll")] static extern bool QueryInformationJobObject(IntPtr job, int cls, byte[] info, int len, IntPtr ret);
+        // Every process of ours that still runs: the ones started here (same id, same start) and whatever those started
+        // (the job's own list), under any program name.
+        public static System.Collections.Generic.List<int> Pids()
+        {
+            var l = new System.Collections.Generic.List<int>();
+            lock (gate) { foreach (var kv in started) if (StartTicks(kv.Key) == kv.Value) l.Add(kv.Key); }
+            var j = job; var b = new byte[8 + IntPtr.Size * 256];   // (JOBOBJECT_BASIC_PROCESS_ID_LIST: two counts, then the ids)
+            if (j != IntPtr.Zero && (QueryInformationJobObject(j, 3, b, b.Length, IntPtr.Zero) || BitConverter.ToInt32(b, 4) > 0))
+                for (int i = 0, n = Math.Min(256, BitConverter.ToInt32(b, 4)); i < n; i++) { int id = IntPtr.Size == 8 ? (int)BitConverter.ToInt64(b, 8 + 8 * i) : BitConverter.ToInt32(b, 8 + 4 * i); if (id != 0 && !l.Contains(id)) l.Add(id); }
+            return l;
+        }
         // The window: the list is kept in this file too; the processes in it that still run (same id, same start) are ours.
         public static void Keep(string path)
         {

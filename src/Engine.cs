@@ -25,9 +25,49 @@ namespace Ltl
         public static void Reload() { all = null; }
 
         public static Engine Named(string n) => All.FirstOrDefault(e => string.Equals(e.Name, (n ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
-        public static Engine OfExe(string exe) { var f = Path.GetFileName(exe ?? ""); return All.FirstOrDefault(e => e.Exes.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))); }
+        public static Engine OfExe(string exe) { var f = Path.GetFileName(exe ?? ""); return All.FirstOrDefault(e => e.Exes.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))) ?? Probe(exe); }
         public static bool IsGameExe(string exe) => OfExe(exe) != null;
-        public static IEnumerable<string> ProcNames => All.SelectMany(e => e.Exes).Select(Path.GetFileNameWithoutExtension).Distinct(StringComparer.OrdinalIgnoreCase);
+        public static IEnumerable<string> ProcNames => All.SelectMany(e => e.Exes).Concat(Probed().Where(p => p[3] != "").Select(p => p[0])).Select(Path.GetFileNameWithoutExtension).Distinct(StringComparer.OrdinalIgnoreCase);
+        // The settings prefixes of every kind of build known here (VICTORY_, the packs', the recognised forks').
+        public static IEnumerable<string> Prefixes => All.Select(e => e.Env).Concat(Probed().Select(p => p[3])).Where(x => !string.IsNullOrEmpty(x)).Distinct();
+
+        // A VIctory fork with no pack of its own (larp, Darner, VODKA, Legend and whatever comes next) is recognised from its
+        // program: every fork keeps VIctory's `run <game> --execute` and names its settings <PREFIX>_GAME_DIR. The prefix is
+        // read from the exe once and kept in Data\App\probed.txt (path|size|date|prefix; no prefix: not a game), which
+        // the window, the helper and agents share. So a new fork needs no pack and no change here.
+        static string ProbedFile => Path.Combine(Lab.P("App"), "probed.txt");
+        static DateTime probedAt; static string[][] probedRows = new string[0][];
+        static readonly Dictionary<string, Engine> kin = new Dictionary<string, Engine>(StringComparer.OrdinalIgnoreCase);
+        static string[][] Probed()
+        {
+            try { var t = File.GetLastWriteTimeUtc(ProbedFile); if (t != probedAt) { probedRows = U.Lines(ProbedFile).Select(l => l.Split('|')).Where(p => p.Length == 4).ToArray(); probedAt = t; } } catch { }
+            return probedRows;
+        }
+        public static string PrefixIn(byte[] program)
+        {
+            var s = System.Text.Encoding.ASCII.GetString(program); if (!s.Contains("--execute")) return "";
+            var best = Regex.Matches(s, @"(?<![A-Z0-9_])([A-Z][A-Z0-9]{2,14})_GAME_DIR(?![A-Z0-9_])").Cast<Match>().GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).FirstOrDefault();
+            return best == null ? "" : best.Key + "_";
+        }
+        public static Engine Probe(string exe)
+        {
+            try
+            {
+                var fi = new FileInfo(exe ?? ""); if (!fi.Exists || !fi.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || fi.Length < (1 << 20) || fi.Length > (500L << 20)) return null;
+                string size = fi.Length.ToString(), date = fi.LastWriteTimeUtc.Ticks.ToString();
+                var row = Probed().FirstOrDefault(p => string.Equals(p[0], fi.FullName, StringComparison.OrdinalIgnoreCase) && p[1] == size && p[2] == date);
+                var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
+                if (row == null) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch { }
+                if (env == "") return null;
+                lock (kin)
+                {
+                    if (!kin.TryGetValue(fi.Name + "|" + env, out var e))
+                        kin[fi.Name + "|" + env] = e = new Engine { Name = Path.GetFileNameWithoutExtension(fi.Name).ToLowerInvariant(), Shown = Path.GetFileNameWithoutExtension(fi.Name), Exe = fi.Name, Exes = new[] { fi.Name }, Env = env, Console = true, VictoryKin = true, Run = Victory.Run, Note = "A VIctory fork, recognised from its program (" + env + " settings)" };
+                    return e;
+                }
+            }
+            catch { return null; }
+        }
 
         // Does a folder hold this kind of build? Rules: "package:<name>" (a Rust project with a folder apps\<name> or
         // crates\<name>, or whose own package is <name>) and "exe:<file>" (that file somewhere in it).
@@ -59,7 +99,9 @@ namespace Ltl
         {
             if (!Directory.Exists(tree ?? "")) return null;
             foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = FindFile(tree, x); if (f != null) return f; }
-            return null;
+            if (only != null) return null;
+            // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first)
+            try { return Directory.GetFiles(tree, "*.exe", SearchOption.AllDirectories).Where(p => !p.Contains(@"\deps\") && !p.Contains(@"\build\CMakeFiles")).OrderBy(p => p.Length).FirstOrDefault(p => Probe(p) != null); } catch { return null; }
         }
         // The engine of a build's folder, among the built-in one and the packs already on this PC.
         public static Engine OfTree(string tree, string kind = null, string exe = null)
@@ -119,7 +161,7 @@ namespace Ltl
             try
             {
                 var l = new List<string> { "Engines on this PC (read-only: written by the app when it starts).", "VIctory is built in. Every other kind is a build pack from the Test Lab's GitHub repo (packs\\<name>.txt), downloaded when a build of that kind is added.",
-                    "A build's engine is found from its files. A test can override it with KIND=<name>, EXE=<full path> and RUN=<arguments>.",
+                    "A build's engine is found from its files. A test can override it with KIND=<name>, EXE=<full path> and RUN=<arguments>.", "A VIctory fork with no pack (larp, Darner, VODKA, Legend, a new one) is recognised from its program: started the way VIctory is, with the settings prefix its exe names (<PREFIX>_GAME_DIR).",
                     "In RUN: {gamefile} = the Xbox game's exe, {game} = its folder, {eboot} = the PS5 game's eboot.bin, {ps5} = its folder, {args} = the test's ARGS.", "" };
                 foreach (var e in All) { l.Add("[" + e.Name + "] " + e.Shown + (e == Victory ? "" : "  (build pack)")); l.Add("  exe: " + string.Join(", ", e.Exes)); l.Add("  starts as: <exe> " + e.Run); l.Add("  settings: " + e.Env + "NAME=value lines"); l.Add("  compiled by the Test Lab: " + (e.Package != null ? "yes (cargo build --release -p " + e.Package + ")" : "no, add a ready exe")); if (e.Steps.Length > 0) l.Add("  extra build steps: " + e.Steps.Length); l.Add("  " + e.Note); l.Add(""); }
                 var dir = Lab.P("App"); if (Directory.Exists(dir)) File.WriteAllLines(Path.Combine(dir, "engines.txt"), l);

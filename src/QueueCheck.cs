@@ -36,7 +36,7 @@ namespace Ltl
         public static bool GameSetting(string key)   // (also true for a whole KEY=value line)
         {
             if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
-            try { return Engine.All.Any(e => !string.IsNullOrEmpty(e.Env) && key.StartsWith(e.Env)); } catch { return false; }
+            try { return Engine.Prefixes.Any(p => key.StartsWith(p)); } catch { return false; }
         }
         public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
         public static string Value(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(i + 1) : null; }

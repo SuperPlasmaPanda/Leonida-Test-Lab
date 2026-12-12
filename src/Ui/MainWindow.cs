@@ -148,6 +148,21 @@ namespace Ltl
             step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; Tracy: {Tracy.Viewer()}; cargo: {File.Exists(Toolchain.Cargo)}"); });
             step("tracy patch file", () => { var e = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object>; if (e == null || e.Count == 0) throw new Exception("not read"); log.Add($"      {e.Count} edits"); });
             step("agent", () => log.Add("      " + Agent.SelfTest()));
+            step("fork recognised", () =>
+            {
+                Func<string, string> pre = t => Engine.PrefixIn(System.Text.Encoding.ASCII.GetBytes(t));
+                if (pre("x\0ZZTOP_GAME_DIR\0y ZZTOP_GAME_DIR --execute NOPE_GAME_DIR") != "ZZTOP_" || pre("ZZTOP_GAME_DIR") != "" || pre("--execute MY_ZZTOP_GAME_DIRS") != "") throw new Exception("a fork's settings prefix is not read from its program");
+            });
+            step("own programs", () =>
+            {
+                // a stand-in "game" under a name no pack knows, which starts a second program: both must be listed as ours (and are then closed)
+                var before = OwnGames.Pids(); var cmd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\cmd.exe");
+                int id = LabProc.Start(cmd, "/c ping -n 30 127.0.0.1", Lab.Results, Lab.R("selftest-own.log"), Lab.R("selftest-own.err"), null, own: true); System.Threading.Thread.Sleep(1500);
+                var mine = OwnGames.Pids().Except(before).ToList();
+                foreach (var m in mine) { try { Process.GetProcessById(m).Kill(); } catch { } }
+                if (!mine.Contains(id) || mine.Count < 2) throw new Exception($"started {id}, listed as ours: {string.Join(", ", mine)}");
+                log.Add($"      {mine.Count} programs listed and closed");
+            });
             step("env block", () => { var b = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
             U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");
@@ -668,7 +683,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
-            playProc = Process.Start(psi); playName = k.Name;
+            U.FastGpu(psi.FileName); playProc = Process.Start(psi); playName = k.Name;
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
