@@ -189,7 +189,7 @@ namespace Ltl
                     foreach (var x in l.Skip(1)) { var v = QueueCheck.Value(x); if (v != null && Regex.IsMatch(v, @"^[A-Za-z]:\\") && !File.Exists(v) && !Directory.Exists(v)) bad.Add($"{l[0]}: {QueueCheck.Key(x)} points at {v}, which is not there"); }
                     // (the tests of one build must have the same game settings, or their results cannot be compared)
                     string exe = l.Skip(1).Where(x => x.StartsWith("EXE=") || x.StartsWith("REPO=")).OrderBy(x => x).FirstOrDefault() ?? "";
-                    string set = string.Join("\n", l.Skip(1).Where(x => x.Trim() != "" && !Regex.IsMatch(x, "^(WHY|FROM|EXTERNAL|TIMED|MAXSECONDS|TOOLS|PRESS|RETRY|REDO|[A-Z]+_INPUT_SCRIPT|LARP_PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
+                    string set = string.Join("\n", l.Skip(1).Where(x => (QueueCheck.GameSetting(x) || QueueCheck.PassedAsIs(QueueCheck.Key(x) ?? "") || Regex.IsMatch(x, "^(ARGS|GUARD|HOME)=")) && !Regex.IsMatch(x, "^[A-Z]+_(INPUT_SCRIPT|PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
                     if (!groups.ContainsKey(exe)) groups[exe] = new List<Tuple<string, string>>(); groups[exe].Add(Tuple.Create(l[0], set));
                 }
                 foreach (var g in groups.Values) foreach (var x in g.Skip(1)) if (x.Item2 != g[0].Item2)
