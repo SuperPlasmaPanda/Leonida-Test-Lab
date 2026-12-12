@@ -38,6 +38,7 @@ namespace Ltl
             if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
             try { return Engine.Prefixes.Any(p => key.StartsWith(p)); } catch { return false; }
         }
+        public static bool PassedAsIs(string key) => !Known.Contains(key) && !GameSetting(key) && Regex.IsMatch(key, "^[A-Z][A-Z0-9]*_[A-Z0-9_]+$");
         public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
         public static string Value(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(i + 1) : null; }
 
@@ -62,7 +63,9 @@ namespace Ltl
                     bad.Add(Regex.IsMatch(up, "^[A-Z][A-Z0-9_]*$") ? $"{k}: keys are in capitals ({up}), or the line is not read" : $"line {i + 1} is not KEY=value ({Cut(l)})"); continue;
                 }
                 var v = Value(l);
-                if (!Known.Contains(k) && !GameSetting(k)) bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")");
+                // A setting of a build the Test Lab does not know (NAME_SOMETHING=value): passed to the game as it is, with a note.
+                // A word on its own that is no key of the Test Lab's is a typo: refused.
+                if (!Known.Contains(k) && !GameSetting(k)) { if (PassedAsIs(k)) notes.Add($"{k} is not a setting the Test Lab knows: it is passed to the game as it is"); else bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")"); }
                 if (k != "WHY" && v.Contains("(from its launcher)")) bad.Add($"{k}: the value has \"(from its launcher)\" in it (copied from a run's settings file): {Cut(l)}");
                 // (a note after a value is given to the game as part of it: VICTORY_X=1  # note reads as "1  # note", likely off)
                 if (k != "WHY" && Regex.IsMatch(v, @"\s#")) notes.Add($"{k}: the value has a note after it ({Cut(v)}): it is all passed on as the value, note included (put notes on their own # line)");

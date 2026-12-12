@@ -22,6 +22,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
     <EmbeddedResource Include="ltl.ico" LogicalName="Ltl.ltl.ico" />
+    <!-- real runs recorded on 12 Dec 2026 (their <run>-state.csv): the self test plays them back through GameWatch -->
+    <EmbeddedResource Include="..\tests\recordings\*.csv" LogicalName="Ltl.rec.%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="PresentationFramework" />
     <Reference Include="PresentationCore" />

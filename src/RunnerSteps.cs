@@ -315,6 +315,10 @@ namespace Ltl
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
             foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
+            // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
+            var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
+            foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
+            if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
@@ -354,9 +358,9 @@ namespace Ltl
             // (TIMED=: how many seconds are timed; 30 unless the test says otherwise)
             int timedSecs = int.TryParse(r.Key("TIMED"), out var tsec) ? Math.Max(10, Math.Min(180, tsec)) : 30; limit += Math.Max(0, timedSecs - 30);
             var ext = r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
-            // EXTERNAL=world[:N]: for any engine. Timing starts N s (default 30) after the game's own video memory first
-            // reaches 3 GB (two checks in a row, 2 s apart): the world is loaded. No fixed wait; MAXSECONDS bounds it.
-            bool byWorld = false; int worldWait = 30; double? worldSeen = null; int worldHits = 0, lastVramCheck = 0; double vramMax = 0; var gpuKeep = new Dictionary<string, System.Diagnostics.PerformanceCounter>();
+            // EXTERNAL=world[:N]: for any engine. The world is told by GameWatch.CheckWorld; timing starts when nothing is
+            // being compiled any more, min(N, 30) s after the world at the earliest, max(N, 180) s at the latest.
+            bool byWorld = false; int worldWait = 30; double? worldSeen = null;
             if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s";
@@ -365,7 +369,7 @@ namespace Ltl
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
-            bool ownKeys = !r.Has("PRESS=0"); int lastPress = 0, pressed = 0;   // (any build: the Test Lab presses, whatever the build's own key script does)
+            bool ownKeys = !r.Has("PRESS=0"); int lastPress = 0, pressed = 0; bool unsettled = false, moreKeys = false;   // (any build: the Test Lab presses, whatever the build's own key script does)
             // Memory through the whole run, every 5 s: <run>-memory.csv. "Committed" is memory Windows has promised to programs
             // (RAM plus the page file); when it reaches its limit, programs are closed. One warning at 90% of the limit.
             var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb" };
@@ -384,7 +388,13 @@ namespace Ltl
                 double secs = (DateTime.Now - started).TotalSeconds;
                 if ((int)secs - watchTick >= 2)
                 {
-                    watchTick = (int)secs; watchRows.Add(watch.Row(watch.Take(pid, ZWin.Largest((uint)pid), secs)));
+                    watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs)));
+                    if (byWorld && timedFrom < 0 && worldSeen == null)
+                    {
+                        var capW = Regex.Match(ZWin.Caption(ww), @"(\d+)\s*draws/frame");   // (a bonus sign, for builds whose window title has it)
+                        watch.CheckWorld(capW.Success, capW.Success && int.Parse(capW.Groups[1].Value) >= 1000);
+                        if (watch.WorldAt != null) { worldSeen = secs; Event($"{r.Label}: in the world at {(int)secs} s ({watch.WorldWhy}); timing when nothing is being compiled any more, {Math.Min(worldWait, 30)} s at the earliest"); }
+                    }
                     watchSame = watch.State == watchLast ? watchSame + 1 : 1; watchLast = watch.State;
                     if (watch.State != watchTold && (watchSame >= 3 || watch.State == "closed")) { watchTold = watch.State; Event($"{r.Label}: the game is {watchTold} ({(int)secs} s)"); watchSave(); }
                     else if (watchRows.Count % 15 == 0) watchSave();
@@ -437,7 +447,22 @@ namespace Ltl
                 // sees no frames (it sees none while the PC is locked or its screen is off).
                 if (timedFrom >= 0 && secs <= timingStart + timedSecs) { var cm = Regex.Match(ZWin.Caption(gw), @"([\d.]+)\s*ms/frame"); if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cms) && cms > 0) captionMs.Add(cms); }
                 // For as long as the game is not in its world (compiling can take half an hour): no time window.
-                if (ownKeys && deckSeen == null && worldSeen == null && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 4) { lastPress = (int)secs; ZWin.PressEnter(gw); if (++pressed == 1) Event($"{r.Label}: the Test Lab presses Enter in the game's window every 4 s until the game is in its world"); }
+                if (ownKeys && deckSeen == null && worldSeen == null && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 2)
+                {
+                    lastPress = (int)secs; ZWin.PressEnter(gw); if (moreKeys && pressed % 2 == 1) ZWin.PressKey(gw, 0x20, 0x39);
+                    if (++pressed == 1) Event($"{r.Label}: the Test Lab presses Enter in the game's window every 2 s until the game is in its world");
+                }
+                // A game that does nothing before its world. Quiet (little CPU, nothing written, a still picture) for a minute:
+                // Space is pressed as well. For 5 min: it is stuck on a menu; closed and run once more (the second try gets
+                // 15 min, in case a slow build really is working). Its window dead and no CPU for a minute: frozen, the same.
+                if (timedFrom < 0 && worldSeen == null && deckSeen == null && !r.Has("PREPARE=1"))
+                {
+                    double quiet = watch.QuietFor(), dead = watch.DeadFor(); int giveUp = r.Has("RETRY=1") ? 900 : 300; string stuck = null;
+                    if (quiet >= 60 && !moreKeys && ownKeys) { moreKeys = true; Event($"{r.Label}: the game has done nothing for a minute ({(int)secs} s): the Test Lab presses Space as well as Enter"); }
+                    if (dead >= 60) stuck = $"the game froze: its window stopped answering and it used no CPU for a minute ({(int)secs} s)";
+                    else if (quiet >= giveUp) stuck = $"stuck on a menu: nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
+                    if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); watch.Close(); U.KillGame(); why = stuck; Event($"{r.Label}: {stuck}; the game is closed"); break; }
+                }
                 ZWin.SetThreadExecutionState(3);   // (the PC and its screen stay awake while a game is tested: system + display required)
                 // The window that was in front before the game opened gets the focus back (once).
                 if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && ZWin.IsWindow(prevFront)) ZWin.GiveFocus(prevFront); }
@@ -457,18 +482,17 @@ namespace Ltl
                         catch { }
                     }
                 }
-                if (byWorld && timedFrom < 0 && worldSeen == null && (int)secs - lastVramCheck >= 2)
+                if (byWorld && timedFrom < 0) r.Progress(worldSeen != null ? $"In the world: timing in {Math.Max(0, (int)(worldSeen.Value + worldWait - secs))} s" : $"The game is {watch.State} (game video memory {Math.Max(0, watch.Last?.Vram ?? 0) / 1024:0.0} GB)", 10 + 75 * Math.Min(1, secs / 300));
+                // In the world: ready when nothing is being compiled any more (30 s in the world at least, so a full turn has been
+                // seen). Still writing after 3 min: timed anyway, and the result says so.
+                bool worldReady = false;
+                if (worldSeen != null && timedFrom < 0)
                 {
-                    // The world: 3 GB of the game's own video memory AND its graphics card busy (40%+), three checks in a
-                    // row. Memory alone is not enough: some builds hold 3 GB+ on their start screen, with the card idle.
-                    lastVramCheck = (int)secs; var vm = PcCounters.GameVramMb(pid); vramMax = Math.Max(vramMax, vm); var busy = PcCounters.GameGpuBusy(pid, gpuKeep);
-                    // (and, for a build whose window title gives its draws a frame, 1000+ of them: a start screen draws ~11)
-                    var capNow = Regex.Match(ZWin.Caption(gw), @"(\d+)\s*draws/frame"); bool drawsOk = !capNow.Success || int.Parse(capNow.Groups[1].Value) >= 1000;
-                    worldHits = vm >= 3000 && busy >= 40 && drawsOk ? worldHits + 1 : 0;
-                    if (worldHits >= 3) { worldSeen = secs; Event($"{r.Label}: in the world at {(int)secs} s (the game holds {vm / 1024:0.0} GB of video memory, its graphics card {busy:0}% busy); timing in {worldWait} s"); }
+                    double inWorld = secs - worldSeen.Value; bool settled = watch.Settled(worldSeen.Value);
+                    if (inWorld >= Math.Min(worldWait, 30) && settled) { worldReady = true; Event($"{r.Label}: nothing is being compiled {(int)inWorld} s after reaching the world: timing starts"); }
+                    else if (inWorld >= Math.Max(worldWait, 180)) { worldReady = unsettled = true; Event($"{r.Label}: still writing to disk {(int)inWorld} s after reaching the world ({watch.MedianWrite(secs - 20, secs):0.0} MB/s): timed anyway"); }
                 }
-                if (byWorld && timedFrom < 0) r.Progress(worldSeen != null ? $"In the world: timing in {Math.Max(0, (int)(worldSeen.Value + worldWait - secs))} s" : $"Loading or compiling (game video memory {vramMax / 1024:0.0} GB)", 10 + 75 * Math.Min(1, secs / 300));
-                if (timedFrom < 0 && (secs >= extAt || (deckSeen != null && secs >= deckSeen + 5) || (worldSeen != null && secs >= worldSeen + worldWait)))
+                if (timedFrom < 0 && (secs >= extAt || (deckSeen != null && secs >= deckSeen + 5) || worldReady))
                 {
                     if (byDeck) SaveShot(pid, Lab.R(r.Label + "-deck.jpg"));
                     try { File.Delete(doneFile); } catch { }
@@ -566,7 +590,20 @@ namespace Ltl
                             }
                         }
                     }
-                    // A broken picture (a flat wash of one colour, or black): next to no detail in the pictures taken while
+                    // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
+            // times have compile hitches in them. Not counted, and run once more; a second time it is kept, with a note.
+            if (ms != null && ms.Length > 0 && byWorld && timedFrom >= 0)
+            {
+                double wr = watch.MedianWrite(timingStart, timingStart + timedSecs);
+                if (unsettled) why += $" (still writing to disk when timed, {wr:0.0} MB/s: shaders may have been compiled)";
+                else if (wr >= GameWatch.CompileWrite)
+                {
+                    int redo = int.TryParse(r.Key("REDO"), out var rd2) ? rd2 : 0;
+                    if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr:0.0} MB/s written to disk), run again"; Event($"{r.Label}: {why}"); ms = null; }
+                    else why += $" (wrote {wr:0.0} MB/s to disk while timed, a second time: kept)";
+                }
+            }
+            // A broken picture (a flat wash of one colour, or black): next to no detail in the pictures taken while
                     // timed. A real scene has a neighbour-to-neighbour difference of 3+; a broken one under 1.5. Not counted.
                     if (ms != null && ms.Length > 0 && timedFrom >= 0)
                     {
@@ -627,10 +664,12 @@ namespace Ltl
             if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             // The game closed by itself before it was timed (often a crash while loading that does not come back on the
             // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
-            if (why.StartsWith("the game closed by itself") && timedFrom < 0 && !r.Has("RETRY=1") && !r.Has("PREPARE=1"))
+            bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck on a menu"));
+            if (failedEarly && r.Has("RETRY=1")) SetAside(r, exe, why);
+            if (failedEarly && !r.Has("RETRY=1"))
             {
                 Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "RETRY=1" }));
-                why += "; run once more"; Event($"{r.Label}: the game closed by itself before it was timed: it is run once more");
+                why += "; run once more"; Event($"{r.Label}: the game did not get as far as being timed: it is run once more");
             }
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
             Event($"done: {r.Label} ({why})");
@@ -1296,11 +1335,30 @@ namespace Ltl
                             if (n > 0 && ((double)dark / n > 0.95 || (double)white / n > 0.98)) printed = false;
                         }
                     }
-                    if (!printed) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
+                    // (the screen is copied only while the game is the window in front: behind another window it would be a
+                    //  picture of the person's own programs. Then there is no picture, and one line in the errors.)
+                    if (!printed) { if (h != IntPtr.Zero && ZWin.GetForegroundWindow() == h) g.CopyFromScreen(b.Location, Point.Empty, b.Size); else { Err($"screenshot {Path.GetFileName(path)}: the game's window could not be captured (black, white or not answering) and it is not in front: no picture"); return; } }
                     bmp.Save(path, ImageFormat.Jpeg);
                 }
             }
             catch (Exception e) { Err($"screenshot {Path.GetFileName(path)}: {e.Message}"); }
+        }
+        // A build that failed twice the same way before it was timed: its other queued tests would fail too. They go to
+        // queue-held\set-aside (kept, not deleted), so the queue carries on with the next build.
+        static void SetAside(Run r, string exe, string why)
+        {
+            try
+            {
+                var dir = Path.Combine(Lab.Results, "queue-held", "set-aside"); int n = 0;
+                foreach (var f in Lab.QueueFiles(Lab.Queue))
+                {
+                    var lines = U.Lines(f); bool same = lines.Any(l => string.Equals(l.Trim(), "EXE=" + exe, StringComparison.OrdinalIgnoreCase)) || (!lines.Any(l => l.StartsWith("EXE=")) && lines.Any(l => string.Equals(l.Trim(), "REPO=" + r.Tree, StringComparison.OrdinalIgnoreCase)));
+                    if (!same) continue;
+                    Directory.CreateDirectory(dir); File.Move(f, Data.FreePath(dir, Path.GetFileName(f))); n++;
+                }
+                Event($"{r.Label}: this build failed twice before it was timed ({why}). " + (n > 0 ? $"Its {n} other queued test{(n == 1 ? "" : "s")} are set aside (in queue-held\\set-aside), and the queue goes on" : "It has no other queued tests"));
+            }
+            catch (Exception e) { Err($"{r.Label}: the build's other queued tests could not be set aside: {e.Message}"); }
         }
         static Dictionary<int, double> CpuTimes()
         {

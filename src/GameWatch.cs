@@ -30,7 +30,8 @@ namespace Ltl
 
     class GameWatch
     {
-        public const double MovingMin = 20, CompileWrite = 0.5, CompileCpu = 50, WorldVram = 3000, WorldGpu = 40;
+        // (CompileWrite: set from the batch of 12 Dec 2026: 15 runs with built shaders wrote 0.00-0.05 MB/s in the world)
+        public const double MovingMin = 20, CompileWrite = 0.3, CompileCpu = 50, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 25;
         public const int MovingShots = 6;
 
         [StructLayout(LayoutKind.Sequential)] struct IO { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
@@ -43,6 +44,55 @@ namespace Ltl
         readonly List<GameSample> seen = new List<GameSample>(); readonly List<double> changes = new List<double>();
         long cpu0 = -1; ulong write0, read0; DateTime at0; double[] picture; double change = -1, flat = -1;
         public string State = "starting";
+        public double? WorldAt; public string WorldWhy = ""; int worldHits;
+        public GameSample Last => seen.Count > 0 ? seen[seen.Count - 1] : null;
+        public bool Moving => changes.Count >= MovingShots && changes.Skip(changes.Count - MovingShots).All(c => c >= MovingMin);
+
+        // The video memory the game held longest before now (its start screen's): the busiest 100 MB step, 10 s or more.
+        public double Plateau()
+        {
+            var g = seen.Take(Math.Max(0, seen.Count - 5)).Where(s => s.Vram > 200).GroupBy(s => Math.Round(s.Vram / 100)).OrderByDescending(x => x.Count()).FirstOrDefault();
+            return g != null && g.Count() >= 5 ? g.Key * 100 : 0;
+        }
+
+        // Is the game in its world? Call after each Take. Never from one sign alone: some builds hold 3 GB+ of video
+        // memory with a half-busy card on their start screen (GIMZZY: 3.4 GB, 45-53%). The world is: that much memory
+        // and a busy card, three readings in a row, AND one more sign: the build's own draw count (when its window
+        // title has one), a card 80%+ busy, or far more memory than the start screen held, no longer growing (loading
+        // is over). Or the picture has been turning for six screenshots. (Memory and card alone, however long, is not
+        // enough: GIMZZY compiled on its start screen for 3 min looking just like that.)
+        public void CheckWorld(bool drawsKnown, bool drawsOk)
+        {
+            var s = Last; if (WorldAt != null || s == null || !s.Alive) return;
+            double prev = seen.Count > 1 ? seen[seen.Count - 2].Vram : -1, start = Plateau();
+            bool baseOk = s.Vram >= WorldVram && s.Gpu >= WorldGpu && (!drawsKnown || drawsOk);
+            bool grown = start > 0 && s.Vram >= 1.8 * start && prev > 0 && Math.Abs(s.Vram - prev) <= 0.05 * s.Vram;
+            worldHits = baseOk && ((drawsKnown && drawsOk) || s.Gpu >= SureGpu || grown) ? worldHits + 1 : 0;
+            string card = $"the game holds {s.Vram / 1024:0.0} GB of video memory, its graphics card {s.Gpu:0}% busy";
+            if (worldHits >= 3) WorldWhy = card;
+            else if (Moving && (!drawsKnown || drawsOk)) WorldWhy = "its picture has been turning for six screenshots";
+            else return;
+            WorldAt = s.T;
+        }
+
+        // Nothing is being made any more: the game's disk writes since `from` (compiled shaders go to a cache) are low over
+        // the last 20 s, or as high as in the 20 s before (a build that always writes, its log for one: frontier wrote 3 MB/s).
+        public bool Settled(double from)
+        {
+            if (Last == null) return false; double now = Last.T;
+            var a = seen.Where(s => s.T >= from && s.T > now - 20 && s.Write >= 0).Select(s => s.Write).ToList(); if (a.Count < 5) return false;
+            double m1 = Median(a); if (m1 < CompileWrite) return true;
+            var b = seen.Where(s => s.T >= from && s.T > now - 40 && s.T <= now - 20 && s.Write >= 0).Select(s => s.Write).ToList(); if (b.Count < 5) return false;
+            double m0 = Median(b); return Math.Abs(m1 - m0) <= 0.3 * m0;
+        }
+        public double MedianWrite(double from, double to) => Median(seen.Where(s => s.T >= from && s.T <= to).Select(s => s.Write));
+
+        // For how many seconds, up to now, a reading in a row has matched: the newest back to the first that does not.
+        double For(Func<GameSample, bool> ok) { int i = seen.Count - 1; while (i >= 0 && ok(seen[i])) i--; return seen.Count == 0 || i == seen.Count - 1 ? 0 : seen[seen.Count - 1].T - seen[Math.Max(0, i)].T; }
+        // Quiet: little CPU, nothing written, the picture not turning. A start screen waiting for a button looks like this.
+        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Write < CompileWrite && s.Change < MovingMin);
+        // Dead: the window does not answer and the program uses no CPU (a game busy compiling can stop answering, but it works).
+        public double DeadFor() => For(s => s.Alive && s.Hung && s.Cpu >= 0 && s.Cpu < 2);
 
         // A picture as 32x18 grey values: enough to tell a still screen from a turning camera.
         public static double[] Small(string file)
@@ -79,10 +129,18 @@ namespace Ltl
                     }
                     finally { CloseHandle(h); }
                 }
-                try { s.Gpu = PcCounters.GameGpuBusy(pid, gpu); s.Vram = PcCounters.GameVramMb(pid); } catch { }
+                try { s.Gpu = CleanGpu(PcCounters.GameGpuBusy(pid, gpu), Last); s.Vram = PcCounters.GameVramMb(pid); } catch { }
             }
-            seen.Add(s); if (seen.Count > 60) seen.RemoveAt(0);
-            State = Classify(seen, changes);
+            return Add(s);
+        }
+        // (Windows' counter now and then gives a huge number for one reading, 1e13 seen: the reading before is used)
+        public static double CleanGpu(double v, GameSample before) => v > 200 || double.IsNaN(v) ? (before?.Gpu ?? 0) : Math.Min(100, Math.Max(0, v));
+        // A reading goes in (Take's own, or a recorded one played back by the self test). 1000 are kept: half an hour.
+        public GameSample Add(GameSample s, double? shotChange = null)
+        {
+            if (shotChange != null) { changes.Add(shotChange.Value); s.Change = shotChange.Value; }
+            seen.Add(s); if (seen.Count > 1000) seen.RemoveAt(0);
+            State = Classify(seen, changes, WorldAt != null);
             return s;
         }
         public void Close() { foreach (var c in gpu.Values) { try { c.Dispose(); } catch { } } gpu.Clear(); }
@@ -90,7 +148,7 @@ namespace Ltl
         static double Median(IEnumerable<double> v) { var l = v.Where(x => x >= 0).OrderBy(x => x).ToList(); return l.Count == 0 ? -1 : l[l.Count / 2]; }
 
         // The state from the last 20 s of readings and the last screenshots' changes. No side effects: tested by the self test.
-        public static string Classify(IList<GameSample> seen, IList<double> changes)
+        public static string Classify(IList<GameSample> seen, IList<double> changes, bool world = false)
         {
             if (seen.Count == 0) return "starting";
             var last = seen[seen.Count - 1]; if (!last.Alive) return "closed";
@@ -103,9 +161,28 @@ namespace Ltl
             if (!last.Window) return "starting";
             bool compiling = write >= CompileWrite;
             bool moving = lastShots.Count >= MovingShots && lastShots.All(c => c >= MovingMin);
-            if (moving && vram >= WorldVram && gpu >= WorldGpu) return compiling ? "in game and still compiling" : "in game";
+            if (world || (moving && vram >= WorldVram && gpu >= WorldGpu)) return compiling ? "in game and still compiling" : "in game";
             if (compiling || cpu >= CompileCpu) return "compiling";
             return "menu";
+        }
+
+        // A recorded <run>-state.csv played back through the same decisions, with no game: [when the world was told, when
+        // it was settled (30 s in the world at least)], -1 for never. The build's draw count is left out: the hard case.
+        public static double[] Replay(string[] csv)
+        {
+            var head = csv[0].Split(','); Func<string, int> col = n => Array.IndexOf(head, n);
+            int ct = col("time_s"), cc = col("game_cpu_pct_of_pc"), cg = col("gpu_pct"), cv = col("game_vram_mb"), cw = col("game_disk_write_mb_s"), cp = col("picture_change");
+            Func<string, double> num = x => double.TryParse(x, System.Globalization.NumberStyles.Float, U.Inv, out var v) ? v : -1;
+            var w = new GameWatch(); double ready = -1; string shot = "";
+            foreach (var line in csv.Skip(1))
+            {
+                var p = line.Split(','); if (p.Length <= cp) continue;
+                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Window = true };
+                bool newShot = p[cp] != "" && p[cp] != shot; shot = p[cp];   // (a new screenshot shows as a new change value)
+                w.Add(s, newShot ? num(p[cp]) : (double?)null); w.CheckWorld(false, false);
+                if (ready < 0 && w.WorldAt != null && s.T >= w.WorldAt.Value + 30 && w.Settled(w.WorldAt.Value)) ready = s.T;
+            }
+            return new[] { w.WorldAt ?? -1, ready };
         }
 
         public const string Header = "time_s,state,answers,game_cpu_pct_of_pc,gpu_pct,game_vram_mb,game_disk_write_mb_s,game_disk_read_mb_s,picture_change,picture_flatness";

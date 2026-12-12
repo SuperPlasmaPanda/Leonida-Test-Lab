@@ -163,6 +163,23 @@ namespace Ltl
                 if (!mine.Contains(id) || mine.Count < 2) throw new Exception($"started {id}, listed as ours: {string.Join(", ", mine)}");
                 log.Add($"      {mine.Count} programs listed and closed");
             });
+            step("recorded runs", () =>
+            {
+                // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start
+                // screen that holds 3.4 GB with a half-busy card: not the world), and "settled" 30 s later.
+                var expect = new Dictionary<string, int> { ["gimzzy47-warm"] = 265, ["vodka060-warm"] = 148, ["winner162-b"] = 62, ["legend020-a"] = 40, ["legend020-warm"] = 93 };
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                foreach (var kv in expect)
+                {
+                    using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec." + kv.Key + ".csv") ?? throw new Exception("no recording " + kv.Key)))
+                    {
+                        var got = GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries));
+                        if (Math.Abs(got[0] - kv.Value) > 6) throw new Exception($"{kv.Key}: the world was reached at {kv.Value} s, told at {got[0]:0} s");
+                        if (got[1] < got[0] + 30 || got[1] > got[0] + 40) throw new Exception($"{kv.Key}: settled at {got[1]:0} s, expected 30-40 s after the world ({got[0]:0} s)");
+                    }
+                }
+                log.Add($"      {expect.Count} recorded runs: world and settled told at the right moments");
+            });
             step("game watch", () =>
             {
                 // each state from made-up readings (20 s of them, 2 s apart), then two real readings of this program
