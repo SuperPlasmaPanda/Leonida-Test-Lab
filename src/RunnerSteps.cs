@@ -374,11 +374,22 @@ namespace Ltl
             int stage = 0; var draws = new List<double>(); double drawsMax = 0; var stageAt = new double[6]; Thread waitsT = null;
             long cache0 = 0; int cacheN0 = 0; try { if (Directory.Exists(cacheDir)) { var fi = new DirectoryInfo(cacheDir).GetFiles("*", SearchOption.AllDirectories); cache0 = fi.Sum(x => x.Length); cacheN0 = fi.Length; } } catch { }
             if (ownKeys) Event($"{r.Label}: this build has no scripted key presses, so Enter is sent to its window through the start screens");
+            // What the game is doing, from signals every build gives off (GameWatch): kept in <run>-state.csv and told when it
+            // changes (after three readings in a row). It only watches for now: nothing is decided from it yet.
+            var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
+            Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch { } };
             while (true)
             {
                 Sleep(1000);
                 double secs = (DateTime.Now - started).TotalSeconds;
-                if (!LabProc.Alive(pid)) { why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
+                if ((int)secs - watchTick >= 2)
+                {
+                    watchTick = (int)secs; watchRows.Add(watch.Row(watch.Take(pid, ZWin.Largest((uint)pid), secs)));
+                    watchSame = watch.State == watchLast ? watchSame + 1 : 1; watchLast = watch.State;
+                    if (watch.State != watchTold && (watchSame >= 3 || watch.State == "closed")) { watchTold = watch.State; Event($"{r.Label}: the game is {watchTold} ({(int)secs} s)"); watchSave(); }
+                    else if (watchRows.Count % 15 == 0) watchSave();
+                }
+                if (!LabProc.Alive(pid)) { watchSave(); watch.Close(); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
                 if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
                 else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                 var gw = ZWin.Largest((uint)pid);
@@ -432,7 +443,7 @@ namespace Ltl
                 int tick = (int)(Math.Floor(secs / every) * every);
                 if (tick >= 10 && shots.Add(tick))
                 {
-                    var sp = Lab.R($"{r.Label}-shot-t{tick:D4}.jpg"); SaveShot(pid, sp);
+                    var sp = Lab.R($"{r.Label}-shot-t{tick:D4}.jpg"); SaveShot(pid, sp); if (File.Exists(sp)) watch.Shot(sp);
                     if (File.Exists(sp) && deckOk)
                     {
                         // While timed: still a view of the idle game? If not, the player was moved.
@@ -573,6 +584,7 @@ namespace Ltl
                 }
                 if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
             }
+            watchSave(); watch.Close();
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
             // pixtool turns its recording into a .wpix after its seconds are over (waited for here up to 3 minutes while
             // the game still runs, then after the game is closed).
