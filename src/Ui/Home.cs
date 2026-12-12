@@ -343,7 +343,7 @@ namespace Ltl
             var note = TB("CheckNote"); var table = E<ItemsControl>("CheckTable");
             if (row == null) { note.Text = "Mark a build A on the leaderboard (or run a test) to check its settings."; table.ItemsSource = null; E<ItemsControl>("PlayCheck").ItemsSource = null; TB("PlayCheckNote").Text = "Not tested yet: a benchmark of this build makes the check."; checkFor = null; return; }
             var label = (row.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
-            var dir = Path.Combine(Lab.Export, row.Key);
+            var dir = Path.Combine(Lab.Export, label == "" ? row.Key : Report.BuildName(label));   // (the results folder is named after the run, not the row: they differ for -roundN runs)
             var runDir = Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
             var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
             if (key == checkFor) return; checkFor = key;

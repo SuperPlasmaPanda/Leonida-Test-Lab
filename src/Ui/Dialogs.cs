@@ -124,7 +124,7 @@ namespace Ltl
             foreach (var r in runs)
             {
                 i++;
-                var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "CLEAN=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
+                var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
                 lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed); if (tracy) { lines.Add("TRACY=1"); lines.Add("COMPILE=1"); } else if (RunTools.On("tracy")) lines.Add("TRACY=0");   // (unticked: no Tracy, whatever Settings says)
                 Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
             }

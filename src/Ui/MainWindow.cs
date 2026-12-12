@@ -788,6 +788,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }
                         case "close": { int n = 0; foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) if (w != win && w.IsVisible) { try { w.Close(); n++; } catch { } } note = $"closed {n} windows"; break; }
+                        // "click": a left click at a point of a window's picture (x, y in the pixels of the "picture" request's PNG),
+                        // raised inside the app, so the person's mouse is never moved. For cards, rows and arrows; a real Button
+                        // wants a real mouse (use Windows' UI Automation for those).
+                        case "click":
+                            {
+                                var title = Json.S(data, "window") ?? win.Title; double? cx = Json.N(data, "x"), cy = Json.N(data, "y");
+                                var root = Application.Current.Windows.Cast<Window>().FirstOrDefault(x => x.IsVisible && x.Title == title)?.Content as FrameworkElement;
+                                var hit = root == null || cx == null || cy == null ? null : root.InputHitTest(new Point(cx.Value / 1.5, cy.Value / 1.5));
+                                if (hit == null) { note = "click: window (its title), x and y (numbers, as in its picture): nothing there"; break; }
+                                foreach (var ev in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent }) hit.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev });
+                                note = $"clicked {hit.GetType().Name} in {title}"; break;
+                            }
                         case "picture":
                             {
                                 var dir = Lab.R("ui-shots"); Directory.CreateDirectory(dir); var name = Regex.Replace(Json.S(data, "name") ?? "window", @"[^A-Za-z0-9_-]", ""); int n = 0; var made = new List<string>();

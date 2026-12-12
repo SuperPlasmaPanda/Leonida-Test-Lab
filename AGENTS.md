@@ -103,7 +103,7 @@ Codex (`~/.codex/config.toml`):
 2. The first run of a build captures how its own launcher starts it (settings, arguments,
    working folder) and every run uses that, unless `launcher: false`.
 3. Every run starts from the same benchmark save (`Benchmark save\`), skips the intro, presses
-   Enter through the start screens. No controller reaches the game (a stand-in `xinput1_4.dll`
+   Enter through the start screens. No controller reaches the game (SDL is told to skip every device, which covers a DualSense in the larp forks, and a stand-in `xinput1_4.dll`
    beside the exe for the run); the person can keep using the PC.
 4. Screenshots every 5 s are compared with reference pictures of the benchmark's spot (the deck,
    close view). 5 s after the deck is first seen (or at 240 s if it is not), Intel PresentMon times the game from the
@@ -143,9 +143,10 @@ for every run of a build and can open the window (a problem goes to `agent-log.t
 starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
-marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|first-run"}}`
+marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|events|thispc|first-run"}}`
 opens a window (`first-run`: the first-start question as a preview; its answer changes nothing); `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
 (`x-main.png`, `x-1.png`, ...); `{"action":"slider","data":{"at":"0.5"}}` moves the Compare pictures divider (0 = left edge, 1 = right edge);
+`{"action":"click","data":{"window":"<its title>","x":<n>,"y":<n>}}` is a left click at a point of that window's picture (the PNG's pixels), raised inside the app so the person's mouse is not moved (for cards, rows and arrows; real buttons, tick boxes and menus answer Windows' UI Automation);
 `{"action":"close"}` closes everything but the main window. The outcome of each request is a
 line in `agent-log.txt`.
 

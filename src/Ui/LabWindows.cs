@@ -62,7 +62,7 @@ namespace Ltl
         }
 
         // ---------------- Events ----------------
-        class EvRun { public string Label, Start, End, Result, Status, Color, Icon, Reason, Kind, Name, Ver, World, Vram, Busy, Total, Fps, Low, Dir; public List<string> Lines = new List<string>(); public List<Tuple<string, string>> Steps = new List<Tuple<string, string>>(); }
+        class EvRun { public string Label, Start, End, Result, Status, Color, Icon, Reason, Kind, Name, Ver, World, Vram, Busy, Total, Fps, Low, Dir; public bool Named; public List<string> Lines = new List<string>(); public List<Tuple<string, string>> Steps = new List<Tuple<string, string>>(); }
 
         // runner-events.txt as runs (newest first) and the lines that belong to no run.
         static List<EvRun> EventRuns(string[] lines, List<string> lab)
@@ -123,7 +123,8 @@ namespace Ltl
             }
             catch { }
             if (r.Fps == null && fps.TryGetValue(r.Label, out var fv) && U.D(fv) > 0 && r.Status == "Done") r.Fps = fv;
-            var p = U.Pretty(string.IsNullOrEmpty(src) ? r.Label : U.BuildName(src)); r.Name = p[0]; r.Ver = p[1];
+            r.Named = !string.IsNullOrEmpty(src);   // (a run that ended before its game started has no build on record: its own name stands in)
+            var p = U.Pretty(r.Named ? U.BuildName(src) : r.Label); r.Name = p[0]; r.Ver = p[1];
         }
 
         Window eventsWin;
@@ -188,7 +189,7 @@ namespace Ltl
             Action reload = () =>
             {
                 long now = File.Exists(file) ? new FileInfo(file).Length : 0; if (now == len) return; len = now; load();
-                var names = new[] { "All builds" }.Concat(runs.Take(400).Select(r => { Fill(r, fps); return r.Name; }).Distinct().OrderBy(n => n)).Select(n => new RunItem { Name = n }).ToList();
+                var names = new[] { "All builds" }.Concat(runs.Take(400).Where(r => { Fill(r, fps); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n)).Select(n => new RunItem { Name = n }).ToList();
                 var keep = (buildBox.SelectedItem as RunItem)?.Name; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; render();
             };
             foreach (RadioButton rb in seg.Children) rb.Checked += (s, e) => { filter = (string)((RadioButton)s).Content; shown = 120; render(); };

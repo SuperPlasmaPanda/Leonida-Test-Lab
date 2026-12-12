@@ -103,7 +103,7 @@ namespace Ltl
             int open = rows.Count(r => !r.Finished); if (open > 0) setFlags.Add($"set: {open} of {rows.Count} runs not finished");
             // Only like with like: every run with the same capture tools (Tracy, WPR and PIX cost frames).
             var sets = rows.Where(r => r.Finished && r.Fps != null).GroupBy(r => r.ToolSet).ToList();
-            if (sets.Count > 1) setFlags.Add("set: the runs used different capture tools, so their fps are not like for like: " + string.Join("; ", sets.Select(g => $"{RunTools.Shown(g.Key)} ({string.Join(", ", g.Select(r => r.Label).Take(4))}{(g.Count() > 4 ? ", ..." : "")})")) + ". Queue them again with the same tools (TOOLS=0 and the same TRACY/WPR/PIX/NSYS keys)");
+            if (sets.Count > 1) setFlags.Add("set: the runs used different capture tools, so their fps are not like for like: " + string.Join("; ", sets.Select(g => $"{RunTools.Shown(g.Key)} ({string.Join(", ", g.Select(r => r.Label).Take(4))}{(g.Count() > 4 ? ", ..." : "")})")) + ". Queue them again with the same tools (TOOLS=0 and the same TRACY/WPR/PIX keys)");
 
             // Means and the difference.
             Func<List<Row>, D> means = g =>

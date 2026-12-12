@@ -98,7 +98,7 @@ namespace Ltl
         {
             try
             {
-                if (best == null) return logs0; var dir = Path.Combine(Lab.Export, best.Key); if (!Directory.Exists(dir)) return logs0;
+                if (best == null) return logs0; var dir = Path.Combine(Lab.Export, Report.BuildName((best.Labels ?? "").Split('|').LastOrDefault(l => l != "" && !l.EndsWith("-warm")) ?? best.Key)); if (!Directory.Exists(dir)) return logs0;
                 var f = Directory.GetDirectories(dir).Select(d => Path.Combine(d, "game-log.txt")).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
                 return f == null ? logs0 : File.ReadLines(f).Take(6000).ToArray();
             }

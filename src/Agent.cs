@@ -304,13 +304,13 @@ namespace Ltl
                     case "game": p = File.Exists(Path.Combine(dir, "game-log.txt")) ? Path.Combine(dir, "game-log.txt") : Lab.R(l + "-ztrx.err"); break;
                     case "warnings": p = Path.Combine(dir, "game-warnings.txt"); break; case "build": p = Lab.R(l + "-build.txt"); break; case "status": p = Lab.R(l + "-status.txt"); break;
                     case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": p = Lab.R(l + "-nvidia.csv"); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "tracy": p = Lab.R(l + "-tracy-capture.txt"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
-                    default: return "kind: game, warnings, build, status, settings, tracy or runner_errors";
+                    default: return "kind: game, warnings, build, status, settings, tracy, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second";
                 }
                 if (!File.Exists(p)) return "Not there: " + p;
                 return Json.At(a, "tail") != null ? string.Join("\n", U.Tail(p, I(a, "tail", 100))) : TextOf(p);
             });
 
-            Add("queue_benchmark", "Queues a benchmark of a build, as the window's Benchmark button does: built if it is source code, run from the benchmark save, 30 s timed with PresentMon from the benchmark's spot, ranked. Give a build in the Builds folder, or a link (GitHub page, branch, release, .zip), a folder or a victory.exe. Returns the run names. The first benchmark of a session shows the person one Windows permission prompt (fps timing needs it).",
+            Add("queue_benchmark", "Queues a benchmark of a build, as the window's Benchmark button does: built if it is source code, run from the benchmark save, timed with PresentMon (Settings' TIMED SECONDS) from the benchmark's spot, ranked. Give a build in the Builds folder, or a link (GitHub page, branch, release, .zip), a folder or a victory.exe. Returns the run names. The first benchmark of a session shows the person one Windows permission prompt (fps timing needs it).",
                 new[] { "build:string:A build in the Builds folder (see list_builds)", "link:string:Or a GitHub link or .zip to download", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe to run as it is", "name:string:Name of this setup (default: the build and the time); runs are <name>-warm, <name>-r1, ...",
                     "console:string:series-x (default) or series-s", "runs:integer:Measured runs after the warm-up (default 1; use 3 to decide between close results)", "warmup:boolean:A warm-up run first, not counted (default true)", "settings:map:Extra game settings (VICTORY_*, or the build's own prefix such as LARP_*), name to value (an empty value unsets one)",
                     "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "tracy:boolean:A Tracy capture of every run (builds with Tracy markers; Tracy runs go on the Tracy leaderboard)", "settings_tools:boolean:Use the tools turned on in Settings (ToolOn.<id>, default true); false writes TOOLS=0: only what this call asks for (speed tests that must not get a capture)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
@@ -336,7 +336,7 @@ namespace Ltl
                     i++;
                     var lines = new List<string> { $"{name}-{r}", $"WHY={(S(a, "why") ?? "Agent test of " + bas)} ({RunPart(r, n)})", "REPO=" + repo };
                     if (kinds[0] == "link" && i == 1) lines.Add("FETCH=" + v);
-                    lines.AddRange(extra); lines.Add("CLEAN=1");
+                    lines.AddRange(extra);
                     if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
                     lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
                     if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
@@ -548,7 +548,7 @@ namespace Ltl
             Add("set_option", "Changes one of the Test Lab's own settings (the window's cog): DefaultRuns (1-5, runs the Benchmark window starts with), WarmUp (1 or 0), AbRounds (2-5, rounds of the fair A/B test), BusyCheck (1 or 0, warn about busy background programs), TimedSeconds (20, 30, 60 or 90: how long each new benchmark run is timed; only compare runs timed the same length), DoneFlash and DoneSound (1 or 0: blink the taskbar / play a sound when the queue is finished), Compile (1 or 0: compile a build's source code when it is new or was changed; off, builds are run as built), SkipIntros (1 or 0: Play skips the intro videos).", new[] { "name:string:The setting's name", "value:string:The new value" }, new[] { "name", "value" }, a =>
             {
                 var n = new[] { "DefaultRuns", "WarmUp", "AbRounds", "BusyCheck", "TimedSeconds", "DoneFlash", "DoneSound", "Compile", "SkipIntros" }.FirstOrDefault(k => string.Equals(k, S(a, "name"), StringComparison.OrdinalIgnoreCase)); int v;
-                if (n == null) return "Unknown setting: use DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash or DoneSound.";
+                if (n == null) return "Unknown setting: use DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash, DoneSound, Compile or SkipIntros.";
                 if (!int.TryParse(S(a, "value"), out v)) return "The value must be a number.";
                 int lo = n == "AbRounds" ? 2 : n == "DefaultRuns" ? 1 : n == "TimedSeconds" ? 20 : 0, hi = n == "AbRounds" || n == "DefaultRuns" ? 5 : n == "TimedSeconds" ? 90 : 1; if (n == "TimedSeconds" && v != 20 && v != 30 && v != 60 && v != 90) return "TimedSeconds must be 20, 30, 60 or 90."; if (v < lo || v > hi) return $"{n} must be {lo} to {hi}.";
                 Lab.Set(n, v.ToString()); return new D { ["name"] = n, ["value"] = v };
@@ -616,7 +616,7 @@ namespace Ltl
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
                 Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
-            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, nsys, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
                 var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
                 switch (S(a, "what"))
