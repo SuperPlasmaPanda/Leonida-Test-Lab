@@ -75,6 +75,10 @@ Codex (`~/.codex/config.toml`):
 | `bottleneck_test` | measures the limit: the same build with few pixels against many (then `explore_result`) |
 | `best_of_builds` | which build is fastest at each part of a frame, against a reference build (page in `Results\Comparisons`) |
 | `update_changes` | what got faster or slower between an old and a new version, lined up with the release notes (`notes`, or `release-notes.txt` in the build's folder) |
+| `why` | why a run got its result, or why one of two is slower, in a few sentences with the numbers |
+| `builds_inside` | what builds do differently, read from the builds: switches, threads, bundled parts, how built, source likeness and differing files |
+| `read_recording` | reads a kept after-recording again (CPU by owner, thread waits, cores taken, files) |
+| `recordings_storage` | the storage limit for raw recordings: limit, use, files; sets the limit |
 | `note_run` | a note on a run, shown at the top of its analysis |
 | `export_run` | one .zip to share a run (no game log unless `with_log`) |
 | `open_capture` | opens a run's PIX, Windows recorder or Tracy capture in its own program |
@@ -520,3 +524,7 @@ Where a decision lives:
 ## When a game crashes
 
 A game that closes by itself or freezes gets a crash record, `<run>-crash.txt` (`crash.txt` in the run's folder, and `crash_record` in `get_run`): what Windows' own event log says (the exception and the module it was in, a display driver reset, memory running out), a crash dump when one was written, the card's memory at the end and the game's last lines. Its first lines name the likely cause. The signs are Windows' own, the same for every build; the build's log is quoted and only read as a last resort. The code is `Crash.cs`.
+
+## Adding an analysis feature
+
+Read `FEATURES.md` first: every analysis feature, the recording it reads, its json key and its code, and the pattern each one follows.
