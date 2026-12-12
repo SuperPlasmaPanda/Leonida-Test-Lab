@@ -227,12 +227,15 @@ namespace Ltl
                 var files = S(a, "folder") != null ? Lab.QueueFiles(S(a, "folder")) : QueueFiles(); var bad = new List<string>(); var notes = new List<string>();
                 if (S(a, "folder") != null && !Directory.Exists(S(a, "folder"))) return $"No folder '{S(a, "folder")}'. Give the full path of a folder of queue files, or nothing to check the queue.";
                 var groups = new Dictionary<string, List<Tuple<string, string>>>(StringComparer.OrdinalIgnoreCase);
+                var fgOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in files)
                 {
                     var l = U.Lines(f); if (l.Length == 0) { bad.Add($"{Path.GetFileName(f)}: the file is empty"); continue; }
                     var probs = QueueCheck.Problems(l, out var qn); foreach (var x in probs) bad.Add($"{l[0]}: {x}"); foreach (var x in qn) notes.Add($"{l[0]}: {x}");
                     // (a path in any line must exist, or the game starts without that file)
                     foreach (var x in l.Skip(1)) { var v = QueueCheck.Value(x); if (v != null && Regex.IsMatch(v, @"^[A-Za-z]:\\") && !File.Exists(v) && !Directory.Exists(v)) bad.Add($"{l[0]}: {QueueCheck.Key(x)} points at {v}, which is not there"); }
+                    // (a build that can make frames by itself must be told not to, or its fps counts frames the game never drew: some forks turn frame generation on by default)
+                    { string repoL = l.Skip(1).Where(x => x.StartsWith("REPO=")).Select(x => x.Substring(5)).FirstOrDefault(); if (repoL != null && Directory.Exists(repoL) && l.Any(x => x.StartsWith("TIMED=") || x.StartsWith("EXTERNAL="))) { if (!fgOf.TryGetValue(repoL, out var fg)) { try { fg = BuildMap.Switches(repoL, Engine.OfTree(repoL)?.Env).FirstOrDefault(s => s.EndsWith("_FRAME_GENERATION")); } catch { } fgOf[repoL] = fg; } if (fg != null && !l.Any(x => x.StartsWith(fg + "="))) bad.Add($"{l[0]}: this build can generate frames ({fg}) and the test does not set it. Add {fg}=off, or the fps may count frames the game never drew"); } }
                     // (the tests of one build must have the same game settings, or their results cannot be compared)
                     string exe = l.Skip(1).Where(x => x.StartsWith("EXE=") || x.StartsWith("REPO=")).OrderBy(x => x).FirstOrDefault() ?? "";
                     string set = string.Join("\n", l.Skip(1).Where(x => (QueueCheck.GameSetting(x) || QueueCheck.PassedAsIs(QueueCheck.Key(x) ?? "") || Regex.IsMatch(x, "^(ARGS|GUARD|HOME)=")) && !Regex.IsMatch(x, "^[A-Z]+_(INPUT_SCRIPT|PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
