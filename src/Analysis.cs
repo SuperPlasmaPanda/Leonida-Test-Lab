@@ -251,8 +251,27 @@ namespace Ltl
                     if (ftype != null) shown.Add($"| Generated frames counted | {(gen ? "Yes (" + ftype + ")" : "No")} |");
                     if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : "Frames pass through Windows' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.") + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
-                // The worst frames, with what the PC was doing that second.
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
+                // Frame pacing: how evenly the frames arrive. Two runs with the same fps can feel different.
+                {
+                    var steps = Enumerable.Range(1, ft.Length - 1).Where(i => ft[i] > 0 && ft[i - 1] > 0).Select(i => Math.Abs(ft[i] - ft[i - 1])).OrderBy(v => v).ToArray();
+                    if (steps.Length > 20)
+                    {
+                        double step = steps[steps.Length / 2], even = 100.0 * ok.Count(v => Math.Abs(v - med) <= 0.1 * med) / ok.Length, uneven = 100 * step / med;
+                        add("Frame pacing", $"{even:0}% of the frames arrive within 10% of the usual frame time ({med:0.0} ms). From one frame to the next the time changes by {step:0.0} ms ({uneven:0}% of a frame). " + (uneven < 5 && even >= 90 ? "Even: it looks as smooth as its fps." : uneven < 15 && even >= 70 ? "A little uneven." : "Uneven: it looks rougher than its fps says."), null, null, "pacing");
+                        json["pacing"] = new Dictionary<string, object> { ["frames_within_10pct"] = Math.Round(even, 1), ["frame_to_frame_change_ms"] = Math.Round(step, 2) };
+                    }
+                }
+                // Shaders compiled while timed: the seconds in which the game wrote to disk (a warmed-up game writes nothing).
+                if (telRows.Count > 5)
+                {
+                    var secs = Enumerable.Range(0, telRows.Count).Where(i => U.D(telRows[i].Get("game_disk_write_mb_s")) >= GameWatch.CompileWrite).ToList();
+                    int hit = secs.Count(sx => Enumerable.Range(0, pm.Count).Any(i => ft[i] > 2 * med && (int)Math.Round(times[i] - t0) - 1 == sx));
+                    bool always = secs.Count >= 0.8 * telRows.Count;
+                    add("Shaders compiled while timed", secs.Count == 0 ? "None: the game wrote nothing to disk while timed. It was warmed up." : always ? $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds, evenly: more likely a log it always writes than shaders." : $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds (at second {string.Join(", ", secs.Take(20).Select(sx => sx + 1))}{(secs.Count > 20 ? ", ..." : "")}); {hit} of those seconds had a stutter. Shaders this build still compiles after its warm-up are not being kept: warm it longer, or its cache is not saved.", null, null, "shader_tracker");
+                    json["compiled_while_timed"] = new Dictionary<string, object> { ["seconds"] = secs.Count, ["of_seconds"] = telRows.Count, ["seconds_with_a_stutter"] = hit, ["looks_like_a_log"] = always };
+                }
+                // The worst frames, with what the PC was doing that second.
                 var worst = Enumerable.Range(0, pm.Count).Where(i => ft[i] > 2 * med).OrderByDescending(i => ft[i]).Take(12).OrderBy(i => times[i]).ToList();
                 if (worst.Count > 0)
                 {
@@ -262,6 +281,15 @@ namespace Ltl
                     double uRead = usual("game_disk_read_mb_s"), uPage = usual("pages_read_from_disk_per_s"); var causes = new List<string>();
                     foreach (var i in worst) { int sec = (int)Math.Round(times[i] - t0); var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null; var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb"))); causes.Add(cause); wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {cause} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {(tr != null && U.D(tr.Get("game_busiest_thread_pct")) > 0 ? tr.Get("game_busiest_thread_pct") : "")} |"); }
                     add("The worst frames (stutters)", $"{Enumerable.Range(0, pm.Count).Count(i => ft[i] > 2 * med)} stutters (over twice the median, {med:0.0} ms). The longest, with the PC's state that second. Likely causes of these: {string.Join(", ", causes.GroupBy(c => c).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))}." + (worst.Count > 0 && times[worst[0]] - t0 < 0.3 ? " The one at the very start is the first frame after timing began and may be a measuring artifact." : ""), null, wt, "stutters");
+                        // Hitch autopsy: the half second round each of the three longest frames, frame by frame.
+                        var at = new List<string>();
+                        foreach (var w in worst.OrderByDescending(i => ft[i]).Take(3).OrderBy(i => times[i]))
+                        {
+                            at.Add($"**At {times[w] - t0:0.0} s: a {ft[w]:0.0} ms frame ({causes[worst.IndexOf(w)]})**"); at.Add(""); at.Add("| ms from the hitch | Frame (ms) | CPU busy | CPU waiting | Card busy | Card waiting | In Present |"); at.Add("|---|---|---|---|---|---|---|");
+                            for (int i = 0; i < pm.Count; i++) if (Math.Abs(times[i] - times[w]) <= 0.25) at.Add($"| {1000 * (times[i] - times[w]):+0;-0;0} | {(i == w ? "**" + ft[i].ToString("0.0") + "**" : ft[i].ToString("0.0"))} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsCPUWait"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {pm.N(i, "MsGPUWait"):0.0} | {pm.N(i, "MsInPresentAPI"):0.0} |");
+                            at.Add("");
+                        }
+                        add("Hitch autopsy", "The half second round each of the three longest frames. CPU busy long with the card waiting: the game or its shader compiler held the frame. Card busy long: the card did. Long in Present or CPU waiting: the frame was held up handing over to the card or Windows.", null, at, "autopsy");
                 }
             }
             json["reached"] = Json.S(run, "reached"); json["result"] = result;
@@ -324,7 +352,18 @@ namespace Ltl
                     var nx = Enumerable.Range(0, nv.Count).Select(i => (double)i).ToArray();
                     LineChart(F("analysis-nvidia.png"), "NVIDIA card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nc("power.draw")), Tuple.Create("Temperature °C", nc("temperature.gpu")), Tuple.Create("Use %", nc("utilization.gpu")), Tuple.Create("Memory controller %", nc("utilization.memory")), Tuple.Create("Fan %", nc("fan.speed")) }, "");
                     Func<string, string> na = key => { var v = nc(key).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : $"{v.Average():0} ({v.Max():0})"; };
-                    add("NVIDIA card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more.", "analysis-nvidia.png", new List<string> { "| | Average (highest) |", "|---|---|", "| Power (W) | " + na("power.draw") + " |", "| Power limit (W) | " + na("power.limit") + " |", "| Temperature (°C) | " + na("temperature.gpu") + " |", "| Core clock (MHz) | " + na("clocks.gr") + " |", "| Memory clock (MHz) | " + na("clocks.mem") + " |", "| Use (%) | " + na("utilization.gpu") + " |", "| Video memory used (MB) | " + na("memory.used") + " |", "| Fan (%) | " + na("fan.speed") + " |" }, "nvidia");
+                    // Why the card held its clock back, from NVIDIA's own reason flags (a card of another make has no such file).
+                    var rk = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_event_reasons")) ?? nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_throttle_reasons")); string held = "";
+                    if (rk != null)
+                    {
+                        var names = new[] { Tuple.Create(0x4L, "power limit"), Tuple.Create(0x8L, "hardware slowdown"), Tuple.Create(0x20L, "heat"), Tuple.Create(0x40L, "heat (hardware)"), Tuple.Create(0x80L, "power supply") };
+                        var seen = nv.Select(r => { try { return Convert.ToInt64((r.Get(rk) ?? "").Trim().Replace("0x", ""), 16); } catch { return 0L; } }).ToList();
+                        var why = names.Select(x => Tuple.Create(x.Item2, seen.Count(v => (v & x.Item1) != 0))).Where(x => x.Item2 > 0).ToList();
+                        held = why.Count == 0 ? " The card was not held back by heat or power at any moment." : " Held back by " + string.Join(", ", why.Select(x => $"{x.Item1} in {100.0 * x.Item2 / seen.Count:0}% of the readings")) + ": the fps is below what the card can do.";
+                        json["card_held_back_by"] = why.Select(x => (object)x.Item1).ToList();
+                    }
+                    { var used = nc("memory.used").Max() ?? 0; var total = nc("memory.total").Max() ?? 0; if (total > 0 && used >= 0.95 * total) held += $" Video memory was full ({used / 1024:0.0} of {total / 1024:0.0} GB): textures spill into slower shared memory."; }
+                    add("NVIDIA card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more." + held, "analysis-nvidia.png", new List<string> { "| | Average (highest) |", "|---|---|", "| Power (W) | " + na("power.draw") + " |", "| Power limit (W) | " + na("power.limit") + " |", "| Temperature (°C) | " + na("temperature.gpu") + " |", "| Core clock (MHz) | " + na("clocks.gr") + " |", "| Memory clock (MHz) | " + na("clocks.mem") + " |", "| Use (%) | " + na("utilization.gpu") + " |", "| Video memory used (MB) | " + na("memory.used") + " |", "| Fan (%) | " + na("fan.speed") + " |" }, "nvidia");
                 }
                 json["pc"] = new Dictionary<string, object> { ["gpu_3d_pct_avg"] = Math.Round(g3, 1), ["game_vram_peak_mb"] = vr, ["hard_page_faults_per_s_avg"] = Math.Round(hf) };
             }
