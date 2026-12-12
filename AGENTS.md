@@ -334,7 +334,7 @@ The keys:
 | `HOME=user` / `HOME=lab` | the player's own `%LOCALAPPDATA%\victory` (its warmed shaders and pipelines) / the Test Lab's cache for the build (`Data\Cache\<build>`). Default: user for a launcher release (`VIctoryLauncher.exe` in the folder), else lab |
 | `TARGET=<folder>` | build into `<REPO>\<folder>` instead of `target` (e.g. `TARGET=target-diag` with `FEATURES=diagnostics`, so the plain build is kept) |
 | `COMPILE=1` / `COMPILE=0` | compile the source when it changed / never, whatever the cog's Compile option says |
-| `TIMED=<n>` | seconds timed (10 to 180; default 30). Compare only runs timed the same length |
+| `TIMED=<n>` | seconds timed (10 to 180; default 30). Benchmarks use 44: two full turns of the spinning camera (one is 22 s, and fps differs by a third with the direction). Compare only runs timed the same length |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `REDO=<n>` | set by the runner when a run is redone |
 
