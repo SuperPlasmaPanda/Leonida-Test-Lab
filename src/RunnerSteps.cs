@@ -315,6 +315,15 @@ namespace Ltl
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
             foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
+            // A test that names no key-press script gets the Test Lab's own (controller A every 4 s, camera turning): these
+            // games read only a controller on their start screens, so Enter sent to the window does not pass them (tried
+            // on Legend 0.2.0, 12 Dec 2026: stuck). A build that does not know the setting ignores it.
+            if (!r.Has("PRESS=0") && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT")))
+            {
+                var ownScript = Path.Combine(Lab.Data, @"Presets\world-spin.txt");
+                if (File.Exists(ownScript)) { env[eng.Env + "INPUT_SCRIPT"] = ownScript; Event($"{r.Label}: no key-press script was given, so the Test Lab's own is used ({eng.Env}INPUT_SCRIPT = Presets\\world-spin.txt)"); }
+                else Event($"{r.Label}: no key-press script was given and Presets\\world-spin.txt is not there: only Enter is sent to the window, which some builds do not read");
+            }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
@@ -457,7 +466,7 @@ namespace Ltl
                 // 15 min, in case a slow build really is working). Its window dead and no CPU for a minute: frozen, the same.
                 if (timedFrom < 0 && worldSeen == null && deckSeen == null && !r.Has("PREPARE=1"))
                 {
-                    double quiet = watch.QuietFor(), dead = watch.DeadFor(); int giveUp = r.Has("RETRY=1") ? 900 : 300; string stuck = null;
+                    double quiet = watch.QuietFor(), dead = watch.DeadFor(); int giveUp = 300 /* quiet is strict (no CPU, disk or picture change at all), so 5 min is never a slow load */; string stuck = null;
                     if (quiet >= 60 && !moreKeys && ownKeys) { moreKeys = true; Event($"{r.Label}: the game has done nothing for a minute ({(int)secs} s): the Test Lab presses Space as well as Enter"); }
                     if (dead >= 60) stuck = $"the game froze: its window stopped answering and it used no CPU for a minute ({(int)secs} s)";
                     else if (quiet >= giveUp) stuck = $"stuck on a menu: nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
@@ -682,7 +691,7 @@ namespace Ltl
             if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             // The game closed by itself before it was timed (often a crash while loading that does not come back on the
             // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
-            bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck on a menu"));
+            bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck on a menu") || (why.StartsWith("stopped after") && byWorld && worldSeen == null));
             if (failedEarly && r.Has("RETRY=1")) SetAside(r, exe, why);
             if (failedEarly && !r.Has("RETRY=1"))
             {
