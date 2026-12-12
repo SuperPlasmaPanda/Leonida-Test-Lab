@@ -176,6 +176,36 @@ namespace Ltl
             Add("lab_guide", "How the Leonida Test Lab works for an agent: folders, how a benchmark is run and measured, every queue key, Tracy, the iteration loop. Read this first.", null, null,
                 a => TextOf(Path.Combine(Lab.Root, "AGENTS.md"), 80000) ?? "AGENTS.md is missing beside the Test Lab.");
 
+            Add("preflight", "Run this before leaving a batch alone: checks every queued test (or the files in 'folder') and the PC, and lists what would go wrong while nobody is there. ok is true when nothing would.", new[] { "folder:string:A folder of queue files to check instead of the queue (full path)" }, null, a =>
+            {
+                var files = S(a, "folder") != null ? Lab.QueueFiles(S(a, "folder")) : QueueFiles(); var bad = new List<string>(); var notes = new List<string>();
+                if (S(a, "folder") != null && !Directory.Exists(S(a, "folder"))) return $"No folder '{S(a, "folder")}'. Give the full path of a folder of queue files, or nothing to check the queue.";
+                var groups = new Dictionary<string, List<Tuple<string, string>>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in files)
+                {
+                    var l = U.Lines(f); if (l.Length == 0) { bad.Add($"{Path.GetFileName(f)}: the file is empty"); continue; }
+                    var probs = QueueCheck.Problems(l, out var qn); foreach (var x in probs) bad.Add($"{l[0]}: {x}"); foreach (var x in qn) notes.Add($"{l[0]}: {x}");
+                    // (a path in any line must exist, or the game starts without that file)
+                    foreach (var x in l.Skip(1)) { var v = QueueCheck.Value(x); if (v != null && Regex.IsMatch(v, @"^[A-Za-z]:\\") && !File.Exists(v) && !Directory.Exists(v)) bad.Add($"{l[0]}: {QueueCheck.Key(x)} points at {v}, which is not there"); }
+                    // (the tests of one build must have the same game settings, or their results cannot be compared)
+                    string exe = l.Skip(1).Where(x => x.StartsWith("EXE=") || x.StartsWith("REPO=")).OrderBy(x => x).FirstOrDefault() ?? "";
+                    string set = string.Join("\n", l.Skip(1).Where(x => x.Trim() != "" && !Regex.IsMatch(x, "^(WHY|FROM|EXTERNAL|TIMED|MAXSECONDS|TOOLS|PRESS|RETRY|REDO|[A-Z]+_INPUT_SCRIPT|LARP_PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
+                    if (!groups.ContainsKey(exe)) groups[exe] = new List<Tuple<string, string>>(); groups[exe].Add(Tuple.Create(l[0], set));
+                }
+                foreach (var g in groups.Values) foreach (var x in g.Skip(1)) if (x.Item2 != g[0].Item2)
+                {
+                    var d = x.Item2.Split('\n').Except(g[0].Item2.Split('\n')).Concat(g[0].Item2.Split('\n').Except(x.Item2.Split('\n'))).Take(4);
+                    bad.Add($"{x.Item1} and {g[0].Item1} are the same build with different game settings ({string.Join(", ", d)}): their numbers will not be like for like");
+                }
+                try { var free = new DriveInfo(Path.GetPathRoot(Lab.Results)).AvailableFreeSpace / 1073741824.0; if (free < 15) bad.Add($"only {free:0} GB free on {Path.GetPathRoot(Lab.Results)}: a batch can fill it (15 GB or more is safe)"); else notes.Add($"{free:0} GB free on {Path.GetPathRoot(Lab.Results)}"); } catch { }
+                if (!WindowOpen()) bad.Add("the Test Lab's window is not open: tests only run while it is");
+                if (PausedFiles().Length > 0) bad.Add("the queue is paused: nothing will start until it is resumed");
+                if (U.GameRunning()) notes.Add("a game is running now: the queue waits until it is closed");
+                var pmon = Ltl.Tools.Get("presentmon"); if (pmon == null || pmon.Path == null) bad.Add("PresentMon is not on this PC: runs cannot be timed");
+                if (files.Length == 0) notes.Add("nothing is queued");
+                return new D { ["ok"] = bad.Count == 0, ["tests_checked"] = files.Length, ["builds"] = groups.Count, ["problems"] = bad, ["notes"] = notes };
+            });
+
             Add("lab_status", "What the Test Lab is doing now: whether its window is open (tests only run while it is), the run going on and its phase, the queue, pauses, and the latest events.", new[] { "events:integer:How many recent events to include (default 25)" }, null, a =>
             {
                 var cur = CurrentRun(); var q = QueueFiles(); var p = PausedFiles(); bool open = WindowOpen();
