@@ -177,6 +177,7 @@ namespace Ltl
                             var etl = Lab.R(l[1] + "-wpr.etl"); try { File.Delete(etl); } catch { }
                             var a = Run($"-stop \"{etl}\"", 600000);
                             if (!(a.StartsWith("exit 0") && File.Exists(etl))) return "error: wpr " + a;
+                            if (l.Length > 2 && l[2] == "etl-only") return "ok " + new FileInfo(etl).Length;   // (a short diagnostic recording: no text copy)
                             // Also as text for reading anywhere: tracerpt (with Windows) writes every event, stacks included.
                             try
                             {

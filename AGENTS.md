@@ -325,6 +325,9 @@ The keys:
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
 | `PIX=1` / `PIX=0` | a PIX timing capture of the timed seconds (below) / none, whatever Settings says |
+| `AFTER=1` (or seconds, up to 60) | a diagnostic recording made after the timed seconds while the game still runs, so the timed numbers never pay for it: Windows' recorder (CPU, card, disk; any card) to `<run>-after-wpr.etl`, and PIX when it is on this PC to `<run>-after.wpix`. The run stays on the plain leaderboard |
+| `PRESS=0` | the Test Lab sends no key presses to the game's window (it presses Enter every 2 s until the world by default, and Space too after a quiet minute) |
+| any `NAME_SOMETHING=value` the Test Lab does not know | passed to the game as written, with one event line (a new build's new setting works without a change to the Test Lab) |
 | `NVSMI=1` / `NVSMI=0` | nvidia-smi while timed (on by default) / not |
 | `TOOLS=0` | Settings' tools are not used for this run (`ToolOn.<id>`): only what this file says, with the defaults (nvidia-smi on, every capture off). Put it in queue files for speed tests, so a capture turned on in Settings never slows them |
 | `PREPARE=1` | only get, build and read the launcher (adds the build; no run) |

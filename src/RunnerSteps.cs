@@ -625,6 +625,23 @@ namespace Ltl
             }
             watchSave(); watch.Close();
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
+            // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
+            // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card) and PIX when it is
+            // on this PC: <run>-after-wpr.etl and <run>-after.wpix. Any step that fails is said and the run goes on.
+            if (int.TryParse(r.Key("AFTER"), out var afterSecs) && afterSecs > 0 && timedFrom >= 0 && LabProc.Alive(pid))
+            {
+                afterSecs = afterSecs == 1 ? 10 : Math.Min(afterSecs, 60); r.Progress("Recording for diagnosis, after the timed seconds", 98);
+                try
+                {
+                    var ws = Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO" }, 90000); bool wOn = ws.StartsWith("ok");
+                    bool pOn = false; if (Tools.PixTool() != null) pOn = Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
+                    for (int i = 0; i < afterSecs && LabProc.Alive(pid); i++) Sleep(1000);
+                    string wsaved = "not started: " + ws; if (wOn) { var a = Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{r.Label}-after-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
+                    if (pOn) for (int i = 0; i < 120 && !File.Exists(Lab.R(r.Label + "-after-pix.done")) && LabProc.Alive(pid); i++) Sleep(1000);
+                    Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. Windows recorder: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : File.Exists(Lab.R(r.Label + "-after.wpix")) ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
+                }
+                catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
+            }
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
             // pixtool turns its recording into a .wpix after its seconds are over (waited for here up to 3 minutes while
             // the game still runs, then after the game is closed).
