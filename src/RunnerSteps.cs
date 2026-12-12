@@ -374,7 +374,7 @@ namespace Ltl
             bool byWorld = false; int worldWait = 30; double? worldSeen = null;
             if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
-            var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s";
+            var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
             double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0; bool pixOn = false;
             Thread tele = null; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
@@ -636,7 +636,21 @@ namespace Ltl
                     }
                     break;
                 }
-                if (secs >= limit) { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
+                if (secs >= limit)
+                {
+                    // Queued by an agent (FROM=agent): MAXSECONDS is not a wall while the game is still working. Past it, the run goes
+                    // on as long as the game is compiling (GameWatch: "compiling", "in game and still compiling") and ends once it has
+                    // not been compiling for 5 min in a row (a slow first start was cut at 90 min while still compiling, 12 Dec 2026).
+                    // Queued by hand: the limit as before. The stuck and frozen checks above apply either way.
+                    bool busy = agentRun && (watch.State == "compiling" || watch.State.EndsWith("still compiling"));
+                    if (busy) pastLimitBusy = secs;
+                    if (agentRun && !pastLimitNoted) { pastLimitNoted = true; Event($"{r.Label}: past its {limit} s limit; queued by an agent, so it goes on while the game is still compiling"); }
+                    if (!agentRun || secs - Math.Max(pastLimitBusy, limit) >= 300)
+                    {
+                        if (agentRun) why = $"stopped after {(int)secs} s: past its {limit} s limit and not compiling for 5 min";
+                        SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break;
+                    }
+                }
             }
             watchSave(); watch.Close();
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
