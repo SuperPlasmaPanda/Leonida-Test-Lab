@@ -93,6 +93,17 @@ namespace Ltl
     public static class Frames
     {
         public static double? Pct(double[] sorted, double q) => sorted == null || sorted.Length == 0 ? (double?)null : sorted[Math.Min(sorted.Length - 1, (int)Math.Floor(sorted.Length * q))];
+        // The likely cause of one long frame, from that second of pc-activity.csv against the run's usual second. The first
+        // that fits: shaders compiled (the game wrote to disk; a settled game writes nothing), video memory spilling
+        // into shared memory, memory paged in from disk, loading from disk, else whichever of CPU and card was busier.
+        public static string StutterCause(double? cpuMs, double? gpuMs, double write, double read, double usualRead, double pagesIn, double usualPagesIn, double sharedGrowthMb)
+        {
+            if (write >= GameWatch.CompileWrite) return "shaders compiled";
+            if (sharedGrowthMb >= 100) return "video memory full";
+            if (pagesIn >= 500 && pagesIn >= 3 * usualPagesIn) return "memory paged in";
+            if (read >= 50 && read >= 3 * usualRead) return "loading from disk";
+            return cpuMs == null || gpuMs == null ? "unknown" : cpuMs >= gpuMs ? "CPU spike" : "graphics card";
+        }
         public static string F1(double? v) => v == null ? "" : v.Value.ToString("0.0", U.Inv);
         public static string F2(double? v) => v == null ? "" : v.Value.ToString("0.00", U.Inv);
 

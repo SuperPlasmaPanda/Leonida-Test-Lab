@@ -31,7 +31,7 @@ namespace Ltl
     class GameWatch
     {
         // (CompileWrite: set from the batch of 12 Dec 2026: 15 runs with built shaders wrote 0.00-0.05 MB/s in the world)
-        public const double MovingMin = 20, CompileWrite = 0.3, CompileCpu = 50, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 25;
+        public const double MovingMin = 20, CompileWrite = 0.3, CompileCpu = 50, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 12, QuietRead = 0.2;
         public const int MovingShots = 6;
 
         [StructLayout(LayoutKind.Sequential)] struct IO { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
@@ -89,8 +89,10 @@ namespace Ltl
 
         // For how many seconds, up to now, a reading in a row has matched: the newest back to the first that does not.
         double For(Func<GameSample, bool> ok) { int i = seen.Count - 1; while (i >= 0 && ok(seen[i])) i--; return seen.Count == 0 || i == seen.Count - 1 ? 0 : seen[seen.Count - 1].T - seen[Math.Max(0, i)].T; }
-        // Quiet: little CPU, nothing written, the picture not turning. A start screen waiting for a button looks like this.
-        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Write < CompileWrite && s.Change < MovingMin);
+        // Quiet: next to no CPU, nothing read or written, the picture not turning: a start screen waiting for a button.
+        // Kept strict on purpose: LarpCity compiled for 25 min at 22% CPU, reading 1 MB/s, with a still picture. A game
+        // that may be working is never closed for being quiet (its time limit still ends it).
+        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
         // Dead: the window does not answer and the program uses no CPU (a game busy compiling can stop answering, but it works).
         public double DeadFor() => For(s => s.Alive && s.Hung && s.Cpu >= 0 && s.Cpu < 2);
 
