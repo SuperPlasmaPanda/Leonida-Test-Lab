@@ -104,6 +104,25 @@ namespace Ltl
             if (read >= 50 && read >= 3 * usualRead) return "loading from disk";
             return cpuMs == null || gpuMs == null ? "unknown" : cpuMs >= gpuMs ? "CPU spike" : "graphics card";
         }
+        // What held the fps down in one run, and the numbers that say so: { verdict, evidence }. The first that fits.
+        // col gives a column of pc-activity.csv (one value a second); thread is the game's busiest thread.
+        public static string[] Bottleneck(Dictionary<string, object> fr, Func<string, double[]> col, string thread, double threadPct)
+        {
+            Func<string, double> n = k => fr != null && fr.ContainsKey(k) && fr[k] != null && U.TryD(Convert.ToString(fr[k], U.Inv), out var d) ? d : double.NaN;
+            Func<double[], double> mid = v => v.Length == 0 ? double.NaN : v.OrderBy(x => x).ElementAt(v.Length / 2);
+            double ft = n("frametime_median_ms"), cpu = n("cpu_busy_ms_median"), gpu = n("gpu_busy_ms_median"), g3 = mid(col("gpu_3d_pct"));
+            var write = col("game_disk_write_mb_s"); var shared = col("game_shared_gpu_mb");
+            double compiling = write.Length == 0 ? 0 : 100.0 * write.Count(w => w >= GameWatch.CompileWrite) / write.Length, spilled = shared.Length > 1 ? shared.Max() - shared[0] : 0;
+            string split = double.IsNaN(cpu) || double.IsNaN(gpu) ? "" : $"CPU busy {cpu:0.0} ms and card busy {gpu:0.0} ms of a {ft:0.0} ms frame", card = double.IsNaN(g3) ? "" : $"card 3D use {g3:0}%";
+            string ev = string.Join(", ", new[] { split, card }.Where(x => x != ""));
+            if (compiling >= 20) return new[] { "Shaders still being compiled", $"the game wrote to disk in {compiling:0}% of the timed seconds (a warmed-up game writes nothing, unless this build writes a log all the time). The fps is below the build's real speed. {ev}" };
+            if (spilled >= 300) return new[] { "Video memory full", $"{spilled:0} MB went over into shared (slow) memory while timed. {ev}" };
+            if (double.IsNaN(cpu) || double.IsNaN(gpu)) return double.IsNaN(g3) ? null : new[] { g3 >= 93 ? "The graphics card" : g3 < 70 ? "The CPU" : "Not clear", ev + " (no per-frame CPU and card times in this run)" };
+            double wait = n("gpu_wait_ms_median");   // (a card that never waits for the CPU is the limit, whatever the CPU time says)
+            if (gpu > cpu * 1.15 || (g3 >= 93 && cpu <= gpu * 1.15) || (wait < 0.05 * ft && cpu <= gpu * 1.15)) return new[] { "The graphics card", ev + (double.IsNaN(wait) ? "" : $", the card waited {wait:0.0} ms a frame for the CPU") };
+            if (cpu > gpu * 1.15) return new[] { threadPct >= 80 ? "The CPU, one thread" : "The CPU, work on many threads", ev + (thread != null ? $", busiest thread {thread} at {threadPct:0}% of one core" : "") };
+            return new[] { "The CPU and the card about equally", ev };
+        }
         public static string F1(double? v) => v == null ? "" : v.Value.ToString("0.0", U.Inv);
         public static string F2(double? v) => v == null ? "" : v.Value.ToString("0.00", U.Inv);
 

@@ -95,6 +95,12 @@ namespace Ltl
                 $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Leonida Test Lab. A = {a.Name} ({a.Console}, {a.Runs.Count} measured runs), B = {b.Name} ({b.Console}, {b.Runs.Count} measured runs). Numbers are the median of each test's runs; the difference is B against A.", "" };
             foreach (var s in new[] { a, b }) md.Add($"- {(s == a ? "A" : "B")} {s.Name}: {(s.Source != "" ? s.Source : "source not recorded")}{(s.Commit != "" ? ", commit " + s.Commit : "")}");
             if (a.Runs.Count == 0 || b.Runs.Count == 0) { md.Add(""); md.Add("Note: a test without PresentMon frame files has no detailed numbers here."); }
+            // Where they differ most: every row with both numbers, by the size of the difference (5% or more), largest first.
+            var most = Rows.Select(d => new { d, va = Mid(a, d.Item2), vb = Mid(b, d.Item2) }).Where(x => x.va != null && x.vb != null && Math.Abs(x.va.Value) > 0.0001)
+                .Select(x => new { x.d, x.va, x.vb, pct = 100 * (x.vb.Value - x.va.Value) / Math.Abs(x.va.Value) }).Where(x => Math.Abs(x.pct) >= 5).OrderByDescending(x => Math.Abs(x.pct)).Take(8).ToList();
+            md.AddRange(new[] { "", "## Where they differ most", "" });
+            if (most.Count == 0) md.Add("Nothing differs by 5% or more: the two are the same within run-to-run noise.");
+            foreach (var x in most) md.Add($"- {x.d.Item1}: {Frames.F2(x.va)} in A, {Frames.F2(x.vb)} in B ({x.pct:+0;-0}%)" + (x.d.Item3 == null ? "" : (x.vb > x.va) == x.d.Item3 ? ", B better" : ", A better"));
             md.AddRange(new[] { "", "## Side by side", "", "| | A | B | difference | better |", "|---|---|---|---|---|" });
             foreach (var d in Rows) { var r = Row(a, b, d); if (r != null) md.Add($"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} |"); }
             md.AddRange(new[] { "", "'better' is left empty under 2% (within run-to-run noise) and for numbers that are neither good nor bad by themselves.",

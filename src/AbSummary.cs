@@ -120,9 +120,14 @@ namespace Ltl
                 diff = new D();
                 foreach (var k in Cols.Keys) { var a = Num(mt[k]); var b = Num(mr[k]); diff[k] = a != null && b != null ? (object)Math.Round(a.Value - b.Value, k.StartsWith("fps") || k.StartsWith("low") ? 2 : 0) : null; }
                 double gap = Num(mt["fps"]).Value - Num(mr["fps"]).Value, pct = 100 * gap / Num(mr["fps"]).Value;
-                double noise = Math.Max(0.5, f.Count >= 2 ? f.Max(r => r.Fps.Value) - f.Min(r => r.Fps.Value) : 0.5);
+                Func<List<Row>, double> spread = g => g.Count >= 2 ? g.Max(r => r.Fps.Value) - g.Min(r => r.Fps.Value) : 0;
+                double noise = Math.Max(0.5, Math.Max(spread(f), spread(t)));
+                // (real: both groups have 2 runs or more, the gap is larger than either group's own spread, and no run of one group is inside the other)
+                bool apart = t.Min(r => r.Fps.Value) > f.Max(r => r.Fps.Value) || t.Max(r => r.Fps.Value) < f.Min(r => r.Fps.Value);
+                string call = t.Count < 2 || f.Count < 2 ? "NOT ENOUGH RUNS to tell (2 of each are needed)" : Math.Abs(gap) > noise && apart ? "REAL" : "NOISE";
                 diff["fps_pct"] = Math.Round(pct, 1);
-                verdict = $"test {(gap >= 0 ? "+" : "")}{gap:0.00} fps ({pct:+0.0;-0.0}%) against the references; " + (Math.Abs(gap) > noise ? $"more than the noise (±{noise:0.00} fps)" : $"inside the noise (±{noise:0.00} fps)") +
+                diff["real_or_noise"] = call.Split(' ')[0] == "NOT" ? "not enough runs" : call.ToLowerInvariant();
+                verdict = call + $": test {(gap >= 0 ? "+" : "")}{gap:0.00} fps ({pct:+0.0;-0.0}%) against the references; " + (Math.Abs(gap) > noise ? $"more than the noise (±{noise:0.00} fps)" : $"inside the noise (±{noise:0.00} fps)") +
                     $"; {t.Count} test and {f.Count} reference runs. Check the flags and the pictures before calling it.";
             }
             var flags = setFlags.Concat(rows.SelectMany(r => r.Flags.Select(x => $"{r.Label}: {x}"))).ToList();

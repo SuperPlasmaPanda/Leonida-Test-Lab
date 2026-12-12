@@ -548,7 +548,10 @@ namespace Ltl
             // The summary: what stands out, in plain words.
             {
                 var pts = new List<string>(); Func<string, object> J = k => json.ContainsKey(k) ? json[k] : null;
-                if (fr != null) pts.Add($"{U.D(Json.S(fr, "fps_median")):0.0} fps, 1% low {U.D(Json.S(fr, "fps_1pct_low")):0.0}. Limited by: {(Json.S(fr, "limited_by") ?? "").Replace("both about equal", "CPU and card about equally")}.");
+                var busiest = U.Csv(F("game-threads.csv")).FirstOrDefault();
+                var bn = Frames.Bottleneck(fr, c => Col(tel, c).Where(v => v != null).Select(v => v.Value).ToArray(), busiest == null ? null : busiest.Get("name") != "" ? busiest.Get("name") : "thread " + busiest.Get("thread_id"), busiest == null ? 0 : U.D(busiest.Get("average_pct_of_one_core")));
+                if (fr != null) pts.Add($"{U.D(Json.S(fr, "fps_median")):0.0} fps, 1% low {U.D(Json.S(fr, "fps_1pct_low")):0.0}." + (bn == null ? "" : $" Held back by: {bn[0]} ({bn[1]})."));
+                if (bn != null) { json["bottleneck"] = bn[0]; json["bottleneck_evidence"] = bn[1]; }
                 if (tel.Count > 1) { double fmin = Col(tel, "ram_free_mb").Min() ?? 99999, hfa = Col(tel, "hard_page_faults_per_s").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average(); if (fmin < 1024 && !Json.B(J("paging"), "short_of_ram")) pts.Add($"Only {fmin / 1024:0.0} GB of RAM was free and {hfa * 4 / 1024:0} MB a second was being paged in from disk: the PC is short of RAM for this build. Closing other programs should help."); }
                 if (Json.B(J("shaders"), "still_warming_up")) pts.Add("Shaders were still being built while it was timed: the fps is lower than the build's real speed. Run it again.");
                 if (J("picture") != null && !Json.B(J("picture"), "like_for_like")) pts.Add("Not like for like: upscaling, frame generation or a smaller scene is in use.");
