@@ -1405,7 +1405,9 @@ namespace Ltl
                 if (File.Exists(etl) && xp != null)
                 {
                     // (function names, where the build ships its symbol file beside its program or in its folder: no build is asked for one)
-                    string pdbDir = null; try { string pn = Path.GetFileNameWithoutExtension(exe) + ".pdb"; pdbDir = new[] { Path.GetDirectoryName(exe), tree }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).SelectMany(d => Directory.EnumerateFiles(d, pn, SearchOption.AllDirectories)).Select(Path.GetDirectoryName).FirstOrDefault(); } catch { }
+                    string pdbDir = null; try { string pn = Path.GetFileNameWithoutExtension(exe) + ".pdb"; // (also the build's whole folder under Builds: a build made from source keeps its symbol file beside the source, not beside the copy that runs)
+                        string top = string.IsNullOrEmpty(tree) ? null : Path.GetDirectoryName(tree.TrimEnd('\\')); if (top != null && (Path.GetPathRoot(top) == top || string.Equals(top.TrimEnd('\\'), Lab.Builds.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || Path.GetFileName(top) == "Builds")) top = null;
+                        pdbDir = new[] { Path.GetDirectoryName(exe), tree, top }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).SelectMany(d => Directory.EnumerateFiles(d, pn, SearchOption.AllDirectories)).Where(f => f.IndexOf("\\deps\\", StringComparison.OrdinalIgnoreCase) < 0).OrderByDescending(f => File.GetLastWriteTime(f)).Select(Path.GetDirectoryName).FirstOrDefault(); } catch { }
                     var psi = new ProcessStartInfo(xp, $"-i \"{etl}\" -o \"{Lab.R(label + "-after-cpu.txt")}\" {(pdbDir != null ? "-symbols " : "")}-a profile -detail") { UseShellExecute = false, CreateNoWindow = true };
                     if (pdbDir != null) { psi.EnvironmentVariables["_NT_SYMBOL_PATH"] = pdbDir; psi.EnvironmentVariables["_NT_SYMCACHE_PATH"] = Path.Combine(Lab.Data, "Cache", "symcache"); }
                     using (var p = Process.Start(psi)) if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } }
