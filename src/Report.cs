@@ -76,6 +76,7 @@ namespace Ltl
                 {
                     string gn = Convert.ToString(g0["Name"]);
                     h["gpu"] = gn; h["gpu_driver"] = g0["DriverVersion"];
+                    { var dd = Convert.ToString(g0["DriverDate"]); if (dd.Length >= 8) h["gpu_driver_date"] = $"{dd.Substring(0, 4)}-{dd.Substring(4, 2)}-{dd.Substring(6, 2)}"; }
                     h["gpu_vram_gb"] = gl[0].Item2 > 0 ? (object)Math.Round(gl[0].Item2) : null;
                     if (gl.Count > 1) h["other_gpus"] = string.Join(", ", gl.Skip(1).Select(x => x.Item1));
                     h["display"] = $"{g0["CurrentHorizontalResolution"]}x{g0["CurrentVerticalResolution"]} at {g0["CurrentRefreshRate"]} Hz";
@@ -84,7 +85,10 @@ namespace Ltl
                 h["ram_gb"] = Math.Round(mem.Sum(m => Convert.ToDouble(m["Capacity"] ?? 0)) / (1L << 30));
                 h["ram_sticks"] = mem.Count;
                 h["ram_mts"] = mem.Select(m => Convert.ToInt32(m["ConfiguredClockSpeed"] ?? 0)).DefaultIfEmpty(0).Max();
-                h["windows"] = $"{Wmi("Win32_OperatingSystem", "Caption")} (build {Wmi("Win32_OperatingSystem", "BuildNumber")})";
+                // (the full build number changes with every Windows update: a result that moved can be traced to one)
+                var ubr = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR", null);
+                h["windows"] = $"{Wmi("Win32_OperatingSystem", "Caption")} (build {Wmi("Win32_OperatingSystem", "BuildNumber")}{(ubr != null ? "." + ubr : "")})";
+                try { var fix = WmiAll("Win32_QuickFixEngineering").Select(q => new { id = Convert.ToString(q["HotFixID"]), on = DateTime.TryParse(Convert.ToString(q["InstalledOn"]), U.Inv, System.Globalization.DateTimeStyles.None, out var d) ? d : DateTime.MinValue }).OrderByDescending(q => q.on).FirstOrDefault(); if (fix != null && fix.on > DateTime.MinValue) h["windows_last_update"] = $"{fix.id} on {fix.on:yyyy-MM-dd}"; } catch (Exception e) { h["windows_last_update"] = "not read: " + e.Message; }
                 var hw = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", null);
                 h["gpu_scheduling"] = hw is int i1 ? (i1 == 2 ? "on" : i1 == 1 ? "off" : "default") : "default";
                 var gm = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\GameBar", "AutoGameModeEnabled", null);
