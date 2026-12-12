@@ -143,6 +143,9 @@ namespace Ltl
             st["frametime_median_ms"] = Math.Round(med, 2); st["frametime_p95_ms"] = Math.Round(pick(0.95), 2); st["frametime_p99_ms"] = Math.Round(pick(0.99), 2);
             st["frametime_max_ms"] = Math.Round(ms[n - 1], 2);
             st["stutters"] = ms.Count(v => v > 2 * med);
+            // (frames Windows never put on the screen: the game's window was covered or the screen was off. Over half: the
+            //  frame rate is still the game's, but long gaps in the recording are not real stutters.)
+            if (t.Has("MsUntilDisplayed")) st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, "MsUntilDisplayed") == null) / Math.Max(1, t.Count), 1);
             var cols = new[] { new[] { "MsCPUBusy", "cpu_busy_ms_median" }, new[] { "MsCPUWait", "cpu_wait_ms_median" }, new[] { "MsGPUBusy", "gpu_busy_ms_median" }, new[] { "MsGPUWait", "gpu_wait_ms_median" }, new[] { "MsGPULatency", "gpu_latency_ms_median" } };
             foreach (var c in cols)
             {
