@@ -44,7 +44,7 @@ namespace Ltl
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
-        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
+        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
         string playName; Process playProc; bool playPaused;
         BoardRow[] cmp = new BoardRow[2];
         string selectWhenAdded;
@@ -761,7 +761,17 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "restart":
                             // Never while a game started with Play is running: restarting must not end the person's game.
                             if ((playProc != null && !playProc.HasExited) || (Runner.Current == null && U.GameRunning())) { note = "not restarted: a game is being played. Ask again when it is closed"; break; }
-                            restarting = true; note = "restarting the window"; break;
+                            // "with": the full path of a newer Test Lab program. The window then puts it in its own place (its own exe
+                            // is kept beside it as .old-<time>.exe) and starts that. Only between tests, and only a Test Lab program.
+                            updateWith = Json.S(data, "with");
+                            if (!string.IsNullOrEmpty(updateWith))
+                            {
+                                if (Runner.Current != null) { note = "not updated: a test is running. Ask again when it is over"; updateWith = null; break; }
+                                string mine = System.Reflection.Assembly.GetExecutingAssembly().GetName().Name, theirs = null;
+                                try { theirs = System.Reflection.AssemblyName.GetAssemblyName(updateWith).Name; } catch { }
+                                if (theirs != mine) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
+                            }
+                            restarting = true; note = string.IsNullOrEmpty(updateWith) ? "restarting the window" : "updating to " + updateWith + " and restarting"; break;
                         case "agent_test":
                             {
                                 // (Maintenance) The agent interface tried as an AI tool uses it: through pipes.
@@ -869,7 +879,14 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (restarting)
             {
                 Runner.Stop();
-                var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe"); if (!File.Exists(exe)) exe = Process.GetCurrentProcess().MainModule.FileName;
+                var exe = Process.GetCurrentProcess().MainModule.FileName;   // (this very program: another exe in the folder may be an older one)
+                if (!string.IsNullOrEmpty(updateWith))
+                {
+                    // (a running program's file can be renamed, not overwritten: it steps aside and the new one takes its name)
+                    var old = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + $".old-{DateTime.Now:HHmmss}.exe");
+                    try { File.Move(exe, old); try { File.Copy(updateWith, exe); } catch { File.Move(old, exe); throw; } }
+                    catch (Exception ex) { U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {ex.Message}"); }
+                }
                 Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root });
                 win.Close();
             }

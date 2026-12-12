@@ -147,7 +147,8 @@ marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab;
 opens a window (`first-run`: the first-start question as a preview; its answer changes nothing); `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
 (`x-main.png`, `x-1.png`, ...); `{"action":"slider","data":{"at":"0.5"}}` moves the Compare pictures divider (0 = left edge, 1 = right edge);
 `{"action":"click","data":{"window":"<its title>","x":<n>,"y":<n>}}` is a left click at a point of that window's picture (the PNG's pixels), raised inside the app so the person's mouse is not moved (for cards, rows and arrows; real buttons, tick boxes and menus answer Windows' UI Automation);
-`{"action":"close"}` closes everything but the main window. The outcome of each request is a
+`{"action":"close"}` closes everything but the main window.
+`{"action":"restart"}` has the window close and start itself again; with `"data":{"with":"<full path of a newer Test Lab exe>"}` it first puts that program in its own place (its own exe is kept beside it as `.old-<time>.exe`). Only between tests and never while a game is being played. This is how the Test Lab is updated: never close its window from outside. The outcome of each request is a
 line in `agent-log.txt`.
 
 **Analysis by category** (the window's left column, `# Category` headings in analysis.md, `categories[]` in
