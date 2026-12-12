@@ -262,7 +262,7 @@ namespace Ltl
                         for (int i = 0; i < ft.Length; i++) { int b = (int)((times[i] - t0) / 0.5); if (b < nb && ft[i] > 0 && ft[i] < 4 * med) { sum[b] += ft[i]; cnt[b]++; } }
                         var curve = Enumerable.Range(0, nb).Select(b => cnt[b] > 0 ? sum[b] / cnt[b] : med).ToArray(); double cmean = curve.Average(), var0 = curve.Sum(v => (v - cmean) * (v - cmean));
                         int best = 0; double bestR = 0;
-                        for (int lag = 16; lag <= nb * 6 / 10; lag++)   // (a turn of 8 s or more; the run must hold one and two thirds of it) { double r = 0; for (int b = 0; b + lag < nb; b++) r += (curve[b] - cmean) * (curve[b + lag] - cmean); r = var0 > 0 ? r / var0 * nb / (nb - lag) : 0; if (r > bestR) { bestR = r; best = lag; } }
+                        for (int lag = 16; lag <= nb * 6 / 10; lag++) /* a turn of 8 s or more; the run must hold one and two thirds of it */ { double r = 0; for (int b = 0; b + lag < nb; b++) r += (curve[b] - cmean) * (curve[b + lag] - cmean); r = var0 > 0 ? r / var0 * nb / (nb - lag) : 0; if (r > bestR) { bestR = r; best = lag; } }
                         if (best > 0 && bestR >= 0.5)
                         {
                             var part = new double[8]; var pn = new int[8];
