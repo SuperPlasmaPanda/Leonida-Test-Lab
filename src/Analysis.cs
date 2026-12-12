@@ -252,6 +252,28 @@ namespace Ltl
                     if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : "Frames pass through Windows' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.") + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
+                // Frame time by camera direction: while the camera turns at a steady rate, the frame time repeats once a turn.
+                // The turn's length is found from the run itself (the lag at which the frame-time curve matches itself best).
+                {
+                    double span = times[times.Length - 1] - t0; int nb = (int)(span / 0.5);
+                    if (nb >= 40)
+                    {
+                        var sum = new double[nb]; var cnt = new int[nb];
+                        for (int i = 0; i < ft.Length; i++) { int b = (int)((times[i] - t0) / 0.5); if (b < nb && ft[i] > 0 && ft[i] < 4 * med) { sum[b] += ft[i]; cnt[b]++; } }
+                        var curve = Enumerable.Range(0, nb).Select(b => cnt[b] > 0 ? sum[b] / cnt[b] : med).ToArray(); double cmean = curve.Average(), var0 = curve.Sum(v => (v - cmean) * (v - cmean));
+                        int best = 0; double bestR = 0;
+                        for (int lag = 16; lag <= nb * 6 / 10; lag++)   // (a turn of 8 s or more; the run must hold one and two thirds of it) { double r = 0; for (int b = 0; b + lag < nb; b++) r += (curve[b] - cmean) * (curve[b + lag] - cmean); r = var0 > 0 ? r / var0 * nb / (nb - lag) : 0; if (r > bestR) { bestR = r; best = lag; } }
+                        if (best > 0 && bestR >= 0.5)
+                        {
+                            var part = new double[8]; var pn = new int[8];
+                            for (int b = 0; b < nb; b++) { int k = (int)(8.0 * (b % best) / best); part[k] += curve[b]; pn[k]++; }
+                            var avg = Enumerable.Range(0, 8).Select(k => pn[k] > 0 ? part[k] / pn[k] : cmean).ToArray(); int hi = Array.IndexOf(avg, avg.Max()), lo = Array.IndexOf(avg, avg.Min());
+                            var tb8 = new List<string> { "| Part of the turn | Frame (ms) | fps |", "|---|---|---|" }; for (int k = 0; k < 8; k++) tb8.Add($"| {k + 1} of 8 (from {k * best * 0.5 / 8:0.0} s into each turn) | {avg[k]:0.0} | {1000 / avg[k]:0.0} |");
+                            add("Frame time by camera direction", $"The camera makes one full turn every {best * 0.5:0.0} s, and the frame time follows it. The heaviest view takes {avg[hi]:0.0} ms ({1000 / avg[hi]:0.0} fps), the lightest {avg[lo]:0.0} ms ({1000 / avg[lo]:0.0} fps): {100 * (avg[hi] - avg[lo]) / avg[lo]:0}% apart. What is in the heaviest view is what costs the most. The screenshots show which way the camera faced at their second.", null, tb8, "by_direction");
+                            json["by_direction"] = new Dictionary<string, object> { ["turn_s"] = best * 0.5, ["heaviest_ms"] = Math.Round(avg[hi], 1), ["lightest_ms"] = Math.Round(avg[lo], 1), ["heaviest_from_s_into_turn"] = Math.Round(hi * best * 0.5 / 8, 1) };
+                        }
+                    }
+                }
                 // Frame pacing: how evenly the frames arrive. Two runs with the same fps can feel different.
                 {
                     var steps = Enumerable.Range(1, ft.Length - 1).Where(i => ft[i] > 0 && ft[i - 1] > 0).Select(i => Math.Abs(ft[i] - ft[i - 1])).OrderBy(v => v).ToArray();
