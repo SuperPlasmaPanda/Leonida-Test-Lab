@@ -112,9 +112,12 @@ namespace Ltl
         }
 
         // One reading (every 2 s or so) and the state it gives.
-        public GameSample Take(int pid, IntPtr window, double secs)
+        // light: while the run is timed. Only the game's own CPU time and disk bytes are read (two cheap calls on its
+        // process); its window and the graphics counters are left alone, and the card's last reading is kept. Since
+        // the watch ran through the timed seconds (12 Dec 2026), three of five builds froze for a second now and then.
+        public GameSample Take(int pid, IntPtr window, double secs, bool light = false)
         {
-            var s = new GameSample { T = secs, Alive = LabProc.Alive(pid), Window = window != IntPtr.Zero, Hung = window != IntPtr.Zero && ZWin.IsHungAppWindow(window), Change = change, Flat = flat };
+            var s = new GameSample { T = secs, Alive = LabProc.Alive(pid), Window = window != IntPtr.Zero, Hung = !light && window != IntPtr.Zero && ZWin.IsHungAppWindow(window), Change = change, Flat = flat };
             if (s.Alive)
             {
                 var h = OpenProcess(0x1000, false, pid);
@@ -131,7 +134,8 @@ namespace Ltl
                     }
                     finally { CloseHandle(h); }
                 }
-                try { s.Gpu = CleanGpu(PcCounters.GameGpuBusy(pid, gpu), Last); s.Vram = PcCounters.GameVramMb(pid); } catch { }
+                if (light) { s.Gpu = Last?.Gpu ?? 0; s.Vram = Last?.Vram ?? 0; }
+                else try { s.Gpu = CleanGpu(PcCounters.GameGpuBusy(pid, gpu), Last); s.Vram = PcCounters.GameVramMb(pid); } catch { }
             }
             return Add(s);
         }

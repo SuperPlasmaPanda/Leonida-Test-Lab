@@ -397,7 +397,7 @@ namespace Ltl
                 double secs = (DateTime.Now - started).TotalSeconds;
                 if ((int)secs - watchTick >= 2)
                 {
-                    watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs)));
+                    watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0)));   // (light while timed: see GameWatch.Take)
                     if (byWorld && timedFrom < 0 && worldSeen == null)
                     {
                         var capW = Regex.Match(ZWin.Caption(ww), @"(\d+)\s*draws/frame");   // (a bonus sign, for builds whose window title has it)
