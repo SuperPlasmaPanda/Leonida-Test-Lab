@@ -82,7 +82,8 @@ namespace Ltl
             foreach (var f in Directory.EnumerateFiles(tree, "*", SearchOption.AllDirectories))
             {
                 string ext = Path.GetExtension(f).ToLowerInvariant(); if (!Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|ps1|txt|md)$") || f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(f)))) found.Add(m.Value.TrimEnd('_')); } catch { }
+                try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; // (in a program, names lie end to end: a match is cut where the next name starts)
+                    foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(f)))) foreach (var one in Regex.Split(m.Value, "(?=" + Regex.Escape(prefix) + ")")) if (one.Length > prefix.Length + 2 && one.StartsWith(prefix)) found.Add(one.TrimEnd('_')); } catch { }
             }
             return found;
         }
@@ -121,6 +122,41 @@ namespace Ltl
         }
         // How alike two builds' sources are: the share of the files either has that both have unchanged.
         public static double Alike(Dictionary<string, string> a, Dictionary<string, string> b) { int all = a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).Count(); return all == 0 ? 0 : 100.0 * a.Count(k => b.TryGetValue(k.Key, out var h) && h == k.Value) / all; }
+
+        // The parts a build brings with it: every program and library in its folder that states a version (DLSS, frame
+        // generation, the shader compiler, SDL, DirectX's Agility SDK and so on), by file name.
+        public static Dictionary<string, string> Bundled(string tree)
+        {
+            var res = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return new Dictionary<string, string>();
+            foreach (var f in Directory.EnumerateFiles(tree, "*.dll", SearchOption.AllDirectories))
+            {
+                if (Regex.IsMatch(f, @"(?i)\\(target|\.git|linux|tools)\\")) continue;
+                try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); string ver = v.FileVersion ?? v.ProductVersion; string n = Path.GetFileName(f); if (!string.IsNullOrWhiteSpace(ver) && !res.ContainsKey(n)) res[n] = ver.Trim().Replace(", ", "."); } catch { }
+            }
+            return new Dictionary<string, string>(res);
+        }
+        // How a build's program was made, as far as the program and its source say: the compiler's version (stored in the
+        // program as text), and the release settings in the source where it ships (optimisation level, CPU target, ...).
+        public static Dictionary<string, object> HowBuilt(string tree, string exe)
+        {
+            var d = new Dictionary<string, object>();
+            try
+            {
+                if (exe != null && File.Exists(exe))
+                {
+                    d["program"] = Path.GetFileName(exe); d["program_mb"] = Math.Round(new FileInfo(exe).Length / 1048576.0, 1); string txt = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(exe));
+                    var rv = Regex.Match(txt, @"rustc version (\d+\.\d+\.\d+[\w.\-]*)"); if (rv.Success) d["compiler"] = "rustc " + rv.Groups[1].Value; else { var cl = Regex.Match(txt, @"(clang version \d+\.\d+\.\d+|GCC: \([^)]{0,40}\) \d+\.\d+\.\d+)"); if (cl.Success) d["compiler"] = cl.Value; }
+                    var hash = Regex.Match(txt, @"[/\\]rustc[/\\]([0-9a-f]{40})[/\\]"); if (hash.Success) d["compiler_commit"] = hash.Groups[1].Value.Substring(0, 12);
+                    d["ships_symbol_file"] = File.Exists(Path.ChangeExtension(exe, ".pdb")); d["built_on_a_path_like"] = Regex.Match(txt, @"[A-Za-z]:\\[\w\\\-. ]{4,60}\\(src|crates)\\").Value;
+                }
+                foreach (var f in Directory.EnumerateFiles(tree, "*.toml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(Path.GetFileName(f), @"(?i)^(cargo|config)\.toml$") && !Regex.IsMatch(f, @"(?i)\\(target|\.git|vendor)\\")).OrderBy(f => f.Length).Take(40))
+                {
+                    var lines = File.ReadAllLines(f); bool inRel = false;
+                    foreach (var l in lines) { var t = l.Trim(); if (t.StartsWith("[")) inRel = Regex.IsMatch(t, @"^\[(profile\.release|build|target\.)"); else if (inRel && Regex.IsMatch(t, @"^(opt-level|lto|codegen-units|panic|debug|rustflags|target-cpu|strip)\s*=")) { string k = t.Substring(0, t.IndexOf('=')).Trim(); if (!d.ContainsKey(k)) d[k] = t.Substring(t.IndexOf('=') + 1).Trim(); } }
+                }
+            } catch { }
+            return d;
+        }
 
         // "Which update changed what": the parts of a frame that got faster or slower between two versions of a build
         // (5% and 0.2 ms at least), the largest change first. Positive ChangeMs: the new version is slower.

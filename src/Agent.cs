@@ -595,6 +595,8 @@ namespace Ltl
                 foreach (var n in names) if (!Directory.Exists(Path.Combine(Lab.Builds, n))) return $"No build '{n}' in {Lab.Builds} (see list_builds).";
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var res = new D();
                 var sw = names.ToDictionary(n => n, n => BuildMap.Switches(Path.Combine(Lab.Builds, n), Engine.OfTree(Path.Combine(Lab.Builds, n))?.Env));
+                // (a name read from a program can carry one or two stray letters of what follows it: where the shorter name is known, it is that one)
+                var known = new HashSet<string>(sw.Values.SelectMany(x => x)); foreach (var n in names) sw[n] = new HashSet<string>(sw[n].Select(x => known.Contains(x.Substring(0, x.Length - 1)) ? x.Substring(0, x.Length - 1) : x.Length > 8 && known.Contains(x.Substring(0, x.Length - 2)) ? x.Substring(0, x.Length - 2) : x));
                 var page = Path.Combine(dir, "switches-across-builds.md"); File.WriteAllLines(page, BuildMap.SwitchPage(sw));
                 res["switches"] = new D { ["page"] = page, ["count"] = names.ToDictionary(n => n, n => (object)sw[n].Count), ["only_in"] = names.ToDictionary(n => n, n => (object)sw[n].Where(s => sw.Values.Count(v => v.Contains(s)) == 1).OrderBy(s => s).ToList()) };
                 var all = RunsTable().Where(r => !r.Warm && r.Fps > 0).ToList();
@@ -611,7 +613,12 @@ namespace Ltl
                     srcRes["only_in_" + A] = sa.Keys.Where(f => !sb.ContainsKey(f) && fits(f)).OrderBy(f => f).Take(200).ToList(); srcRes["only_in_" + B] = sb.Keys.Where(f => !sa.ContainsKey(f) && fits(f)).OrderBy(f => f).Take(200).ToList();
                 }
                 else srcRes["note"] = "Fewer than two of these builds ship their source, so the sources cannot be compared. Prebuilt builds are compared by switches and threads only.";
-                res["source"] = srcRes; return res;
+                res["source"] = srcRes;
+                // The parts each build brings (by version) where they differ, and how each program was made.
+                var bun = names.ToDictionary(n => n, n => BuildMap.Bundled(Path.Combine(Lab.Builds, n)));
+                res["bundled_parts"] = bun.Values.SelectMany(b => b.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(k => k).Where(k => names.Select(n => bun[n].TryGetValue(k, out var bv) ? bv : "").Distinct().Count() > 1).ToDictionary(k => k, k => (object)names.ToDictionary(n => n, n => (object)(bun[n].TryGetValue(k, out var bv) ? bv : "not there")));
+                res["how_built"] = names.ToDictionary(n => n, n => { var tr = Path.Combine(Lab.Builds, n); var en = Engine.OfTree(tr); string ex = en == null ? null : Directory.EnumerateFiles(tr, en.Exe, SearchOption.AllDirectories).Where(f => f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) < 0).OrderBy(f => f.Length).FirstOrDefault(); return (object)BuildMap.HowBuilt(tr, ex); });
+                return res;
             });
 
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
