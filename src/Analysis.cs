@@ -174,13 +174,13 @@ namespace Ltl
         static string CategoryOf(string title)
         {
             Func<string[], bool> any = a => a.Any(x => title.StartsWith(x, StringComparison.OrdinalIgnoreCase));
-            if (any(new[] { "Summary" })) return "Summary";
+            if (any(new[] { "Summary", "Top findings" })) return "Summary";
             if (any(new[] { "Tracy" })) return "Tracy";
             if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes (PresentMon)", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm" })) return "Frames";
             if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code" })) return "CPU";
             if (any(new[] { "Memory", "Disk", "Shader cache" })) return "Memory and disk";
             if (any(new[] { "Graphics card", "NVIDIA" })) return "Graphics card";
-            if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "How the run got", "Everything the build" })) return "Inside the frame";
+            if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
             if (any(new[] { "The picture" })) return "Picture";
             if (any(new[] { "Why it closed", "The build's warnings" })) return "Problems";
             return "Setup";
@@ -480,6 +480,17 @@ namespace Ltl
                     var tbs = new List<string> { "| State | Seconds |", "|---|---|" }; tbs.AddRange(per.OrderByDescending(k => k.Value).Select(k => $"| {k.Key} | {k.Value:0} |"));
                     add("How the run got to the game", "The run, as the Test Lab saw it: " + went + $". {wrWorld:0} of the {wr:0} MB were written after the game was in its world" + (wrWorld >= 20 ? ": shaders were still being compiled in the game, so its cache was not full before this run." : ": its shader cache was ready."), null, tbs, "states");
                     json["how_it_went"] = went; json["states_seconds"] = per.ToDictionary(k => k.Key, k => (object)Math.Round(k.Value)); json["written_mb"] = Math.Round(wr); json["written_in_world_mb"] = Math.Round(wrWorld);
+                    // Loading breakdown: the seconds before the game was in its world, by what the game did in them.
+                    {
+                        double tPrev = 0, tComp = 0, tRead = 0, tWaitL = 0, readMb = 0; bool reached = false;
+                        foreach (var sline in stl.Skip(1)) { var c = sline.Split(','); if (c.Length < 8 || !U.TryD(c[0], out var t)) continue; double dt = Math.Max(0, t - tPrev); tPrev = t; if (c[1].StartsWith("in game")) { reached = true; break; } double rdl = U.TryD(c[7], out var rr) ? rr : 0; readMb += rdl * dt; if (c[1].StartsWith("compiling")) tComp += dt; else if (rdl >= 20) tRead += dt; else tWaitL += dt; }
+                        double tAll = tComp + tRead + tWaitL;
+                        if (reached && tAll > 0)
+                        {
+                            add("Loading breakdown", $"From start to being in the world took {tAll:0} s: {tComp:0} s compiling or loading shaders ({100 * tComp / tAll:0}%), {tRead:0} s reading files ({100 * tRead / tAll:0}%; {readMb / 1024:0.0} GB read in all) and {tWaitL:0} s of plain waiting such as starting up and menus ({100 * tWaitL / tAll:0}%)." + (tComp > 0.5 * tAll ? " Most of the load is shader work: a full shader cache is what shortens it." : tRead > 0.5 * tAll ? " Most of the load is reading files: the disk and the unpacking set its length." : ""), null, new List<string> { "| | Seconds |", "|---|---|", $"| Compiling or loading shaders | {tComp:0} |", $"| Reading files | {tRead:0} |", $"| Waiting (starting up, menus) | {tWaitL:0} |" }, "loading");
+                            json["loading_breakdown"] = new Dictionary<string, object> { ["seconds"] = Math.Round(tAll), ["shaders_s"] = Math.Round(tComp), ["reading_s"] = Math.Round(tRead), ["waiting_s"] = Math.Round(tWaitL), ["read_gb"] = Math.Round(readMb / 1024, 1) };
+                        }
+                    }
                 }
             }
             // Windows' recording as lists (after-threads.txt, written by EtlRead): who the game's threads wait for, who took
@@ -496,7 +507,7 @@ namespace Ltl
                 {
                     var tq = new List<string> { "| The game's thread | waits for | ms a frame | Times a frame |", "|---|---|---|---|" }; foreach (var w in wl) tq.Add($"| {w.T} | {w.By} | {w.Ms / framesA:0.0} | {w.N / framesA:0.0} |");
                     add("Who the game's threads wait for", $"A thread can be slow because it waits, not because it works. Of the game's threads that do real work (running a tenth of the time or more), the longest wait: {wl[0].T} stands still {wl[0].Ms / framesA:0.0} ms of every frame until {wl[0].By} wakes it. Waits on another of the game's threads can often be shortened (work done earlier or side by side); waits on a timer are a pause the code asked for. From {secsA:0.0} s of the recording after the timed seconds, worked out per frame at the run's fps.", null, tq, "thread_waits");
-                    json["thread_waits"] = wl.Select(w => (object)new Dictionary<string, object> { ["thread"] = w.T, ["waits_for"] = w.By, ["ms_per_frame"] = Math.Round(w.Ms / framesA, 1) }).ToArray();
+                    json["waits_between_threads"] = wl.Select(w => (object)new Dictionary<string, object> { ["thread"] = w.T, ["waits_for"] = w.By, ["ms_per_frame"] = Math.Round(w.Ms / framesA, 1) }).ToArray();
                 }
                 var sl = al.Where(c => c[0] == "stolen" && c.Length >= 4).Select(c => new { P = c[1], N = U.D(c[2]), Ms = U.D(c[3]) }).ToList();
                 if (secsA > 0)
@@ -846,6 +857,25 @@ namespace Ltl
                 if (fp.Count > 0) pts.Add($"Largest single part of the frame, by the build's log: {fp[0].Item1} ({fp[0].Item2:0.0} ms" + (frameMs > 0 ? (fp[0].Item2 >= frameMs * 0.95 ? ", about the whole frame" : $" of {frameMs:0.0}") : "") + ").");
                 var sp = new Part { Title = "Summary", Text = "", Table = pts.Select(x => "- " + x).ToList() };
                 parts.Insert(0, sp); json["summary"] = pts;
+            // Top findings: the five largest measured costs of this run, in ms of a usual frame where it can be said so, each
+            // with the part of this page that holds its evidence. The page to read first.
+            {
+                var tf = new List<Tuple<double, string, string>>(); Func<string, object> Jt = k => json.TryGetValue(k, out var v) ? v : null;
+                Func<object, string, double> num = (o, k) => o is Dictionary<string, object> d && d.TryGetValue(k, out var v) && v != null && U.TryD(Convert.ToString(v, U.Inv), out var x) ? x : 0;
+                double tfMs = num(Jt("frames"), "frametime_median_ms"), secs = tfMs > 0 ? num(Jt("frames"), "frames") * tfMs / 1000 : 0;
+                if (Jt("frame_anatomy") is object[] fa) foreach (var p in fa.OfType<Dictionary<string, object>>()) { string n = Convert.ToString(p["part"]); double v = num(p, "ms"); if (n.StartsWith("Card: waits") || n.StartsWith("Finished frame") || v <= 0) continue; tf.Add(Tuple.Create(v, $"{n}: {v:0.0} ms of a {tfMs:0.0} ms frame", "Frame anatomy")); }
+                if (Jt("stutter_causes") is object[] sc && tfMs > 0) foreach (var p in sc.OfType<Dictionary<string, object>>().Take(2)) { double lost = num(p, "lost_ms"), per = secs > 0 ? lost / (secs * 1000 / tfMs) : 0; if (lost > 0) tf.Add(Tuple.Create(per, $"Stutters ({p["cause"]}): {lost:0} ms lost in all, {per:0.00} ms a frame", "What the stutter time was spent on")); }
+                if (Jt("waits_between_threads") is object[] twt) foreach (var p in twt.OfType<Dictionary<string, object>>().Take(2)) tf.Add(Tuple.Create(num(p, "ms_per_frame"), $"{p["thread"]} waits {num(p, "ms_per_frame"):0.0} ms a frame for {p["waits_for"]}", "Who the game's threads wait for"));
+                if (Jt("whose_code") is object[] wc && tfMs > 0) { double cpuMs = (Jt("frame_anatomy") as object[])?.OfType<Dictionary<string, object>>().Where(p => Convert.ToString(p["part"]).StartsWith("CPU: the game")).Select(p => num(p, "ms")).FirstOrDefault() ?? 0; foreach (var p in wc.OfType<Dictionary<string, object>>().Where(p => !Convert.ToString(p["owner"]).StartsWith("The game's")).Take(3)) { double v = cpuMs * num(p, "pct_of_game_cpu") / 100; if (v > 0) tf.Add(Tuple.Create(v, $"{p["owner"]}: {num(p, "pct_of_game_cpu"):0}% of the CPU time, about {v:0.0} ms of the CPU side's {cpuMs:0.0} ms", "Whose code is it")); } }
+                if (Jt("slowest_code") is object[] slc) foreach (var p in slc.OfType<Dictionary<string, object>>().Take(1)) tf.Add(Tuple.Create(tfMs * num(p, "pct_of_game_cpu") / 100, $"Function {p["function"]}: {num(p, "pct_of_game_cpu"):0.0}% of the game's CPU time", "Slowest code by name"));
+                var ct2 = Jt("compiled_while_timed"); if (num(ct2, "seconds") >= 2) tf.Add(Tuple.Create(tfMs * num(ct2, "seconds") / Math.Max(1, num(ct2, "of_seconds")), $"Shaders compiled in {num(ct2, "seconds"):0} of the timed seconds", "Shaders compiled while timed"));
+                var top5 = tf.OrderByDescending(t => t.Item1).Take(5).ToList();
+                if (top5.Count >= 2)
+                {
+                    var p = new Part { Title = "Top findings", Text = "The largest measured costs of this run, the largest first. Each names the part of this page with its evidence. Costs overlap (the CPU side and the card work at the same time), so they do not add up to the frame.", Table = new[] { "| | Finding | Evidence under |", "|---|---|---|" }.Concat(top5.Select((t, i) => $"| {i + 1} | {t.Item2} | {t.Item3} |")).ToList() };
+                    parts.Insert(0, p); json["top_findings"] = top5.Select(t => (object)new Dictionary<string, object> { ["finding"] = t.Item2, ["evidence"] = t.Item3 }).ToArray();
+                }
+            }
             }
             foreach (var p in parts) { p.Category = CategoryOf(p.Title); ChartSpec cs; if (p.Chart != null && specs.TryGetValue(p.Chart, out cs)) p.Spec = cs; }
             parts = Categories.SelectMany(c => parts.Where(p => p.Category == c)).ToList();

@@ -73,6 +73,55 @@ namespace Ltl
             return rows.OrderByDescending(r => (r.Best == reference || double.IsNaN(r.RefMs) ? r.SecondMs : r.RefMs) - r.BestMs).ToList();
         }
 
+        // ---- What builds do differently, read from the builds themselves ----
+        // The switches a build understands: every name with the engine's prefix found in its source or, without source, in
+        // its programs (a switch's name is stored in the program as plain text). Works for any build; no build is asked.
+        public static HashSet<string> Switches(string tree, string prefix)
+        {
+            var found = new HashSet<string>(); if (!Directory.Exists(tree) || string.IsNullOrEmpty(prefix)) return found; var rx = new Regex(Regex.Escape(prefix) + "[A-Z0-9_]{3,48}");
+            foreach (var f in Directory.EnumerateFiles(tree, "*", SearchOption.AllDirectories))
+            {
+                string ext = Path.GetExtension(f).ToLowerInvariant(); if (!Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|ps1|txt|md)$") || f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(f)))) found.Add(m.Value.TrimEnd('_')); } catch { }
+            }
+            return found;
+        }
+        // The table: each switch and which builds have it. The ones not every build has come first.
+        public static List<string> SwitchPage(Dictionary<string, HashSet<string>> by)
+        {
+            var names = by.Keys.ToList(); var all = by.Values.SelectMany(s => s).Distinct().OrderBy(s => by.Values.Count(v => v.Contains(s))).ThenBy(s => s).ToList();
+            var md = new List<string> { "# Switches across builds", "", $"{all.Count} switches in {names.Count} builds. Found by name in each build's source or programs; a name being there does not prove the switch still does something.", "" };
+            foreach (var n in names) { var only = by[n].Where(s => by.Values.Count(v => v.Contains(s)) == 1).OrderBy(s => s).ToList(); md.Add($"## Only in {n} ({only.Count})"); md.Add(""); md.Add(only.Count == 0 ? "None." : string.Join(", ", only)); md.Add(""); }
+            md.Add("## Every switch"); md.Add(""); md.Add("| Switch | " + string.Join(" | ", names) + " |"); md.Add("|---|" + string.Concat(names.Select(_ => "---|")));
+            foreach (var s in all) md.Add($"| {s} | " + string.Join(" | ", names.Select(n => by[n].Contains(s) ? "yes" : "")) + " |");
+            return md;
+        }
+        // A build's threads from a run's thread list (game-threads.csv): how many, how many work, and the groups by name.
+        public static Dictionary<string, object> ThreadLayout(string runDir)
+        {
+            var rows = U.Csv(Path.Combine(runDir, "game-threads.csv")); if (rows.Count == 0) return null;
+            var t = rows.Select(r => new { Name = (r.Get("name") ?? "").Trim(), Avg = U.D(r.Get("average_pct_of_one_core")) }).ToList();
+            var groups = t.GroupBy(x => x.Name == "" ? "(no name)" : Regex.Replace(x.Name, @"[-_ #]*\d+$", "")).Select(g => new { g.Key, N = g.Count(), Sum = g.Sum(x => x.Avg), Max = g.Max(x => x.Avg) }).OrderByDescending(g => g.Sum).ToList();
+            return new Dictionary<string, object> { ["threads"] = t.Count, ["working_threads"] = t.Count(x => x.Avg >= 10), ["cores_kept_busy"] = Math.Round(t.Sum(x => x.Avg) / 100, 1),
+                ["groups"] = groups.Take(12).Select(g => (object)new Dictionary<string, object> { ["name"] = g.Key, ["threads"] = g.N, ["cores_kept_busy"] = Math.Round(g.Sum / 100, 2), ["busiest_pct"] = Math.Round(g.Max) }).ToList() };
+        }
+        // Source files of a build, by their path under the source's root, with a fingerprint of each (line ends and
+        // spaces at line ends left out). Empty when the build ships no source.
+        public static Dictionary<string, string> SourceFiles(string tree)
+        {
+            var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return res;
+            string root = Directory.EnumerateDirectories(tree, "crates", SearchOption.AllDirectories).Where(d => d.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) < 0).OrderBy(d => d.Length).FirstOrDefault(); if (root == null) return res; root = Path.GetDirectoryName(root);
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+                foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    if (!Regex.IsMatch(Path.GetExtension(f).ToLowerInvariant(), @"^\.(rs|c|cc|cpp|h|hpp|hlsl|glsl|toml)$") || Regex.IsMatch(f, @"(?i)\\(target|\.git|node_modules)\\")) continue;
+                    try { res[f.Substring(root.Length + 1)] = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines(f).Select(l => l.TrimEnd()))))); } catch { }
+                }
+            return res;
+        }
+        // How alike two builds' sources are: the share of the files either has that both have unchanged.
+        public static double Alike(Dictionary<string, string> a, Dictionary<string, string> b) { int all = a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).Count(); return all == 0 ? 0 : 100.0 * a.Count(k => b.TryGetValue(k.Key, out var h) && h == k.Value) / all; }
+
         // "Which update changed what": the parts of a frame that got faster or slower between two versions of a build
         // (5% and 0.2 ms at least), the largest change first. Positive ChangeMs: the new version is slower.
         public class Change { public string Metric; public double OldMs, NewMs; public double ChangeMs => NewMs - OldMs; public List<string> Notes = new List<string>(); }

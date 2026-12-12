@@ -498,7 +498,16 @@ namespace Ltl
             {
                 string bas = S(a, "name"); var groups = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-")).GroupBy(r => r.Setup).ToList();
                 if (groups.Count < 2) return $"Fewer than two finished setups start with '{bas}-'. wait_for_runs first; list_runs with setup \"{bas}\" shows what there is.";
-                return ExploreVerdict(groups.Select(g => Tuple.Create(g.Key.Substring(bas.Length + 1), g.Select(r => r.Fps).ToArray())).ToList());
+                var verdict = ExploreVerdict(groups.Select(g => Tuple.Create(g.Key.Substring(bas.Length + 1), g.Select(r => r.Fps).ToArray())).ToList());
+                // Which parts of the frame care about the setting: each part's time at the first value against the last
+                // (their newest runs). For a resolution setting: a part that stays the same is the floor under the fps.
+                try
+                {
+                    var ends = groups.OrderBy(g => U.TryD(g.Key.Substring(bas.Length + 1), out var gv) ? gv : 0).ToList(); string v1 = ends.First().Key.Substring(bas.Length + 1), v2 = ends.Last().Key.Substring(bas.Length + 1);
+                    var m1 = BuildMap.Metrics(ExportDir(ends.First().Last().Label)); var m2 = BuildMap.Metrics(ExportDir(ends.Last().Last().Label));
+                    verdict["parts"] = m1.Keys.Where(m2.ContainsKey).Where(k => Math.Max(m1[k], m2[k]) >= 0.2).OrderByDescending(k => Math.Max(m1[k], m2[k])).Select(k => (object)new D { ["part"] = k, ["ms_at_" + v1] = Math.Round(m1[k], 2), ["ms_at_" + v2] = Math.Round(m2[k], 2), ["verdict"] = Math.Abs(m2[k] - m1[k]) < 0.05 * Math.Max(m1[k], m2[k]) || Math.Abs(m2[k] - m1[k]) < 0.2 ? "the same at both: does not care about this setting" : $"{100 * Math.Abs(m2[k] - m1[k]) / Math.Max(m1[k], m2[k]):0}% {(m2[k] > m1[k] ? "more" : "less")} at {v2}" }).ToList();
+                } catch { }
+                return verdict;
             });
 
             Add("bottleneck_test", "Finds out what holds a build back by measuring it: the same build at two upscaler scales (few pixels against many). Queues the tests (explore_setting with the build's upscaler-scale setting); explore_result then names the limit. More certain than the estimate in a run's analysis, at the cost of two more setups.",
@@ -577,6 +586,32 @@ namespace Ltl
                 if (key("EXE") == null) return $"The run's settings ({l}-switches.txt) do not name its program.";
                 Runner.AfterReadout(l, key("EXE"), key("REPO")); foreach (var n in new[] { "after-cpu.txt", "after-threads.txt" }) if (File.Exists(Lab.R(l + "-" + n))) File.Copy(Lab.R(l + "-" + n), Path.Combine(ExportDir(l), n), true);
                 Analysis.Write(ExportDir(l)); return new D { ["label"] = l, ["cpu_readout"] = File.Exists(Lab.R(l + "-after-cpu.txt")), ["thread_lists"] = File.Exists(Lab.R(l + "-after-threads.txt")), ["analysis"] = Path.Combine(ExportDir(l), "analysis.md") };
+            });
+
+            Add("builds_inside", "What builds do differently, read from the builds themselves (no test is run): the switches each understands and which only one has; each build's threads (how many, how many work, the groups by name; from its newest run); and, for builds that ship their source, how alike the sources are (which fork is nearest to which) with the files that differ between two. With about, only differing files whose name or changed lines mention that word (a pass that is faster in one build: the code to port). Pages in Results\\Comparisons.",
+                new[] { "builds:strings:Builds in Builds\\ (two or more)", "about:string:A word to narrow the differing source files to, such as shadow or reflection" }, new[] { "builds" }, a =>
+            {
+                var names = (Json.At(a, "builds") as System.Collections.IEnumerable)?.Cast<object>().Select(Convert.ToString).ToList() ?? new List<string>(); if (names.Count < 2) return "Give two or more builds (list_builds shows them).";
+                foreach (var n in names) if (!Directory.Exists(Path.Combine(Lab.Builds, n))) return $"No build '{n}' in {Lab.Builds} (see list_builds).";
+                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var res = new D();
+                var sw = names.ToDictionary(n => n, n => BuildMap.Switches(Path.Combine(Lab.Builds, n), Engine.OfTree(Path.Combine(Lab.Builds, n))?.Env));
+                var page = Path.Combine(dir, "switches-across-builds.md"); File.WriteAllLines(page, BuildMap.SwitchPage(sw));
+                res["switches"] = new D { ["page"] = page, ["count"] = names.ToDictionary(n => n, n => (object)sw[n].Count), ["only_in"] = names.ToDictionary(n => n, n => (object)sw[n].Where(s => sw.Values.Count(v => v.Contains(s)) == 1).OrderBy(s => s).ToList()) };
+                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0).ToList();
+                res["threads"] = names.ToDictionary(n => n, n => { var r = all.LastOrDefault(x => string.Equals(x.Build, n, StringComparison.OrdinalIgnoreCase)); return r == null ? "no timed run yet" : (object)(BuildMap.ThreadLayout(ExportDir(r.Label)) ?? new D { ["note"] = "the run has no thread list" }); });
+                var src = names.ToDictionary(n => n, n => BuildMap.SourceFiles(Path.Combine(Lab.Builds, n))); var withSrc = names.Where(n => src[n].Count > 0).ToList();
+                var srcRes = new D { ["builds_with_source"] = withSrc, ["without_source"] = names.Except(withSrc).ToList() };
+                if (withSrc.Count >= 2)
+                {
+                    var alike = new List<object>(); for (int i = 0; i < withSrc.Count; i++) for (int k = i + 1; k < withSrc.Count; k++) alike.Add(new D { ["a"] = withSrc[i], ["b"] = withSrc[k], ["files_unchanged_pct"] = Math.Round(BuildMap.Alike(src[withSrc[i]], src[withSrc[k]]), 1) });
+                    srcRes["alike"] = alike; srcRes["nearest"] = withSrc.ToDictionary(n => n, n => (object)withSrc.Where(o => o != n).OrderByDescending(o => BuildMap.Alike(src[n], src[o])).First());
+                    string A = withSrc[0], B = withSrc[1], about = S(a, "about"); var sa = src[A]; var sb = src[B];
+                    Func<string, bool> fits = f => about == null || f.IndexOf(about, StringComparison.OrdinalIgnoreCase) >= 0;
+                    srcRes["between"] = $"{A} and {B}"; srcRes["changed_files"] = sa.Keys.Where(f => sb.ContainsKey(f) && sb[f] != sa[f] && fits(f)).OrderBy(f => f).Take(200).ToList();
+                    srcRes["only_in_" + A] = sa.Keys.Where(f => !sb.ContainsKey(f) && fits(f)).OrderBy(f => f).Take(200).ToList(); srcRes["only_in_" + B] = sb.Keys.Where(f => !sa.ContainsKey(f) && fits(f)).OrderBy(f => f).Take(200).ToList();
+                }
+                else srcRes["note"] = "Fewer than two of these builds ship their source, so the sources cannot be compared. Prebuilt builds are compared by switches and threads only.";
+                res["source"] = srcRes; return res;
             });
 
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
