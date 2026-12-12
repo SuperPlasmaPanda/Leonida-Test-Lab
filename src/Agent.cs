@@ -22,6 +22,31 @@ namespace Ltl
     {
         class Tool { public string Name, Desc; public D Props = new D(); public string[] Required = new string[0]; public Func<object, object> Run; }
         static readonly List<Tool> Tools = new List<Tool>();
+        // A call is checked before its tool runs, so a wrong name or value is answered with what to send instead and
+        // never half done: unknown arguments (with the nearest real one), missing ones, and values of the wrong kind.
+        static string BadCall(Tool t, object args)
+        {
+            var a = args as D; if (a == null) return $"{t.Name} takes its arguments as one JSON object, like {{\"name\": value}}. {Usage(t)}";
+            foreach (var k in a.Keys) if (!t.Props.ContainsKey(k)) { var near = Nearest(k, t.Props.Keys); return $"{t.Name} has no argument '{k}'." + (near != null ? $" Did you mean '{near}'?" : "") + " " + Usage(t); }
+            foreach (var k in t.Required) if (!a.ContainsKey(k) || a[k] == null || (a[k] is string s0 && s0.Trim() == "")) return $"{t.Name} needs '{k}'. {Usage(t)}";
+            foreach (var kv in a)
+            {
+                if (kv.Value == null) continue; string type = Convert.ToString(((D)t.Props[kv.Key])["type"]); var v = kv.Value;
+                bool ok = type == "array" ? v is List<object> : type == "object" ? v is D : type == "boolean" ? v is bool : type == "integer" || type == "number" ? v is double || v is int || v is long || (v is string sn && U.TryD(sn, out _)) : !(v is List<object>) && !(v is D);
+                if (!ok) return $"{t.Name}: '{kv.Key}' must be {(type == "array" ? "a list of texts, like [\"a\", \"b\"]" : type == "object" ? "an object of names and values, like {\"NAME\": \"value\"}" : type == "boolean" ? "true or false" : type == "string" ? "one text" : "a number")}. {Usage(t)}";
+            }
+            return null;
+        }
+        static string Usage(Tool t) => t.Props.Count == 0 ? "It takes no arguments." : "Its arguments: " + string.Join("; ", t.Props.Select(p => $"{p.Key} ({((D)p.Value)["type"]}{(t.Required.Contains(p.Key) ? ", required" : "")}): {((D)p.Value)["description"]}"));
+        static string NoTool(string name) { var near = Tools.Select(t => t.Name).Where(n => n.Contains(name ?? "\0") || Dist(n, name ?? "") <= 3).Take(4).ToList(); return $"No tool '{name}'." + (near.Count > 0 ? " Nearest: " + string.Join(", ", near) + "." : "") + " 'agent tools' lists every tool with its arguments; lab_guide explains how the Test Lab works."; }
+        static string Nearest(string k, IEnumerable<string> names) => names.Select(n => new { n, d = Dist(n, k) }).Where(x => x.d <= Math.Max(2, k.Length / 3) || x.n.Contains(k) || k.Contains(x.n)).OrderBy(x => x.d).Select(x => x.n).FirstOrDefault();
+        static int Dist(string a, string b)   // (edit distance, for "did you mean")
+        {
+            var d = new int[a.Length + 1, b.Length + 1];
+            for (int i = 0; i <= a.Length; i++) d[i, 0] = i; for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+            for (int i = 1; i <= a.Length; i++) for (int j = 1; j <= b.Length; j++) d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            return d[a.Length, b.Length];
+        }
         static void Add(string name, string desc, string[] props, string[] required, Func<object, object> run)
         {
             var t = new Tool { Name = name, Desc = desc, Required = required ?? new string[0], Run = run };
@@ -216,6 +241,7 @@ namespace Ltl
             Add("get_run", "Everything about one run: its result, frame-time statistics (PresentMon), its settings, the summary the Test Lab wrote (run.md), warnings, and the paths of all its files.", new[] { "label:string:The run's name" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); var info = Data.Info(l);
+                if (Status(l) == null && !File.Exists(Lab.R(l + "-switches.txt")) && !File.Exists(Lab.R(l + "-presentmon.csv"))) return $"No run named '{l}'. list_runs gives the names of the runs there are.";
                 return new D { ["label"] = l, ["status"] = Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
                     ["tool_set"] = RunTools.Shown(RunTools.Of(l)), ["tools"] = File.Exists(Lab.R(l + "-tools.txt")) ? RunTools.ToolsFile(l).Where(kv => kv.Key != "set").ToDictionary(kv => kv.Key, kv => (object)kv.Value) : null, ["captures"] = Report.Captures(l),
                     ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
@@ -671,10 +697,12 @@ namespace Ltl
             }
             if (args[0] != "mcp")
             {
-                var tool = Tools.FirstOrDefault(t => t.Name == args[0]); if (tool == null) { stdout.WriteLine($"No tool '{args[0]}'. 'agent tools' lists them."); return 1; }
+                var tool = Tools.FirstOrDefault(t => t.Name == args[0]); if (tool == null) { stdout.WriteLine(NoTool(args[0])); return 1; }
+                object given; try { given = args.Length > 1 ? Json.Parse(string.Join(" ", args.Skip(1))) : new D(); } catch { stdout.WriteLine($"The arguments are not valid JSON. Send one object in double quotes, like {{\"label\": \"my-run\"}}. {Usage(tool)}"); return 1; }
+                var badCall = BadCall(tool, given); if (badCall != null) { stdout.WriteLine(badCall); return 1; }
                 try
                 {
-                    var res = tool.Run(args.Length > 1 ? Json.Parse(string.Join(" ", args.Skip(1))) : new D());
+                    var res = tool.Run(given);
                     if (res is D d && d.ContainsKey("__images")) d.Remove("__images");
                     stdout.WriteLine(AsText(res)); return 0;
                 }
@@ -701,7 +729,8 @@ namespace Ltl
                     case "tools/call":
                         {
                             var tool = Tools.FirstOrDefault(t => t.Name == Json.S(prm, "name"));
-                            if (tool == null) { error = new D { ["code"] = -32602, ["message"] = "No such tool: " + Json.S(prm, "name") }; break; }
+                            if (tool == null) { error = new D { ["code"] = -32602, ["message"] = NoTool(Json.S(prm, "name")) }; break; }
+                            var badCall = BadCall(tool, Json.At(prm, "arguments") ?? new D()); if (badCall != null) { error = new D { ["code"] = -32602, ["message"] = badCall }; break; }
                             try
                             {
                                 var res = tool.Run(Json.At(prm, "arguments") ?? new D()); var content = new List<object>();
