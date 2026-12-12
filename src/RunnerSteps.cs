@@ -650,7 +650,7 @@ namespace Ltl
                     for (int i = 0; i < afterSecs && LabProc.Alive(pid); i++) Sleep(1000);
                     string wsaved = "not started: " + ws; if (wOn) { var a = Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{r.Label}-after-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
                     if (pOn) for (int i = 0; i < 120 && !File.Exists(Lab.R(r.Label + "-after-pix.done")) && LabProc.Alive(pid); i++) Sleep(1000);
-                    AfterReadout(r.Label);
+                    AfterReadout(r.Label, exe, r.Tree);
                     Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. Windows recorder: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : File.Exists(Lab.R(r.Label + "-after.wpix")) ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
                 }
                 catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
@@ -1379,15 +1379,19 @@ namespace Ltl
         // The Windows recording made after the timed seconds, as a plain list: which program and which of its parts
         // (modules) used the CPU (<run>-after-cpu.txt, read by the analysis). Then the raw recordings of older runs are
         // removed: each is 1 to 2 GB, and the four newest are kept.
-        static void AfterReadout(string label)
+        internal static void AfterReadout(string label, string exe, string tree)
         {
             try
             {
                 var etl = Lab.R(label + "-after-wpr.etl"); var xp = Tools.Xperf();
                 if (File.Exists(etl) && xp != null)
                 {
-                    var psi = new ProcessStartInfo(xp, $"-i \"{etl}\" -o \"{Lab.R(label + "-after-cpu.txt")}\" -a profile -detail") { UseShellExecute = false, CreateNoWindow = true };
+                    // (function names, where the build ships its symbol file beside its program or in its folder: no build is asked for one)
+                    string pdbDir = null; try { string pn = Path.GetFileNameWithoutExtension(exe) + ".pdb"; pdbDir = new[] { Path.GetDirectoryName(exe), tree }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).SelectMany(d => Directory.EnumerateFiles(d, pn, SearchOption.AllDirectories)).Select(Path.GetDirectoryName).FirstOrDefault(); } catch { }
+                    var psi = new ProcessStartInfo(xp, $"-i \"{etl}\" -o \"{Lab.R(label + "-after-cpu.txt")}\" {(pdbDir != null ? "-symbols " : "")}-a profile -detail") { UseShellExecute = false, CreateNoWindow = true };
+                    if (pdbDir != null) { psi.EnvironmentVariables["_NT_SYMBOL_PATH"] = pdbDir; psi.EnvironmentVariables["_NT_SYMCACHE_PATH"] = Path.Combine(Lab.Data, "Cache", "symcache"); }
                     using (var p = Process.Start(psi)) if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } }
+                    EtlRead.Write(xp, etl, Path.GetFileName(exe), Lab.R(label + "-after-threads.txt"));
                 }
                 var old = Directory.GetFiles(Lab.Results, "*-after-wpr.etl").Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTime).Skip(4).ToList();
                 foreach (var f in old)

@@ -569,6 +569,16 @@ namespace Ltl
                 return new D { ["slower"] = slow, ["faster"] = fast, ["answer"] = s, ["more"] = "compare gives every number side by side; best_of_builds and update_changes write pages" };
             });
 
+            Add("read_recording", "Reads a run's recording made after its timed seconds (AFTER=1) again: where the CPU time went, whose code it was, who the game's threads wait for, who took a core from the game, the files read. Then analyses the run again. The raw recording must still be there (the four newest are kept).",
+                new[] { "label:string:The run's name" }, new[] { "label" }, a =>
+            {
+                string l = S(a, "label"); if (!File.Exists(Lab.R(l + "-after-wpr.etl"))) return $"The run '{l}' has no recording left ({l}-after-wpr.etl). Queue a run with AFTER=1 to get one.";
+                var sw = U.Lines(Lab.R(l + "-switches.txt")); Func<string, string> key = k => sw.Where(x => x.StartsWith(k + "=")).Select(x => x.Substring(k.Length + 1)).LastOrDefault();
+                if (key("EXE") == null) return $"The run's settings ({l}-switches.txt) do not name its program.";
+                Runner.AfterReadout(l, key("EXE"), key("REPO")); foreach (var n in new[] { "after-cpu.txt", "after-threads.txt" }) if (File.Exists(Lab.R(l + "-" + n))) File.Copy(Lab.R(l + "-" + n), Path.Combine(ExportDir(l), n), true);
+                Analysis.Write(ExportDir(l)); return new D { ["label"] = l, ["cpu_readout"] = File.Exists(Lab.R(l + "-after-cpu.txt")), ["thread_lists"] = File.Exists(Lab.R(l + "-after-threads.txt")), ["analysis"] = Path.Combine(ExportDir(l), "analysis.md") };
+            });
+
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";

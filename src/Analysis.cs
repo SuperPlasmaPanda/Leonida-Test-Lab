@@ -24,6 +24,17 @@ namespace Ltl
     public static class Analysis
     {
         static readonly string[] Colours = { "#F2709C", "#4FD1C5", "#C6A7FF", "#FFB36B", "#7FD36B", "#6BA8FF", "#E8E06B", "#B0A6BE", "#FF8A6B", "#6BE0D0", "#D08BFF", "#9FE08A" };
+        // The beat of a list of moments (seconds or frame numbers): the gap that most of the gaps between neighbours are a
+        // whole multiple of. 0 when there are under five moments or no steady beat (under 70% of the gaps fit within 8%).
+        public static double Rhythm(IList<double> at)
+        {
+            if (at.Count < 5) return 0; var gaps = Enumerable.Range(1, at.Count - 1).Select(i => at[i] - at[i - 1]).Where(g => g > 0).OrderBy(g => g).ToList(); if (gaps.Count < 4) return 0;
+            double unit = gaps[gaps.Count / 4]; if (unit <= 0) return 0;
+            var close = gaps.Where(g => g < 1.5 * unit).ToList(); unit = close.Average();
+            int fit = gaps.Count(g => { double k = Math.Round(g / unit); return k >= 1 && k <= 6 && Math.Abs(g - k * unit) <= 0.08 * unit * k; });
+            return fit >= 0.7 * gaps.Count && close.Count >= 0.5 * gaps.Count ? unit : 0;
+        }
+
         static double?[] Col(List<Dictionary<string, string>> t, string c) => t.Select(r => U.TryD(r.Get(c), out var d) ? d : (double?)null).ToArray();
         static double Med(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[a.Length / 2]; }
         static double Nice(double max) { if (max <= 0) return 1; double p = Math.Pow(10, Math.Floor(Math.Log10(max))); foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (m * p >= max) return m * p; return 10 * p; }
@@ -165,8 +176,8 @@ namespace Ltl
             Func<string[], bool> any = a => a.Any(x => title.StartsWith(x, StringComparison.OrdinalIgnoreCase));
             if (any(new[] { "Summary" })) return "Summary";
             if (any(new[] { "Tracy" })) return "Tracy";
-            if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes (PresentMon)", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time" })) return "Frames";
-            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went" })) return "CPU";
+            if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes (PresentMon)", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm" })) return "Frames";
+            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code" })) return "CPU";
             if (any(new[] { "Memory", "Disk", "Shader cache" })) return "Memory and disk";
             if (any(new[] { "Graphics card", "NVIDIA" })) return "Graphics card";
             if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "How the run got", "Everything the build" })) return "Inside the frame";
@@ -260,6 +271,83 @@ namespace Ltl
                     if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : "Frames pass through Windows' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.") + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
+                // Frame anatomy: one usual frame laid out as its fparts, in the order they happen (medians, so one odd frame
+                // does not show). The same columns for every build, so two builds can be laid side by side.
+                {
+                    Func<string, double> mdc = c => pm.Has(c) ? Med(Enumerable.Range(0, pm.Count).Select(i => pm.N(i, c)).Where(x => x != null).Select(x => x.Value)) : 0;
+                    double cb = mdc("MsCPUBusy"), cw = mdc("MsCPUWait"), gl = mdc("MsGPULatency"), gb = mdc("MsGPUBusy"), gw = mdc("MsGPUWait"), ud = mdc("MsUntilDisplayed"), pa = mdc("MsInPresentAPI"), dc = mdc("MsBetweenDisplayChange");
+                    if (cb > 0 && gb > 0)
+                    {
+                        var fparts = new List<Tuple<string, double>> { Tuple.Create("CPU: the game and the build prepare the frame", cb), Tuple.Create("CPU: waiting in the present call", cw), Tuple.Create("Card: waits for its work to arrive", gl), Tuple.Create("Card: draws the frame", gb), Tuple.Create("Card: idle inside the frame", gw), Tuple.Create("Finished frame: from present to the screen", ud) };
+                        // (the build's own split of the frame, where its log gives one: every repeated ms number, by its own name)
+                        var fown = new List<Tuple<string, double>>(); try { fown = BuildMap.Metrics(dir).Where(k => k.Key.Contains(": ") && !Regex.IsMatch(k.Key, @"(?i)shortest|longest|median|percentile|: th$|change from")).OrderByDescending(k => k.Value).Take(12).Select(k => Tuple.Create(k.Key, k.Value)).ToList(); } catch { }
+                        var ta = new List<string> { "| Part of a usual frame | ms | Share of the frame |", "|---|---|---|" }; ta.AddRange(fparts.Select(p => $"| {p.Item1} | {p.Item2:0.00} | {100 * p.Item2 / med:0}% |"));
+                        if (fown.Count > 0) { ta.Add("| | | |"); ta.Add("| **The build's own count of its steps (from its log)** | | |"); ta.AddRange(fown.Select(p => $"| {p.Item1} | {p.Item2:0.00} | {100 * p.Item2 / med:0}% |")); }
+                        BarChart(F("analysis-frame-anatomy.png"), "One usual frame, part by part (ms)", fparts, "ms");
+                        add("Frame anatomy: one usual frame", $"A usual frame takes {med:0.0} ms. The CPU side works {cb:0.0} ms on it and the card {gb:0.0} ms; the two overlap, and the longer one sets the fps. The finished frame then takes {ud:0.0} ms to reach the screen." + (fown.Count > 0 ? " Below the line: the steps the build itself counts in its log." : " This build's log does not split the frame into its own steps."), "analysis-frame-anatomy.png", ta, "anatomy");
+                        json["frame_anatomy"] = fparts.Concat(fown).Select(p => (object)new Dictionary<string, object> { ["part"] = p.Item1, ["ms"] = Math.Round(p.Item2, 2) }).ToArray();
+                        // Frame delivery: from "drawn" to "on the screen". Late and discarded frames cost smoothness at a good fps.
+                        if (pm.Has("MsUntilDisplayed") && pm.Has("MsBetweenDisplayChange"))
+                        {
+                            var dcv = Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsBetweenDisplayChange")).Where(x => x != null && x > 0).Select(x => x.Value).ToArray(); var udv = Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsUntilDisplayed")).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
+                            int never = pm.Count - udv.Length, late = dcv.Count(v => v > 1.5 * dc), early = dcv.Count(v => v < 0.5 * dc);
+                            if (udv.Length > 10)
+                            {
+                                double ud99 = udv[(int)(udv.Length * 0.99)];
+                                var td = new List<string> { "| | |", "|---|---|", $"| Frames drawn | {pm.Count} |", $"| Never reached the screen | {never} ({100.0 * never / pm.Count:0.0}%) |", $"| Shown late (a gap over 1.5 times the usual on screen) | {late} ({100.0 * late / Math.Max(1, dcv.Length):0.0}%) |", $"| Shown early (two frames close together) | {early} ({100.0 * early / Math.Max(1, dcv.Length):0.0}%) |", $"| In the present call | {pa:0.00} ms |", $"| Present to screen, usual | {ud:0.0} ms |", $"| Present to screen, slowest 1% | {ud99:0.0} ms |", $"| Between two frames on screen, usual | {dc:0.00} ms |" };
+                                string verdict = never > 0.5 * pm.Count ? "Most frames never reached the screen: the window was covered, so this says nothing about smoothness." : late + early > 0.05 * dcv.Length ? $"{100.0 * (late + early) / dcv.Length:0}% of the frames came to the screen off the beat: the fps looks better than the motion does." : "Frames reach the screen on a steady beat.";
+                                add("Frame delivery: from drawn to on screen", verdict + $" A finished frame waits {ud:0.0} ms before it is shown" + (ud > 1.5 * med ? ", more than a whole frame: frames queue up, which adds delay to the controls." : "."), null, td, "delivery");
+                                json["frame_delivery"] = new Dictionary<string, object> { ["never_shown"] = never, ["shown_late"] = late, ["shown_early"] = early, ["present_to_screen_ms"] = Math.Round(ud, 1), ["present_to_screen_1pct_ms"] = Math.Round(ud99, 1), ["on_screen_interval_ms"] = Math.Round(dc, 2) };
+                            }
+                        }
+                        // Why the card went hungry: the frames in which the card worked under three quarters of the frame, and
+                        // what the CPU side did in them. A card with spare power and a falling fps is a CPU-side problem.
+                        if (pm.Has("MsGPUBusy") && pm.Has("MsCPUBusy"))
+                        {
+                            int hungry = 0, cpuFull = 0, bothIdle = 0; var secs = new Dictionary<int, int>();
+                            for (int i = 0; i < ft.Length; i++)
+                            {
+                                var g = pm.N(i, "MsGPUBusy"); var c = pm.N(i, "MsCPUBusy"); if (ft[i] <= 0 || g == null || c == null || g >= 0.75 * ft[i]) continue;
+                                hungry++; if (c >= 0.85 * ft[i]) cpuFull++; else bothIdle++; int sec = (int)Math.Floor(times[i] - t0) + 1; secs[sec] = (secs.TryGetValue(sec, out var sv) ? sv : 0) + 1;
+                            }
+                            double hp = 100.0 * hungry / Math.Max(1, ft.Length); string busyThread = null;
+                            try
+                            {   // (the game's thread that was busiest in the seconds with the most such frames)
+                                var th = U.Csv(F("game-threads-by-second.csv")); var top = secs.OrderByDescending(k => k.Value).Take(5).Select(k => k.Key).ToList();
+                                if (th.Count > 0 && top.Count > 0) { var best = th[0].Keys.Where(k => k != "second").Select(k => new { k, v = th.Where(r => top.Contains((int)U.D(r.Get("second")))).Select(r => U.D(r.Get(k))).DefaultIfEmpty(0).Average() }).OrderByDescending(x => x.v).First(); if (best.v > 0) busyThread = $"{best.k} (running {best.v:0}% of those seconds)"; }
+                            } catch { }
+                            if (hungry > 0)
+                                add("Why the card went hungry", hp < 5 ? $"The card had work for nearly every frame: only {hp:0.0}% of the frames left it idle for a quarter of the frame or more." :
+                                    $"In {hp:0}% of the frames the card worked less than three quarters of the frame. " + (cpuFull >= bothIdle ? $"In {100.0 * cpuFull / hungry:0}% of those the CPU side was busy the whole frame: the card was waiting for the CPU, so a faster card would not help there." : $"In {100.0 * bothIdle / hungry:0}% of those the CPU side was not busy either: both waited, which is a frame cap, v-sync, or one thread waiting on a lock or on the disk.") + (busyThread != null ? $" The game's busiest thread in the worst of those seconds: {busyThread}." : ""),
+                                    null, new List<string> { "| | |", "|---|---|", $"| Frames with the card under three quarters busy | {hungry} ({hp:0.0}%) |", $"| of those, CPU side busy the whole frame | {cpuFull} |", $"| of those, CPU side waiting too | {bothIdle} |" }, "hungry");
+                            json["card_hungry"] = new Dictionary<string, object> { ["frames_pct"] = Math.Round(hp, 1), ["cpu_busy_all_frame"] = cpuFull, ["cpu_waiting_too"] = bothIdle, ["busiest_thread"] = busyThread };
+                        }
+                    }
+                }
+                // Stutter rhythm: stutters that come on a beat point at a timer or a regular job in the code, which is far easier
+                // to find than a random one.
+                {
+                    var at = new List<double>(); var atFrame = new List<double>();
+                    for (int i = 0; i < ft.Length; i++) if (ft[i] > 2 * med && (at.Count == 0 || times[i] - t0 - at[at.Count - 1] > 0.2)) { at.Add(times[i] - t0); atFrame.Add(i); }
+                    double beat = Rhythm(at), beatF = Rhythm(atFrame);
+                    if (beat > 0)
+                    {
+                        add("Stutter rhythm", $"The stutters come on a beat: one about every {beat:0.00} s" + (beatF > 0 ? $" (every {beatF:0} frames)" : "") + $", {at.Count} in all. A steady beat means a timer or a regular job in the game or the build (a flush, a cleanup, a save, a stream step), not chance: look for something that runs every {beat:0.0} s.", null, null, "rhythm");
+                        json["stutter_rhythm"] = new Dictionary<string, object> { ["every_s"] = Math.Round(beat, 2), ["every_frames"] = Math.Round(beatF), ["stutters"] = at.Count };
+                    }
+                    else if (at.Count >= 5) json["stutter_rhythm"] = new Dictionary<string, object> { ["every_s"] = 0, ["stutters"] = at.Count, ["note"] = "no steady beat" };
+                }
+                // Upload traffic, second by second: what the game read from disk and how its memory on the card grew, against
+                // the seconds that stuttered. Bursts that line up with stutters are streaming stutters.
+                if (telRows.Count > 5)
+                {
+                    var rd = Col(telRows, "game_disk_read_mb_s").Select(v => v ?? 0).ToArray(); var vm = Col(telRows, "game_vram_mb").Select(v => v ?? 0).ToArray(); var grow = vm.Select((v, i) => i == 0 ? 0 : Math.Max(0, v - vm[i - 1])).ToArray();
+                    var stSec = new HashSet<int>(); for (int i = 0; i < ft.Length; i++) if (ft[i] > 2 * med) stSec.Add(Math.Max(0, Math.Min(telRows.Count - 1, (int)Math.Round(times[i] - t0) - 1)));
+                    double rmed = Med(rd); Func<int, bool> burst = i => (rd[i] > 2 * rmed && rd[i] >= 20) || grow[i] >= 50; var bursts = Enumerable.Range(0, rd.Length).Where(burst).ToList(); int both = bursts.Count(stSec.Contains);
+                    add("Upload traffic: data loaded while timed", $"The game read {rd.Average():0.0} MB a second from disk on average ({rd.Max():0} MB in its heaviest second) and its memory on the card grew by {grow.Sum():0} MB in all. " + (bursts.Count == 0 ? "No bursts: nothing large was loaded while it was timed." : $"{bursts.Count} seconds had a burst (a read over twice the usual, or 50 MB more on the card)" + (stSec.Count > 0 ? $"; {both} of the {stSec.Count} seconds that stuttered were burst seconds" + (both >= 0.5 * stSec.Count ? ": the stutters are streaming stutters." : ": most stutters have another cause.") : "; none of them stuttered: the build streams without hitching.")), null, null, "upload");
+                    json["upload_traffic"] = new Dictionary<string, object> { ["disk_read_mb_s"] = Math.Round(rd.Average(), 1), ["disk_read_peak_mb_s"] = Math.Round(rd.Max()), ["card_memory_growth_mb"] = Math.Round(grow.Sum()), ["burst_seconds"] = bursts.Count, ["stutter_seconds"] = stSec.Count, ["stutter_seconds_in_bursts"] = both };
+                }
+
                 // Frame time by camera direction: while the camera turns at a steady rate, the frame time repeats once a turn.
                 // The turn's length is found from the run itself (the lag at which the frame-time curve matches itself best).
                 {
@@ -394,6 +482,39 @@ namespace Ltl
                     json["how_it_went"] = went; json["states_seconds"] = per.ToDictionary(k => k.Key, k => (object)Math.Round(k.Value)); json["written_mb"] = Math.Round(wr); json["written_in_world_mb"] = Math.Round(wrWorld);
                 }
             }
+            // Windows' recording as lists (after-threads.txt, written by EtlRead): who the game's threads wait for, who took
+            // a core from the game, and the files it read.
+            if (File.Exists(F("after-threads.txt")))
+            {
+                var al = File.ReadAllLines(F("after-threads.txt")).Select(x => x.Split(',')).ToList(); double secsA = al.Where(c => c[0] == "seconds").Select(c => U.D(c[1])).FirstOrDefault(); double fpsA = json.TryGetValue("frames", out var fo) && fo is Dictionary<string, object> fd && fd.TryGetValue("fps_median", out var fm) ? Convert.ToDouble(fm) : 0; double framesA = Math.Max(1, secsA * (fpsA > 0 ? fpsA : 30));
+                // (names from the Test Lab's own thread list where the recording has none; only threads that work at least a tenth of the time: an idle worker waiting is not a finding)
+                var tn = new Dictionary<string, string>(); try { foreach (var h in (File.ReadLines(F("game-threads-by-second.csv")).FirstOrDefault() ?? "").Split(',')) { var hm = Regex.Match(h.Trim('"'), @"^(.*) \((\d+)\)$"); if (hm.Success) tn[hm.Groups[2].Value] = hm.Groups[1].Value; else { hm = Regex.Match(h.Trim('"'), @"^thread (\d+)$"); } } } catch { }
+                Func<string, string> nameT = x => { var xm = Regex.Match(x, @"^thread (\d+)$"); return xm.Success && tn.TryGetValue(xm.Groups[1].Value, out var nn) ? nn + " (" + xm.Groups[1].Value + ")" : x; };
+                var busyT = new HashSet<string>(al.Where(c => c[0] == "thread" && c.Length >= 6 && U.D(c[3]) >= 100 * secsA).Select(c => c[1])); double gameRunMs = al.Where(c => c[0] == "thread" && c.Length >= 6).Sum(c => U.D(c[3]));
+                var wl = al.Where(c => c[0] == "wait" && c.Length >= 6 && busyT.Contains(c[1])).Select(c => new { T = nameT(c[2]), By = nameT(c[3]), Ms = U.D(c[4]), N = U.D(c[5]) }).Where(w => w.Ms / framesA >= 0.2).Take(15).ToList();
+                if (wl.Count > 0 && secsA > 0)
+                {
+                    var tq = new List<string> { "| The game's thread | waits for | ms a frame | Times a frame |", "|---|---|---|---|" }; foreach (var w in wl) tq.Add($"| {w.T} | {w.By} | {w.Ms / framesA:0.0} | {w.N / framesA:0.0} |");
+                    add("Who the game's threads wait for", $"A thread can be slow because it waits, not because it works. Of the game's threads that do real work (running a tenth of the time or more), the longest wait: {wl[0].T} stands still {wl[0].Ms / framesA:0.0} ms of every frame until {wl[0].By} wakes it. Waits on another of the game's threads can often be shortened (work done earlier or side by side); waits on a timer are a pause the code asked for. From {secsA:0.0} s of the recording after the timed seconds, worked out per frame at the run's fps.", null, tq, "thread_waits");
+                    json["thread_waits"] = wl.Select(w => (object)new Dictionary<string, object> { ["thread"] = w.T, ["waits_for"] = w.By, ["ms_per_frame"] = Math.Round(w.Ms / framesA, 1) }).ToArray();
+                }
+                var sl = al.Where(c => c[0] == "stolen" && c.Length >= 4).Select(c => new { P = c[1], N = U.D(c[2]), Ms = U.D(c[3]) }).ToList();
+                if (secsA > 0)
+                {
+                    double lostMs = sl.Sum(x => x.Ms); var real = sl.Where(x => !Regex.IsMatch(x.P, "(?i)^(System$|WinPixEngineHost|wpr|xperf|PresentMon|Leonida Test Lab)")).ToList(); double lostPct = gameRunMs > 0 ? 100 * lostMs / gameRunMs : 0; var tsn = new List<string> { "| Program that took a core from the game | Times a second | Time the game's threads lost (ms a second) |", "|---|---|---|" }; foreach (var x in sl.Take(10)) tsn.Add($"| {x.P} | {x.N / secsA:0.0} | {x.Ms / secsA:0.0} |");
+                    add("Who took the CPU from the game", sl.Count == 0 ? "No other program pushed a thread of the game off its core in the seconds recorded." : $"Other programs pushed the game's threads off their core {sl.Sum(x => x.N) / secsA:0} times a second, costing them {lostMs / secsA:0.0} ms a second in all, {lostPct:0.0}% of the time they ran. \"System\" is Windows itself (drivers and devices); the recorders (PIX, the Test Lab) do not run while a test is timed" + (real.Count > 0 ? $". The most costly other program: {real[0].P} ({real[0].Ms / secsA:0.0} ms a second)" + (gameRunMs > 0 && 100 * real[0].Ms / gameRunMs >= 2 ? ": enough to cost frames; close it for a fair test." : ": too little to matter.") : "."), null, sl.Count > 0 ? tsn : null, "cpu_stolen");
+                    json["cpu_taken"] = sl.Take(10).Select(x => (object)new Dictionary<string, object> { ["program"] = x.P, ["times_per_s"] = Math.Round(x.N / secsA, 1), ["ms_lost_per_s"] = Math.Round(x.Ms / secsA, 1) }).ToArray();
+                }
+                var fl = al.Where(c => c[0] == "file" && c.Length >= 6).Select(c => new { File = c[1], N = U.D(c[2]), Mb = U.D(c[3]), Max = U.D(c[4]), All = U.D(c[5]) }).ToList();
+                if (fl.Count > 0 && secsA > 0)
+                {
+                    var tfl = new List<string> { "| File | Reads | MB | Slowest read (ms) | All its reads (ms) |", "|---|---|---|---|---|" }; foreach (var x in fl.Take(15)) tfl.Add($"| {Path.GetFileName(x.File)} | {x.N:0} | {x.Mb:0.0} | {x.Max:0.0} | {x.All:0} |");
+                    double fmbs = fl.Sum(x => x.Mb) / secsA, slow = fl.Max(x => x.Max); var worstF = fl.OrderByDescending(x => x.Max).First();
+                    add("Files the game read", $"The game read {fmbs:0.0} MB a second from {fl.Count} files. The slowest single read took {slow:0.0} ms ({Path.GetFileName(worstF.File)})" + (slow >= 30 ? ": a read that long is a stutter if a frame waits for it." : ": the disk answers fast, so a streaming stutter in this build is the unpacking or the upload, not the disk.") + " From the recording after the timed seconds; the stutters of the timed part are lined up with reads second by second under Upload traffic.", null, tfl, "files_read");
+                    json["files_read"] = new Dictionary<string, object> { ["mb_per_s"] = Math.Round(fmbs, 1), ["slowest_read_ms"] = Math.Round(slow, 1), ["slowest_file"] = Path.GetFileName(worstF.File), ["files"] = fl.Count };
+                }
+            }
+
             // The recording after the timed seconds, as a plain list (after-cpu.txt, from Windows' recorder): which
             // programs used the CPU, and which parts of the game. The slowest parts first.
             if (File.Exists(F("after-cpu.txt")))
@@ -408,6 +529,25 @@ namespace Ltl
                     var top = game.Rows.OrderByDescending(x => x.Pct).First(); double others = procs.Skip(1).Where(o => !Regex.IsMatch(o.Name, "(?i)^(System|WinPixEngineHost|wpr|xperf|PresentMon|Leonida Test Lab)")).Sum(o => o.Pct);
                     add("Where the CPU time went (recorded after the timing)", $"Recorded for a few seconds after the timed part, with the game still running. {game.Name} used {game.Pct:0}% of the PC's CPU time; most of it in {ModuleName(top.M)} ({(game.Pct > 0 ? 100 * top.Pct / game.Pct : 0):0}% of the game's). Other programs took {others:0.0}%" + (others >= 5 ? ": enough to disturb a result. See the list." : ": not enough to disturb the result.") + " The raw recordings open in Windows Performance Analyzer and PIX (see the run's captures).", null, tba, "after_cpu");
                     json["after_cpu"] = new Dictionary<string, object> { ["game"] = game.Name, ["game_pct_of_pc"] = Math.Round(game.Pct, 1), ["other_programs_pct"] = Math.Round(others, 1), ["parts"] = game.Rows.OrderByDescending(x => x.Pct).Take(10).Select(x => (object)new Dictionary<string, object> { ["module"] = x.M, ["pct_of_pc"] = x.Pct }).ToArray(), ["others"] = procs.Skip(1).Where(o => o.Pct >= 0.1).Take(8).Select(o => (object)new Dictionary<string, object> { ["program"] = o.Name, ["pct_of_pc"] = Math.Round(o.Pct, 1) }).ToArray() };
+                    // Whose code is it: the game's CPU time by owner, so it is plain where a fix belongs.
+                    {
+                        Func<string, string> owner = m0 => { string w = ModuleName(m0.Split('!')[0]); return w.StartsWith("the game's own code") ? "The game's own code (translated)" : w.StartsWith("the build's own program") ? "The build's own code (the translation layer)" : w.StartsWith("the graphics driver") ? "The graphics driver" : w.StartsWith("DirectX") ? "DirectX (Windows' graphics layer)" : w.StartsWith("Windows") ? "Windows" : w.StartsWith("code made while running") ? "Code made while running" : "Other libraries"; };
+                        var byOwner = game.Rows.GroupBy(x => owner(x.M)).Select(g => new { Who = g.Key, Pct = g.Sum(x => x.Pct) }).OrderByDescending(g => g.Pct).ToList();
+                        var twc = new List<string> { "| Whose code | Share of the game's CPU time | Where a fix belongs |", "|---|---|---|" };
+                        Func<string, string> fix = who => who.StartsWith("The game's") ? "in how the build translates the game's code, or in what it asks the game to do" : who.StartsWith("The build's") ? "in the build (the fork's own code)" : who.StartsWith("The graphics driver") ? "in what the build asks of the driver (fewer, larger calls), or a driver setting" : who.StartsWith("DirectX") ? "in how the build uses DirectX" : who == "Windows" ? "in memory use, waiting and thread hand-overs of the build" : "";
+                        foreach (var o in byOwner) twc.Add($"| {o.Who} | {(game.Pct > 0 ? 100 * o.Pct / game.Pct : 0):0}% | {fix(o.Who)} |");
+                        add("Whose code is it", $"{byOwner[0].Who} takes {(game.Pct > 0 ? 100 * byOwner[0].Pct / game.Pct : 0):0}% of the game's CPU time" + (byOwner.Count > 1 ? $", {byOwner[1].Who.ToLowerInvariant()} {(game.Pct > 0 ? 100 * byOwner[1].Pct / game.Pct : 0):0}%" : "") + ". From the recording after the timed seconds.", null, twc, "whose_code");
+                        json["whose_code"] = byOwner.Select(o => (object)new Dictionary<string, object> { ["owner"] = o.Who, ["pct_of_game_cpu"] = Math.Round(game.Pct > 0 ? 100 * o.Pct / game.Pct : 0) }).ToArray();
+                        // Slowest code by name: only where the recording could name functions (the build ships its symbol file).
+                        var fn = game.Rows.Where(x => x.M.Contains("!") && !Regex.IsMatch(x.M.Split('!')[1], "(?i)^\"?unknown")).OrderByDescending(x => x.Pct).Take(20).ToList();
+                        if (fn.Count >= 3)
+                        {
+                            var tf = new List<string> { "| Function | In | Share of the game's CPU time |", "|---|---|---|" }; foreach (var x in fn) tf.Add($"| {x.M.Split('!')[1].Trim('"').Replace("|", "/")} | {x.M.Split('!')[0]} | {(game.Pct > 0 ? 100 * x.Pct / game.Pct : 0):0.0}% |");
+                            add("Slowest code by name", $"The function that takes the most CPU time is {fn[0].M.Split('!')[1].Trim('"')} ({(game.Pct > 0 ? 100 * fn[0].Pct / game.Pct : 0):0.0}% of the game's). The top of this list is the code to speed up or to port from a faster build.", null, tf, "slowest_code");
+                            json["slowest_code"] = fn.Select(x => (object)new Dictionary<string, object> { ["function"] = x.M.Split('!')[1].Trim('"'), ["module"] = x.M.Split('!')[0], ["pct_of_game_cpu"] = Math.Round(game.Pct > 0 ? 100 * x.Pct / game.Pct : 0, 1) }).ToArray();
+                        }
+                        else json["slowest_code_note"] = "no function names: this build ships no symbol file (.pdb) beside its program, so code is named by module only";
+                    }
                 }
             }
             // The PC during the timed seconds.
