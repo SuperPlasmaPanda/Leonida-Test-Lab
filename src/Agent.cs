@@ -89,6 +89,33 @@ namespace Ltl
             }
             return d;
         }
+        // What was odd about one run, from its analysis: each a sentence. Empty when nothing was.
+        static List<string> Oddities(object j)
+        {
+            var s = new List<string>(); object fr = Json.At(j, "frames");
+            if (Json.S(j, "closed_because") != null) s.Add($"It closed: {Json.S(j, "closed_because")}.");
+            var ct = Json.At(j, "compiled_while_timed"); if (ct != null && U.D(Json.S(ct, "seconds")) >= 2) s.Add($"Shaders were still being compiled in {Json.S(ct, "seconds")} of its {Json.S(ct, "of_seconds")} timed seconds, which lowers the fps and causes stutters: it was not fully warmed up.");
+            if (Json.At(j, "stutter_causes") is System.Collections.IEnumerable sc) { var top = sc.Cast<object>().FirstOrDefault(); if (top != null) s.Add($"It had {Json.S(fr, "stutters")} stutters; {Json.S(top, "share_pct")}% of the stutter time was: {Json.S(top, "cause")}."); }
+            var tw = Json.At(j, "same_views_twice"); if (tw != null && Json.S(tw, "steady") == "False") s.Add($"It was not steady: the second pass over the same views was {Json.S(tw, "second_pass_slower_pct")}% slower than the first.");
+            var vm = Json.At(j, "video_memory"); if (vm != null && U.D(Json.S(vm, "shared_peak_mb")) - U.D(Json.S(vm, "shared_start_mb")) >= 300) s.Add("The card's own memory was full and data moved to the PC's memory.");
+            if (U.D(Json.S(fr, "never_shown_pct")) >= 50) s.Add("Its window was covered, so long gaps in its recording are not real stutters.");
+            var ac = Json.At(j, "after_cpu"); if (ac != null && U.D(Json.S(ac, "other_programs_pct")) >= 5) s.Add($"Other programs used {Json.S(ac, "other_programs_pct")}% of the CPU at the time.");
+            var mem = Json.At(j, "memory"); if (mem != null && U.D(Json.S(mem, "ram_free_min_mb")) > 0 && U.D(Json.S(mem, "ram_free_min_mb")) < 1024) s.Add("The PC was short of RAM (under 1 GB free).");
+            return s;
+        }
+        // Why one run got the result it did, in a few sentences.
+        static List<string> WhyOne(object j)
+        {
+            var s = new List<string>(); object fr = Json.At(j, "frames");
+            if (fr != null && U.D(Json.S(fr, "fps_median")) > 0) s.Add($"It ran at {U.D(Json.S(fr, "fps_median")):0.0} fps (1% low {U.D(Json.S(fr, "fps_1pct_low")):0.0}), a usual frame of {U.D(Json.S(fr, "frametime_median_ms")):0.0} ms.");
+            else s.Add($"It was not timed: {Json.S(j, "result")}.");
+            if (Json.S(j, "bottleneck") != null) s.Add($"Held back by: {Json.S(j, "bottleneck")} ({Json.S(j, "bottleneck_evidence")}).");
+            var bd = Json.At(j, "by_direction"); if (bd != null) s.Add($"The fps depends on where the camera looks: the heaviest view takes {Json.S(bd, "heaviest_ms")} ms a frame, the lightest {Json.S(bd, "lightest_ms")} ms.");
+            s.AddRange(Oddities(j)); if (Json.S(j, "how_it_went") != null) s.Add("How the run went: " + Json.S(j, "how_it_went") + ".");
+            if (U.D(Json.S(fr, "stutters")) == 0 && fr != null && U.D(Json.S(fr, "fps_median")) > 0) s.Add("No stutters (no frame over twice the usual).");
+            return s;
+        }
+
         static string Safe(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9._-]", "-").Trim('-');
         static string Status(string label) { var f = Lab.R(label + "-status.txt"); return File.Exists(f) ? U.Read(f).Trim() : null; }
         static string ExportDir(string label) => Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
@@ -513,6 +540,33 @@ namespace Ltl
                 File.WriteAllLines(page, BuildMap.ChangesPage(o.Label, nw.Label, o.Fps, nw.Fps, ch, notes != null));
                 return new D { ["old_run"] = o.Label, ["new_run"] = nw.Label, ["fps_before"] = o.Fps, ["fps_now"] = nw.Fps, ["page"] = page, ["release_notes_used"] = notes != null,
                     ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
+            });
+
+            Add("why", "Answers a why-question in a few plain sentences with the numbers behind them, from everything the Test Lab recorded. One run (run): why it got the fps it did, why it stuttered, why it closed. Two (a and b; run names or builds' folder names): why one is slower than the other: the parts of the frame that differ, what each is held back by, the settings and the PC changes between them.",
+                new[] { "run:string:One run's name (or a build's folder name: its newest timed run)", "a:string:Or two to compare: the first", "b:string:The second" }, null, a =>
+            {
+                var all = RunsTable(); Func<string, string> find = n => n == null ? null : (all.LastOrDefault(r => r.Label == n) ?? all.LastOrDefault(r => !r.Warm && r.Fps > 0 && string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)))?.Label ?? (Directory.Exists(ExportDir(n)) ? n : null);
+                Func<string, object> an = l => { try { return Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); } catch { return null; } };
+                if (S(a, "run") != null)
+                {
+                    var l = find(S(a, "run")); if (l == null) return $"No run or build named '{S(a, "run")}'. list_runs gives the names.";
+                    var j = an(l); if (j == null) return $"The run '{l}' has no analysis yet (a run gets it when it ends).";
+                    return new D { ["run"] = l, ["answer"] = WhyOne(j), ["more"] = Path.Combine(ExportDir(l), "analysis.md") };
+                }
+                string la = find(S(a, "a")), lb = find(S(a, "b")); if (la == null || lb == null) return S(a, "a") == null || S(a, "b") == null ? "Give run, or both a and b." : $"No run or build named '{(la == null ? S(a, "a") : S(a, "b"))}'. list_runs gives the names.";
+                object ja = an(la), jb = an(lb); if (ja == null || jb == null) return "One of the two runs has no analysis yet (a run gets it when it ends).";
+                double fa = U.D(Json.S(Json.At(ja, "frames"), "fps_median")), fb = U.D(Json.S(Json.At(jb, "frames"), "fps_median")); var s = new List<string>();
+                string slow = fa <= fb ? la : lb, fast = fa <= fb ? lb : la; object js = fa <= fb ? ja : jb, jf = fa <= fb ? jb : ja; double fs = Math.Min(fa, fb), ff = Math.Max(fa, fb);
+                s.Add($"{slow} runs at {fs:0.0} fps and {fast} at {ff:0.0}: {100 * (ff - fs) / ff:0.0}% apart." + (ff - fs < 0.03 * ff ? " That is within what two runs of one build differ by: it may be noise (compare_ab_summary on several runs decides)." : ""));
+                var ch = BuildMap.Changes(BuildMap.Metrics(ExportDir(fast)), BuildMap.Metrics(ExportDir(slow)), null);
+                var worse = ch.Where(c => c.ChangeMs > 0).Take(4).ToList(); var better = ch.Where(c => c.ChangeMs < 0).Take(2).ToList();
+                if (worse.Count > 0) s.Add($"{slow} takes longer at: " + string.Join("; ", worse.Select(c => $"{c.Metric} ({c.NewMs:0.0} against {c.OldMs:0.0} ms)")) + ".");
+                if (better.Count > 0) s.Add($"It is quicker at: " + string.Join("; ", better.Select(c => $"{c.Metric} ({c.NewMs:0.0} against {c.OldMs:0.0} ms)")) + ".");
+                foreach (var x in new[] { Tuple.Create(slow, js), Tuple.Create(fast, jf) }) if (Json.S(x.Item2, "bottleneck") != null) s.Add($"{x.Item1} is held back by: {Json.S(x.Item2, "bottleneck")} ({Json.S(x.Item2, "bottleneck_evidence")}).");
+                foreach (var x in new[] { Tuple.Create(slow, js), Tuple.Create(fast, jf) }) { var odd = Oddities(x.Item2); if (odd.Count > 0) s.Add($"About {x.Item1}'s run: " + string.Join(" ", odd)); }
+                Func<string, Dictionary<string, string>> sw = l => U.Lines(Lab.R(l + "-switches.txt")).Where(x => x.Contains("=") && !Regex.IsMatch(x, "^(WHY|FROM|REPO|EXE|KIND|PACK_OK|MAXSECONDS|RETRY|REDO|[A-Z]+_(DLSS|FSR)_PATH|[A-Z]+_SHADER_REPLACE)=")).GroupBy(x => x.Substring(0, x.IndexOf('='))).ToDictionary(g => g.Key, g => g.Last().Substring(g.Key.Length + 1));
+                try { var sa = sw(la); var sb = sw(lb); var diff = sa.Keys.Union(sb.Keys).Where(k => (sa.TryGetValue(k, out var v1) ? v1 : "(not set)") != (sb.TryGetValue(k, out var v2) ? v2 : "(not set)")).Select(k => $"{k}: {(sa.TryGetValue(k, out var v1) ? v1 : "not set")} against {(sb.TryGetValue(k, out var v2) ? v2 : "not set")}").ToList(); s.Add(diff.Count == 0 ? "They ran with the same settings." : $"Their settings differ ({la} against {lb}), so this is not like for like: " + string.Join("; ", diff.Take(8)) + "."); } catch { }
+                return new D { ["slower"] = slow, ["faster"] = fast, ["answer"] = s, ["more"] = "compare gives every number side by side; best_of_builds and update_changes write pages" };
             });
 
             Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
