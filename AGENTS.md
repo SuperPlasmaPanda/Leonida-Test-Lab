@@ -437,3 +437,71 @@ Packs today: `xcl`, `scarlett` (ScarlettPort), `vilocity`, `anyxboxx`, `kelvaroq
 - Engines that do not reach the benchmark spot are timed from a fixed time after start.
 - When PresentMon sees no frames (the PC is locked or its screen is off) a run is timed from the game's own
   "ms/frame" in its window title, once a second; the result says so, and its lows are not comparable.
+
+## The code (for changing the Test Lab itself)
+
+One program, C# on .NET 4.8 (WPF). Build with `build.cmd`; the result is `src\bin\Release\net48\Leonida Test Lab.exe`.
+After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK).
+The self test replays real recorded runs (`tests\recordings`) through the decisions in `GameWatch.cs`: a change to how the world, compiling or a stuck game is told must keep them passing.
+A running Lab updates itself: the window request `{"action":"restart","data":{"with":"<full path of the new exe>"}}` (refused while a test runs).
+
+Where a decision lives:
+- What the game is doing (menu, compiling, in the world, settled, stuck, frozen) and every number used to tell: `src/GameWatch.cs`.
+- What the runner does about it (key presses, when timing starts, retry, setting a build aside): `src/RunnerSteps.cs`, the watch loop.
+- Which queue keys exist and what happens to an unknown one: `src/QueueCheck.cs`.
+- Which program a build is and its setting names: `src/Engine.cs`, `src/Packs.cs`.
+- What a run's numbers mean (stats, bottleneck, stutter causes): `src/Frames.cs`; the report pages: `src/Analysis.cs`.
+
+| File | Lines | Its job |
+|---|---|---|
+| `src/AbSummary.cs` | 309 | An A/B set read at once (the agent tool ab_summary): each run's numbers in one table, the means of the test runs and of the references and their di... |
+| `src/Agent.cs` | 727 | The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout) "Leonida Test Lab.exe" agent <tool> [json]   (one tool,... |
+| `src/AgentAb.cs` | 115 | The A/B tools: queue_ab (a test and its reference in alternating pairs, in one call) and ab_summary (the whole set in one table, with the sanity ch... |
+| `src/Analysis.cs` | 587 | Advanced analysis of one run, from the files the run already left in its results folder (nothing is measured again): analysis.md with every breakdo... |
+| `src/CompareExport.cs` | 163 | Two tests side by side: Results\Comparisons\<A> vs <B>\Compare.md (every number of both, the difference, which is better; how their frame times spr... |
+| `src/Data.cs` | 297 | What the window and the agent read about runs: their settings, pictures, PresentMon numbers, frames, and the builds tested before |
+| `src/deck.cs` | 59 | Leonida Test Lab: is this picture the benchmark's spot (the close view on the deck after loading, before the camera pulls back)? It is compared wit... |
+| `src/Engine.cs` | 172 | The programs that run GTA VI on a PC ("engines") |
+| `src/Frames.cs` | 329 | A run's frames (PresentMon's file), its statistics, the PC's activity, and the frame breakdown (frames.md, frametimes.png, pc-activity.png) |
+| `src/GameWatch.cs` | 194 | What the game is doing right now, told only from signals that every build gives off: is its process there, does its window answer, how busy are the... |
+| `src/Helper.cs` | 213 | The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator rights |
+| `src/Json.cs` | 109 | JSON in and out (no outside library) |
+| `src/Lab.cs` | 116 | The Test Lab's folders, read from Settings.txt next to the program |
+| `src/Native.cs` | 23 |  |
+| `src/Packs.cs` | 128 | Build packs: one small text file per kind of build that is not a VIctory fork, kept in the Test Lab's GitHub repo (packs\<name>.txt, listed in pack... |
+| `src/PcCounters.cs` | 256 | What the PC does while a run is timed, once a second, from Windows' own performance counters (any CPU, any graphics card; nothing loaded into the g... |
+| `src/Program.cs` | 32 | Leonida Test Lab: one program |
+| `src/QueueCheck.cs` | 93 | Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner cannot run as meant is refused with a... |
+| `src/Report.cs` | 375 | Results that people and AI tools can read (made again from the runs' own files after every run): Results\Report.md   this PC, how runs are measured... |
+| `src/Runner.cs` | 310 | The test runner: a background worker inside the window |
+| `src/RunnerSteps.cs` | 1415 | The steps of one test (see Runner.cs) |
+| `src/RunTools.cs` | 145 | Tools in runs: which tools a run uses, and the leaderboard each run goes on |
+| `src/Toolchain.cs` | 253 | What a build from source needs, the first time it is needed, all in Tools\ (nothing installed): Rust (Tools\Rust) and, without Visual Studio's C++... |
+| `src/Tools.cs` | 208 | The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC |
+| `src/Tracy.cs` | 341 | Tracy profiler support (https://github.com/wolfpld/tracy, BSD-3-Clause): its tools, captures turned into tables and a readable summary, and Tracy t... |
+| `src/Util.cs` | 197 | Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes |
+| `src/Win32.cs` | 279 | Windows calls the runner needs: starting programs with no window and their output in files, reading a process's settings (its environment), picture... |
+| `src/Ui/AnalysisSummary.cs` | 248 | The Analysis window's header and its Summary page: one screen with what a benchmarker needs to judge a run (its numbers, what limited it, the frame... |
+| `src/Ui/AnalysisWindow.cs` | 186 | The Analysis window (advanced mode): every chart and breakdown of one run, from Analysis.Write, in the Test Lab's own window style, grouped by cate... |
+| `src/Ui/Bench.cs` | 725 | Benchmark mode: one sortable table (a row per build, its runs on a chevron), a fair badge per setup, head-to-head for A and B (with C on a ctrl-cli... |
+| `src/Ui/ChartView.cs` | 146 | The Analysis window's own charts: drawn from the numbers (Analysis.ChartSpec), so they answer the mouse |
+| `src/Ui/Cleanup.cs` | 107 | The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk that can be made again, to delete after a se... |
+| `src/Ui/Compare.cs` | 438 | Compare: A and B, picked on the leaderboards (a click: A, then B; again: out; or drag a row onto a slot), with two charts (zoom with the wheel, dra... |
+| `src/Ui/Crop.cs` | 71 | Pictures are shown as the game alone: the game window's title bar and any black bars round the picture are cut off when a picture is shown |
+| `src/Ui/Dash.cs` | 441 | Benchmark: memory (RAM, VRAM), what holds a build back (CPU or GPU), the test's conditions, and the tools under the leaderboard: frame times, bottl... |
+| `src/Ui/Deep.cs` | 215 | Benchmark: what a run's own records say beyond fps, read from what is already recorded (PresentMon's every column, nvidia-smi once a second, the PC... |
+| `src/Ui/DeepUi.cs` | 125 | Benchmark: showing what Deep.cs reads from a run (the test's page, Test conditions, head to head, the charts) |
+| `src/Ui/Dialogs.cs` | 134 | The + (add a build) and Benchmark dialogs, in the window's own look |
+| `src/Ui/FolderPick.cs` | 70 | Picking a folder with Windows' own current folder window (the one with the address bar and search), not the old small tree |
+| `src/Ui/Home.cs` | 371 | The home line and buttons, builds as cards, the live graph of a run going on, and the settings check |
+| `src/Ui/LabWindows.cs` | 334 | The Lab menu's own windows: Events (the runner's log as one card per run) and This PC (the hardware, Windows settings and folders a benchmark depen... |
+| `src/Ui/MainWindow.cs` | 914 | The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results, Compare, events, this PC; Play, Benchmark, add... |
+| `src/Ui/More.cs` | 577 | What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns), "Benchmark again", the check for busy background pr... |
+| `src/Ui/Pad.cs` | 222 | A controller in Play: the D-pad or left stick moves between the library cards (the card under the ring is picked), Cross / A plays it, Options / St... |
+| `src/Ui/PlayMore.cs` | 428 | Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list) |
+| `src/Ui/PlaySettings.cs` | 569 | Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt (KEY=value lines, on top of the... |
+| `src/Ui/Polish.cs` | 237 | Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows turns animations off) |
+| `src/Ui/Rows.cs` | 98 |  |
+| `src/Ui/SettingsInfo.cs` | 202 | What a setting is, for Play mode's Advanced list: a plain name, a one-line hint, a group, the kind of value and the values it takes |
+| `src/Ui/Share.cs` | 215 | Share: a picture of a result (one setup, or A against B) to post anywhere: the fps and lows, where the frame time goes, this PC's parts, and the se... |
+| `src/Ui/Slider.cs` | 84 | Compare pictures: A and B's deck screenshots on top of each other, with a divider to drag: left of it is A, right of it is B |
