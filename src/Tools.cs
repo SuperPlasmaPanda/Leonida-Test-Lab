@@ -81,6 +81,13 @@ namespace Ltl
         public static string WinPix() => Get("pix").Path;
         public static string PixTool() { var w = WinPix(); var t = w == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(w), "pixtool.exe"); return t != null && File.Exists(t) ? t : null; }
         public static string Wpa() => Get("wpa").Path;
+        // xperf.exe comes with the Windows Performance Toolkit, beside the recorder. null: not on this PC.
+        public static string Xperf()
+        {
+            foreach (var pf in new[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramFiles") }.Where(x => !string.IsNullOrEmpty(x)))
+            { var x = System.IO.Path.Combine(pf, @"Windows Kits\10\Windows Performance Toolkit\xperf.exe"); if (File.Exists(x)) return x; }
+            return null;
+        }
 
         public static ToolInfo Get(string id) => All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
 

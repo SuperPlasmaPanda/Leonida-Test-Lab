@@ -130,11 +130,11 @@ namespace Ltl
         public static Dictionary<string, object> Captures(string label)
         {
             var d = new Dictionary<string, object>();
-            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix") })
+            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
                 if (File.Exists(Lab.R(label + k.Item2))) d[k.Item1] = Lab.R(label + k.Item2);
             return d;
         }
-        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind;
+        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
 
         // One run's folder (after the run, from its files in Results\Internal).
         public static void ExportRun(RunFacts x)
@@ -170,7 +170,7 @@ namespace Ltl
             };
             U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
             Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
-            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv");
+            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-state.csv", "states.csv");
             try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), In("-nvidia.csv"), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
             if (File.Exists(In("-tracy.md")))

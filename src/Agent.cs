@@ -70,6 +70,25 @@ namespace Ltl
             if (!File.Exists(path)) return null; var t = U.Read(path);
             return t.Length > max ? t.Substring(0, max) + $"\n... (cut at {max} characters; the whole file: {path})" : t;
         }
+        // The verdict of a settings exploration: each value's fps (one number a run), the best, real or noise, and for
+        // values that are sizes (a scale such as 0.5, or 2560x1440) what holds the game back. No side effects: tested
+        // by the self test.
+        public static Dictionary<string, object> ExploreVerdict(List<Tuple<string, double[]>> byValue)
+        {
+            var rows = byValue.Where(x => x.Item2.Length > 0).Select(x => new { Value = x.Item1, Fps = x.Item2.Average(), Lo = x.Item2.Min(), Hi = x.Item2.Max(), N = x.Item2.Length }).OrderByDescending(x => x.Fps).ToList();
+            var best = rows[0]; var next = rows[1]; double spread = Math.Max(0.5, rows.Max(x => x.Hi - x.Lo));
+            bool real = best.N >= 2 && next.N >= 2 && best.Lo > next.Hi && best.Fps - next.Fps > spread;
+            var d = new Dictionary<string, object> { ["values"] = rows.Select(x => (object)new Dictionary<string, object> { ["value"] = x.Value, ["fps"] = Math.Round(x.Fps, 1), ["runs"] = x.N, ["fps_lowest_run"] = Math.Round(x.Lo, 1), ["fps_highest_run"] = Math.Round(x.Hi, 1) }).ToList(),
+                ["best"] = best.Value, ["verdict"] = (best.N < 2 || next.N < 2 ? "NOT ENOUGH RUNS" : real ? "REAL" : "NOISE") + $": {best.Value} gives {best.Fps:0.0} fps, {next.Value} {next.Fps:0.0} (runs of one value differ by up to {spread:0.0} fps)" };
+            Func<string, double> px = v => { var m = Regex.Match(v, @"^(\d+)x(\d+)$"); if (m.Success) return double.Parse(m.Groups[1].Value) * double.Parse(m.Groups[2].Value); return U.TryD(v, out var s) && s > 0 ? s * s : 0; };
+            var sized = rows.Where(x => px(x.Value) > 0).OrderBy(x => px(x.Value)).ToList();
+            if (sized.Count >= 2 && px(sized.Last().Value) >= 1.5 * px(sized[0].Value))
+            {
+                var few = sized[0]; var many = sized.Last(); double gain = 100 * (few.Fps - many.Fps) / many.Fps, fewer = 100 * (1 - px(few.Value) / px(many.Value));
+                d["held_back_by"] = (gain < 5 ? "The CPU" : gain >= 20 ? "The graphics card" : "Both, the graphics card a little more") + $": with {fewer:0}% fewer pixels ({few.Value} against {many.Value}) the fps went from {many.Fps:0.0} to {few.Fps:0.0} ({gain:+0;-0}%)" + (gain < 5 ? ". A faster card or a lower resolution will not help this build; its CPU work is the limit." : gain >= 20 ? ". The card is the limit: resolution, upscaling and graphics settings decide the fps." : ".");
+            }
+            return d;
+        }
         static string Safe(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9._-]", "-").Trim('-');
         static string Status(string label) { var f = Lab.R(label + "-status.txt"); return File.Exists(f) ? U.Read(f).Trim() : null; }
         static string ExportDir(string label) => Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
@@ -276,7 +295,7 @@ namespace Ltl
                     ["tool_set"] = RunTools.Shown(RunTools.Of(l)), ["tools"] = File.Exists(Lab.R(l + "-tools.txt")) ? RunTools.ToolsFile(l).Where(kv => kv.Key != "set").ToDictionary(kv => kv.Key, kv => (object)kv.Value) : null, ["captures"] = Report.Captures(l),
                     ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
                     ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000), ["tracy_summary"] = File.Exists(Lab.R(l + "-tracy.md")) ? "present: get_tracy_summary" : null,
-                    ["export_folder"] = Directory.Exists(dir) ? dir : null,
+                    ["export_folder"] = Directory.Exists(dir) ? dir : null, ["note"] = File.Exists(Path.Combine(dir, "note.txt")) ? U.Read(Path.Combine(dir, "note.txt")).Trim() : null, ["crash_record"] = File.Exists(Lab.R(l + "-crash.txt")) ? U.Read(Lab.R(l + "-crash.txt")) : null,
                     ["files"] = Directory.GetFiles(Lab.Results, l + "*").Where(f => Regex.IsMatch(Path.GetFileName(f), "^" + Regex.Escape(l) + "([-.]|$)")).ToList() };
             });
 
@@ -428,6 +447,83 @@ namespace Ltl
                 // (milliseconds in the file's name: two tests queued in the same second are two files, in order)
                 Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
                 return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes, ["waits"] = WaitNote() };
+            });
+
+            Add("explore_setting", "Settings explorer: tests one build with one game setting at several values (a warm-up and N timed runs each, everything else the same), as setups named <name>-<value>. Follow with wait_for_runs, then explore_result with the same name. A setting the Test Lab does not know is passed to the game as written.",
+                new[] { "build:string:A build in Builds\\ (see list_builds)", "setting:string:The game setting, with the build's prefix (for example LARP_UPSCALER_SCALE)", "values:strings:The values to try (2 to 6)", "name:string:A name for this exploration (default: the build and the setting)", "runs:integer:Timed runs for each value (default 2)", "settings:map:Other game settings, the same for every value" }, new[] { "build", "setting", "values" }, a =>
+            {
+                var vals = Json.L(a, "values").Select(Convert.ToString).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList(); string key = S(a, "setting");
+                if (vals.Count < 2 || vals.Count > 6) return "Give 2 to 6 different values.";
+                if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
+                string bas = Safe(S(a, "name") ?? $"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}"); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
+                foreach (var v in vals)
+                {
+                    var set = new D(); if (Json.At(a, "settings") is D more) foreach (var kv in more) set[kv.Key] = kv.Value; set[key] = v;
+                    var res = qb.Run(new D { ["build"] = S(a, "build"), ["name"] = $"{bas}-{Safe(v)}", ["runs"] = (double)I(a, "runs", 2), ["settings"] = set, ["why"] = $"Settings explorer: {key}={v}" });
+                    if (res is string err) return new D { ["refused"] = $"{key}={v}", ["problem"] = err, ["queued_before_it"] = queued };
+                    queued.Add(res);
+                }
+                return new D { ["exploration"] = bas, ["setting"] = key, ["values"] = vals, ["queued"] = queued, ["next"] = $"wait_for_runs, then explore_result with name \"{bas}\"" };
+            });
+
+            Add("explore_result", "The result of explore_setting: the fps of each value side by side, the best one, and whether the differences are real or noise. For a resolution or upscaler-scale setting it also says what holds the game back: if fewer pixels give hardly more fps the CPU is the limit, if they give much more the graphics card is.",
+                new[] { "name:string:The exploration's name (as explore_setting answered)" }, new[] { "name" }, a =>
+            {
+                string bas = S(a, "name"); var groups = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-")).GroupBy(r => r.Setup).ToList();
+                if (groups.Count < 2) return $"Fewer than two finished setups start with '{bas}-'. wait_for_runs first; list_runs with setup \"{bas}\" shows what there is.";
+                return ExploreVerdict(groups.Select(g => Tuple.Create(g.Key.Substring(bas.Length + 1), g.Select(r => r.Fps).ToArray())).ToList());
+            });
+
+            Add("bottleneck_test", "Finds out what holds a build back by measuring it: the same build at two upscaler scales (few pixels against many). Queues the tests (explore_setting with the build's upscaler-scale setting); explore_result then names the limit. More certain than the estimate in a run's analysis, at the cost of two more setups.",
+                new[] { "build:string:A build in Builds\\", "setting:string:The setting that changes the number of pixels drawn (default: the build's prefix + UPSCALER_SCALE)", "values:strings:Two or more values (default 0.3333 and 0.6667)", "name:string:A name (default: the build + -scaling)", "runs:integer:Timed runs for each value (default 2)", "settings:map:Other game settings, the same for both" }, new[] { "build" }, a =>
+            {
+                string repo = Path.Combine(Lab.Builds, S(a, "build")); if (!Directory.Exists(repo)) return $"No build '{S(a, "build")}' in {Lab.Builds} (see list_builds).";
+                var eng = Engine.OfTree(repo); var args = new D { ["build"] = S(a, "build"), ["setting"] = S(a, "setting") ?? (eng?.Env ?? "VICTORY_") + "UPSCALER_SCALE", ["values"] = Json.At(a, "values") ?? new List<object> { "0.3333", "0.6667" }, ["name"] = S(a, "name") ?? Safe(S(a, "build")) + $"-scaling-{DateTime.Now:MMddHHmm}", ["runs"] = (double)I(a, "runs", 2) };
+                if (Json.At(a, "settings") != null) args["settings"] = Json.At(a, "settings");
+                return Tools.First(t => t.Name == "explore_setting").Run(args);
+            });
+
+            Add("best_of_builds", "The \"best of every build\" map: for every part of a frame that two or more builds measure the same way (PresentMon's numbers for every build, and each build's own log lines in ms), which build is fastest at it and by how much against a reference build. It shows which fork's work is worth porting. Uses each build's newest timed run; also written as a page in Results\\Comparisons.",
+                new[] { "reference:string:The build to compare the others with (a build's folder name; default: the one with the highest fps)", "builds:strings:Only these builds (default: every build with a timed run)", "setup:string:Only runs whose name starts with this (to keep to one batch)" }, null, a =>
+            {
+                var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList();
+                if (S(a, "setup") != null) rows = rows.Where(r => r.Label.StartsWith(S(a, "setup"))).ToList();
+                var only = Json.L(a, "builds").Select(Convert.ToString).ToList(); if (only.Count > 0) rows = rows.Where(r => only.Contains(r.Build, StringComparer.OrdinalIgnoreCase)).ToList();
+                var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
+                foreach (var g in rows.GroupBy(r => r.Build))
+                    foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
+                if (data.Count < 2) return "Fewer than two builds have a timed run with an analysis. list_runs shows the runs there are; a run gets its analysis when it ends.";
+                string reference = S(a, "reference") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(reference)) return $"The build '{reference}' has no timed run among these: {string.Join(", ", data.Keys)}.";
+                var table = BuildMap.Table(reference, data); var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, "best-of-builds.md"); File.WriteAllLines(page, BuildMap.Page(reference, table, used));
+                return new D { ["reference"] = reference, ["page"] = page, ["runs_used"] = used.ToDictionary(u => u.Key, u => (object)u.Value.Item1),
+                    ["worth_porting"] = table.Where(r => r.Best != reference).Select(r => (object)new D { ["part"] = r.Metric, ["fastest_build"] = r.Best, ["its_ms"] = Math.Round(r.BestMs, 2), ["reference_ms"] = Math.Round(r.RefMs, 2), ["saved_ms"] = Math.Round(r.RefMs - r.BestMs, 2) }).ToList(),
+                    ["reference_is_fastest_at"] = table.Where(r => r.Best == reference).Select(r => (object)r.Metric).ToList() };
+            });
+
+            Add("note_run", "Writes a note on a run (why it was made, what was odd about it). The note shows at the top of the run's analysis and in get_run. An empty note removes it.", new[] { "label:string:The run's name", "note:string:The note, in plain words" }, new[] { "label" }, a =>
+            {
+                var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";
+                var f = Path.Combine(dir, "note.txt"); var note = (S(a, "note") ?? "").Trim();
+                if (note == "") { if (File.Exists(f)) File.Delete(f); return new D { ["label"] = l, ["note"] = null }; }
+                File.WriteAllText(f, note); return new D { ["label"] = l, ["note"] = note, ["file"] = f };
+            });
+
+            Add("export_run", "One file to share a run: a .zip with its analysis (text and data), charts, frame times, PC activity, settings and pictures. The game's own log is left out unless with_log is true (it can hold folder names of this PC). Kept in Results\\Shared.", new[] { "label:string:The run's name", "with_log:boolean:Also the game's own log" }, new[] { "label" }, a =>
+            {
+                var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";
+                var shared = Path.Combine(Lab.Export, "Shared"); Directory.CreateDirectory(shared); var zip = Path.Combine(shared, Safe(l) + ".zip"); if (File.Exists(zip)) File.Delete(zip);
+                int n = 0;
+                using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                    foreach (var f in Directory.GetFiles(dir).Where(f => (B(a, "with_log") || !Regex.IsMatch(Path.GetFileName(f), "(?i)^(game-log|build-log|crash)\\.")) && !f.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)))
+                    { System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, f, Path.GetFileName(f)); n++; }
+                return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
+            });
+
+            Add("open_capture", "Opens a run's raw recording in the program made for it: the PIX capture in PIX, the Windows recording in Windows Performance Analyzer, the Tracy capture in Tracy. On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:pix, wpr, tracy, after_pix or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
+            {
+                var caps = Report.Captures(S(a, "label")); if (caps.Count == 0) return $"The run '{S(a, "label")}' has no raw recording (queue it with AFTER=1, or with the PIX, WPR or Tracy tool on).";
+                string kind = S(a, "kind") ?? caps.Keys.First(); if (!caps.ContainsKey(kind)) return $"No '{kind}' recording for this run. There is: {string.Join(", ", caps.Keys)}.";
+                Process.Start(new ProcessStartInfo(Convert.ToString(caps[kind])) { UseShellExecute = true }); return new D { ["opened"] = caps[kind], ["what"] = Report.CaptureName(kind) };
             });
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>

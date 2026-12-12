@@ -408,7 +408,7 @@ namespace Ltl
                     if (watch.State != watchTold && (watchSame >= 3 || watch.State == "closed")) { watchTold = watch.State; Event($"{r.Label}: the game is {watchTold} ({(int)secs} s)"); watchSave(); }
                     else if (watchRows.Count % 15 == 0) watchSave();
                 }
-                if (!LabProc.Alive(pid)) { watchSave(); watch.Close(); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
+                if (!LabProc.Alive(pid)) { watchSave(); if (Interlocked.Read(ref skipAsked) == skip0) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); watch.Close(); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
                 if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
                 else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                 var gw = ZWin.Largest((uint)pid);
@@ -470,7 +470,7 @@ namespace Ltl
                     if (quiet >= 60 && !moreKeys && ownKeys) { moreKeys = true; Event($"{r.Label}: the game has done nothing for a minute ({(int)secs} s): the Test Lab presses Space as well as Enter"); }
                     if (dead >= 60) stuck = $"the game froze: its window stopped answering and it used no CPU for a minute ({(int)secs} s)";
                     else if (quiet >= giveUp) stuck = $"stuck on a menu: nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
-                    if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); watch.Close(); U.KillGame(); why = stuck; Event($"{r.Label}: {stuck}; the game is closed"); break; }
+                    if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); if (stuck.StartsWith("the game froze")) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); watch.Close(); U.KillGame(); why = stuck; Event($"{r.Label}: {stuck}; the game is closed"); break; }
                 }
                 ZWin.SetThreadExecutionState(3);   // (the PC and its screen stay awake while a game is tested: system + display required)
                 // The window that was in front before the game opened gets the focus back (once).
@@ -650,6 +650,7 @@ namespace Ltl
                     for (int i = 0; i < afterSecs && LabProc.Alive(pid); i++) Sleep(1000);
                     string wsaved = "not started: " + ws; if (wOn) { var a = Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{r.Label}-after-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
                     if (pOn) for (int i = 0; i < 120 && !File.Exists(Lab.R(r.Label + "-after-pix.done")) && LabProc.Alive(pid); i++) Sleep(1000);
+                    AfterReadout(r.Label);
                     Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. Windows recorder: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : File.Exists(Lab.R(r.Label + "-after.wpix")) ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
                 }
                 catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
@@ -1375,6 +1376,29 @@ namespace Ltl
         }
         // A build that failed twice the same way before it was timed: its other queued tests would fail too. They go to
         // queue-held\set-aside (kept, not deleted), so the queue carries on with the next build.
+        // The Windows recording made after the timed seconds, as a plain list: which program and which of its parts
+        // (modules) used the CPU (<run>-after-cpu.txt, read by the analysis). Then the raw recordings of older runs are
+        // removed: each is 1 to 2 GB, and the four newest are kept.
+        static void AfterReadout(string label)
+        {
+            try
+            {
+                var etl = Lab.R(label + "-after-wpr.etl"); var xp = Tools.Xperf();
+                if (File.Exists(etl) && xp != null)
+                {
+                    var psi = new ProcessStartInfo(xp, $"-i \"{etl}\" -o \"{Lab.R(label + "-after-cpu.txt")}\" -a profile -detail") { UseShellExecute = false, CreateNoWindow = true };
+                    using (var p = Process.Start(psi)) if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } }
+                }
+                var old = Directory.GetFiles(Lab.Results, "*-after-wpr.etl").Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTime).Skip(4).ToList();
+                foreach (var f in old)
+                {
+                    string stem = f.FullName.Substring(0, f.FullName.Length - "-wpr.etl".Length);
+                    foreach (var x in new[] { f.FullName, f.FullName + ".NGENPDB", stem + ".wpix" }) { try { if (File.Exists(x)) File.Delete(x); else if (Directory.Exists(x)) Directory.Delete(x, true); } catch { } }
+                }
+                if (old.Count > 0) Event($"{label}: the raw recordings of {old.Count} older run(s) were removed (the four newest are kept; their readouts stay)");
+            }
+            catch (Exception e) { Event($"{label}: the readout of the recording failed ({e.Message})"); }
+        }
         static void SetAside(Run r, string exe, string why)
         {
             try
