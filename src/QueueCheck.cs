@@ -73,7 +73,7 @@ namespace Ltl
             if (g("GET") == null && string.IsNullOrWhiteSpace(g("REPO"))) bad.Add("no REPO= line (the build's folder)");
             if (g("LAUNCHER") != null && !new[] { "1", "capture", "0" }.Contains(g("LAUNCHER"))) bad.Add($"LAUNCHER={g("LAUNCHER")}: use 1, capture or 0");
             if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
-            if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _)) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck or a number of seconds");
+            if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _) && !System.Text.RegularExpressions.Regex.IsMatch(g("EXTERNAL"), @"^world(:\d+)?$")) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
             foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
             foreach (var k in new[] { "PIX", "NVSMI", "TOOLS" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
             if (g("NSYS") != null && g("NSYS") != "0") bad.Add($"NSYS={g("NSYS")}: Nsight Systems captures are not in this version (its report did not finish saving on the test PC); PIX=1 records the timed seconds instead");

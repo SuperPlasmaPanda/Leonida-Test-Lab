@@ -31,6 +31,31 @@ namespace Ltl
         static double? V(PerformanceCounter c) { if (c == null) return null; try { return c.NextValue(); } catch { return null; } }
         static string[] Instances(string cat) { try { return new PerformanceCounterCategory(cat).GetInstanceNames(); } catch { return new string[0]; } }
 
+        // The game's own dedicated video memory (MB), from Windows' GPU counters: the same for every engine.
+        // A start screen holds 1-2 GB; the world several GB. -1 when Windows has no counter for the game.
+        public static double GameVramMb(int gamePid)
+        {
+            var tag = $"pid_{gamePid}_"; double sum = 0; bool any = false;
+            foreach (var n in Instances("GPU Process Memory"))
+            {
+                if (!n.StartsWith(tag)) continue;
+                try { using (var c = new PerformanceCounter("GPU Process Memory", "Dedicated Usage", n, true)) { sum += c.RawValue; any = true; } } catch { }
+            }
+            return any ? sum / 1048576.0 : -1;
+        }
+
+        // The game's busiest graphics engine, % (Windows' GPU Engine counters, summed per engine type, highest type).
+        // A start screen or a compile screen keeps the card nearly idle; the world keeps it busy. Call every few
+        // seconds with the same dictionary (rates need two readings; the first call gives 0).
+        public static double GameGpuBusy(int gamePid, Dictionary<string, PerformanceCounter> keep)
+        {
+            var tag = $"pid_{gamePid}_";
+            foreach (var n in Instances("GPU Engine")) if (n.StartsWith(tag) && !keep.ContainsKey(n)) { var c = Ctr("GPU Engine", "Utilization Percentage", n); if (c != null) keep[n] = c; }
+            var byType = new Dictionary<string, double>();
+            foreach (var kv in keep) { var v = V(kv.Value) ?? 0; var m = System.Text.RegularExpressions.Regex.Match(kv.Key, @"engtype_(\w+)"); var t = m.Success ? m.Groups[1].Value : "?"; byType[t] = (byType.TryGetValue(t, out var s) ? s : 0) + v; }
+            return byType.Count == 0 ? 0 : byType.Values.Max();
+        }
+
         public static Thread Start(int gamePid, int seconds, string outFile, Func<bool> stop)
         {
             var t = new Thread(() => { try { Record(gamePid, seconds, outFile, stop); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };

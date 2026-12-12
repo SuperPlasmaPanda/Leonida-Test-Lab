@@ -347,6 +347,10 @@ namespace Ltl
             // (TIMED=: how many seconds are timed; 30 unless the test says otherwise)
             int timedSecs = int.TryParse(r.Key("TIMED"), out var tsec) ? Math.Max(10, Math.Min(180, tsec)) : 30; limit += Math.Max(0, timedSecs - 30);
             var ext = r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
+            // EXTERNAL=world[:N]: for any engine. Timing starts N s (default 30) after the game's own video memory first
+            // reaches 3 GB (two checks in a row, 2 s apart): the world is loaded. No fixed wait; MAXSECONDS bounds it.
+            bool byWorld = false; int worldWait = 30; double? worldSeen = null; int worldHits = 0, lastVramCheck = 0; double vramMax = 0; var gpuKeep = new Dictionary<string, System.Diagnostics.PerformanceCounter>();
+            if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s";
             double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0; bool pixOn = false;
@@ -433,7 +437,18 @@ namespace Ltl
                         catch { }
                     }
                 }
-                if (timedFrom < 0 && (secs >= extAt || (deckSeen != null && secs >= deckSeen + 5)))
+                if (byWorld && timedFrom < 0 && worldSeen == null && (int)secs - lastVramCheck >= 2)
+                {
+                    // The world: 3 GB of the game's own video memory AND its graphics card busy (40%+), three checks in a
+                    // row. Memory alone is not enough: some builds hold 3 GB+ on their start screen, with the card idle.
+                    lastVramCheck = (int)secs; var vm = PcCounters.GameVramMb(pid); vramMax = Math.Max(vramMax, vm); var busy = PcCounters.GameGpuBusy(pid, gpuKeep);
+                    // (and, for a build whose window title gives its draws a frame, 1000+ of them: a start screen draws ~11)
+                    var capNow = Regex.Match(ZWin.Caption(gw), @"(\d+)\s*draws/frame"); bool drawsOk = !capNow.Success || int.Parse(capNow.Groups[1].Value) >= 1000;
+                    worldHits = vm >= 3000 && busy >= 40 && drawsOk ? worldHits + 1 : 0;
+                    if (worldHits >= 3) { worldSeen = secs; Event($"{r.Label}: in the world at {(int)secs} s (the game holds {vm / 1024:0.0} GB of video memory, its graphics card {busy:0}% busy); timing in {worldWait} s"); }
+                }
+                if (byWorld && timedFrom < 0) r.Progress(worldSeen != null ? $"In the world: timing in {Math.Max(0, (int)(worldSeen.Value + worldWait - secs))} s" : $"Loading or compiling (game video memory {vramMax / 1024:0.0} GB)", 10 + 75 * Math.Min(1, secs / 300));
+                if (timedFrom < 0 && (secs >= extAt || (deckSeen != null && secs >= deckSeen + 5) || (worldSeen != null && secs >= worldSeen + worldWait)))
                 {
                     if (byDeck) SaveShot(pid, Lab.R(r.Label + "-deck.jpg"));
                     try { File.Delete(doneFile); } catch { }
@@ -502,6 +517,50 @@ namespace Ltl
                             why = "not counted: this was a start screen or menu, not the game (a flat 30 fps" + (dmed >= 0 ? $" with {dmed:0} draws a frame" : ", and the deck was never seen") + ")";
                             Event($"{r.Label}: {why}"); ms = null;
                         }
+                        else
+                        {
+                            // Also not the game: next to nothing drawn at any frame rate, faster than the run's own frame cap,
+                            // or the card's memory far below what any build uses in the world.
+                            double fpsMed = 1000.0 / medMs; string bad = null;
+                            double cap = 0; foreach (var l in r.Lines) { var m = Regex.Match(l, @"^[A-Z0-9]+_(FRAME_RATE|FPS_CAP|FPS_LIMIT)=(\d+)$"); if (m.Success) cap = double.Parse(m.Groups[2].Value); }
+                            double vram = -1;
+                            try
+                            {
+                                var nv = Lab.R(r.Label + "-nvidia.csv");
+                                if (File.Exists(nv))
+                                {
+                                    var rows = File.ReadAllLines(nv); var head = rows.Length > 0 ? rows[0].Split(',').Select(h => h.Trim()).ToList() : null;
+                                    int ci = head == null ? -1 : head.FindIndex(h => h.StartsWith("memory.used"));
+                                    var vals = ci < 0 ? new List<double>() : rows.Skip(1).Select(x => x.Split(',')).Where(p => p.Length > ci && double.TryParse(p[ci].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)).Select(p => double.Parse(p[ci].Trim(), System.Globalization.CultureInfo.InvariantCulture)).OrderBy(v => v).ToList();
+                                    if (vals.Count > 0) vram = vals[vals.Count / 2];
+                                }
+                            }
+                            catch { }
+                            if (dmed >= 0 && dmed < 500) bad = $"only {dmed:0} draws a frame";
+                            else if (cap > 0 && fpsMed > cap * 1.05) bad = $"{fpsMed:0.0} fps, above its own {cap:0} fps cap";
+                            else if (vram >= 0 && vram < 3000) bad = $"the graphics card held only {vram / 1024:0.0} GB";
+                            if (bad != null)
+                            {
+                                why = $"not counted: this was a start screen or menu, not the game ({bad}, and the deck was never seen)";
+                                Event($"{r.Label}: {why}"); ms = null;
+                            }
+                        }
+                    }
+                    // A broken picture (a flat wash of one colour, or black): next to no detail in the pictures taken while
+                    // timed. A real scene has a neighbour-to-neighbour difference of 3+; a broken one under 1.5. Not counted.
+                    if (ms != null && ms.Length > 0 && timedFrom >= 0)
+                    {
+                        try
+                        {
+                            var det = Directory.GetFiles(Lab.Results, r.Label + "-shot-t*.jpg").Select(p => new { p, t = int.TryParse(Regex.Match(Path.GetFileName(p), @"-t(\d+)\.jpg$").Groups[1].Value, out var tt) ? tt : -1 })
+                                .Where(x => x.t >= timedFrom).Select(x => PictureDetail(x.p)).Where(v => v >= 0).OrderBy(v => v).ToList();
+                            if (det.Count > 0 && det[det.Count / 2] < 1.5)
+                            {
+                                why = $"not counted: the picture was broken while timed (flat or black, detail {det[det.Count / 2]:0.0} where a real scene has 3+): look at the pictures";
+                                Event($"{r.Label}: {why}"); ms = null;
+                            }
+                        }
+                        catch { }
                     }
                     break;
                 }
@@ -1177,6 +1236,24 @@ namespace Ltl
         }
         // A picture of the game: its window's own content (App\Capture\capture-window.exe, right even when
         // other windows cover it); if that can't be had, PrintWindow, and last the screen where it is.
+        // How much detail a picture has: the mean colour difference between pixels 2 apart, over the middle of the
+        // picture (the HUD's corners left out). -1 when it cannot be read.
+        static double PictureDetail(string path)
+        {
+            try
+            {
+                using (var b = new System.Drawing.Bitmap(path))
+                {
+                    double sum = 0; int n = 0;
+                    for (int y = (int)(b.Height * 0.15); y < (int)(b.Height * 0.8); y += 8)
+                        for (int x = (int)(b.Width * 0.2); x < (int)(b.Width * 0.75); x += 8)
+                        { var a = b.GetPixel(x, y); var c = b.GetPixel(x + 2, y); sum += (Math.Abs(a.R - c.R) + Math.Abs(a.G - c.G) + Math.Abs(a.B - c.B)) / 3.0; n++; }
+                    return n == 0 ? -1 : sum / n;
+                }
+            }
+            catch { return -1; }
+        }
+
         static void SaveShot(int pid, string path)
         {
             try
