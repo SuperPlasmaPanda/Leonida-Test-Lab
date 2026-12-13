@@ -2,7 +2,7 @@
 
 <p align="center">Benchmark, analyse, compare and launch GTA VI builds on Windows: VIctory and its forks, XCL and Kelvaroq.</p>
 
-<p align="center"><img src="docs/img/share-pair.jpg" width="760" alt="A share card: two builds compared"></p>
+<p align="center"><img src="docs/img/main.png" width="760" alt="The main window"></p>
 
 <p align="center">
   <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest"><b>Download 2.0</b></a> ·
@@ -21,7 +21,7 @@ frame's time goes, what the CPU and the graphics card were doing, and what made 
 It is also a launcher: every build you add sits in one menu, and Play starts it with your own save and
 controller.
 
-### What it runs
+## What it runs
 
 | Builds | Files | Support |
 |---|---|---|
@@ -31,8 +31,6 @@ controller.
 
 A build pack is a short text file from this repo. The Test Lab says what it needs and waits for a yes
 before downloading anything. [More below](#other-kinds-of-build).
-
-<p align="center"><img src="docs/img/main.png" width="760" alt="The main window"></p>
 
 ## Download
 
@@ -78,7 +76,9 @@ wobble by 0.8, it says there is no real difference.
 - **Fair A/B test** runs two builds in turns (A, B, A, B), so heat and background work hit both the same.
 - **What differs** lists everything that is not the same between two setups: build, settings, every
   result that moved by 2% or more, and warnings only one of them prints.
-- **Share** makes a card like the one at the top, ready to paste into Discord.
+- **Share** makes a card of the result, ready to paste into Discord:
+
+<p align="center"><img src="docs/img/share-pair.jpg" width="640" alt="A share card: two builds compared"></p>
 
 ## Analysis
 
