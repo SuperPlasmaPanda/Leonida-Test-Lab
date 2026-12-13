@@ -342,13 +342,22 @@ namespace Ltl
                 var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
                 wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
             }
-            int pid;
+            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1") && !tracy;
+            if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
+            if (pixGpu && Captures.MakeRoom(PixGpuMb, r.Label, Event) is string noGpu) { pixGpu = false; Event($"{r.Label}: no PIX graphics capture: {noGpu}"); }
             if (tracy)
             {
                 // With administrator rights (the helper): Tracy's thread-switch and call-stack samples need it.
                 var a = Helper.Request("game", new[] { exe, workDir, r.Label, gameArgs }.Concat(env.Select(kv => kv.Key + "=" + kv.Value)), 15000);
                 if (!a.StartsWith("ok ") || !int.TryParse(a.Substring(3), out pid)) { r.Done($"not run: the game did not start ({a})"); return null; }
                 OwnGames.Add(pid);   // (the helper started it for this run: the runner's own)
+            }
+            else if (pixGpu)
+            {
+                // PIXGPU=1: PIX takes a graphics capture only of a game it started itself (pixtool attach: "Process not launched
+                // for GPU Capture"), so pixtool starts the game and stays with it; the capture is asked for after the timed seconds.
+                try { pid = PixGpuStart(r, exe, gameArgs, workDir, env, out pixGpuTool); Event($"{r.Label}: started through PIX for a graphics capture (the game runs slower under it: this run's fps is not to be compared)"); }
+                catch (Exception e) { r.Done($"not run: PIX did not start the game ({e.Message})"); return null; }
             }
             else
             {
@@ -654,6 +663,14 @@ namespace Ltl
             }
             watchSave(); watch.Close();
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
+            // PIXGPU=1: one frame of everything the game asked of the card (every draw, pass and resource), after the timed seconds.
+            // PIX's capture key goes to the game's window, and as a real key press when that window is in front.
+            if (pixGpu && LabProc.Alive(pid))
+            {
+                r.Progress("Taking the PIX graphics capture", 98);
+                var gh = ZWin.Largest((uint)pid); ZWin.PressKey(gh, 0x7A, 0x57); if (ZWin.GetForegroundWindow() == gh) ZWin.TapKey(0x7A);
+                for (int i = 0; i < 45 && LabProc.Alive(pid); i++) Sleep(1000);
+            }
             // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
             // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card) and PIX when it is
             // on this PC: <run>-after-wpr.etl and <run>-after.wpix. Any step that fails is said and the run goes on.
@@ -679,6 +696,7 @@ namespace Ltl
             var pixDone = Lab.R(r.Label + "-pix.done");
             if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !File.Exists(pixDone) && LabProc.Alive(pid); i++) Sleep(1000); }
             U.KillGame();
+            if (pixGpu) Event($"{r.Label}: PIX graphics capture {PixGpuSave(r.Label, pixGpuTool)}");
             if (tracy && Helper.Running()) Helper.Request("kill", new string[0], 5000);   // (the helper closes the games it started itself)
             if (pixOn)
             {
@@ -1173,6 +1191,36 @@ namespace Ltl
         // The build's own launcher is started once for real; when it has started victory.exe, that
         // process's settings, exe, extra arguments and folder are read and the game is closed. Kept in
         // Results\Internal\launchers for the build's next runs. If that fails, its text is read instead.
+        // PIX graphics capture (PIXGPU=1). pixtool, https://learn.microsoft.com/windows/pix/gpu-captures/pixtool : "launch <exe>"
+        // starts the game for capture and "programmatic-capture --until-exit save-all-captures <dir>" keeps pixtool with it
+        // and saves what was captured when the game closes. One frame is about PixGpuMb on disk (the storage limit is asked).
+        const long PixGpuMb = 3000;
+        static int PixGpuStart(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env, out int tool)
+        {
+            var dir = Lab.R(r.Label + "-gpu"); try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } Directory.CreateDirectory(dir);
+            Func<string, string> q = s => "\"" + s.Replace("\"", "\\\"") + "\"";
+            var a = new StringBuilder($"set-gpu-capture-parameters --frames=1 --capture-key=F11 launch {q(exe)} --command-line={q(gameArgs)} --working-directory={q(workDir)}");
+            foreach (var kv in env) if (!string.IsNullOrEmpty(kv.Value)) a.Append(" --setenv=" + q(kv.Key + "=" + kv.Value));
+            a.Append($" programmatic-capture --until-exit save-all-captures {q(dir)}");
+            var t0 = DateTime.Now.AddSeconds(-2);
+            tool = LabProc.Start(Tools.PixTool(), a.ToString(), workDir, Lab.R(r.Label + "-gpu-pix.log"), Lab.R(r.Label + "-gpu-pix.err"));
+            for (int i = 0; i < 60; i++)
+            {
+                Sleep(500);
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { if (p.StartTime >= t0 && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) { OwnGames.Add(p.Id); return p.Id; } } catch { }
+            }
+            throw new Exception($"no {Path.GetFileName(exe)} after 30 s: see {r.Label}-gpu-pix.log");
+        }
+        // After the game is closed: pixtool saves its captures and ends; the largest becomes <run>-gpu.wpix.
+        static string PixGpuSave(string label, int tool)
+        {
+            for (int i = 0; i < 600 && LabProc.Alive(tool); i++) Sleep(1000);
+            var dir = Lab.R(label + "-gpu"); var got = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.wpix").OrderByDescending(f => f.Length).FirstOrDefault() : null;
+            if (got == null) return $"not saved (see {label}-gpu-pix.log)";
+            var to = Lab.R(label + "-gpu.wpix"); try { File.Delete(to); File.Move(got.FullName, to); Directory.Delete(dir, true); } catch (Exception e) { return "taken, but not moved: " + e.Message; }
+            return $"saved: {label}-gpu.wpix ({new FileInfo(to).Length / 1048576} MB)";
+        }
         static Launch LauncherSetup(Run r, bool fresh, string cacheDir)
         {
             var cache = LaunchFile(r.Tree);
