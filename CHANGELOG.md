@@ -1,5 +1,15 @@
 # Changes
 
+## 2.0.1
+
+### Fixed
+- Builds added from their own folder now show in the build menu. A build that starts through a PowerShell launcher (funk-larp, vcrr and others) was saved without its game program, so it never appeared.
+- Builds that ship as `<release>\Larp\bin\larp.exe` (LarpCity, Popstar and others) each get their own name instead of all becoming "Larp".
+- An added build is named after its release folder, not "bin".
+- A link to a GitHub `/releases` page now gets the newest release. A link to a web page that is not a build says so and leaves nothing behind.
+
+### Safer
+- When a build is added, the Test Lab briefly starts the game to see how its launcher runs it. That start now gets its own copy of the benchmark save, so it can never touch your own saves.
 ## 2.0
 
 ### A new window
