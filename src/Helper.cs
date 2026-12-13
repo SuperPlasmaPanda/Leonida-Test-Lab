@@ -10,7 +10,7 @@
 //         Windows and needs administrator rights; the trace is Results\Internal\<run>-wpr.etl
 //   pix   a PIX timing capture of the running game for the timed seconds (PIX=1): pixtool.exe (signed by Microsoft)
 //         attaches to the game; the capture is Results\Internal\<run>.wpix
-// It ends with the window.
+// It ends with the window (a window that restarts keeps it: see NextWindow).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -76,6 +76,17 @@ namespace Ltl
             return null;
         }
 
+        // A Test Lab that restarts (an update, its own restart) opens a new window within seconds: the helper stays for it,
+        // so a queued benchmark does not wait for Windows' prompt again. Only the Test Lab program in this same folder.
+        static int NextWindow()
+        {
+            var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Leonida Test Lab.exe"); int me = Process.GetCurrentProcess().Id;
+            for (var end = DateTime.Now.AddSeconds(60); DateTime.Now < end; Thread.Sleep(500))
+                foreach (var p in Process.GetProcessesByName("Leonida Test Lab"))
+                    try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) return p.Id; } catch { }
+            return 0;
+        }
+
         // ---------------- the elevated side ----------------
         public static int Main(string[] args)
         {
@@ -88,7 +99,7 @@ namespace Ltl
                 foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
                 try
                 {
-                    while (windowPid == 0 || LabProc.Alive(windowPid))
+                    while (windowPid == 0 || LabProc.Alive(windowPid) || (windowPid = NextWindow()) != 0)
                     {
                         foreach (var k in kids.ToArray()) if (k.Item1.HasExited) { try { File.WriteAllText(k.Item2, "done"); } catch { } kids.Remove(k); }
                         foreach (var req in Directory.GetFiles(Dir, "*.req").OrderBy(f => File.GetCreationTimeUtc(f)))
