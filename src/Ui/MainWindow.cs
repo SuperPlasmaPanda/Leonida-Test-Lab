@@ -236,6 +236,8 @@ namespace Ltl
                     using (var sb = new System.Drawing.Bitmap(1000, 600)) { using (var sg = System.Drawing.Graphics.FromImage(sb)) { sg.Clear(System.Drawing.Color.Black); sg.FillRectangle(System.Drawing.Brushes.DimGray, 0, 0, 1000, 30); sg.FillRectangle(System.Drawing.Brushes.SkyBlue, 100, 30, 800, 570); sg.FillRectangle(System.Drawing.Brushes.Red, 300, 200, 50, 50); }
                         var gr = ShotCrop.GameIn(sb, new System.Drawing.Rectangle(0, 30, 1000, 570)); if (gr != new System.Drawing.Rectangle(100, 30, 800, 570)) throw new Exception("screenshot cut: " + gr); }
                 }
+                // (Windows' own notepad imports kernel32's GetProcAddress on every Windows version)
+                if (!GameHooks.Imports(Environment.ExpandEnvironmentVariables(@"%WINDIR%\System32\notepad.exe")).Any(x => x.EndsWith("!GetProcAddress"))) throw new Exception("game hooks: the import table was not read");
                 if (!BuildVersion.Newer("vodka-0.7.0", "vodka-0.6.3") || BuildVersion.Newer("vodka-0.6.3", "vodka-0.7.0") || !BuildVersion.Newer("dilih-1.4", "dilih-1.3.2") || !BuildVersion.Newer("frontier-rc12.1", "frontier-rc11.2") || BuildVersion.Newer("popstar-rr-plus", "popstar-rr") || BuildVersion.Newer("legend-0.2.1", "vodka-0.2.0")) throw new Exception("build versions: a wrong order");
                 {   // the guard on our own build: a drop past the allowance is worse, a gap inside it is ok
                     var gw = Guard.Higher("fps", 36.0, 37.5, 0.75); var go = Guard.Higher("fps", 37.2, 37.5, 0.75); var gs = Guard.Lower("stutters", 4, 0, 1);

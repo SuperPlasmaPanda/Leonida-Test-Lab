@@ -79,7 +79,7 @@ Codex (`~/.codex/config.toml`):
 | `gpu_capture` | reads a PIX graphics capture of one frame (a run with `PIXGPU=1`): the card's time by pass and the most expensive calls |
 | `guard` | the guard on a build of our own: is its newest result worse than a reference's (fps, 1% low, stutters, frames off the beat, each part of the frame)? Answers ok, worse or better with the reasons |
 | `why` | why a run got its result, or why one of two is slower, in a few sentences with the numbers |
-| `builds_inside` | what builds do differently, read from the builds: switches, threads, bundled parts, how built, source likeness and differing files |
+| `builds_inside` | what builds do differently, read from the builds: switches, threads, bundled parts, how built, source likeness and differing files, and `hooks`: which of the game's own imported functions each build answers itself |
 | `read_recording` | reads a kept after-recording again (CPU by owner, thread waits, cores taken, files) |
 | `recordings_storage` | the storage limit for raw recordings: limit, use, files; sets the limit |
 | `note_run` | a note on a run, shown at the top of its analysis |

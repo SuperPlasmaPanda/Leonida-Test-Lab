@@ -656,7 +656,22 @@ namespace Ltl
                 // The parts each build brings (by version) where they differ, and how each program was made.
                 var bun = names.ToDictionary(n => n, n => BuildMap.Bundled(Path.Combine(Lab.Builds, n)));
                 res["bundled_parts"] = bun.Values.SelectMany(b => b.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(k => k).Where(k => names.Select(n => bun[n].TryGetValue(k, out var bv) ? bv : "").Distinct().Count() > 1).ToDictionary(k => k, k => (object)names.ToDictionary(n => n, n => (object)(bun[n].TryGetValue(k, out var bv) ? bv : "not there")));
-                res["how_built"] = names.ToDictionary(n => n, n => { var tr = Path.Combine(Lab.Builds, n); var en = Engine.OfTree(tr); string ex = en == null ? null : Directory.EnumerateFiles(tr, en.Exe, SearchOption.AllDirectories).Where(f => f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) < 0).OrderBy(f => f.Length).FirstOrDefault(); return (object)BuildMap.HowBuilt(tr, ex); });
+                Func<string, string> exeOf = n => { var tr = Path.Combine(Lab.Builds, n); var en = Engine.OfTree(tr); return en == null ? null : Directory.EnumerateFiles(tr, en.Exe, SearchOption.AllDirectories).Where(f => f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) < 0).OrderBy(f => f.Length).FirstOrDefault(); };
+                res["how_built"] = names.ToDictionary(n => n, n => (object)BuildMap.HowBuilt(Path.Combine(Lab.Builds, n), exeOf(n)));
+                // The game's own imported functions each build supplies: where builds differ is where one replaces the game's call another leaves alone.
+                var gexe = GameHooks.GameExe(Lab.GameDir);
+                if (gexe == null) res["hooks"] = "the game's program was not found in " + Lab.GameDir;
+                else
+                {
+                    // (the C runtime the game loads as it is: every build uses the real one, so it says nothing about hooks)
+                    var fns = GameHooks.Imports(gexe).Where(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^(api-ms-win-crt|vcruntime|msvcp|ucrtbase|concrt|vccorlib)")).Select(x => x.Substring(x.IndexOf('!') + 1)).Distinct().ToList();
+                    var sup = names.ToDictionary(n => n, n => exeOf(n) is string e ? GameHooks.Supplied(e, fns) : null);
+                    var differ = fns.Where(f => sup.Values.Where(v => v != null).Select(v => v.Contains(f)).Distinct().Count() > 1).OrderBy(f => f).ToList();
+                    var hp = Path.Combine(dir, "hooks-across-builds.md");
+                    File.WriteAllLines(hp, new[] { "# The game's functions each build supplies", "", $"The game imports {fns.Count} functions by name. A tick: the build's program has that name (it answers the call itself). Only the functions where builds differ.", "", "| function | " + string.Join(" | ", names) + " |", "|---|" + string.Concat(names.Select(n => "---|")) }
+                        .Concat(differ.Select(f => "| " + f + " | " + string.Join(" | ", names.Select(n => sup[n] == null ? "?" : sup[n].Contains(f) ? "yes" : "")) + " |")));
+                    res["hooks"] = new D { ["page"] = hp, ["game_imports"] = fns.Count, ["supplied"] = names.ToDictionary(n => n, n => sup[n] == null ? "program not found" : (object)sup[n].Count), ["differ"] = differ.Take(300).ToDictionary(f => f, f => (object)names.Where(n => sup[n] != null && sup[n].Contains(f)).ToList()) };
+                }
                 return res;
             });
 

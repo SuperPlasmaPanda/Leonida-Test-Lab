@@ -92,8 +92,9 @@ doing two things at once, what fills the video memory by kind.
 | Bundled parts check | `builds_inside` (`bundled_parts`) | BuildMap.Bundled |
 | How each fork was built | `builds_inside` (`how_built`) | BuildMap.HowBuilt |
 | Fork family tree, port finder | `builds_inside` (`source`, with `about`) | BuildMap.SourceFiles, Alike |
+| Game hook comparison: which of the game's own imported functions each build answers itself (the game's import table against each build's program; the C runtime and the build's own imports left out; a name inside a longer one counts) | `builds_inside` (`hooks`, page `hooks-across-builds.md`) | GameHooks.cs |
 
-Not built yet in this group: game hook comparison (needs each fork's source read for what it replaces), port queue
+Not built yet in this group: port queue
 (one ranked list from the above), guard on our own build (`update_changes` between two Popstar RR builds does the
 comparison; the automatic "against the last good one" is missing), RAM breakdown.
 
