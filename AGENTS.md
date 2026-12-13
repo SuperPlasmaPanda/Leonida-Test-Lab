@@ -27,11 +27,11 @@ pictures, the Events and This PC tabs, the Results menu, the reference, and the 
 
 ## Connecting
 
-Replace `E:\Games\GTA 6\Leonida Test Lab` with where the Test Lab is.
+Replace `C:\Games\Leonida Test Lab` with where the Test Lab is.
 
 Claude Code:
 
-    claude mcp add leonida-test-lab -- "E:\Games\GTA 6\Leonida Test Lab\Leonida Test Lab.exe" agent mcp
+    claude mcp add leonida-test-lab -- "C:\Games\Leonida Test Lab\Leonida Test Lab.exe" agent mcp
 
 Claude Desktop (`claude_desktop_config.json`), and most other MCP clients the same way:
 
