@@ -81,7 +81,7 @@ namespace Ltl
             };
             ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
             // the warm-up row under Play
-            if (win.FindName("PlayWarm") is Border pwr) pwr.MouseLeftButtonUp += (s, e) => { var k = FindBuild(pwr.Tag as string); if (k != null && warming == null) WarmShaders(k); };
+            if (win.FindName("PlayWarm") is Button pwr) pwr.Click += (s, e) => { var k = FindBuild(pwr.Tag as string); if (k != null && warming == null) WarmShaders(k); };
             // right-click a card: the build's menu (Play, Run a test, Compare with, Open folder, Rename, Archive)
             ui["BuildCards"].PreviewMouseRightButtonUp += (s, e) =>
             {

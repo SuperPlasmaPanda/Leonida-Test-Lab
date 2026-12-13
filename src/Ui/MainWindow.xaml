@@ -515,18 +515,26 @@
               <TextBlock x:Name="PlayName" FontSize="32" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="PlayStat" Margin="0,2,0,0" Foreground="#D9D2E2" FontSize="13" Typography.NumeralAlignment="Tabular"/>
               <TextBlock x:Name="PlayInfo" Foreground="#D9D2E2" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
-              <Button x:Name="PlayBig" Height="48" Margin="0,16,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Start this build with your own save and controller (not timed)">
+              <Grid Margin="0,16,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Button x:Name="PlayBig" Height="48" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Start this build with your own save and controller (not timed)">
                 <Button.Template><ControlTemplate TargetType="Button">
                   <Border x:Name="b" CornerRadius="10" Background="#FFA45C"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFB273"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#3A3346"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Button.Template>
                 <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="15" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-              <!-- the shader warm-up, right under Play: what it does, how far it is (a bar), a click starts it -->
-              <Border x:Name="PlayWarm" Margin="0,8,0,0" CornerRadius="10" Background="#1FFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="14,9" Cursor="Hand" Visibility="Collapsed">
-                <StackPanel><TextBlock x:Name="PlayWarmText" Foreground="#EEE8F2" FontSize="13" TextWrapping="Wrap"/>
-                  <ProgressBar x:Name="PlayWarmBar" Height="5" Margin="0,7,0,1" Maximum="100" Foreground="#7BD88F" Background="#33FFFFFF" BorderThickness="0" Visibility="Collapsed"/></StackPanel>
-              </Border>
+                <!-- Warm up: a small second button beside Play (what it does and when it was last done: its tooltip) -->
+                <Button x:Name="PlayWarm" Grid.Column="1" Height="48" Margin="8,0,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" Visibility="Collapsed">
+                  <Button.Template><ControlTemplate TargetType="Button">
+                    <Border x:Name="b" CornerRadius="10" Background="#2A2533" BorderBrush="#3A3346" BorderThickness="1" Padding="14,0"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#352F40"/></Trigger></ControlTemplate.Triggers>
+                  </ControlTemplate></Button.Template>
+                  <Grid><StackPanel Orientation="Horizontal" TextElement.Foreground="#EEE8F2" TextElement.FontSize="13" TextElement.FontWeight="SemiBold">
+                    <TextBlock Text="&#xE9F5;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock x:Name="PlayWarmText" Text="Warm up" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    <Ellipse x:Name="PlayWarmDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-10,0" Visibility="Collapsed"/></Grid>
+                </Button>
+              </Grid>
+              <ProgressBar x:Name="PlayWarmBar" Height="3" Margin="2,8,2,0" Maximum="100" Foreground="#7BD88F" Background="#2A2533" BorderThickness="0" Visibility="Collapsed"/>
             </StackPanel>
           </Grid>
           <Border Height="20"/>

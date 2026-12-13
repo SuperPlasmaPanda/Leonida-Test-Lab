@@ -81,7 +81,7 @@ namespace Ltl
             var stat = TB("PlayStat"); var heroStack = (StackPanel)stat.Parent;
             playMeta = new TextBlock { FontSize = 12, Foreground = Brush("#D9D2E2"), Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
             heroStack.Children.Insert(heroStack.Children.IndexOf(stat) + 1, playMeta);
-            var big = (FrameworkElement)ui["PlayBig"];
+            var big = (FrameworkElement)ui["PlayBig"]; if (big.Parent is Grid row) big = row;   // (Play sits in a row with Warm up)
             playWarn = new TextBlock { FontSize = 11, Foreground = Brush(WarnC), Margin = new Thickness(0, 10, 0, -8), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
             heroStack.Children.Insert(heroStack.Children.IndexOf(big), playWarn);
             var hero = (FrameworkElement)ui["PlayHero"]; var outer = (StackPanel)hero.Parent;
@@ -128,18 +128,22 @@ namespace Ltl
                     ShaderSizeLater(k);
                     var sh = Tool(warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…") : shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "", null, ShaderTip(k));
                     // the warm-up under Play: offered for every build that has one, louder when never done for this build
-            if (win.FindName("PlayWarm") is Border pw)
+            // Warm up, the small button beside Play: its label short (or how far it is), the rest in its tooltip; a dot
+            // when this build was never warmed
+            if (win.FindName("PlayWarm") is Button pw) try
             {
                 bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
                 var at = Lab.Get("ShaderWarm:" + build, "");
-                pw.Visibility = can ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build;
-                pw.BorderBrush = Brush(warming == null && at == "" ? "#FFA45C" : "#33FFFFFF");
-                ((TextBlock)win.FindName("PlayWarmText")).Text = warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…")
-                    : warming != null ? $"Warming {U.Pretty(warming)[0]}'s shaders… (one at a time)"
-                    : at == "" ? "Warm up shaders first: builds them all now on every core, so the game does not stop to compile them"
-                    : $"Warm up shaders again (last done {(DateTime.TryParse(at, out var wd) ? Ago(wd) : at)})";
+                pw.Visibility = can ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || warming == build;
+                ((TextBlock)win.FindName("PlayWarmText")).Text = warming == build ? (warmPct >= 0 ? $"{warmPct:0}%" : "Warming…") : "Warm up";
+                ((UIElement)win.FindName("PlayWarmDot")).Visibility = warming == null && at == "" ? Visibility.Visible : Visibility.Collapsed;
+                pw.ToolTip = warming == build ? "Warming shaders" + (warmStep != "" ? "\n" + warmStep : "")
+                    : warming != null ? $"Waiting: {U.Pretty(warming)[0]}'s shaders are being warmed"
+                    : "Warm up shaders: makes them all now, on every core, so the game does not stop to make them while you play.\n"
+                      + (at == "" ? "Not done yet for this build." : $"Last done {(DateTime.TryParse(at, out var wd) ? Ago(wd) : at)}.");
                 var bar = (ProgressBar)win.FindName("PlayWarmBar"); bar.Visibility = warming == build && warmPct >= 0 ? Visibility.Visible : Visibility.Collapsed; bar.Value = Math.Max(0, warmPct);
             }
+            catch { }
             if (warming == build && warmPct >= 0)
                 {
                     // (a bar under the count: how far the warm-up is)
@@ -291,6 +295,7 @@ namespace Ltl
                     var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
                     int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
+                    System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
                     while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120)
                     {
                         System.Threading.Thread.Sleep(2000);
@@ -305,8 +310,9 @@ namespace Ltl
                         catch { }
                     }
                     warmStep = ""; warmPct = -1;
-                    // shortcut: the exit code is not kept, so a warm-up over in under 20 s (no game, a build without preload) is taken as failed
-                    ok = Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
+                    // done only when it ended by itself without an error (stopped, crashed or over at once: not warmed)
+                    int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch { }
+                    ok = code == 0 && Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch { }
                 win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));
