@@ -71,8 +71,10 @@ namespace Ltl
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
-            win.Loaded += (s, e) => SafeRefresh();
-            win.ContentRendered += (s, e) => { timer.Start(); win.Activate(); EnsureRunner(false); FirstRunOffer(); };
+            // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
+            //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
+            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); };
+            win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }

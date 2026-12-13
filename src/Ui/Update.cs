@@ -21,17 +21,31 @@ namespace Ltl
         void UpdateLater()
         {
             if (!(win.FindName("BtnUpdate") is Button b)) return;
-            b.Click += (s, e) => UpdateLab();
+            b.Click += (s, e) => UpdateLab(); b.MouseRightButtonUp += (s, e) => LabNotes();
+            // the first start of a new version (after an update): its own patch notes, once
+            var seen = Lab.Get("LabVersionSeen", ""); Lab.Set("LabVersionSeen", Report.Version);
+            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
                 try { var v = NewerVersion(out _); win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); }); } catch { }
             });
         }
+        // The Test Lab's own CHANGELOG.md (beside the program): the sections newer than "from" (or this version's alone)
+        void LabNotes(string from = null)
+        {
+            var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md"); if (!File.Exists(f)) return;
+            var text = File.ReadAllText(f).Replace("\r", ""); var parts = System.Text.RegularExpressions.Regex.Split(text, @"(?m)^(?=## )");
+            Version fv = null; if (from != null) Version.TryParse(from, out fv);
+            var keep = parts.Where(p => { var m = System.Text.RegularExpressions.Regex.Match(p, @"^## \D*(\d+(\.\d+){1,3})"); if (!m.Success) return false; Version v; return Version.TryParse(m.Groups[1].Value, out v) && (fv != null ? v > fv : m.Groups[1].Value == Report.Version); })
+                .GroupBy(p => p.Split('\n')[0].Trim()).Select(g => g.First()).ToList();   // (a version written twice is shown once)
+            if (keep.Count == 0) return;
+            ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
+        }
         void UpdateDot()
         {
             if (win.FindName("BtnUpdateDot") is UIElement d) d.Visibility = newerLab != null ? Visibility.Visible : Visibility.Collapsed;
-            if (win.FindName("BtnUpdate") is Button b) b.ToolTip = newerLab != null ? $"Version {newerLab} is out (this is {Report.Version}): click to update" : $"Look for a newer Test Lab (this is {Report.Version})";
+            if (win.FindName("BtnUpdate") is Button b) b.ToolTip = newerLab != null ? $"Version {newerLab} is out (this is {Report.Version}): click to update" : $"Look for a newer Test Lab (this is {Report.Version}). Right-click: what's new in this version";
         }
 
         void UpdateLab()
