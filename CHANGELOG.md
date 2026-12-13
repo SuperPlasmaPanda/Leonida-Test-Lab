@@ -1,5 +1,10 @@
 # Changes
 
+## 2.0.4
+
+### Fixed
+- After an update, the Test Lab's admin helper (it runs PresentMon) now closes with the old window, and the new version starts its own helper with its first test. Before, the old helper kept running the replaced program until a reboot, so helper fixes in an update did not take effect and the old program file could not be deleted.
+
 ## 2.0.3
 
 ### Fixed
