@@ -131,6 +131,15 @@ namespace Ltl
         // treats the game's folder as read-only (XCL) cannot load its files from inside it: when the Test Lab itself sits
         // inside the game's folder, that engine's cache is kept beside the game's folder ("<the folder above the game>\
         // Leonida Test Lab cache\<build>"); one made inside before is moved there. `moved`: told when that happened.
+        // The name of a build's cache folder (Data\Cache\<name>): the build's own name. Before 2.0.1 it was the last folder of
+        // the build's path ("bin" for <release>\bin\game.exe); a build that already has its cache under that old name keeps
+        // using it until its own folder exists, so an update never makes it compile its shaders again.
+        public static string CacheName(string dir)
+        {
+            var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? ""; var old = U.Leaf(Data.TreeOf(dir ?? "")) ?? "";
+            try { if (old != "" && !string.Equals(old, now, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(Path.Combine(Lab.Cache, now)) && Directory.Exists(Path.Combine(Lab.Cache, old))) return old; } catch { }
+            return now;
+        }
         public string CacheDir(string build, Action<string> moved = null)
         {
             var inside = Path.Combine(Lab.Cache, build);

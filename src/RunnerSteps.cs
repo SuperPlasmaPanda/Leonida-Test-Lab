@@ -51,7 +51,7 @@ namespace Ltl
                     if (found != null) { r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + found); r.Tree = Path.GetDirectoryName(found); }   // (once: a redo of a redo carries them already)
                 }
             }
-            CurrentBuild = U.BuildName(Data.TreeOf(r.Tree));   // (also its shader cache's name: Larp\bin of two releases is two builds)
+            CurrentBuild = U.BuildName(Data.TreeOf(r.Tree));
             bool prebuilt = r.Has("PREBUILT=1");
             bool hasSource = File.Exists(Path.Combine(r.Tree, "Cargo.toml"));
             var exeLine = (r.Key("EXE") ?? "").Trim('"');
@@ -150,7 +150,7 @@ namespace Ltl
             // (BUILD_ONLY=1: a check of the compiler's files; nothing is started.)
             if (r.Has("BUILD_ONLY=1")) { r.Done(File.Exists(builtExe) ? "done (built: " + builtExe + ")" : "not done: no game was built"); Event("done: " + r.Label); return null; }
             // 3. How its launcher starts the game.
-            var cacheDir = eng.CacheDir(CurrentBuild, o => Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {o}"));
+            var cacheDir = eng.CacheDir(Engine.CacheName(r.Tree), o => Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {o}"));
             // A launcher that keeps its shaders in the player's own %LOCALAPPDATA%\victory (VIctoryLauncher): run with that
             // home, so the shaders and pipelines its players already warmed are used, as its launcher would.
             bool userHome = UserHome(r);
