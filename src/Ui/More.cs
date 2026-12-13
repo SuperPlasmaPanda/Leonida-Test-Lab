@@ -231,22 +231,10 @@ namespace Ltl
             }
         }
 
-        // Advanced frame analysis (Tracy captures) needs Microsoft's whole C++ compiler and the Tracy tools:
-        // got only when asked for (the cog's button, or an agent).
-        public static bool AdvancedReady() => Toolchain.HasFullCpp() && Tracy.Viewer() != null;
-        public static string QueueAdvanced()
-        {
-            var label = $"get-advanced-{DateTime.Now:MMddHHmmss}";
-            Data.Enqueue($"0-get-advanced-{DateTime.Now:yyyyMMddHHmmssfff}.txt", new[] { label, "WHY=Gets the files for advanced frame analysis (Microsoft's C++ compiler and the Tracy tools) into the Tools folder", "GET=advanced" });
-            return label;
-        }
-
-        // Asked once, the first time the window opens (Settings.txt: FirstRunAsked=1 afterwards): turn on advanced mode
-        // and get its tools. Open-source tools come with the Test Lab (PresentMon) or from their own GitHub release
-        // (Tracy, checked against its known checksum); Microsoft's compiler and Windows SDK, which are not open source,
-        // come from Microsoft's own servers. Windows' own tools (Performance Recorder) and nvidia-smi (with NVIDIA's
-        // driver) need no download. Nothing is installed: everything goes into the Tools folder. Not now: the cog has
-        // the same choice later.
+        // Asked once, the first time the window opens (Settings.txt: FirstRunAsked=1 afterwards): turn on advanced mode.
+        // It downloads nothing: PresentMon comes with the Test Lab; Windows' own recorder and nvidia-smi (with NVIDIA's
+        // driver) are already on the PC. Then the Tools window, where PIX and the like can be got from their makers.
+        // Not now: the cog has the same choice later.
         // preview: shown as it is on a first start, for a picture (window request open first-run); its answer changes nothing.
         void FirstRunOffer(bool preview = false)
         {
@@ -256,20 +244,15 @@ namespace Ltl
                 {
                     if (Lab.Get("FirstRunAsked", "0") == "1") return;
                     Lab.Set("FirstRunAsked", "1");
-                    if (AdvancedMode && AdvancedReady()) return;
+                    if (AdvancedMode) return;
                 }
-                var text = "Turn on advanced mode and download its tools?\n\n"
-                    + "Advanced mode adds the Analysis window (charts and breakdowns of every run) and Tracy captures (a timeline of every thread and frame).\n\n"
-                    + "What it downloads, into the Test Lab's Tools folder (nothing is installed):\n"
-                    + "  - Tracy profiler tools: from Tracy's own GitHub release (open source)\n"
-                    + "  - Microsoft's C++ compiler and the Windows SDK: from Microsoft's own servers (about 1.2 GB; needed to build Tracy captures)\n\n"
-                    + "Already on Windows, no download: Windows Performance Recorder, and nvidia-smi with NVIDIA's driver. PresentMon comes with the Test Lab.\n\n"
+                var text = "Turn on advanced mode?\n\n"
+                    + "Advanced mode adds the Analysis window: charts and breakdowns of every run (where each frame's time goes, the CPU, the graphics card, memory, stutters and their causes).\n\n"
+                    + "Nothing is downloaded. PresentMon comes with the Test Lab; Windows Performance Recorder, and nvidia-smi with NVIDIA's driver, are already on Windows.\n\n"
                     + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n"
-                    + "Tracy runs start the game with administrator access, so Windows may ask for permission then. Normal benchmarks and Play are unchanged.\n\n"
                     + "You can change this later in Settings (the cog).";
-                if (!Box(text, "Advanced mode", "Turn on and download") || preview) return;
+                if (!Box(text, "Advanced mode", "Turn it on") || preview) return;
                 Lab.Set("Advanced", "1");
-                if (!AdvancedReady()) { QueueAdvanced(); offerTracy = true; EnsureRunner(false); }
                 SafeRefresh();
                 ToolsDialog();
             }
@@ -311,11 +294,10 @@ namespace Ltl
                     System.Windows.Controls.ToolTipService.SetShowOnDisabled(use, true); showUse();
                     use.Click += (s, e) => { RunTools.Set(t.Id, use.IsChecked == true); if (RunTools.IsCapture(t.Id)) ShowBoard(RunTools.GlobalSet()); };
                 }
-                b.Content = !here && (t.Auto || t.Installable) ? "Get it" : "Source";
+                b.Content = !here && t.Installable ? "Get it" : "Source";
                 b.Click += (s, e) =>
                 {
-                    if (t.Here || !(t.Auto || t.Installable)) { U.Open(t.Page); return; }
-                    if (t.Auto) { QueueAdvanced(); offerTracy = true; b.IsEnabled = false; b.Content = "Downloading (see NOW TESTING)"; SafeRefresh(); EnsureRunner(false); return; }
+                    if (t.Here || !t.Installable) { U.Open(t.Page); return; }
                     // Straight from the maker, on a thread of its own: the window stays usable, the row shows how it goes.
                     b.IsEnabled = false; st.Foreground = Brush("#D9CFE3");
                     Action<string> say = m => d.Dispatcher.BeginInvoke(new Action(() => st.Text = m));
@@ -342,20 +324,13 @@ namespace Ltl
 
         // After a tool is installed: "<name> is installed. Use it in every run?" with the honest cost; yes turns it on
         // (ToolOn.<id>=1) and the leaderboards switch to the board those runs go on.
-        bool offerTracy;   // (the advanced files were asked for here: Tracy is offered once they are in place)
         void OfferUse(string id, Window owner = null)
         {
             var t = Tools.Get(id); if (t == null || !RunTools.IsUsable(id) || RunTools.On(id) || !t.Here) return;
             if (!Box($"{t.Name} is installed. Use it in every run?\n\nEach run then gets {RunTools.InRuns(id)}.\n\n{RunTools.CostLine}\n\nYou can change this any time: Settings > Tools in every run.", "Use in every run?", "Use in every run", false, owner)) return;
             RunTools.Set(id, true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet());
         }
-        // (from the window's refresh: the advanced files asked for here are in place, so Tracy is ready)
-        void OfferTracyWhenReady()
-        {
-            // (only when no dialog is open: a modal one disables the main window; asked once)
-            if (!offerTracy || win == null || !win.IsVisible || !win.IsEnabled || !AdvancedReady()) return;
-            offerTracy = false; OfferUse("tracy");
-        }
+
 
         // The cog: the Test Lab's own settings.
         void SettingsDialog()
@@ -374,7 +349,7 @@ namespace Ltl
                 + row("WHEN THE TESTS ARE DONE", "When the last queued test has finished.")
                 + "<StackPanel Orientation=\"Horizontal\"><CheckBox x:Name=\"Flash\" Content=\"Blink the taskbar button\"/><CheckBox x:Name=\"Sound\" Content=\"Play a sound\" Margin=\"24,0,0,0\"/></StackPanel>"
                 + "</StackPanel><StackPanel Grid.Column=\"2\" Margin=\"0,-16,0,0\">"
-                + row("COMPILING", "A build is compiled once, and again only when its source code changes; otherwise the game as built is used. Off: nothing is ever compiled unless you tick Compile when adding a build. On: for people changing the code. What compiling needs is downloaded once into Tools (about 1.2 GB).")
+                + row("COMPILING", "A build is compiled once, and again only when its source code changes; otherwise the game as built is used. Off: nothing is ever compiled unless you tick Compile when adding a build. On: for people changing the code. What compiling needs (Rust and some of Microsoft's C++ files) is downloaded once into Tools.")
                 + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
                 + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"
@@ -383,25 +358,20 @@ namespace Ltl
                 + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
-                + row("TRACY CAPTURES", "A full timeline of every thread and frame. Needs Microsoft's C++ compiler and the Tracy tools: a large download into the Tools folder. Nothing is installed.")
-                + "<CheckBox x:Name=\"Markers\" Content=\"Add Tracy markers to the VIctory builds it compiles\" Margin=\"0,0,0,8\" ToolTip=\"They cost nothing in normal runs, and let any run take a Tracy capture. The build's source files are changed (originals kept in .ltl-tracy-backup).\"/>"
-                + "<StackPanel Orientation=\"Horizontal\"><Button x:Name=\"Adv\" Content=\"Download its files\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/><TextBlock x:Name=\"AdvState\" Foreground=\"#A39AB3\" VerticalAlignment=\"Center\" Margin=\"10,0,0,0\"/></StackPanel>"
+
+                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/></StackPanel>"
                 + "</StackPanel></Grid>"
                 + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#877D98\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = Lab.Get("SkipIntros", "0") == "1"; var minPlay = (CheckBox)d.FindName("MinPlay"); minPlay.IsChecked = Lab.Get("MinPlay", "0") == "1"; var restPlay = (CheckBox)d.FindName("RestorePlay"); restPlay.IsChecked = Lab.Get("RestorePlay", "1") == "1";
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
-            var markersBox = (CheckBox)d.FindName("Markers"); markersBox.IsChecked = Lab.Get("TracyMarkers", "1") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             advMode.Click += (s, e) =>
             {
-                if (advMode.IsChecked == true && !Box("Advanced mode needs administrator access.\n\nIts Tracy runs start the game as administrator, so Tracy can record what each thread waits for. Windows may ask for permission then. Normal benchmarks and Play are unchanged.", "Advanced mode", "Turn it on")) { advMode.IsChecked = false; return; }
-                Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();
+                                Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();
             };
-            var adv = (Button)d.FindName("Adv"); var advState = (TextBlock)d.FindName("AdvState");
-            if (AdvancedReady()) { adv.Visibility = Visibility.Collapsed; advState.Margin = new Thickness(0); advState.Foreground = Brush("#4FD1C5"); advState.Text = "Ready: its files are on this PC."; }
             // (After the click is over: a window opened inside the button's own click handler did not take mouse clicks.)
             // Tools in every run (ToolOn.<id>): saved at once, so the Tools window and agents' set_tool agree with it.
             var useTools = (WrapPanel)d.FindName("UseTools");
@@ -411,7 +381,7 @@ namespace Ltl
                 foreach (var id in RunTools.Usable)
                 {
                     var t = Tools.Get(id); bool h = t.Here;
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "tracy" ? "Tracy" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
                     System.Windows.Controls.ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
@@ -427,7 +397,6 @@ namespace Ltl
                 rb.Checked += (s2, e2) => Lab.Set("WprProfiles", o.Item2); wprSeg.Children.Add(rb);
             }
             ((Button)d.FindName("ToolsBtn")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => { ToolsDialog(d); fillTools(); }));
-            adv.Click += (s, e) => { QueueAdvanced(); offerTracy = true; adv.IsEnabled = false; advState.Text = "Downloading in the background: see NOW TESTING."; SafeRefresh(); EnsureRunner(false); };
             var game = (TextBox)d.FindName("Game"); game.Text = Lab.GameDir;
             var runs = (Panel)d.FindName("Runs"); SegSet(runs, Lab.GetInt("DefaultRuns", 1, 1, 5) - 1);
             var rounds = (Panel)d.FindName("Rounds"); SegSet(rounds, Lab.GetInt("AbRounds", 3, 2, 5) - 2);
@@ -457,7 +426,7 @@ namespace Ltl
             ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };
             Action save = () =>
             {
-                try { Lab.Set("DefaultRuns", (SegIndex(runs) + 1).ToString()); Lab.Set("AbRounds", (SegIndex(rounds) + 2).ToString()); Lab.Set("WarmUp", warm.IsChecked == true ? "1" : "0"); Lab.Set("BusyCheck", busy.IsChecked == true ? "1" : "0"); Lab.Set("Compile", compBox.IsChecked == true ? "1" : "0"); Lab.Set("TracyMarkers", markersBox.IsChecked == true ? "1" : "0"); Lab.Set("SkipIntros", intro.IsChecked == true ? "1" : "0"); Lab.Set("MinPlay", minPlay.IsChecked == true ? "1" : "0"); Lab.Set("RestorePlay", restPlay.IsChecked == true ? "1" : "0"); Lab.Set("TimedSeconds", new[] { "20", "44", "60", "90" }[Math.Max(0, SegIndex(timed))]); Lab.Set("DoneFlash", flash.IsChecked == true ? "1" : "0"); Lab.Set("DoneSound", sound.IsChecked == true ? "1" : "0"); } catch { }
+                try { Lab.Set("DefaultRuns", (SegIndex(runs) + 1).ToString()); Lab.Set("AbRounds", (SegIndex(rounds) + 2).ToString()); Lab.Set("WarmUp", warm.IsChecked == true ? "1" : "0"); Lab.Set("BusyCheck", busy.IsChecked == true ? "1" : "0"); Lab.Set("Compile", compBox.IsChecked == true ? "1" : "0"); Lab.Set("SkipIntros", intro.IsChecked == true ? "1" : "0"); Lab.Set("MinPlay", minPlay.IsChecked == true ? "1" : "0"); Lab.Set("RestorePlay", restPlay.IsChecked == true ? "1" : "0"); Lab.Set("TimedSeconds", new[] { "20", "44", "60", "90" }[Math.Max(0, SegIndex(timed))]); Lab.Set("DoneFlash", flash.IsChecked == true ? "1" : "0"); Lab.Set("DoneSound", sound.IsChecked == true ? "1" : "0"); } catch { }
             };
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();

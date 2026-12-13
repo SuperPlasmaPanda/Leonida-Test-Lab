@@ -22,15 +22,8 @@ namespace Ltl
         {
             bool prepare = r.Has("PREPARE=1");
             if (r.Lines.Any(l => l.StartsWith("ENGINE="))) { r.Done("not run: this kind of test is no longer supported"); return null; }
-            // (GET=advanced: the files for advanced frame analysis, asked for in Settings: Microsoft's whole
-            // C++ compiler and the Tracy tools. No game is run.)
-            if (r.Key("GET") == "advanced")
-            {
-                Event("started: " + r.Label);
-                bool okT = Toolchain.Ensure(s => r.Progress(s, 30), Event, false, true);
-                try { r.Progress("Getting the Tracy profiler's tools", 80); Tracy.Ensure(); } catch (Exception e) { okT = false; Event("the Tracy tools could not be got: " + e.Message); }
-                r.Done(okT ? "done (the files for advanced frame analysis are in place)" : "not done: the files could not be got (see toolchain-install.txt)"); Event("done: " + r.Label); return null;
-            }
+            // (GET=advanced, queued by versions before Tracy was taken out: nothing to get any more.)
+            if (r.Key("GET") == "advanced") { r.Done("not run: nothing to get (Tracy was taken out of the Test Lab)"); return null; }
             // Timing needs the helper (Windows asks once per session): asked before anything else.
             if (!prepare && !Helper.Ensure()) throw new NeedAdmin();
             Event("started: " + r.Label);
@@ -86,64 +79,24 @@ namespace Ltl
             // pack: name the pack only for its own build, else the family, never another build's name.
             if (eng != Engine.Victory) Event($"{r.Label}: " + (CurrentBuild.IndexOf(eng.Name, StringComparison.OrdinalIgnoreCase) >= 0 || Engine.All.Count(e => e.Exes.Intersect(eng.Exes, StringComparer.OrdinalIgnoreCase).Any()) == 1
                 ? $"this build is {eng.Shown}" : $"a {Path.GetFileNameWithoutExtension(eng.Exe)} fork ({eng.Exe}, {eng.Env} settings)"));
-            // Every VIctory-family build with source code gets Tracy timing markers (TRACY_PATCH=0: not this one). Without the
-            // "tracy" feature they compile to nothing, so the normal game is the same; a Tracy run builds its own copy with them
-            // (target-tracy). When the normal game was up to date before the markers went in, it is kept as built.
-            if (hasSource && !prebuilt && eng == Engine.Victory && !r.Has("TRACY_PATCH=0") && Lab.Get("TracyMarkers", "1") == "1" && Data.MarkersPossible(r.Tree))
-            {
-                var log = new List<string>(); bool ok = false, changed = false;
-                var normal = eng.Built(r.Tree); bool fresh = File.Exists(normal) && ChangedSince(r.Tree, normal) == null;
-                try { ok = Tracy.AddMarkers(r.Tree, log, out changed); } catch (Exception e) { log.Add("failed: " + e.Message); }
-                if (changed || !ok)
-                {
-                    U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", log) + "\r\n");
-                    int zn = log.Count(l => l.StartsWith("zone "));
-                    Event(ok ? (zn > 0 ? $"{r.Label}: Tracy timing markers added to its source ({zn} sections marked; they cost nothing unless a Tracy capture is taken)" : $"{r.Label}: its Tracy markers were brought up to date")
-                             : $"{r.Label}: Tracy markers could not be added (this build's code differs too much; see {r.Label}-tracy-patch.txt). It runs without them.");
-                    if (ok && changed && fresh) try { File.SetLastWriteTimeUtc(normal, DateTime.UtcNow); } catch { }
-                }
-            }
 
             // 2. Build it.
-            bool tracy = false; var tk = (r.Key("TRACY") ?? "").Trim();
-            // TRACY_ALLOC=1 (the program's big heap blocks, with call stacks) and TRACY_GPU=1 (the card's time of each host
-            // submission) are Tracy captures with more in them (crates/victory-core/src/prof_more.rs, victory-gpu's prof_gpu.rs).
             // DEEP=1: everything the run can record at once (a run to learn why, not to time: the recording costs frames):
-            // Tracy with heap blocks and GPU zones, the diagnostics build's log lines, nvidia-smi's every field 10 times a second.
-            // (Windows Performance Recorder needs a run of its own: it and Tracy both use Windows' kernel trace.)
+            // the diagnostics build's log lines and nvidia-smi's every field 10 times a second. Built in a folder of its own.
             bool deep = r.Has("DEEP=1");
-            bool tracyAlloc = deep || r.Has("TRACY_ALLOC=1"), tracyGpu = deep || r.Has("TRACY_GPU=1");
-            if ((tracyAlloc || tracyGpu) && (tk == "" || tk == "0")) tk = "1";
             // The tools this run uses: the queue file's own keys, else what Settings has on (ToolOn.<id>; TOOLS=0: not
             // Settings).
             var plan = PlanTools(r);
-            bool tracyFromSettings = plan.Why.TryGetValue("tracy", out var twhy) && twhy.StartsWith("on (Settings");
-            if (tracyFromSettings && plan.Tracy) tk = "1";
-            if (tk != "" && tk != "0")
-            {
-                if (prebuilt || !Data.TracyCapable(r.Tree)) Event($"{r.Label}: this build has no Tracy markers: run without a Tracy capture");
-                else if (!Toolchain.HasFullCpp()) Event($"{r.Label}: a Tracy capture needs the files for advanced frame analysis (Settings > Advanced frame analysis > Download): run without it");
-                else tracy = true;
-            }
-            string tracyTarget = tracy ? Path.Combine(r.Tree, "target-tracy") : r.Key("TARGET") != null ? Path.Combine(r.Tree, Regex.Replace(r.Key("TARGET"), "[^A-Za-z0-9_-]", "")) : null;
-            // A deep run that cannot be a Tracy run still builds with diagnostics: in a folder of its own, never over the plain game.
-            if (deep && !tracy && tracyTarget == null && !prebuilt) tracyTarget = Path.Combine(r.Tree, "target-deep");
+            string target = r.Key("TARGET") != null ? Path.Combine(r.Tree, Regex.Replace(r.Key("TARGET"), "[^A-Za-z0-9_-]", "")) : null;
+            if (deep && target == null && !prebuilt) target = Path.Combine(r.Tree, "target-deep");
             var buildLog = Lab.R(r.Label + "-build.txt");
             // Compiling: only when it is needed (never built, or its source code or features changed since
             // it was built), and only when it is allowed (the cog's "Compile source code when it is new or
             // changed", or COMPILE=1 on the test). Otherwise the game as built is run.
-            // (Tracy turned on in Settings for every run is the Benchmark window's tick for every run: it may compile the Tracy copy)
-            bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1" || (tracy && tracyFromSettings);
-            var features = (r.Key("FEATURES") ?? "").Trim(); if (tracy) features = features == "" ? "tracy" : "tracy," + features;
-            // (Only when the markers gave the build the feature: an older patch did not.)
-            if (tracy && tracyAlloc)
-            {
-                var appToml = Path.Combine(r.Tree, "apps", "victory", "Cargo.toml");
-                if (File.Exists(appToml) && Regex.IsMatch(U.Read(appToml), @"(?m)^tracy-alloc\s*=")) features += ",tracy-alloc";
-                else Event($"{r.Label}: this build's Tracy markers have no heap-block feature: Tracy without heap blocks");
-            }
+            bool mayCompile = r.Key("COMPILE") != null ? r.Has("COMPILE=1") : Lab.Get("Compile", "0") == "1";
+            var features = (r.Key("FEATURES") ?? "").Trim();
             if (deep && !Regex.IsMatch(features, @"\bdiagnostics\b")) features = features == "" ? "diagnostics" : features + ",diagnostics";
-            var builtExe = eng.Built(r.Tree, tracyTarget); var builtNote = builtExe + ".features.txt";
+            var builtExe = eng.Built(r.Tree, target); var builtNote = builtExe + ".features.txt";
             if (prebuilt) U.Write(buildLog, "prebuilt: no build");
             else
             {
@@ -158,10 +111,10 @@ namespace Ltl
                 if (need == null) U.Write(buildLog, "not compiled: nothing changed since it was built");
                 else if (!mayCompile)
                 {
-                    if (!File.Exists(builtExe) || tracy)
+                    if (!File.Exists(builtExe))
                     {
                         // (a ready game somewhere in the download: that one is used)
-                        var ready = tracy ? null : Engine.FindExe(r.Tree, eng);
+                        var ready = Engine.FindExe(r.Tree, eng);
                         if (ready == null) { r.Done("not run: this build is source code and has to be compiled first. Tick \"Compile it from source code\" when adding it (or turn compiling on in Settings), or add a ready " + eng.Exe); Event($"{r.Label}: not run: {need}, and compiling is off"); return null; }
                         // (an EXE= the test had goes first, as for AUTO=1 above: a redo or retry with EXE twice is refused at the door)
                         r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + ready); prebuilt = true; exeLine = ready;
@@ -176,22 +129,10 @@ namespace Ltl
                 else
                 {
                     Event($"{r.Label}: compiling ({need})");
-                    if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), tracy, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: Rust could not be installed (see toolchain-install.txt)"); return null; }
+                    if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), false, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: Rust could not be installed (see toolchain-install.txt)"); return null; }
                     Toolchain.RustFor(r.Tree);
                     var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
-                    int rc = Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r);
-                    if (rc != 0 && File.Exists(Path.Combine(r.Tree, "tracy-added.txt")))
-                    {
-                        // The Test Lab's markers may be what broke it: the original files go back, the build is marked
-                        // "no markers" (.ltl-no-tracy) and built again as it was. A build that compiled before never fails because of them.
-                        var rl = new List<string>(); Tracy.RemoveMarkers(r.Tree, rl); U.Write(Lab.R(r.Label + "-tracy-patch.txt"), string.Join("\r\n", rl) + "\r\n");
-                        U.Write(Path.Combine(r.Tree, ".ltl-no-tracy"), $"The Test Lab took its Tracy markers out of this build ({DateTime.Now:s}): it did not compile with them. Delete this file to try again.\r\n");
-                        Event($"{r.Label}: it did not compile with the Test Lab's Tracy markers: they were taken out and it is compiled again without them" + (tracy ? " (no Tracy capture this run)" : ""));
-                        if (tracy && Captures.MakeRoom(4096, r.Label, Event) is string noTracy) { Event($"{r.Label}: no Tracy capture: {noTracy}"); tracy = false; }
-                        if (tracy) { tracy = false; tracyTarget = null; features = (r.Key("FEATURES") ?? "").Trim(); builtExe = eng.Built(r.Tree); builtNote = builtExe + ".features.txt"; cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : ""); }
-                        try { File.Copy(buildLog, Lab.R(r.Label + "-build-with-markers.txt"), true); } catch { }
-                        rc = Cargo(cargoArgs, r.Tree, tracyTarget, buildLog, r);
-                    }
+                    int rc = Cargo(cargoArgs, r.Tree, target, buildLog, r);
                     if (rc != 0) { r.Done("build failed"); Event($"done: {r.Label} (build failed: see its build log)"); return null; }
                     // (so "nothing changed" holds from now: the built game is at least as new as its source)
                     try { if (File.Exists(builtExe)) { File.SetLastWriteTimeUtc(builtExe, DateTime.UtcNow); U.Write(builtNote, features); } } catch { }
@@ -269,7 +210,6 @@ namespace Ltl
                 try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
-            if ((r.Has("TRACY_GPU=1") || r.Has("DEEP=1")) && !env.ContainsKey("VICTORY_TRACY_GPU")) env["VICTORY_TRACY_GPU"] = "1";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
             if (r.Has("CARDTIMES=1")) env["VICTORY_CARD_TIMES"] = "1";
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
@@ -278,12 +218,12 @@ namespace Ltl
             if (!userHome) env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
 
-            var exe = eng.Built(r.Tree, tracyTarget);
+            var exe = eng.Built(r.Tree, target);
             if (exeLine != "") exe = exeLine;
             var workDir = r.Tree;
             if (launch != null)
             {
-                if (launch.Exe != "" && File.Exists(launch.Exe) && !tracy && exeLine == "") exe = launch.Exe;
+                if (launch.Exe != "" && File.Exists(launch.Exe) && exeLine == "") exe = launch.Exe;
                 if (launch.Dir != "" && Directory.Exists(launch.Dir)) workDir = launch.Dir.TrimEnd('\\');
                 // One --console only: VIctory stops at once when it is given twice (`victory play` builds' launchers pass
                 // their console, and a test's ARGS=--console ... came on top). The test's own wins: it is what the run is named for.
@@ -301,10 +241,7 @@ namespace Ltl
             if (Helper.PresentMon() == null) GetPresentMon(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
             var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
-            TracyTools tt = null;
-            if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
-            plan.Tracy = tracy;
-            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"));
+            WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"));
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
@@ -347,17 +284,10 @@ namespace Ltl
                 var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
                 wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
             }
-            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1") && !tracy;
+            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1");
             if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             if (pixGpu && Captures.MakeRoom(PixGpuMb, r.Label, Event) is string noGpu) { pixGpu = false; Event($"{r.Label}: no PIX graphics capture: {noGpu}"); }
-            if (tracy)
-            {
-                // With administrator rights (the helper): Tracy's thread-switch and call-stack samples need it.
-                var a = Helper.Request("game", new[] { exe, workDir, r.Label, gameArgs }.Concat(env.Select(kv => kv.Key + "=" + kv.Value)), 15000);
-                if (!a.StartsWith("ok ") || !int.TryParse(a.Substring(3), out pid)) { r.Done($"not run: the game did not start ({a})"); return null; }
-                OwnGames.Add(pid);   // (the helper started it for this run: the runner's own)
-            }
-            else if (pixGpu)
+            if (pixGpu)
             {
                 // PIXGPU=1: PIX takes a graphics capture only of a game it started itself (pixtool attach: "Process not launched
                 // for GPU Capture"), so pixtool starts the game and stays with it; the capture is asked for after the timed seconds.
@@ -368,14 +298,6 @@ namespace Ltl
             {
                 try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
-            }
-            var tracyFile = Lab.R(r.Label + ".tracy"); int tracyPid = 0;
-            if (tracy)
-            {
-                try { File.Delete(tracyFile); } catch { }
-                Event($"{r.Label}: Tracy capture of the whole run");
-                tracyPid = LabProc.Start(tt.Capture, $"-o \"{tracyFile}\" -f -m 20", Lab.Results, Lab.R(r.Label + "-tracy-capture.txt"), Lab.R(r.Label + "-tracy-capture.err"));
-                lock (tools) tools.Add(tracyPid);
             }
 
             // 5. Find the deck, time 30 s, take pictures.
@@ -562,7 +484,7 @@ namespace Ltl
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
+                    var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                     if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
@@ -705,7 +627,6 @@ namespace Ltl
             if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !File.Exists(pixDone) && LabProc.Alive(pid); i++) Sleep(1000); }
             U.KillGame();
             if (pixGpu) Event($"{r.Label}: PIX graphics capture {PixGpuSave(r.Label, pixGpuTool)}");
-            if (tracy && Helper.Running()) Helper.Request("kill", new string[0], 5000);   // (the helper closes the games it started itself)
             if (pixOn)
             {
                 for (int i = 0; i < 600 && !File.Exists(pixDone); i++) Sleep(1000);
@@ -721,9 +642,8 @@ namespace Ltl
 
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
-            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn || pixGpu);
+            WriteTools(r, plan, deep, wprOn, pixOn || pixGpu);
             facts.ToolSet = RunTools.Of(r.Label); facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
-            if (tracyPid != 0) SaveTracy(r, tracyPid, tracyFile, tt, timedFrom >= 0 ? new[] { timingStart, timingStart + timedSecs } : null);
             if (ms != null && ms.Length > 0)
             {
                 double med = ms[ms.Length / 2];
@@ -754,12 +674,12 @@ namespace Ltl
         }
 
         // ---------------- the tools of a run ----------------
-        class ToolPlan { public bool Tracy, Pix, Smi; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        class ToolPlan { public bool Pix, Smi; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
         // PIX's capture runs this much longer than the timed seconds (pixtool attaches first, which takes a moment).
         const int PixMarginMs = 5000;
         // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
-        // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off). Tracy's final word is the
-        // runner's (markers, compiler); PIX is checked for being on this PC before the game starts.
+        // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off). PIX is checked for being on
+        // this PC before the game starts.
         // (NVIDIA Nsight Systems was tried for 1.2 and left out: on the test PC its report never finished saving.)
         static ToolPlan PlanTools(Run r)
         {
@@ -767,10 +687,7 @@ namespace Ltl
             string from(string id) => settings ? $"Settings (ToolOn.{id}={(RunTools.On(id) ? 1 : 0)})" : "the default (TOOLS=0: Settings not used)";
             bool global(string id) => settings ? RunTools.On(id) : RunTools.Default(id);
             Func<string, string> val = k => r.Key(k)?.Trim();
-            // Tracy (and its variants: TRACY_ALLOC, TRACY_GPU, DEEP)
-            var tk = new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP" }.FirstOrDefault(k => val(k) != null);
-            if (tk != null) { p.Tracy = new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU", "DEEP" }.Any(k => val(k) != null && val(k) != "" && val(k) != "0"); p.Why["tracy"] = (p.Tracy ? "on" : "off") + " (queue file)"; }
-            else { p.Tracy = global("tracy"); p.Why["tracy"] = (p.Tracy ? "on" : "off") + " (" + from("tracy") + ")"; }
+
             // WPR
             if (val("WPR") != null) { p.Wpr = val("WPR") == "0" ? "" : val("WPR"); p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (queue file)"; }
             else { p.Wpr = global("wpr") ? RunTools.WprProfiles : ""; p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (" + from("wpr") + ")"; }
@@ -789,11 +706,11 @@ namespace Ltl
             return p;
         }
         // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
-        static void WriteTools(Run r, ToolPlan p, bool deep, bool alloc, bool gpu, bool tracy, bool wpr, bool pix)
+        static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool pix)
         {
-            var set = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, alloc, gpu), wpr ? "WPR" : null, pix ? "PIX" : null });
+            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
-            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("tracy", tracy), line("wpr", wpr), line("pix", pix) };
+            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix) };
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch { }
         }
@@ -1515,7 +1432,7 @@ namespace Ltl
                 {
                     try
                     {
-                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|xcl|kyty|KytyPS5|PresentMon.*|nvidia-smi|Idle|System|tracy-capture)$")) continue;
+                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|xcl|kyty|KytyPS5|PresentMon.*|nvidia-smi|Idle|System)$")) continue;
                         used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + p.TotalProcessorTime.TotalSeconds - before;
                     }
                     catch { }
@@ -1523,31 +1440,6 @@ namespace Ltl
                 return string.Join("\r\n", used.OrderByDescending(k => k.Value).Take(5).Where(k => k.Value >= 0.6).Select(k => $"- {k.Key}: {Math.Round(100 * k.Value / secs / Environment.ProcessorCount, 1).ToString(U.Inv)}% of the CPU"));
             }
             catch { return ""; }
-        }
-        // The game is closed: tracy-capture saves what it recorded, then the capture is summed up.
-        static void SaveTracy(Run r, int tracyPid, string file, TracyTools tt, double[] window)
-        {
-            var tw = DateTime.Now;
-            while (LabProc.Alive(tracyPid))
-            {
-                double w = (DateTime.Now - tw).TotalSeconds;
-                r.Progress($"Saving the Tracy capture ({(int)w} s)", 99);
-                if (w > 900) { try { Process.GetProcessById(tracyPid).Kill(); } catch { } Event($"{r.Label}: the Tracy capture was not saved within 15 min (stopped)"); break; }
-                // Never connected (the game's Tracy client did not start): nothing to save.
-                if (w > 15 && !U.Read(Lab.R(r.Label + "-tracy-capture.txt")).Contains("Timer resolution") && !(File.Exists(file) && new FileInfo(file).Length > 0))
-                {
-                    bool linked = false; try { linked = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections().Any(c => c.RemoteEndPoint.Port == 8086 && c.State == System.Net.NetworkInformation.TcpState.Established); } catch { }
-                    if (!linked) { try { Process.GetProcessById(tracyPid).Kill(); } catch { } Event($"{r.Label}: Tracy never connected to the game (no capture)"); break; }
-                }
-                Sleep(1000);
-            }
-            if (File.Exists(file) && new FileInfo(file).Length > 0)
-            {
-                r.Progress("Reading the Tracy capture", 99);
-                try { Tracy.WriteSummary(file, Lab.R(r.Label + "-tracy"), tt.CsvExport, r.Label, window); Event($"Tracy capture saved: {r.Label} ({new FileInfo(file).Length / 1048576} MB, summary {r.Label}-tracy.md)"); }
-                catch (Exception e) { Err($"{r.Label} tracy summary: {e.Message}"); }
-            }
-            else Event($"{r.Label}: no Tracy capture was written (see {r.Label}-tracy-capture.txt)");
         }
     }
 }

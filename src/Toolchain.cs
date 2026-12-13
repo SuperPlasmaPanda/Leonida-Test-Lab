@@ -32,11 +32,13 @@ namespace Ltl
             return vsPath;
         }
         static string FullDir => Path.Combine(Lab.Tools, "Microsoft C++"); static string LibsDir => Path.Combine(Lab.Tools, "Microsoft C++ libraries");
-        // Is Microsoft's whole C++ compiler here (Visual Studio's, or the copy in Tools)? Builds with Tracy need it.
+        // Is Microsoft's whole C++ compiler here (Visual Studio's, or the copy in Tools)?
         public static bool HasFullCpp() => VsPath() != "" || File.Exists(Path.Combine(FullDir, @"parts\sdk.done")) && Directory.Exists(Path.Combine(FullDir, @"VC\Tools\MSVC"));
 
-        // What compiling needs, got into Tools the first time. full: Microsoft's whole C++ compiler (builds
-        // with Tracy compile C++); otherwise only its libraries, linked with the linker that comes with Rust
+        // What compiling needs (the Tools window: on this PC or not).
+        public static bool HasCpp() => HasFullCpp() || Directory.Exists(LibsDir);
+        // What compiling needs, got into Tools the first time. full: Microsoft's whole C++ compiler; otherwise
+        // only its libraries, linked with the linker that comes with Rust
         // (a much smaller download). minimalOnly: for checking that small set on a PC that has more.
         public static bool Ensure(Action<string> progress, Action<string> evt, bool forcePortableCpp = false, bool full = false, bool minimalOnly = false)
         {

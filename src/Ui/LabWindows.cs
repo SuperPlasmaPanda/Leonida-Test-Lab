@@ -321,7 +321,7 @@ namespace Ltl
             {
                 double used = Captures.Used() / 1e9; int cap = Captures.BudgetGb;
                 var rrow = Tx($"Recordings: {used:0.0} of {cap} GB allowed", 12.5, used > cap * 0.9 ? WarnC : Txt2C); rrow.Margin = new Thickness(0, 12, 0, 0);
-                rrow.ToolTip = "Raw recordings (Windows' recorder, PIX, Tracy, crash dumps). The oldest are deleted when a new one needs room. Change the limit with the CaptureBudgetGB setting.";
+                rrow.ToolTip = "Raw recordings (Windows' recorder, PIX, crash dumps). The oldest are deleted when a new one needs room. Change the limit with the CaptureBudgetGB setting.";
                 dstack.Children.Add(rrow); text.AppendLine($"  recordings: {used:0.0} of {cap} GB allowed");
             }
             catch { }

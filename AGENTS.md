@@ -9,7 +9,7 @@ source, queue it, read what changed, repeat. This file tells an agent how to dri
 You can use it two ways (the same program as the window, `Leonida Test Lab.exe`, with `agent`):
 
 - **MCP server** (best): `"<Lab>\Leonida Test Lab.exe" agent mcp`. Tools for status, builds,
-  leaderboards, runs, frame times, Tracy summaries, comparisons, queueing, waiting, pausing, playing.
+  leaderboards, runs, frame times, analyses, comparisons, queueing, waiting, pausing, playing.
 - **Command line**: `"<Lab>\Leonida Test Lab.exe" agent <tool> "<json>"`, e.g. `... agent lab_status`
   or `... agent queue_benchmark "{\"build\":\"foxhound\",\"runs\":2}"`. `agent tools` lists every
   tool with its inputs. (It is a window program: read its output through a pipe, as agents do.)
@@ -18,7 +18,7 @@ Neither needs administrator rights. The Test Lab window must be open for tests t
 runner is part of it); `lab_status` says whether it is. When the first benchmark of a session
 starts, Windows shows the person one permission prompt: it starts the Test Lab's helper, the only
 part with administrator rights, which runs Intel PresentMon (Windows lets only administrators read
-its frame events), starts the game for Tracy runs, and runs WPR and PIX's pixtool for runs that use them. If the person declines, tests wait
+its frame events), and runs WPR and PIX's pixtool for runs that use them. If the person declines, tests wait
 (`start_tests` asks again). Adding a build needs no prompt.
 
 Everything the window offers has a tool: the leaderboards, the run going on, the queue (pause,
@@ -56,19 +56,17 @@ Codex (`~/.codex/config.toml`):
 |---|---|
 | `lab_guide` | this file |
 | `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders; `playing` and `tests_waiting` while the person plays |
-| `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, Tracy markers or not, best results |
+| `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, best results |
 | `build_settings` | the `VICTORY_*` settings a source build reads, with the comment where each is read |
-| `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names; one board per set of capture tools (`tools`: none by default, a set such as `Tracy + PIX`, or `all`; `tool_sets` lists the sets that have runs) |
+| `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names; one board per set of capture tools (`tools`: none by default, a set such as `WPR + PIX`, or `all`; `tool_sets` lists the sets that have runs) |
 | `list_runs` | runs newest first; filter by build or name; also unfinished ones; each with its `tool_set` |
 | `get_run` | one run: status, frame statistics, settings, run.md, warnings, every file's path; `tool_set`, `tools` (each tool on or off and why), `captures` |
 | `get_frame_detail` | the run's full frame-time breakdown (frames.md) |
-| `get_tracy_summary` | a profiled run's Tracy summary; without a label, the list of captures |
-| `tracy_zone_stats` | raw Tracy zone statistics, filtered by zone name (total, own time, or the timed seconds only) |
 | `compare` | two setups or runs: every number (frames, CPU/GPU busy, PC activity), the difference in %, which is better, settings that differ |
 | `get_report` | Report.md: the PC, the method, every build and run |
-| `read_log` | a run's game log, warnings, build log, status, settings, Tracy output; the runner's errors |
-| `add_build` | the window's +: add a build (link, folder or exe); VIctory-family source builds get Tracy timing markers |
-| `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs, optional Tracy; `settings_tools: false` writes `TOOLS=0` |
+| `read_log` | a run's game log, warnings, build log, status, settings; the runner's errors |
+| `add_build` | the window's +: add a build (link, folder or exe) |
+| `queue_benchmark` | the window's Benchmark: a build (from `Builds\`, a link, a folder or an exe), warm-up + N runs; `settings_tools: false` writes `TOOLS=0` |
 | `queue_test` | queue one test with your own queue lines (see the keys below) |
 | `explore_setting` | settings explorer: one build, one game setting at 2 to 6 values, a warm-up and N runs each (then `explore_result`) |
 | `explore_result` | each value's fps, the best, REAL or NOISE; for a scale or resolution setting also what holds the game back |
@@ -87,7 +85,7 @@ Codex (`~/.codex/config.toml`):
 | `recordings_storage` | the storage limit for raw recordings: limit, use, files; sets the limit |
 | `note_run` | a note on a run, shown at the top of its analysis |
 | `export_run` | one .zip to share a run (no game log unless `with_log`) |
-| `open_capture` | opens a run's PIX, Windows recorder or Tracy capture in its own program |
+| `open_capture` | opens a run's PIX or Windows recorder capture in its own program |
 | `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
 | `ab_summary` | one table for an A/B set (a stem or labels): fps, lows, stutters, RAM, VRAM, shared, commit, copystat memory/windows, picture; means of test and reference and the difference; sanity flags (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
@@ -97,7 +95,7 @@ Codex (`~/.codex/config.toml`):
 | `start_tests` | ask the person again for Windows' permission when tests wait for it |
 | `play` | start a build for the person to play (the window does it; queued tests wait) |
 | `select_build` | pick the build in the window's BUILD menu |
-| `get_build` | one build in detail: folder, git state, Tracy markers, how its launcher starts it, its runs |
+| `get_build` | one build in detail: folder, git state, how its launcher starts it, its runs |
 | `get_events` | the runner's event log (the window's Events tab) |
 | `get_pc_info` | this PC's hardware and settings (the window's This PC tab) |
 | `get_picture` | a run's screenshots as images (deck, end, all) or their paths |
@@ -107,10 +105,10 @@ Codex (`~/.codex/config.toml`):
 | `prioritize` | move queued tests to the front |
 | `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
-| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's compiler, WPR, nvidia-smi, Windows Performance Analyzer, PIX): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
+| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Microsoft's compiler files, WPR, nvidia-smi, Windows Performance Analyzer, PIX): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
 | `set_tool` | turn a tool on or off for every run (`{id, on}`; `wpr_profiles` for wpr): Settings.txt `ToolOn.<id>` (below). Answers the set of capture tools new runs get |
 | `get_tool` | get PIX or Windows Performance Analyzer straight from its maker and install it (signature checked; Windows asks the person for administrator rights) |
-| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a Tracy capture in the profiler, a PIX capture in PIX (`pix`), a WPR trace in Windows Performance Analyzer (`wpr`); or copy the report |
+| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a PIX capture in PIX (`pix`), a WPR trace in Windows Performance Analyzer (`wpr`); or copy the report |
 
 ## How a benchmark is run and measured
 
@@ -160,10 +158,9 @@ right-click a leaderboard row > Analysis): `analysis.md`, `analysis.json`, `anal
 run's folder. Tool: `get_analysis {build, run}`. It holds memory through the run, every logical CPU, the game's
 threads, the graphics card, disk and paging, where a frame goes by the build's own log (every "N ms ..." it reports
 per frame, medians of the last 30 reports), shaders still being built (`still_warming_up`), whether the picture is like
-for like (`like_for_like`: native size, no DLSS, no frame generation), why a game closed (`closed_because`), and Tracy
-sections for Tracy runs. Window request `{"action":"analyze","data":{"build":"<folder or leaderboard name>","show":true}}` writes it again
-for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen). "Tracy capture" is a choice per run (off unless Settings turns it on for every run, below); a Tracy run
-starts the game with administrator rights through the helper (thread waits and call-stack samples need that).
+for like (`like_for_like`: native size, no DLSS, no frame generation), why a game closed (`closed_because`), and the Tracy
+sections of runs made before Tracy was taken out. Window request `{"action":"analyze","data":{"build":"<folder or leaderboard name>","show":true}}` writes it again
+for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
 marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|events|thispc|first-run"}}`
@@ -213,9 +210,9 @@ already under way waits the same way before it starts its game. The Test Lab onl
 3. `wait_for_runs` with the names it returned (call again while unfinished).
 4. `compare` the new setup against the previous one (or the leaderboard's best), `get_run` for
    details, `read_log` kind `build` if it did not build, kind `warnings` for new warnings.
-5. To find where the time goes: queue with `tracy: true`, then `get_tracy_summary` (the timed
-   seconds and the whole run, loading included) and `tracy_zone_stats` (e.g. filter `wait`).
-   Profiled runs are a little slower and go on a leaderboard of their own (Tracy); compare speed with plain runs.
+5. To find where the time goes: `get_analysis` (where each frame goes, the threads, the card), and a run
+   with `WPR=CPU` for Windows' own recording. Recorded runs are slower and go on a leaderboard of their own;
+   compare speed with plain runs.
 6. Check the picture: `get_picture` (the deck and the end, as images); a faster build that
    renders wrong is not better.
 
@@ -253,48 +250,16 @@ Flags (a run is not to be trusted until each is explained):
 - `memory`: Windows over 90% of its commit limit while timed (`memory.csv`, or the runner's event), or the game's
   `host memory pressure` on while timed.
 - `pipelines`: shaders or pipelines made while timed (the game's `host pipeline` / `host mesh pipeline` /
-  `shader translated` lines, or a Tracy run's `pipeline: make` zone): stutters from warming.
+  `shader translated` lines): stutters from warming.
 - `switch`: the `switch_check` text (from `queue_ab`, or given) missing from a test run's log, or found in a reference's.
 - `picture`: the deck picture more than 5% darker or brighter than the references' (`light ±N%` in the table;
   `DECK NOT SEEN`, `not like for like` there too). Still look at the end pictures (`get_picture`).
 - `set`: references disagreeing by more than 0.5 fps; runs that differ in more than the change (their settings
-  files); runs not finished; no usable test or reference run; runs with different capture tools (a Tracy run's fps
+  files); runs not finished; no usable test or reference run; runs with different capture tools (a recorded run's fps
   is never compared with a plain run's: queue the set with the same tools, e.g. `TOOLS=0` in every run).
 
 The timed window is in `<run>-timed.txt` (UTC start, seconds, seconds after the game started), written when the
 timing starts; for older runs it is estimated from the status and the PresentMon file's time.
-
-## Tracy
-
-Builds with a `tracy` cargo feature have Tracy timing markers. Every VIctory-family source build gets
-them on its first run (the edits in `App\tracy-patch.json`; `TRACY_PATCH=0` on a test, or `add_build` with
-`tracy_markers: false`, leaves them out): the Tracy client, its log lines and tracing spans as zones, a frame
-mark per frame, named zones on the main sections where the fork has them (host: submit, submit: cut/split/release
-held lists, heap pass, wide jobs, translate, present, pipeline: make, title: ExecuteCommandLists / queue and fence
-signals and waits, wait: ..., audio: XMA decode), and the fix that lets the title start with Tracy in the process.
-Without the feature they compile to nothing, so normal runs are unchanged. A tree patched before gets the zones
-it is missing; a fork with its own Tracy markers is left alone. Settings > Tracy captures > "Add Tracy markers to
-the VIctory builds it compiles" (`TracyMarkers=0` in Settings.txt) turns this off. If a build does not compile with
-the markers, the Test Lab puts the original files back (files changed after the markers went in keep those changes;
-only the marker lines come out), leaves `.ltl-no-tracy` in the build's folder so they are not added again, and
-compiles it again without them (the failed log: `<run>-build-with-markers.txt`). More markers can be added
-in its code (below). `TRACY=1` builds the tree with
-the feature (into `target-tracy\`, the plain build is kept) and records the whole run, from the
-game's start (loading included) to its end, with Tracy 0.14.1's `tracy-capture` (included in
-`App\Tracy`). For a Tracy run only, the game is started with administrator rights (by the helper),
-so the capture also has every thread's context switches and call-stack samples: waits and time in
-code without markers show up too. The seconds PresentMon timed are also summed apart. Results, in `Results\Internal\`:
-
-- `<run>.tracy`: open it in `App\Tracy\tracy-profiler.exe` (the Analysis window's "Open in the Tracy profiler" button does).
-- `<run>-tracy.md`: the summary: the timed seconds (every zone's total, ms per second, count,
-  mean, max, busiest thread) and the whole run (zones, own time, waits, the card, plots with
-  their means while timed, log lines). Tables: `<run>-tracy-timed.csv`, `-zones.csv` (whole run,
-  every zone: total, count, mean, min, max, std in ns), `-self.csv` (own time), `-gpu.csv`
-  (every GPU zone), `-plots.csv`, `-messages.csv`.
-
-To add markers in a build's code: `victory_core::zone!("name")` (or `zone!("name", value)`) at
-the start of a block, `victory_core::plot!("name", value)`, `victory_core::frame_mark!()`
-(`crates/victory-core/src/prof.rs`). They compile to nothing without the feature.
 
 ## Queue keys (queue_test)
 
@@ -341,11 +306,7 @@ The keys:
 | `EXTERNAL=<seconds>` | time with PresentMon from that many seconds after the start |
 | `MAXSECONDS=<n>` | queued by hand: stop the run after n seconds whatever happens. Queued by an agent (`FROM=agent`): past n seconds the run goes on while the game is still compiling, and stops once it has not compiled for 5 min in a row (the new exe; built after 12 Dec 2026) |
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
-| `TRACY=1` / `TRACY=0` | a Tracy capture of the whole run (builds with Tracy markers) / none, whatever Settings says |
-| `TRACY_ALLOC=1` | a Tracy capture (as `TRACY=1`) that also has the program's own heap blocks of 64 KiB or more, each with the call stack that took it (Tracy's memory view; feature `tracy-alloc`, code in `crates/victory-core/src/prof_more.rs`), and a plot "heap: big blocks (MB)" in `<run>-tracy-plots.csv`. `VICTORY_TRACY_ALLOC_MIN_KB` / `VICTORY_TRACY_ALLOC_DEPTH` (24 frames) change what is kept. Builds whose fork has its own heap allocator report through it if it is the spike's counting one (`copystat.rs`); otherwise they keep their own and get no heap events |
-| `TRACY_GPU=1` | a Tracy capture (as `TRACY=1`) that also has GPU zones: the card's start and end of each host submission (`crates/victory-gpu/src/prof_gpu.rs`, named `host.rs:<line>` after the submitting line), in the report's "The card" table and `<run>-tracy-gpu.csv`. Sets `VICTORY_TRACY_GPU=1`; direct and compute queues only |
-| `DEEP=1` | everything a run can record at once, to learn why (not to time: the recording costs frames, so never compare its fps with a plain run): `TRACY_ALLOC=1` + `TRACY_GPU=1` + `FEATURES=diagnostics`, and nvidia-smi with every useful field (SM/video clocks, PCIe link, why clocks are held back, encoder/decoder, reserved memory) 10 times a second. Windows Performance Recorder (`WPR=`) needs a run of its own: it and Tracy both use Windows' kernel trace |
-| `TRACY_PATCH=0` | do not add Tracy timing markers to this build (they are added to VIctory-family source builds by default) |
+| `DEEP=1` | everything a run can record at once, to learn why (not to time: the recording costs frames, so never compare its fps with a plain run): `FEATURES=diagnostics` (built into `target-deep\`), and nvidia-smi with every useful field (SM/video clocks, PCIe link, why clocks are held back, encoder/decoder, reserved memory) 10 times a second |
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
@@ -379,21 +340,19 @@ Settings.txt keeps it as `ToolOn.<id>=1|0`:
 |---|---|---|
 | `presentmon` | always on | times every run (the leaderboards are its numbers) |
 | `nvidia-smi` | on | the card's clocks, power and memory once a second while timed (`nvidia.csv`) |
-| `tracy` | off | a Tracy capture of the whole run, as `TRACY=1` (it compiles the Tracy copy, as the Benchmark window's tick does) |
 | `wpr` | off | a WPR trace of the whole run, as `WPR=<profiles>`; the profiles are `WprProfiles=` (default `CPU,VirtualAllocation`; Settings has a choice, `set_tool` takes `wpr_profiles`) |
 | `pix` | off | a PIX timing capture of the timed seconds, as `PIX=1` |
 
 Windows Performance Analyzer and Microsoft's compiler are not used in runs (WPA opens WPR traces: the Analysis
-window's "Open in Windows Performance Analyzer"; the compiler is what Tracy runs need).
+window's "Open in Windows Performance Analyzer"; the compiler files are for compiling builds).
 
-Which wins: a queue file's own key always (`TRACY=0`, `WPR=0`, `PIX=0`, `NVSMI=0` turn a tool off for that run;
-`TRACY=1`, `PIX=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). A tool that is not on this PC is left out of the run with one event line. When the person installs a
+Which wins: a queue file's own key always (`WPR=0`, `PIX=0`, `NVSMI=0` turn a tool off for that run;
+`PIX=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). A tool that is not on this PC is left out of the run with one event line. When the person installs a
 tool from the Tools window ("Get it"), a box asks "<name> is installed. Use it in every run?".
 
 **Captures cost frames, so each set of capture tools has its own leaderboard.** A run's tool set is the capture tools
-it really used: Tracy (with its variants as their own names: `Tracy (heap)` for `TRACY_ALLOC`, `Tracy (GPU)` for
-`TRACY_GPU`, `Tracy (heap, GPU)`, `Tracy (deep)` for `DEEP=1`, and `Deep` for a `DEEP=1` run without Tracy), `WPR`, `PIX`,
-joined with ` + ` (`Tracy + PIX`). PresentMon and nvidia-smi are always there and make no board of
+it really used: `Deep` for `DEEP=1`, `WPR`, `PIX`, joined with ` + ` (`WPR + PIX`); runs made before Tracy was
+taken out keep their Tracy sets (`Tracy`, `Tracy (heap)`, ...). PresentMon and nvidia-smi are always there and make no board of
 their own. Plain runs (no capture tools) are on the usual boards; the window's leaderboard header has a switcher
 (Settings.txt `BoardTools=`, empty for plain runs) that lists the sets with runs, and turning a capture on switches
 the boards to the set new runs go on. Only like is compared with like: Compare's verdict and `compare`/`what_differs`
@@ -401,7 +360,7 @@ say "not like for like" when A and B ran with different tools (`like_for_like: f
 to `compare`, `what_differs` or `fair_ab_test` means its plain runs when it has any, else its newest run's set); "Benchmark again"
 and the fair A/B test (and `requeue_run`) run each setup again with its own tools (`TOOLS=0` and its keys); `ab_summary` flags a set that
 mixes them; Report.md has one Builds table per set. Older runs (before this) get their set from their settings and
-result (`Tracy profile` in the result: Tracy; `WPR=`: WPR).
+result (`WPR=`: WPR).
 
 What each run records about its tools: `Results\Internal\<run>-tools.txt` (`set=<tool set>`, then `<id>=on|off (why)`
 for each tool, `wpr_profiles=`), run.json `tool_set`, `leaderboard`, `tools` and `captures` (kind -> path), run.md's
@@ -429,13 +388,13 @@ build tested before, so its launcher's settings are known); then `KEY=value` lin
 - `Builds\<name>\`: every build (source trees and ready exes). Yours to edit.
 - `Results\`: Report.md, results.csv, a folder per build and run (run.md, run.json, frames.md,
   frametimes.csv, pc-activity.csv, nvidia.csv, screenshots, game-log.txt, game-warnings.txt,
-  build-log.txt, tracy.md, captures.txt), Comparisons\. The captures themselves stay in `Results\Internal\`
-  (`<run>.tracy`, `<run>-wpr.etl`, `<run>.wpix`).
+  build-log.txt, captures.txt), Comparisons\. The captures themselves stay in `Results\Internal\`
+  (`<run>-wpr.etl`, `<run>.wpix`).
 - `Results\Internal\`: the runner's working files (queue\, summary.csv, `<run>-*` files,
   runner-events.txt, runner-errors.txt, window-errors.txt, agent-log.txt). Read freely; only add to `queue\` (via
   the tools).
 - `Benchmark save\`: the save every run starts from. Do not change it.
-- `Cache\<build>\`: each build's shader caches. `Tools\`: Rust, Tracy.
+- `Cache\<build>\`: each build's shader caches. `Tools\`: Rust and Microsoft's C++ files for compiling.
 - `My save\`: the person's own save for Play. Do not touch.
 
 ## Rules
@@ -509,7 +468,6 @@ Where a decision lives:
 | `src/RunTools.cs` | 145 | Tools in runs: which tools a run uses, and the leaderboard each run goes on |
 | `src/Toolchain.cs` | 253 | What a build from source needs, the first time it is needed, all in Tools\ (nothing installed): Rust (Tools\Rust) and, without Visual Studio's C++... |
 | `src/Tools.cs` | 208 | The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC |
-| `src/Tracy.cs` | 341 | Tracy profiler support (https://github.com/wolfpld/tracy, BSD-3-Clause): its tools, captures turned into tables and a readable summary, and Tracy t... |
 | `src/Util.cs` | 197 | Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes |
 | `src/Win32.cs` | 279 | Windows calls the runner needs: starting programs with no window and their output in files, reading a process's settings (its environment), picture... |
 | `src/Ui/AnalysisSummary.cs` | 248 | The Analysis window's header and its Summary page: one screen with what a benchmarker needs to judge a run (its numbers, what limited it, the frame... |

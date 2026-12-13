@@ -219,7 +219,7 @@ namespace Ltl
 
         static void Define()
         {
-            Add("lab_guide", "How the Leonida Test Lab works for an agent: folders, how a benchmark is run and measured, every queue key, Tracy, the iteration loop. Read this first.", null, null,
+            Add("lab_guide", "How the Leonida Test Lab works for an agent: folders, how a benchmark is run and measured, every queue key, the iteration loop. Read this first.", null, null,
                 a => TextOf(Path.Combine(Lab.Root, "AGENTS.md"), 80000) ?? "AGENTS.md is missing beside the Test Lab.");
 
             Add("preflight", "Run this before leaving a batch alone: checks every queued test (or the files in 'folder') and the PC, and lists what would go wrong while nobody is there. ok is true when nothing would.", new[] { "folder:string:A folder of queue files to check instead of the queue (full path)" }, null, a =>
@@ -266,7 +266,7 @@ namespace Ltl
                     ["playing"] = open ? Playing(cur) : null, ["tests_waiting"] = WaitNote(), ["folders"] = Folders() };
             });
 
-            Add("list_builds", "Every build in the Builds folder: its path (edit its source there), source code or a ready victory.exe, where it came from, whether it has Tracy markers, and its results so far.", null, null, a =>
+            Add("list_builds", "Every build in the Builds folder: its path (edit its source there), source code or a ready victory.exe, where it came from, and its results so far.", null, null, a =>
             {
                 var runs = RunsTable(); var l = new List<object>();
                 if (Directory.Exists(Lab.Builds)) foreach (var d in Directory.GetDirectories(Lab.Builds).OrderBy(x => x))
@@ -275,12 +275,12 @@ namespace Ltl
                     var mine = runs.Where(r => r.Build == name && !r.Warm && !r.Profiled).ToList();
                     Func<string, object> best = c => { var v = mine.Where(r => r.Console == c).Select(r => r.Fps).ToList(); return v.Count > 0 ? (object)v.Max() : null; };
                     l.Add(new D { ["name"] = name, ["path"] = d, ["kind"] = src ? "source (built by the runner)" : "ready exe", ["engine"] = Engine.OfTree(d).Name, ["built"] = File.Exists(Engine.OfTree(d).Built(d)),
-                        ["tracy_markers"] = src && Data.TracyCapable(d), ["source"] = o["source"], ["commit"] = o["commit"], ["measured_runs"] = mine.Count, ["best_series_x"] = best("series-x"), ["best_series_s"] = best("series-s") });
+                        ["source"] = o["source"], ["commit"] = o["commit"], ["measured_runs"] = mine.Count, ["best_series_x"] = best("series-x"), ["best_series_s"] = best("series-s") });
                 }
                 return l;
             });
 
-            Add("leaderboard", "A leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. There is one leaderboard per set of capture tools the runs used (captures cost frames: only like is compared with like); plain runs (no capture tools) by default. Warm-ups are left out.", new[] { "console:string:series-x, series-s or all (default all)", "tools:string:The set of capture tools: none (default: plain runs), all (every set, each setup with its tool_set), or a set as tool_sets lists it, e.g. Tracy or Tracy + PIX", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
+            Add("leaderboard", "A leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. There is one leaderboard per set of capture tools the runs used (captures cost frames: only like is compared with like); plain runs (no capture tools) by default. Warm-ups are left out.", new[] { "console:string:series-x, series-s or all (default all)", "tools:string:The set of capture tools: none (default: plain runs), all (every set, each setup with its tool_set), or a set as tool_sets lists it, e.g. WPR or WPR + PIX", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
             {
                 var c = S(a, "console") ?? "all"; int lim = I(a, "limit", 30); var o = new D(); var notes = Data.Notes(); var arch = Data.Archived(); bool all = B(a, "archived"); var find = S(a, "search");
                 o["usual_noise_fps"] = Math.Round(TypicalNoise(), 2);
@@ -324,34 +324,13 @@ namespace Ltl
                 return new D { ["label"] = l, ["status"] = Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
                     ["tool_set"] = RunTools.Shown(RunTools.Of(l)), ["tools"] = File.Exists(Lab.R(l + "-tools.txt")) ? RunTools.ToolsFile(l).Where(kv => kv.Key != "set").ToDictionary(kv => kv.Key, kv => (object)kv.Value) : null, ["captures"] = Report.Captures(l),
                     ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
-                    ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000), ["tracy_summary"] = File.Exists(Lab.R(l + "-tracy.md")) ? "present: get_tracy_summary" : null,
+                    ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000),
                     ["export_folder"] = Directory.Exists(dir) ? dir : null, ["note"] = File.Exists(Path.Combine(dir, "note.txt")) ? U.Read(Path.Combine(dir, "note.txt")).Trim() : null, ["crash_record"] = File.Exists(Lab.R(l + "-crash.txt")) ? U.Read(Lab.R(l + "-crash.txt")) : null,
                     ["files"] = Directory.GetFiles(Lab.Results, l + "*").Where(f => Regex.IsMatch(Path.GetFileName(f), "^" + Regex.Escape(l) + "([-.]|$)")).ToList() };
             });
 
             Add("get_frame_detail", "The full frame-time breakdown of a run (frames.md): every PresentMon number with its meaning, the spread, second by second CPU/GPU/power, every stutter with its cause.", new[] { "label:string:The run's name", "max_chars:integer:Cut after this many characters (default 60000)" }, new[] { "label" },
                 a => TextOf(Path.Combine(ExportDir(S(a, "label")), "frames.md"), I(a, "max_chars", 60000)) ?? $"No frames.md for {S(a, "label")}.");
-
-            Add("get_tracy_summary", "The Tracy summary of a profiled run: where the time went by zone (the timed seconds and the whole run), waits, the card, plots, log lines. Without a label: the runs that have Tracy captures.", new[] { "label:string:The run's name (leave out to list captures)", "max_chars:integer:Cut after this many characters (default 60000)" }, null, a =>
-            {
-                var l = S(a, "label");
-                if (l == null) return new DirectoryInfo(Lab.Results).GetFiles("*.tracy").OrderByDescending(f => f.LastWriteTime).Select(f => (object)new D { ["label"] = Path.GetFileNameWithoutExtension(f.Name), ["mb"] = Math.Round(f.Length / 1048576.0, 1), ["when"] = f.LastWriteTime.ToString("s"), ["summary"] = File.Exists(Lab.R(Path.GetFileNameWithoutExtension(f.Name) + "-tracy.md")) }).ToList();
-                return TextOf(Lab.R(l + "-tracy.md"), I(a, "max_chars", 60000)) ?? $"No Tracy summary for {l}.";
-            });
-
-            Add("tracy_zone_stats", "Raw Tracy zone statistics of a profiled run, filtered by zone name: total, count, mean, min, max and standard deviation in ms (own time with self=true; the timed seconds only with timed=true).", new[] { "label:string:The run's name", "filter:string:Part of the zone names", "self:boolean:Own time (without zones inside) instead of total", "timed:boolean:Only the seconds the benchmark was timed" }, new[] { "label" }, a =>
-            {
-                var fl = S(a, "filter");
-                if (B(a, "timed"))
-                {
-                    var ft = Lab.R(S(a, "label") + "-tracy-timed.csv"); if (!File.Exists(ft)) return $"No timed Tracy table for {S(a, "label")}.";
-                    return U.Csv(ft).Where(z => fl == null || z.Get("zone").IndexOf(fl, StringComparison.OrdinalIgnoreCase) >= 0).Select(z => (object)new D { ["zone"] = z.Get("zone"), ["total_ms"] = U.D(z.Get("total_ms")), ["count"] = U.D(z.Get("count")), ["mean_ms"] = U.D(z.Get("mean_ms")), ["max_ms"] = U.D(z.Get("max_ms")) }).ToList();
-                }
-                var f = Lab.R($"{S(a, "label")}-tracy-{(B(a, "self") ? "self" : "zones")}.csv"); if (!File.Exists(f)) return $"No Tracy tables for {S(a, "label")}.";
-                Func<Dictionary<string, string>, string, int, double> ms = (z, k, dg) => Math.Round(U.D(z.Get(k)) / 1e6, dg);
-                return U.Csv(f).Where(z => fl == null || z.Get("name").IndexOf(fl, StringComparison.OrdinalIgnoreCase) >= 0).OrderByDescending(z => U.D(z.Get("total_ns"))).Select(z => (object)new D { ["zone"] = z.Get("name"), ["total_ms"] = ms(z, "total_ns", 3), ["percent_of_capture"] = Math.Round(U.D(z.Get("total_perc")), 2), ["count"] = U.D(z.Get("counts")),
-                    ["mean_ms"] = ms(z, "mean_ns", 4), ["min_ms"] = ms(z, "min_ns", 4), ["max_ms"] = ms(z, "max_ns", 3), ["std_ms"] = ms(z, "std_ns", 4), ["source"] = z.Get("src_file") + ":" + z.Get("src_line") }).ToList();
-            });
 
             Add("compare", "Two setups (or two runs) side by side: every number of each (fps, lows, frame times, stutters, CPU and GPU busy, PC activity), the difference in %, which is better, and the settings that differ. Names as on the leaderboard, or run names.", new[] { "a:string:First setup or run", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>
             {
@@ -401,15 +380,15 @@ namespace Ltl
             Add("get_report", "The Test Lab's full report (Report.md): this PC's hardware and settings, how runs are measured, every build and run with its numbers.", new[] { "max_chars:integer:Cut after this many characters (default 60000)" }, null,
                 a => TextOf(Path.Combine(Lab.Export, "Report.md"), I(a, "max_chars", 60000)) ?? "No report yet.");
 
-            Add("read_log", "A run's logs: the game's log (game), its warnings and errors grouped (warnings), the build's compile log (build), the status line (status), the settings it ran with (settings), Tracy capture output (tracy), the runner's own errors (runner_errors, no label needed), and the raw data of the timed seconds: every frame with every PresentMon column (frames_csv), the PC once a second (pc: CPU overall and per logical CPU, clock, the game's CPU, memory, handles, disk; graphics card use and memory; interrupts, context switches, page faults), NVIDIA's numbers (nvidia), each game thread's CPU share (threads) and the busiest threads second by second (threads_by_second).", new[] { "label:string:The run's name", "kind:string:game, warnings, build, status, settings, tracy, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second", "tail:integer:Only the last lines" }, new[] { "kind" }, a =>
+            Add("read_log", "A run's logs: the game's log (game), its warnings and errors grouped (warnings), the build's compile log (build), the status line (status), the settings it ran with (settings), the runner's own errors (runner_errors, no label needed), and the raw data of the timed seconds: every frame with every PresentMon column (frames_csv), the PC once a second (pc: CPU overall and per logical CPU, clock, the game's CPU, memory, handles, disk; graphics card use and memory; interrupts, context switches, page faults), NVIDIA's numbers (nvidia), each game thread's CPU share (threads) and the busiest threads second by second (threads_by_second).", new[] { "label:string:The run's name", "kind:string:game, warnings, build, status, settings, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second", "tail:integer:Only the last lines" }, new[] { "kind" }, a =>
             {
                 var l = S(a, "label") ?? ""; var dir = l != "" ? ExportDir(l) : ""; string p;
                 switch (S(a, "kind"))
                 {
                     case "game": p = File.Exists(Path.Combine(dir, "game-log.txt")) ? Path.Combine(dir, "game-log.txt") : Lab.R(l + "-ztrx.err"); break;
                     case "warnings": p = Path.Combine(dir, "game-warnings.txt"); break; case "build": p = Lab.R(l + "-build.txt"); break; case "status": p = Lab.R(l + "-status.txt"); break;
-                    case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": p = Lab.R(l + "-nvidia.csv"); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "tracy": p = Lab.R(l + "-tracy-capture.txt"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
-                    default: return "kind: game, warnings, build, status, settings, tracy, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second";
+                    case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": p = Lab.R(l + "-nvidia.csv"); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
+                    default: return "kind: game, warnings, build, status, settings, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second";
                 }
                 if (!File.Exists(p)) return "Not there: " + p;
                 return Json.At(a, "tail") != null ? string.Join("\n", U.Tail(p, I(a, "tail", 100))) : TextOf(p);
@@ -418,7 +397,7 @@ namespace Ltl
             Add("queue_benchmark", "Queues a benchmark of a build, as the window's Benchmark button does: built if it is source code, run from the benchmark save, timed with PresentMon (Settings' TIMED SECONDS) from the benchmark's spot, ranked. Give a build in the Builds folder, or a link (GitHub page, branch, release, .zip), a folder or a victory.exe. Returns the run names. The first benchmark of a session shows the person one Windows permission prompt (fps timing needs it).",
                 new[] { "build:string:A build in the Builds folder (see list_builds)", "link:string:Or a GitHub link or .zip to download", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe to run as it is", "name:string:Name of this setup (default: the build and the time); runs are <name>-warm, <name>-r1, ...",
                     "console:string:series-x (default) or series-s", "runs:integer:Measured runs after the warm-up (default 1; use 3 to decide between close results)", "warmup:boolean:A warm-up run first, not counted (default true)", "settings:map:Extra game settings (VICTORY_*, or the build's own prefix such as LARP_*), name to value (an empty value unsets one)",
-                    "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "tracy:boolean:A Tracy capture of every run (builds with Tracy markers; Tracy runs go on the Tracy leaderboard)", "settings_tools:boolean:Use the tools turned on in Settings (ToolOn.<id>, default true); false writes TOOLS=0: only what this call asks for (speed tests that must not get a capture)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
+                    "compile:boolean:Allow compiling for these runs. A build is compiled only when its source code or features changed since it was built; give true after you changed the source (not needed when Compile is on in the settings), or the game as built before is tested", "settings_tools:boolean:Use the tools turned on in Settings (ToolOn.<id>, default true); false writes TOOLS=0: only what this call asks for (speed tests that must not get a capture)", "features:string:Extra cargo features, comma separated", "launcher:boolean:Run it with the settings its own launcher gives it (default true)", "why:string:Why this test (shown in the window)", "first:boolean:Put it at the front of the queue" }, null, a =>
             {
                 var kinds = new[] { "build", "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of build, link, folder or exe.";
                 string repo = null, v = S(a, kinds[0]); var extra = new List<string>(); string bas;
@@ -445,15 +424,15 @@ namespace Ltl
                     if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
                     lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
                     if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
-                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "tracy")) lines.Add("TRACY=1"); if (B(a, "tracy") || B(a, "compile")) lines.Add("COMPILE=1");
+                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "compile")) lines.Add("COMPILE=1");
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
-                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_tracy_summary.", ["waits"] = WaitNote() };
+                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_analysis.", ["waits"] = WaitNote() };
             });
 
-            Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. VIctory-family source builds get Tracy timing markers (they cost nothing unless a Tracy capture is taken); tracy_markers: false leaves them out. Needs no Windows permission.",
-                new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once, about 1.2 GB)", "tracy_markers:boolean:false: leave out the Tracy timing markers (default: added to VIctory-family source builds)" }, null, a =>
+            Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. Needs no Windows permission.",
+                new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once)" }, null, a =>
             {
                 var kinds = new[] { "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of link, folder or exe.";
                 var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v));
@@ -461,12 +440,12 @@ namespace Ltl
                 if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
                 else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
-                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (Json.At(a, "tracy_markers") is bool tm && !tm) lines.Add("TRACY_PATCH=0"); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
+                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
                 return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
             });
 
-            Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, TRACY, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
+            Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
                 var used = NameInUse(label); if (used != null) return new D { ["refused"] = label, ["problems"] = new List<string> { used } };
@@ -755,7 +734,7 @@ namespace Ltl
                 return res;
             });
 
-            Add("recordings_storage", "The storage limit for raw recordings (Windows' recorder, PIX, Tracy, crash dumps): the limit, what is used now, the free space, and the files. The Test Lab keeps under the limit by itself: before each recording it deletes the oldest ones, and a recording that cannot fit is skipped and the run says so. With limit_gb, sets the limit (2 to 500 GB; the CaptureBudgetGB setting).",
+            Add("recordings_storage", "The storage limit for raw recordings (Windows' recorder, PIX, crash dumps): the limit, what is used now, the free space, and the files. The Test Lab keeps under the limit by itself: before each recording it deletes the oldest ones, and a recording that cannot fit is skipped and the run says so. With limit_gb, sets the limit (2 to 500 GB; the CaptureBudgetGB setting).",
                 new[] { "limit_gb:integer:A new limit in GB" }, null, a =>
             {
                 if (Json.At(a, "limit_gb") != null) { int g = I(a, "limit_gb", 0); if (g < 2 || g > 500) return "limit_gb must be 2 to 500."; Lab.Set("CaptureBudgetGB", g.ToString()); }
@@ -781,9 +760,9 @@ namespace Ltl
                 return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
             });
 
-            Add("open_capture", "Opens a run's raw recording in the program made for it: the PIX capture in PIX, the Windows recording in Windows Performance Analyzer, the Tracy capture in Tracy. On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:pix, wpr, tracy, after_pix or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
+            Add("open_capture", "Opens a run's raw recording in the program made for it: the PIX capture in PIX, the Windows recording in Windows Performance Analyzer. On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:pix, wpr, after_pix or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
             {
-                var caps = Report.Captures(S(a, "label")); if (caps.Count == 0) return $"The run '{S(a, "label")}' has no raw recording (queue it with AFTER=1, or with the PIX, WPR or Tracy tool on).";
+                var caps = Report.Captures(S(a, "label")); if (caps.Count == 0) return $"The run '{S(a, "label")}' has no raw recording (queue it with AFTER=1, or with the PIX or WPR tool on).";
                 string kind = S(a, "kind") ?? caps.Keys.First(); if (!caps.ContainsKey(kind)) return $"No '{kind}' recording for this run. There is: {string.Join(", ", caps.Keys)}.";
                 Process.Start(new ProcessStartInfo(Convert.ToString(caps[kind])) { UseShellExecute = true }); return new D { ["opened"] = caps[kind], ["what"] = Report.CaptureName(kind) };
             });
@@ -877,7 +856,7 @@ namespace Ltl
                 return new DirectoryInfo(d).GetDirectories().OrderByDescending(x => x.LastWriteTime).Select(x => (object)new D { ["name"] = x.Name, ["folder"] = x.FullName, ["when"] = x.LastWriteTime.ToString("s") }).ToList();
             });
 
-            Add("get_build", "One build in detail: its folder, source or exe, origin and commit, whether it has Tracy markers, how its launcher starts it (the settings and arguments the Test Lab captured), and its runs.", new[] { "build:string:A folder name in Builds" }, new[] { "build" }, a =>
+            Add("get_build", "One build in detail: its folder, source or exe, origin and commit, how its launcher starts it (the settings and arguments the Test Lab captured), and its runs.", new[] { "build:string:A folder name in Builds" }, new[] { "build" }, a =>
             {
                 var b = S(a, "build"); var d = Path.Combine(Lab.Builds, b); if (!Directory.Exists(d)) return $"No build '{b}'.";
                 object git = null; var head = Path.Combine(d, @".git\HEAD");
@@ -885,8 +864,8 @@ namespace Ltl
                 object launch = null; var c = U.Lines(Path.Combine(Lab.R("launchers"), Regex.Replace(d, @"[:\\/ ]+", "_") + ".txt"));
                 if (c.Length >= 4) launch = new D { ["from"] = c[0], ["exe"] = c[1], ["arguments"] = c[2], ["folder"] = c[3], ["settings"] = c.Skip(4).ToList() };
                 var o = Origin(d);
-                return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")), ["tracy_markers"] = Data.TracyCapable(d),
-                    ["exe"] = new[] { @"target\release\victory.exe", @"target-tracy\release\victory.exe" }.Select(e => Path.Combine(d, e)).Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
+                return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")),
+                    ["exe"] = new[] { @"target\release\victory.exe" }.Select(e => Path.Combine(d, e)).Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
                     ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch,
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
@@ -967,20 +946,15 @@ namespace Ltl
                 int lo = n == "AbRounds" ? 2 : n == "DefaultRuns" ? 1 : n == "TimedSeconds" ? 20 : 0, hi = n == "AbRounds" || n == "DefaultRuns" ? 5 : n == "TimedSeconds" ? 90 : 1; if (n == "TimedSeconds" && v != 20 && v != 44 && v != 60 && v != 90) return "TimedSeconds must be 20, 44, 60 or 90."; if (v < lo || v > hi) return $"{n} must be {lo} to {hi}.";
                 Lab.Set(n, v.ToString()); return new D { ["name"] = n, ["value"] = v };
             });
-            Add("get_advanced_files", "Advanced frame analysis (Tracy captures) needs Microsoft's whole C++ compiler and the Tracy tools, which are not downloaded with plain compiling. Says whether they are on this PC; with download=true queues getting them into the Tools folder (follow with wait_for_runs on the label).", new[] { "download:boolean:Queue the download" }, null, a =>
-            {
-                bool ready = MainUi.AdvancedReady(); if (ready || !B(a, "download")) return new D { ["ready"] = ready };
-                return new D { ["ready"] = false, ["queued"] = MainUi.QueueAdvanced(), ["window_open"] = WindowOpen() };
-            });
-            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Tracy, Microsoft's C++ compiler, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
+            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Microsoft's C++ compiler files, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
                 a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path,
                     ["usable_in_runs"] = RunTools.IsUsable(t.Id), ["on_in_runs"] = RunTools.IsUsable(t.Id) ? (object)RunTools.On(t.Id) : null, ["in_a_run"] = RunTools.IsUsable(t.Id) ? RunTools.InRuns(t.Id) : null,
                     ["capture"] = RunTools.IsCapture(t.Id), ["wpr_profiles"] = t.Id == "wpr" ? RunTools.WprProfiles : null }).ToList());
-            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), tracy, wpr, pix (off by default); presentmon is always on. A queue file's own key (TRACY=, WPR=, PIX=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
+            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), wpr, pix (off by default); presentmon is always on. A queue file's own key (WPR=, PIX=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
             {
                 var id = (S(a, "id") ?? "").Trim().ToLowerInvariant(); var t = global::Ltl.Tools.Get(id);
                 if (t == null) return "Unknown tool: use an id from list_tools.";
-                if (!RunTools.IsUsable(id)) return $"{t.Name} is not used in runs ({(id == "wpa" ? "it opens WPR traces: the Analysis window's button does" : "Tracy runs need it; it is not a tool of its own in a run")}).";
+                if (!RunTools.IsUsable(id)) return $"{t.Name} is not used in runs ({(id == "wpa" ? "it opens WPR traces: the Analysis window's button does" : "compiling uses it; it is not a tool of its own in a run")}).";
                 if (id == "presentmon") return new D { ["id"] = id, ["on"] = true, ["note"] = "PresentMon is always on: the leaderboards are its numbers." };
                 var wp = S(a, "wpr_profiles");
                 if (id == "wpr" && !string.IsNullOrWhiteSpace(wp))
@@ -996,7 +970,7 @@ namespace Ltl
                 return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here, ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
                     ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
             });
-            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Tracy and Microsoft's compiler: use get_advanced_files. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Microsoft's compiler files come by themselves the first time a build is compiled. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
                 if (t.Here) return new D { ["on_this_pc"] = true, ["path"] = t.Path };
@@ -1004,7 +978,7 @@ namespace Ltl
                 bool page; var res = global::Ltl.Tools.Install(t, m => { }, out page); if (page && !t.Here) U.Open(t.Page);
                 return new D { ["on_this_pc"] = t.Here, ["path"] = t.Path, ["result"] = res, ["page_opened"] = page && !t.Here };
             });
-            Add("open_tool_page", "Opens a tool's own download page in the person's browser (list_tools gives the ids). For tools the Test Lab downloads itself (tracy, msvc) use get_advanced_files instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            Add("open_tool_page", "Opens a tool's own download page in the person's browser (list_tools gives the ids).", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
                 U.Open(t.Page); return new D { ["opened"] = t.Page };
@@ -1030,7 +1004,7 @@ namespace Ltl
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
                 Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
-            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a Tracy capture in the Tracy profiler, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder", "label:string:The run (run_folder, tracy, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder", "label:string:The run (run_folder, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
                 var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
                 switch (S(a, "what"))
@@ -1040,10 +1014,9 @@ namespace Ltl
                     case "run_folder": return folder(ExportDir(lb), $"No folder for {lb} yet.");
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
-                    case "tracy": { var f = Lab.R(lb + ".tracy"); var v = Tracy.Viewer(); if (!File.Exists(f)) return $"No Tracy capture for {lb}."; if (v == null) return "The Tracy profiler is missing."; U.Open(v, U.Quote(f)); return $"opened {f} in the Tracy profiler"; }
                     case "pix": case "wpr": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
                 }
-                return "what: results_folder, report, run_folder, comparison_folder, tracy, pix, wpr, build_folder";
+                return "what: results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder";
             });
             DefineAb();   // queue_ab, ab_summary (AgentAb.cs)
         }

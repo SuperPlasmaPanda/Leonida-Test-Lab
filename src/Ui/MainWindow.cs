@@ -145,8 +145,7 @@ namespace Ltl
             });
             step("this PC", () => { foreach (var kv in Report.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
             step("deck pictures", () => log.Add($"      recognition ready: {Data.DeckOk()} ({LabDeck.References} references)"));
-            step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; Tracy: {Tracy.Viewer()}; cargo: {File.Exists(Toolchain.Cargo)}"); });
-            step("tracy patch file", () => { var e = Json.Parse(U.Read(Path.Combine(Lab.AppDir, "tracy-patch.json"))) as List<object>; if (e == null || e.Count == 0) throw new Exception("not read"); log.Add($"      {e.Count} edits"); });
+            step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
             step("agent", () => log.Add("      " + Agent.SelfTest()));
             step("fork recognised", () =>
             {
@@ -331,7 +330,6 @@ namespace Ltl
 
         void Refresh()
         {
-            if (offerTracy) win.Dispatcher.BeginInvoke(new Action(OfferTracyWhenReady));
             var qFiles = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToArray();
             var pFiles = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
             isPaused = pFiles.Length > 0 && qFiles.Length == 0;

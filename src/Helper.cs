@@ -3,7 +3,7 @@
 // through small request files in Results\Internal\helper:
 //   time  PresentMon (Intel-signed) times a game for N seconds into Results\Internal\<run>-presentmon.csv
 //         (Windows lets only an administrator read its frame events)
-//   game  starts a build's victory.exe for a Tracy run (Tracy's thread-switch and call-stack samples
+//   game  starts a build's victory.exe with administrator rights (no caller since Tracy was taken out; kept for
 //         need the game itself to have administrator rights); every other game start is a normal one
 //   kill  ends such a game
 //   wpr   starts or stops a Windows Performance Recorder trace (WPR=<profiles> on a test): wpr.exe comes with

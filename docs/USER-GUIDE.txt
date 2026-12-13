@@ -17,9 +17,7 @@ window: closing it stops the tests (a run that was going on is done again next t
 
 Administrator rights: only the frame timer gets them. When the first benchmark of a session
 starts, Windows asks once; that lets Intel PresentMon read Windows' frame events (Windows allows
-that to administrators only). The game runs as a normal program, as it does when you play. The one
-exception is a run with "Tracy capture" ticked: the game is then started with administrator
-rights, which Tracy needs to record thread switches and call stacks. Adding builds, Play, the
+that to administrators only). The game runs as a normal program, as it does when you play. Adding builds, Play, the
 leaderboards and Compare never ask. Nothing on your PC is changed.
 
 Nothing gets installed on your PC: everything the Test Lab needs it downloads into its own
@@ -105,15 +103,13 @@ Builds that come as source code (a GitHub page or branch, or a folder of code) n
 from source code" ticked. Compiling is never done unless you ask for it: what it needs is downloaded
 into the Tools folder once (about 1.2 GB, nothing is installed) and the first build takes a few
 minutes. A build is compiled once, and again only when its source code changes.
-VIctory builds that are compiled also get Tracy timing markers in their source code. They cost
-nothing in normal runs; a run with "Tracy capture" ticked builds its own copy with them switched on.
 
 
 Testing a build
 ---------------
 1. Pick the build in the BUILD menu, and press "Benchmark".
 2. Pick Series X or Series S and the number of runs (1 by default, after a warm-up; 3 to decide
-   between close results). Tick "Tracy capture" for a timeline (builds with Tracy markers). "Queue it".
+   between close results). "Queue it".
 
 The Test Lab then, by itself:
 - compiles it only if you allowed that and its source code is new or was changed (see "Settings");
@@ -133,21 +129,10 @@ was actually moved: while a run is timed, pictures of the game are checked again
 game shows when nobody plays. Heavy programs running at the same time lower the numbers.
 
 
-Profiling with Tracy
---------------------
-Any VIctory build with source code can be profiled (compiling must be on): tick "Tracy capture" in
-the Benchmark window. The first Tracy run of a build compiles its Tracy copy, a few minutes. Each measured run then records a timeline with the Tracy profiler
-(open source, BSD license; downloaded when you ask for it in Settings): CPU work and waits on
-every thread of the translation layer, the graphics card's time per submission, fps and other
-values over time. A summary is written next to the run (tracy.md and tables). In the Analysis window, "Open in the Tracy
-profiler" opens the run's full timeline. Profiled runs are a little slower and are kept off
-the leaderboards.
-
-
 AI agents
 ---------
 An AI agent (Claude, Codex, or any app that supports MCP) can drive the Test Lab: see the
-builds, leaderboards and every run's numbers, queue benchmarks and Tracy profiles, wait for
+builds, leaderboards and every run's numbers, queue benchmarks, wait for
 them, compare results, read logs, and change a build's source to try again. AGENTS.md has
 everything an agent needs. Claude Code, Cursor and VS Code find the Test Lab by themselves when
 opened in its folder; for others, Settings > "Copy the AI setup". The Test Lab window must be
@@ -187,6 +172,21 @@ Advanced mode and Analysis
 Settings > Mode > "Advanced mode". Windows asks for administrator rights once (the extra data is
 only shown to administrators). Simple mode stays exactly as it is.
 
+The first time the Test Lab opens, it asks whether to turn advanced mode on. It downloads nothing:
+Windows Performance Recorder (part of Windows) and nvidia-smi (part of NVIDIA's driver) are already
+there, and PresentMon comes with the Test Lab.
+
+Settings > All tools lists every tool it uses or works beside, where each comes from and whether it
+is on this PC. PIX on Windows and Windows Performance Analyzer are not open source: "Get it"
+downloads PIX's newest installer straight from Microsoft's servers, checks its signature and
+installs it (Windows asks for administrator rights); Windows Performance Analyzer comes from the
+Microsoft Store. Only if you want them.
+
+Tools can be used in every run: tick "Use in every run" in the Tools window or in Settings > Tools
+in every run (after "Get it" installs one, you are asked). nvidia-smi is on by default;
+Windows Performance Recorder and PIX are off. Captures make runs slower, so runs with them go on a
+leaderboard of their own, one per set of tools, picked with the switch on the leaderboard's header.
+
 With it on, the Analysis button at the top (or right-click a setup or a recent test > Analysis)
 opens a run's full breakdown. Pick the run and a category on the left:
   Summary            the result, how far the run got, what limited it
@@ -197,7 +197,6 @@ opens a run's full breakdown. Pick the run and a category on the left:
   Inside the frame   the parts of a frame the build itself reports
   Picture            the screenshots and the picture check
   Problems           why the run closed, the game's warnings grouped
-  Tracy              the timeline's busiest zones (runs with a Tracy capture)
   Setup              the build, its settings, Windows' settings, loading times
 Hover a chart to read the exact value at that point. Long tables show 12 rows with "Show all".
 The same content is written next to the run: analysis.md, analysis.json and the chart pictures.
@@ -219,11 +218,6 @@ Settings (the cog)
 - Game folder.
 - Benchmark: how many runs the Benchmark window starts with, and the warm-up run.
 - Compiling: off unless you turn it on. On: source code is compiled when it is new or was changed.
-- Advanced frame analysis (Tracy): downloads the extra files it needs (Microsoft's whole C++
-  compiler and the Tracy tools) into the Tools folder. Only for Tracy captures.
-  "Add Tracy markers to the VIctory builds it compiles" (on): turn it off to leave builds' source
-  files as they are. A build that does not compile with the markers gets its files back and is
-  compiled without them by itself.
 - Playing: skip the intro videos.
 - Timed seconds: 20 (the usual), 30, 60 or 90. Only compare runs timed the same length.
 - Fair A/B test: how many rounds.

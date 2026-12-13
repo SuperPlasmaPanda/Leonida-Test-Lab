@@ -81,8 +81,8 @@ namespace Ltl
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with the + next to the BUILD menu.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "How", "Cancel", "Ok", "Err" });
-            var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err"); var tracy = d.Get<CheckBox>("Tracy");
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err" });
+            var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
             // which build: every build on this PC by its clean name, one line each; the current pick chosen
             var pickBox = d.Get<ComboBox>("Build"); pickBox.Style = (Style)win.FindResource("Drop"); pickBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             var builds = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild> { k };
@@ -97,14 +97,7 @@ namespace Ltl
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
-            // A VIctory-family build with source code gets its Tracy markers on the run itself (it is then compiled with them).
-            bool src = File.Exists(System.IO.Path.Combine(tree, "Cargo.toml")), canCompile = Lab.Get("Compile", "0") == "1";
-            bool markers = Data.TracyCapable(tree) || (src && canCompile && Lab.Get("TracyMarkers", "1") == "1" && Data.MarkersPossible(tree)); tracy.IsEnabled = markers && AdvancedReady();
-            System.Windows.Controls.ToolTipService.SetShowOnDisabled(tracy, true);
-            // (starts ticked when Tracy is on in every run, Settings: the window and the setting agree; the tick decides this benchmark)
-            tracy.IsChecked = tracy.IsEnabled && RunTools.On("tracy");
-            if (markers && !tracy.IsEnabled) tracy.ToolTip = "Tracy captures need more files first: Settings (the cog) > Tracy captures > Download its files.";
-            else if (!tracy.IsEnabled) tracy.ToolTip = !src ? "A Tracy capture needs the build's source code: this one is a ready game." : !canCompile ? "A Tracy capture compiles the build with its markers: turn on compiling in Settings (the cog) > Compiling." : Lab.Get("TracyMarkers", "1") != "1" ? "Tracy markers are turned off in Settings (the cog) > Tracy captures." : File.Exists(System.IO.Path.Combine(tree, ".ltl-no-tracy")) ? "This build did not compile with the Tracy markers, so they were taken out (delete .ltl-no-tracy in its folder to try again)." : "This build's code is not VIctory's: the Tracy markers do not fit it.";
+
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
@@ -119,13 +112,13 @@ namespace Ltl
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
                 var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[A-Z][A-Z0-9_]*=") && QueueCheck.GameSetting(x)).ToList();   // (VICTORY_, or a fork's own prefix: LARP_, DARNER_)
                 if (!BusyOk()) return;
-                QueueBenchmark(n, k.Name, tree, d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x", SegIndex(d.Get<Panel>("Runs")) + 1, d.Get<CheckBox>("Warm").IsChecked == true, tracy.IsChecked == true, settings);
+                QueueBenchmark(n, k.Name, tree, d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x", SegIndex(d.Get<Panel>("Runs")) + 1, d.Get<CheckBox>("Warm").IsChecked == true, settings);
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
             d.W.ShowDialog();
         }
 
-        public static List<string> QueueBenchmark(string name, string buildName, string tree, string mode, int n, bool warm, bool tracy, IEnumerable<string> settings, string why = null)
+        public static List<string> QueueBenchmark(string name, string buildName, string tree, string mode, int n, bool warm, IEnumerable<string> settings, string why = null)
         {
             var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
             int i = 0; var labels = new List<string>();
@@ -133,7 +126,7 @@ namespace Ltl
             {
                 i++;
                 var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
-                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed); if (tracy) { lines.Add("TRACY=1"); lines.Add("COMPILE=1"); } else if (RunTools.On("tracy")) lines.Add("TRACY=0");   // (unticked: no Tracy, whatever Settings says)
+                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed);
                 Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
             }
             return labels;

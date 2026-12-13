@@ -32,13 +32,13 @@ namespace Ltl
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
         // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : kind == "tracy" ? Tracy.Viewer() : null;
+        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : null;
         // Opens a capture file in its viewer: "opened ..." or why not.
         public static string OpenFile(string kind, string file)
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = CaptureViewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "wpr" ? "Windows Performance Analyzer" : "The Tracy profiler") + " is not on this PC.";
+            if (v == null) return (kind == "pix" ? "PIX on Windows" : "Windows Performance Analyzer") + " is not on this PC.";
             // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
             U.Open(v, (kind == "wpr" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
@@ -66,7 +66,7 @@ namespace Ltl
             var body = "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"228\"/><ColumnDefinition/></Grid.ColumnDefinitions>"
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
                 + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Run\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Category\" Margin=\"4,18,0,6\"/></StackPanel>"
-                + "<StackPanel DockPanel.Dock=\"Bottom\"><Button x:Name=\"BTracy\" Content=\"Open in the Tracy profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/>"
+                + "<StackPanel DockPanel.Dock=\"Bottom\">"
                 + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
                 + "<Button x:Name=\"BLog\" Content=\"Open the game's log\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
@@ -74,10 +74,9 @@ namespace Ltl
             try { analysisWin?.Close(); } catch { }
             var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; var display = DisplayF;
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
-            var bTracy = (Button)w.FindName("BTracy"); var bPix = (Button)w.FindName("BPix"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
+            var bPix = (Button)w.FindName("BPix"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
             pick.ItemsSource = runs;
             Func<string> dirNow = () => Path.Combine(bdir, (pick.SelectedItem as RunItem ?? runs[0]).Name);
-            Func<string> capture = () => { var l = U.Read(Path.Combine(dirNow(), "tracy-capture-location.txt")).Trim(); return l.StartsWith("Tracy capture: ") ? l.Substring(15).Trim() : ""; };
             List<Analysis.Part> parts = new List<Analysis.Part>(); string cat = category ?? "Summary";
             Action show = () =>
             {
@@ -154,8 +153,6 @@ namespace Ltl
                     var rb = new RadioButton { Content = c, Style = (Style)w.FindResource("Nav"), GroupName = "cat", IsChecked = c == cat, Tag = c };
                     rb.Checked += (s, e) => { cat = (string)((RadioButton)s).Tag; show(); }; nav.Children.Add(rb);
                 }
-                bTracy.IsEnabled = capture() != "" && File.Exists(capture()) && Tracy.Viewer() != null; bTracy.Opacity = bTracy.IsEnabled ? 1 : 0.4;
-                bTracy.ToolTip = bTracy.IsEnabled ? "The whole timeline: every thread, the call-stack samples (which functions) and the waits." : "This run has no Tracy capture. Benchmark with 'Tracy capture' ticked to get one."; ToolTipService.SetShowOnDisabled(bTracy, true);
                 // The other captures a run can have (captures.txt in its folder): a button each, only when the run has one.
                 var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
                 foreach (var bc in new[] { Tuple.Create(bPix, "pix", "The PIX timing capture of the timed seconds: every thread, the card's work and the waits."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
@@ -170,7 +167,6 @@ namespace Ltl
             bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
             ((Button)w.FindName("BLog")).Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "game-log.txt")));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
-            bTracy.Click += (s, e) => { var v = Tracy.Viewer(); var c = capture(); if (v != null && File.Exists(c)) U.Open(v, U.Quote(c)); };
             foreach (var bc in new[] { bPix, bWpa })
                 bc.Click += (s, e) =>
                 {

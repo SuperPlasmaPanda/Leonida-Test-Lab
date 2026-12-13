@@ -126,15 +126,15 @@ namespace Ltl
             foreach (var l in lines ?? new string[0]) { var i = l.IndexOf('='); if (i > 0 && !l.StartsWith("set=")) d[l.Substring(0, i)] = l.Substring(i + 1); }
             return d;
         }
-        // The capture files a run left in Results\Internal (kind -> path): tracy, wpr (.etl), pix (.wpix).
+        // The capture files a run left in Results\Internal (kind -> path): wpr (.etl), pix (.wpix).
         public static Dictionary<string, object> Captures(string label)
         {
             var d = new Dictionary<string, object>();
-            foreach (var k in new[] { Tuple.Create("tracy", ".tracy"), Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
+            foreach (var k in new[] { Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
                 if (File.Exists(Lab.R(label + k.Item2))) d[k.Item1] = Lab.R(label + k.Item2);
             return d;
         }
-        public static string CaptureName(string kind) => kind == "tracy" ? "Tracy capture" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
+        public static string CaptureName(string kind) => kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
 
         // One run's folder (after the run, from its files in Results\Internal).
         public static void ExportRun(RunFacts x)

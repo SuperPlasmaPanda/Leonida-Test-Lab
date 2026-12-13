@@ -1,6 +1,5 @@
 // The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC.
-// Open-source ones come with the Test Lab (PresentMon) or from their own release page (Tracy, checked against its known
-// checksum). The others are never shipped here: the Test Lab gets them straight from their maker. Microsoft's compiler
+// Open-source ones come with the Test Lab (PresentMon). The others are never shipped here: the Test Lab gets them straight from their maker. Microsoft's compiler
 // comes from Microsoft's servers; PIX: the newest installer is found on the maker's own download page,
 // downloaded from the maker's servers, its digital signature checked (valid, and signed by the maker), then run in its
 // own quiet-with-progress mode (Windows asks for administrator rights). Windows Performance Analyzer comes from the
@@ -49,13 +48,11 @@ namespace Ltl
                 What = "frame timer: times every frame from outside the game for the leaderboards' fps", HowGot = "comes with the Test Lab",
                 Page = "https://github.com/GameTechDev/PresentMon",
                 Find = () => FirstFile(System.IO.Path.Combine(Lab.AppDir, "PresentMon"), "PresentMon*.exe") },
-            new ToolInfo { Id = "tracy", Name = "Tracy profiler", Maker = "Bartosz Taudul", License = "open source (BSD-3-Clause)",
-                What = "profiler: a timeline of every thread and frame of a run, for finding where the time goes", HowGot = "downloaded from Tracy's own GitHub release, checked against its known checksum",
-                Page = "https://github.com/wolfpld/tracy", Auto = true, Find = () => Tracy.Viewer() },
+
             new ToolInfo { Id = "msvc", Name = "Microsoft C++ compiler and Windows SDK", Maker = "Microsoft", License = "free, not open source",
-                What = "compiler: builds the game with Tracy's timing markers in it", HowGot = "downloaded from Microsoft's own servers into Data\\Tools (about 1.2 GB, nothing installed)",
-                Page = "https://visualstudio.microsoft.com/visual-cpp-build-tools/", Auto = true,
-                Find = () => Toolchain.HasFullCpp() ? Lab.Tools : null },
+                What = "compiler files: needed only to compile builds from source code", HowGot = "downloaded from Microsoft's own servers into Data\\Tools the first time a build is compiled (nothing installed)",
+                Page = "https://visualstudio.microsoft.com/visual-cpp-build-tools/",
+                Find = () => Toolchain.HasCpp() ? Lab.Tools : null },
             new ToolInfo { Id = "wpr", Name = "Windows Performance Recorder", Maker = "Microsoft", License = "part of Windows",
                 What = "Windows' own recorder: whole-PC traces of a run (memory, disk, CPU)", HowGot = "comes with Windows, nothing to download",
                 Page = "https://learn.microsoft.com/windows-hardware/test/wpt/windows-performance-recorder",

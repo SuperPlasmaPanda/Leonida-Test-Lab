@@ -8,7 +8,7 @@ namespace Ltl
     public static class Lab
     {
         public static string Root;      // the Test Lab's main folder (where the program is)
-        public static string AppDir;    // App\ (deck pictures, PresentMon, Tracy, tracy-patch.json)
+        public static string AppDir;    // App\ (deck pictures, PresentMon, the camera-turn script)
         public static string Results;   // Results\Internal
         public static string Export;    // Results
         public static string Tools, Builds, GameDir, Ps5Dir = "", CfgFile;

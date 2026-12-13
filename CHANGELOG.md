@@ -2,34 +2,54 @@
 
 ## 2.0
 
-New
-- Analysis by category, each page led by its own few key numbers; frame anatomy, delivery, stutter rhythm and
-  causes, loading breakdown, hitch autopsy, bottleneck verdict, lost wake-ups (busy threads woken by a timer).
-- Card time pass by pass (`CARDTIMES=1`), a PIX graphics capture of one frame (`PIXGPU=1`), and a Windows and PIX
-  recording after the timed seconds (`AFTER=1`). A storage limit for recordings, shown in This PC.
-- Between builds: port queue (what other builds do faster), hook comparison, unclaimed hot spots, RAM breakdown,
-  builds_inside, the why command, guard (is our build's newest result worse than a reference's).
-- `INI=` queue key for builds that read some options only from their settings file.
-- The runner acts on the game's state: it presses Enter until the world, closes a game stuck on a menu and runs it
-  once more, and keeps the PC awake. Frame generation is checked; a run with generated frames goes on its own list.
-- Leaderboards: the newest version of a build on the main list, A/B experiments and each set of tools on lists of
-  their own, each row with its run's own picture. Screenshots keep only the game's picture.
-- Play: sessions, the builds' own helpers, the shader cache panel, a desktop shortcut.
-- Agents: preflight, checked calls, and the code map and rules in AGENTS.md.
-- Before the first benchmark, a short note says how a benchmark runs (the ? in the Benchmark window shows it again).
-- The camera-turn script comes with the Test Lab, so every build turns its camera while timed.
+### A new window
+- Two modes: Play (a launcher for every build you add) and Benchmark (the leaderboards).
+- A new leaderboard: each row shows its own run's picture from the deck, the build's version, its upscaler, frame cap and resolution, and whether the run was fair.
+- Only the newest version of each build is on the main list. A/B experiments, runs with generated frames and runs with capture tools each go on lists of their own, so they never mix with plain runs.
+- Head to head: mark any two builds A and B to see every number side by side, the frame times of both, and the settings that differ.
+- Compare pictures: both deck screenshots with a divider you drag.
+- A share card for Discord, with the result, your PC and the settings.
+- New windows: Events (what the runner did and why), This PC (hardware, Windows settings, folders, disk space), Analysis, and Tools.
+- Before your first benchmark, a short note explains what happens: the warm-up, the start screens, the camera turning on the deck of Jason's house while PresentMon times it. The ? in the Benchmark window shows it again.
 
-Fixed
-- Unknown queue keys one or two letters from a Test Lab key or prefix are refused as typos.
+### More reliable runs
+- The runner reads what the game is doing (compiling, on a menu, loading, in the world, frozen, crashed) and acts on it instead of waiting fixed times.
+- It presses Enter through the start screens until the world, closes a game stuck on a menu and runs it once more, and keeps the PC awake.
+- A game still compiling its shaders is never cut off.
+- Only one Test Lab runs at a time, and it can update itself (Settings > Check for updates).
+
+### Fairer tests
+- Frame generation is detected; those runs go on a list of their own.
+- Checks before a run (preflight), and after it the Analysis shows whether each setting really took effect in the game's log.
+- A 44-second option: two full turns of the camera, so every run sees the same views.
+- `INI=` for builds that read some options only from their settings file.
+- Unknown settings one or two letters from a real one are refused as typos.
+
+### Analysis (Advanced mode)
+- Pages by category: Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems, Setup.
+- Where each frame's time goes, how frames were delivered, stutters with their causes and rhythm, how hungry the graphics card was, upload traffic, a loading breakdown, the card's time pass by pass (`CARDTIMES=1`), a crash catcher, and the top findings first.
+- From Windows' own recording: whose code used the CPU, what threads waited for, which programs took the CPU, which files were read, and function names.
+
+### Between builds
+- Why one build is faster than another, the best of each build, what changed in an update, the builds inside a build, a queue of what other builds do faster, a hook comparison, and a guard that warns when your build's newest result is worse than a reference.
+
+### Also
+- A storage limit for raw recordings, shown in This PC; the oldest go first.
+- Every tool it downloads asks first, and Rust and Microsoft's files are checked against their makers' checksums.
+- Play: sessions, the builds' own helpers, a shader cache panel, a desktop shortcut.
+- Agents: preflight, checked calls, and the code map and rules in AGENTS.md.
+
+### Fixed
 - Release candidates count as older than their release; a variant is not a newer version.
-- Rust and Microsoft's compiler and SDK files are checked against the checksums their makers publish before
-  they are used.
-- Two builds whose game sits in a folder of the same name (bin, release) no longer share one Play shader cache.
-- The PIX capture key is pressed only when the game is really in front, never into another window.
-- A game standing still in the world (busy card, quiet CPU) is not taken for one stuck on a menu.
-Known issues
-- The PIX graphics capture (`PIXGPU=1`, agents' `gpu_capture`) is experimental: expect it not to work correctly. PIX
-  takes the capture but often fails to save it.
+- Two builds whose game sits in a folder of the same name no longer share one Play shader cache.
+- A game standing still in the world is not taken for one stuck on a menu.
+- The PIX capture key is pressed only when the game is really in front.
+
+### Removed
+- Tracy captures. Windows' own recording now shows what they did, so Advanced mode downloads nothing any more. Runs that had a Tracy capture still show it in Analysis.
+
+### Known issues
+- The PIX graphics capture (`PIXGPU=1`) is experimental: expect it not to work correctly. PIX takes the capture but often fails to save it.
 
 ## 1.2
 

@@ -91,7 +91,7 @@ Simple mode is the window above. Turn on Advanced mode in Settings and every run
 breakdown, opened with the Analysis button or by right-clicking a run:
 
 - Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems,
-  Tracy and Setup, each with charts you can hover for the exact value.
+  and Setup, each with charts you can hover for the exact value.
 - What every thread of the game was doing ten times a second: running, waiting for a CPU, waiting
   on a lock, idle, or stuck inside Windows.
 - Memory through the whole run, with a warning when Windows was close to running out, which is
@@ -104,12 +104,9 @@ Advanced mode asks for administrator rights once, because Windows only shows tha
 administrators. The same breakdown is written next to the run as `analysis.md` and
 `analysis.json`.
 
-The first time the Test Lab opens, it asks whether to turn on Advanced mode and download its tools.
-Open-source tools come with it ([PresentMon](https://github.com/GameTechDev/PresentMon)) or from their
-own release page ([Tracy](https://github.com/wolfpld/tracy), checked against its known checksum).
-Microsoft's C++ compiler and the Windows SDK, which are not open source, are downloaded from
-Microsoft's own servers. Windows Performance Recorder (part of Windows) and nvidia-smi (part of
-NVIDIA's driver) need no download. Nothing is installed: it all goes into `Data\Tools`. Say no and
+The first time the Test Lab opens, it asks whether to turn on Advanced mode. It downloads nothing:
+[PresentMon](https://github.com/GameTechDev/PresentMon) comes with it, and Windows Performance Recorder
+(part of Windows) and nvidia-smi (part of NVIDIA's driver) are already on the PC. Say no and
 the same choice is in Settings later.
 
 ![The first-run question](docs/img/first-run.png)
@@ -126,10 +123,10 @@ through Windows' own winget. Only if you want them.
 ![All tools](docs/img/tools.png)
 
 Tools can be used in every run: tick "Use in every run" in the Tools window or in Settings > Tools in every
-run (after "Get it" installs one, you are asked). nvidia-smi is on by default; Tracy, Windows Performance
+run (after "Get it" installs one, you are asked). nvidia-smi is on by default; Windows Performance
 Recorder and PIX (a timing capture of the timed seconds) are off.
 Captures make runs slower, so runs with them go on a leaderboard of their own, one per set of tools
-("Series X · Tracy + PIX"), picked with the switch on the leaderboard's header; plain runs keep the usual
+("Series X · WPR + PIX"), picked with the switch on the leaderboard's header; plain runs keep the usual
 boards, and only like is compared with like. The Analysis window opens each capture in its own viewer.
 
 ### For people working on builds
@@ -137,9 +134,8 @@ boards, and only like is compared with like. The Analysis window opens each capt
 - **Fair A/B tests** (`queue_ab`, `ab_summary` for agents): a change against its reference in turns,
   with one table of fps, lows, memory and the picture, and flags for anything that makes a run
   untrustworthy.
-- **Deep runs** (`DEEP=1`): a Tracy capture with the program's big memory blocks and the graphics
-  card's time per submission, the diagnostics build, and nvidia-smi ten times a second.
-  `TRACY_ALLOC=1`, `TRACY_GPU=1` and `WPR=<profiles>` (a Windows Performance Recorder trace) on their own.
+- **Deep runs** (`DEEP=1`): the diagnostics build and nvidia-smi ten times a second.
+  `WPR=<profiles>` adds a Windows Performance Recorder trace.
 - **Presets** (`Data\Presets`): play a tested build with settings of your own.
 - **Shader preload** before a run (`PRELOAD=1`, `PRELOAD_SETTINGS=1` to pass the run's settings to it).
 - **Your game comes first**: while you play, queued tests wait, and the Test Lab only ever closes
@@ -153,9 +149,6 @@ boards, and only like is compared with like. The Analysis window opens each capt
 - The panels can be resized by dragging the bars between them; the sizes are remembered.
 - Search and archive on the leaderboards.
 - A warning before a benchmark when something heavy is running in the background.
-- Optional Tracy captures for a full timeline of every thread, with the main sections of the frame
-  named. Every VIctory build the Test Lab compiles gets the markers; they cost nothing in normal runs.
-  The Tracy files are a separate download you ask for in Settings.
 
 ![Settings](docs/img/settings.png)
 
@@ -163,8 +156,8 @@ boards, and only like is compared with like. The Analysis window opens each capt
 
 Windows asks for permission once. The window itself runs as a normal program, but when the first
 benchmark of a session starts you get one prompt. It starts a small helper whose only jobs are
-running PresentMon (Windows only lets administrators read frame events), starting the game for
-Tracy runs, and running WPR and PIX for runs that use them. Adding builds, Play, the leaderboards and Compare never ask.
+running PresentMon (Windows only lets administrators read frame events) and running WPR and PIX
+for runs that use them. Adding builds, Play, the leaderboards and Compare never ask.
 
 Everything it downloads or makes goes into the `Data` folder next to the program: builds, results,
 caches, tools. No user groups, services or system settings are changed.
@@ -208,16 +201,15 @@ a `Data\App` folder:
 
 | In `Data\App\` | From |
 |---|---|
-| `Deck\`, `tracy-patch.json`, `world-spin.txt` | `app\` in this repository |
+| `Deck\`, `world-spin.txt` | `app\` in this repository |
 | `PresentMon\PresentMon-2.6.0-x64.exe` | [Intel PresentMon](https://github.com/GameTechDev/PresentMon), downloaded by the program if missing |
-| `Tracy\` | [Tracy 0.14.1](https://github.com/wolfpld/tracy), downloaded when you ask for advanced frame analysis |
 
 The user guide is [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
 
 ## Thanks
 
 To the people behind VIctory and its forks, to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon)
-(MIT) and to Bartosz Taudul for [Tracy](https://github.com/wolfpld/tracy) (BSD-3-Clause).
+(MIT).
 
 ## Other kinds of build
 

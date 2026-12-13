@@ -16,11 +16,6 @@
           <TextBlock Text="FIRST" Style="{StaticResource Lbl}"/>
           <CheckBox x:Name="Warm" Content="Warm-up run first (not counted)" IsChecked="True" Margin="0,10,0,0"/>
         </StackPanel>
-        <StackPanel Margin="0,0,30,12">
-          <TextBlock Text="DEEP RUN" Style="{StaticResource Lbl}"/>
-          <CheckBox x:Name="Tracy" Content="Tracy capture" Margin="0,10,0,0"
-                    ToolTip="A Tracy timeline of each whole run, loading included: CPU zones, waits, the card's time per submission, plots, with the timed seconds summed apart. Only builds with Tracy markers (tick Tracy capture when adding the build). Profiled runs go on a leaderboard of their own (Tracy), never mixed with plain runs. Starts ticked when Tracy is on in every run (Settings)."/>
-        </StackPanel>
       </WrapPanel>
       <TextBlock Text="EXTRA SETTINGS" Style="{StaticResource Lbl}" Margin="0,16,0,0"/>
       <TextBox x:Name="Settings" Height="96" Margin="0,5,0,0" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas"/>
