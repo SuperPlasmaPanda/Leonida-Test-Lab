@@ -72,11 +72,16 @@ namespace Ltl
             d.W.ShowDialog();
         }
 
+        const string HowBenchmark = "1. Warm-up: the first start of a build makes its shaders. That can take a while, once per build, and this run is not counted.\n\n"
+            + "2. The game loads the benchmark save. The Test Lab presses through the start screens.\n\n"
+            + "3. On the deck of Jason's house, the camera turns by itself while Intel's PresentMon times every frame. 44 s is two full turns; Settings sets the length.\n\n"
+            + "4. The numbers go on the leaderboard and in Recent tests.\n\n"
+            + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
         void BenchmarkDialog()
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with the + next to the BUILD menu.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "Cancel", "Ok", "Err" });
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Tracy", "Settings", "How", "Cancel", "Ok", "Err" });
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err"); var tracy = d.Get<CheckBox>("Tracy");
             // which build: every build on this PC by its clean name, one line each; the current pick chosen
             var pickBox = d.Get<ComboBox>("Build"); pickBox.Style = (Style)win.FindResource("Drop"); pickBox.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -103,8 +108,11 @@ namespace Ltl
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
+            d.Get<Button>("How").Click += (s, e) => Box(HowBenchmark, "How a benchmark runs", owner: d.W);
             d.Get<Button>("Ok").Click += (s, e) =>
             {
+                // (said once, before the first benchmark; the ? button shows it again)
+                if (Lab.Get("BenchmarkExplained", "0") != "1") { if (!Box(HowBenchmark, "How a benchmark runs", "Queue it", owner: d.W)) return; Lab.Set("BenchmarkExplained", "1"); }
                 err.Foreground = Brush("#FF8A8A");
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }

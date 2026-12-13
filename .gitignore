@@ -7,3 +7,10 @@ target/
 # Impeccable: local-only files
 .claude/settings.local.json
 .impeccable/config.local.json
+
+# Test Lab data, recordings and release folders: never in the repository
+Data/
+*.etl
+*.wpix
+*.zip
+

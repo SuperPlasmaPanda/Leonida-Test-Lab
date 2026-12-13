@@ -1,0 +1,1260 @@
+# any build: A every 4 s for 60 min (past the title the moment compiling ends); right stick 0.6 from 5 s, sent again every 10 s (0.60/0.61 in turn) so a build that ignores a stick already held still turns
+5s stick r 0.6 0
+8s press a
+12s press a
+15s stick r 0.61 0
+16s press a
+20s press a
+24s press a
+25s stick r 0.6 0
+28s press a
+32s press a
+35s stick r 0.61 0
+36s press a
+40s press a
+44s press a
+45s stick r 0.6 0
+48s press a
+52s press a
+55s stick r 0.61 0
+56s press a
+60s press a
+64s press a
+65s stick r 0.6 0
+68s press a
+72s press a
+75s stick r 0.61 0
+76s press a
+80s press a
+84s press a
+85s stick r 0.6 0
+88s press a
+92s press a
+95s stick r 0.61 0
+96s press a
+100s press a
+104s press a
+105s stick r 0.6 0
+108s press a
+112s press a
+115s stick r 0.61 0
+116s press a
+120s press a
+124s press a
+125s stick r 0.6 0
+128s press a
+132s press a
+135s stick r 0.61 0
+136s press a
+140s press a
+144s press a
+145s stick r 0.6 0
+148s press a
+152s press a
+155s stick r 0.61 0
+156s press a
+160s press a
+164s press a
+165s stick r 0.6 0
+168s press a
+172s press a
+175s stick r 0.61 0
+176s press a
+180s press a
+184s press a
+185s stick r 0.6 0
+188s press a
+192s press a
+195s stick r 0.61 0
+196s press a
+200s press a
+204s press a
+205s stick r 0.6 0
+208s press a
+212s press a
+215s stick r 0.61 0
+216s press a
+220s press a
+224s press a
+225s stick r 0.6 0
+228s press a
+232s press a
+235s stick r 0.61 0
+236s press a
+240s press a
+244s press a
+245s stick r 0.6 0
+248s press a
+252s press a
+255s stick r 0.61 0
+256s press a
+260s press a
+264s press a
+265s stick r 0.6 0
+268s press a
+272s press a
+275s stick r 0.61 0
+276s press a
+280s press a
+284s press a
+285s stick r 0.6 0
+288s press a
+292s press a
+295s stick r 0.61 0
+296s press a
+300s press a
+304s press a
+305s stick r 0.6 0
+308s press a
+312s press a
+315s stick r 0.61 0
+316s press a
+320s press a
+324s press a
+325s stick r 0.6 0
+328s press a
+332s press a
+335s stick r 0.61 0
+336s press a
+340s press a
+344s press a
+345s stick r 0.6 0
+348s press a
+352s press a
+355s stick r 0.61 0
+356s press a
+360s press a
+364s press a
+365s stick r 0.6 0
+368s press a
+372s press a
+375s stick r 0.61 0
+376s press a
+380s press a
+384s press a
+385s stick r 0.6 0
+388s press a
+392s press a
+395s stick r 0.61 0
+396s press a
+400s press a
+404s press a
+405s stick r 0.6 0
+408s press a
+412s press a
+415s stick r 0.61 0
+416s press a
+420s press a
+424s press a
+425s stick r 0.6 0
+428s press a
+432s press a
+435s stick r 0.61 0
+436s press a
+440s press a
+444s press a
+445s stick r 0.6 0
+448s press a
+452s press a
+455s stick r 0.61 0
+456s press a
+460s press a
+464s press a
+465s stick r 0.6 0
+468s press a
+472s press a
+475s stick r 0.61 0
+476s press a
+480s press a
+484s press a
+485s stick r 0.6 0
+488s press a
+492s press a
+495s stick r 0.61 0
+496s press a
+500s press a
+504s press a
+505s stick r 0.6 0
+508s press a
+512s press a
+515s stick r 0.61 0
+516s press a
+520s press a
+524s press a
+525s stick r 0.6 0
+528s press a
+532s press a
+535s stick r 0.61 0
+536s press a
+540s press a
+544s press a
+545s stick r 0.6 0
+548s press a
+552s press a
+555s stick r 0.61 0
+556s press a
+560s press a
+564s press a
+565s stick r 0.6 0
+568s press a
+572s press a
+575s stick r 0.61 0
+576s press a
+580s press a
+584s press a
+585s stick r 0.6 0
+588s press a
+592s press a
+595s stick r 0.61 0
+596s press a
+600s press a
+604s press a
+605s stick r 0.6 0
+608s press a
+612s press a
+615s stick r 0.61 0
+616s press a
+620s press a
+624s press a
+625s stick r 0.6 0
+628s press a
+632s press a
+635s stick r 0.61 0
+636s press a
+640s press a
+644s press a
+645s stick r 0.6 0
+648s press a
+652s press a
+655s stick r 0.61 0
+656s press a
+660s press a
+664s press a
+665s stick r 0.6 0
+668s press a
+672s press a
+675s stick r 0.61 0
+676s press a
+680s press a
+684s press a
+685s stick r 0.6 0
+688s press a
+692s press a
+695s stick r 0.61 0
+696s press a
+700s press a
+704s press a
+705s stick r 0.6 0
+708s press a
+712s press a
+715s stick r 0.61 0
+716s press a
+720s press a
+724s press a
+725s stick r 0.6 0
+728s press a
+732s press a
+735s stick r 0.61 0
+736s press a
+740s press a
+744s press a
+745s stick r 0.6 0
+748s press a
+752s press a
+755s stick r 0.61 0
+756s press a
+760s press a
+764s press a
+765s stick r 0.6 0
+768s press a
+772s press a
+775s stick r 0.61 0
+776s press a
+780s press a
+784s press a
+785s stick r 0.6 0
+788s press a
+792s press a
+795s stick r 0.61 0
+796s press a
+800s press a
+804s press a
+805s stick r 0.6 0
+808s press a
+812s press a
+815s stick r 0.61 0
+816s press a
+820s press a
+824s press a
+825s stick r 0.6 0
+828s press a
+832s press a
+835s stick r 0.61 0
+836s press a
+840s press a
+844s press a
+845s stick r 0.6 0
+848s press a
+852s press a
+855s stick r 0.61 0
+856s press a
+860s press a
+864s press a
+865s stick r 0.6 0
+868s press a
+872s press a
+875s stick r 0.61 0
+876s press a
+880s press a
+884s press a
+885s stick r 0.6 0
+888s press a
+892s press a
+895s stick r 0.61 0
+896s press a
+900s press a
+904s press a
+905s stick r 0.6 0
+908s press a
+912s press a
+915s stick r 0.61 0
+916s press a
+920s press a
+924s press a
+925s stick r 0.6 0
+928s press a
+932s press a
+935s stick r 0.61 0
+936s press a
+940s press a
+944s press a
+945s stick r 0.6 0
+948s press a
+952s press a
+955s stick r 0.61 0
+956s press a
+960s press a
+964s press a
+965s stick r 0.6 0
+968s press a
+972s press a
+975s stick r 0.61 0
+976s press a
+980s press a
+984s press a
+985s stick r 0.6 0
+988s press a
+992s press a
+995s stick r 0.61 0
+996s press a
+1000s press a
+1004s press a
+1005s stick r 0.6 0
+1008s press a
+1012s press a
+1015s stick r 0.61 0
+1016s press a
+1020s press a
+1024s press a
+1025s stick r 0.6 0
+1028s press a
+1032s press a
+1035s stick r 0.61 0
+1036s press a
+1040s press a
+1044s press a
+1045s stick r 0.6 0
+1048s press a
+1052s press a
+1055s stick r 0.61 0
+1056s press a
+1060s press a
+1064s press a
+1065s stick r 0.6 0
+1068s press a
+1072s press a
+1075s stick r 0.61 0
+1076s press a
+1080s press a
+1084s press a
+1085s stick r 0.6 0
+1088s press a
+1092s press a
+1095s stick r 0.61 0
+1096s press a
+1100s press a
+1104s press a
+1105s stick r 0.6 0
+1108s press a
+1112s press a
+1115s stick r 0.61 0
+1116s press a
+1120s press a
+1124s press a
+1125s stick r 0.6 0
+1128s press a
+1132s press a
+1135s stick r 0.61 0
+1136s press a
+1140s press a
+1144s press a
+1145s stick r 0.6 0
+1148s press a
+1152s press a
+1155s stick r 0.61 0
+1156s press a
+1160s press a
+1164s press a
+1165s stick r 0.6 0
+1168s press a
+1172s press a
+1175s stick r 0.61 0
+1176s press a
+1180s press a
+1184s press a
+1185s stick r 0.6 0
+1188s press a
+1192s press a
+1195s stick r 0.61 0
+1196s press a
+1200s press a
+1204s press a
+1205s stick r 0.6 0
+1208s press a
+1212s press a
+1215s stick r 0.61 0
+1216s press a
+1220s press a
+1224s press a
+1225s stick r 0.6 0
+1228s press a
+1232s press a
+1235s stick r 0.61 0
+1236s press a
+1240s press a
+1244s press a
+1245s stick r 0.6 0
+1248s press a
+1252s press a
+1255s stick r 0.61 0
+1256s press a
+1260s press a
+1264s press a
+1265s stick r 0.6 0
+1268s press a
+1272s press a
+1275s stick r 0.61 0
+1276s press a
+1280s press a
+1284s press a
+1285s stick r 0.6 0
+1288s press a
+1292s press a
+1295s stick r 0.61 0
+1296s press a
+1300s press a
+1304s press a
+1305s stick r 0.6 0
+1308s press a
+1312s press a
+1315s stick r 0.61 0
+1316s press a
+1320s press a
+1324s press a
+1325s stick r 0.6 0
+1328s press a
+1332s press a
+1335s stick r 0.61 0
+1336s press a
+1340s press a
+1344s press a
+1345s stick r 0.6 0
+1348s press a
+1352s press a
+1355s stick r 0.61 0
+1356s press a
+1360s press a
+1364s press a
+1365s stick r 0.6 0
+1368s press a
+1372s press a
+1375s stick r 0.61 0
+1376s press a
+1380s press a
+1384s press a
+1385s stick r 0.6 0
+1388s press a
+1392s press a
+1395s stick r 0.61 0
+1396s press a
+1400s press a
+1404s press a
+1405s stick r 0.6 0
+1408s press a
+1412s press a
+1415s stick r 0.61 0
+1416s press a
+1420s press a
+1424s press a
+1425s stick r 0.6 0
+1428s press a
+1432s press a
+1435s stick r 0.61 0
+1436s press a
+1440s press a
+1444s press a
+1445s stick r 0.6 0
+1448s press a
+1452s press a
+1455s stick r 0.61 0
+1456s press a
+1460s press a
+1464s press a
+1465s stick r 0.6 0
+1468s press a
+1472s press a
+1475s stick r 0.61 0
+1476s press a
+1480s press a
+1484s press a
+1485s stick r 0.6 0
+1488s press a
+1492s press a
+1495s stick r 0.61 0
+1496s press a
+1500s press a
+1504s press a
+1505s stick r 0.6 0
+1508s press a
+1512s press a
+1515s stick r 0.61 0
+1516s press a
+1520s press a
+1524s press a
+1525s stick r 0.6 0
+1528s press a
+1532s press a
+1535s stick r 0.61 0
+1536s press a
+1540s press a
+1544s press a
+1545s stick r 0.6 0
+1548s press a
+1552s press a
+1555s stick r 0.61 0
+1556s press a
+1560s press a
+1564s press a
+1565s stick r 0.6 0
+1568s press a
+1572s press a
+1575s stick r 0.61 0
+1576s press a
+1580s press a
+1584s press a
+1585s stick r 0.6 0
+1588s press a
+1592s press a
+1595s stick r 0.61 0
+1596s press a
+1600s press a
+1604s press a
+1605s stick r 0.6 0
+1608s press a
+1612s press a
+1615s stick r 0.61 0
+1616s press a
+1620s press a
+1624s press a
+1625s stick r 0.6 0
+1628s press a
+1632s press a
+1635s stick r 0.61 0
+1636s press a
+1640s press a
+1644s press a
+1645s stick r 0.6 0
+1648s press a
+1652s press a
+1655s stick r 0.61 0
+1656s press a
+1660s press a
+1664s press a
+1665s stick r 0.6 0
+1668s press a
+1672s press a
+1675s stick r 0.61 0
+1676s press a
+1680s press a
+1684s press a
+1685s stick r 0.6 0
+1688s press a
+1692s press a
+1695s stick r 0.61 0
+1696s press a
+1700s press a
+1704s press a
+1705s stick r 0.6 0
+1708s press a
+1712s press a
+1715s stick r 0.61 0
+1716s press a
+1720s press a
+1724s press a
+1725s stick r 0.6 0
+1728s press a
+1732s press a
+1735s stick r 0.61 0
+1736s press a
+1740s press a
+1744s press a
+1745s stick r 0.6 0
+1748s press a
+1752s press a
+1755s stick r 0.61 0
+1756s press a
+1760s press a
+1764s press a
+1765s stick r 0.6 0
+1768s press a
+1772s press a
+1775s stick r 0.61 0
+1776s press a
+1780s press a
+1784s press a
+1785s stick r 0.6 0
+1788s press a
+1792s press a
+1795s stick r 0.61 0
+1796s press a
+1800s press a
+1804s press a
+1805s stick r 0.6 0
+1808s press a
+1812s press a
+1815s stick r 0.61 0
+1816s press a
+1820s press a
+1824s press a
+1825s stick r 0.6 0
+1828s press a
+1832s press a
+1835s stick r 0.61 0
+1836s press a
+1840s press a
+1844s press a
+1845s stick r 0.6 0
+1848s press a
+1852s press a
+1855s stick r 0.61 0
+1856s press a
+1860s press a
+1864s press a
+1865s stick r 0.6 0
+1868s press a
+1872s press a
+1875s stick r 0.61 0
+1876s press a
+1880s press a
+1884s press a
+1885s stick r 0.6 0
+1888s press a
+1892s press a
+1895s stick r 0.61 0
+1896s press a
+1900s press a
+1904s press a
+1905s stick r 0.6 0
+1908s press a
+1912s press a
+1915s stick r 0.61 0
+1916s press a
+1920s press a
+1924s press a
+1925s stick r 0.6 0
+1928s press a
+1932s press a
+1935s stick r 0.61 0
+1936s press a
+1940s press a
+1944s press a
+1945s stick r 0.6 0
+1948s press a
+1952s press a
+1955s stick r 0.61 0
+1956s press a
+1960s press a
+1964s press a
+1965s stick r 0.6 0
+1968s press a
+1972s press a
+1975s stick r 0.61 0
+1976s press a
+1980s press a
+1984s press a
+1985s stick r 0.6 0
+1988s press a
+1992s press a
+1995s stick r 0.61 0
+1996s press a
+2000s press a
+2004s press a
+2005s stick r 0.6 0
+2008s press a
+2012s press a
+2015s stick r 0.61 0
+2016s press a
+2020s press a
+2024s press a
+2025s stick r 0.6 0
+2028s press a
+2032s press a
+2035s stick r 0.61 0
+2036s press a
+2040s press a
+2044s press a
+2045s stick r 0.6 0
+2048s press a
+2052s press a
+2055s stick r 0.61 0
+2056s press a
+2060s press a
+2064s press a
+2065s stick r 0.6 0
+2068s press a
+2072s press a
+2075s stick r 0.61 0
+2076s press a
+2080s press a
+2084s press a
+2085s stick r 0.6 0
+2088s press a
+2092s press a
+2095s stick r 0.61 0
+2096s press a
+2100s press a
+2104s press a
+2105s stick r 0.6 0
+2108s press a
+2112s press a
+2115s stick r 0.61 0
+2116s press a
+2120s press a
+2124s press a
+2125s stick r 0.6 0
+2128s press a
+2132s press a
+2135s stick r 0.61 0
+2136s press a
+2140s press a
+2144s press a
+2145s stick r 0.6 0
+2148s press a
+2152s press a
+2155s stick r 0.61 0
+2156s press a
+2160s press a
+2164s press a
+2165s stick r 0.6 0
+2168s press a
+2172s press a
+2175s stick r 0.61 0
+2176s press a
+2180s press a
+2184s press a
+2185s stick r 0.6 0
+2188s press a
+2192s press a
+2195s stick r 0.61 0
+2196s press a
+2200s press a
+2204s press a
+2205s stick r 0.6 0
+2208s press a
+2212s press a
+2215s stick r 0.61 0
+2216s press a
+2220s press a
+2224s press a
+2225s stick r 0.6 0
+2228s press a
+2232s press a
+2235s stick r 0.61 0
+2236s press a
+2240s press a
+2244s press a
+2245s stick r 0.6 0
+2248s press a
+2252s press a
+2255s stick r 0.61 0
+2256s press a
+2260s press a
+2264s press a
+2265s stick r 0.6 0
+2268s press a
+2272s press a
+2275s stick r 0.61 0
+2276s press a
+2280s press a
+2284s press a
+2285s stick r 0.6 0
+2288s press a
+2292s press a
+2295s stick r 0.61 0
+2296s press a
+2300s press a
+2304s press a
+2305s stick r 0.6 0
+2308s press a
+2312s press a
+2315s stick r 0.61 0
+2316s press a
+2320s press a
+2324s press a
+2325s stick r 0.6 0
+2328s press a
+2332s press a
+2335s stick r 0.61 0
+2336s press a
+2340s press a
+2344s press a
+2345s stick r 0.6 0
+2348s press a
+2352s press a
+2355s stick r 0.61 0
+2356s press a
+2360s press a
+2364s press a
+2365s stick r 0.6 0
+2368s press a
+2372s press a
+2375s stick r 0.61 0
+2376s press a
+2380s press a
+2384s press a
+2385s stick r 0.6 0
+2388s press a
+2392s press a
+2395s stick r 0.61 0
+2396s press a
+2400s press a
+2404s press a
+2405s stick r 0.6 0
+2408s press a
+2412s press a
+2415s stick r 0.61 0
+2416s press a
+2420s press a
+2424s press a
+2425s stick r 0.6 0
+2428s press a
+2432s press a
+2435s stick r 0.61 0
+2436s press a
+2440s press a
+2444s press a
+2445s stick r 0.6 0
+2448s press a
+2452s press a
+2455s stick r 0.61 0
+2456s press a
+2460s press a
+2464s press a
+2465s stick r 0.6 0
+2468s press a
+2472s press a
+2475s stick r 0.61 0
+2476s press a
+2480s press a
+2484s press a
+2485s stick r 0.6 0
+2488s press a
+2492s press a
+2495s stick r 0.61 0
+2496s press a
+2500s press a
+2504s press a
+2505s stick r 0.6 0
+2508s press a
+2512s press a
+2515s stick r 0.61 0
+2516s press a
+2520s press a
+2524s press a
+2525s stick r 0.6 0
+2528s press a
+2532s press a
+2535s stick r 0.61 0
+2536s press a
+2540s press a
+2544s press a
+2545s stick r 0.6 0
+2548s press a
+2552s press a
+2555s stick r 0.61 0
+2556s press a
+2560s press a
+2564s press a
+2565s stick r 0.6 0
+2568s press a
+2572s press a
+2575s stick r 0.61 0
+2576s press a
+2580s press a
+2584s press a
+2585s stick r 0.6 0
+2588s press a
+2592s press a
+2595s stick r 0.61 0
+2596s press a
+2600s press a
+2604s press a
+2605s stick r 0.6 0
+2608s press a
+2612s press a
+2615s stick r 0.61 0
+2616s press a
+2620s press a
+2624s press a
+2625s stick r 0.6 0
+2628s press a
+2632s press a
+2635s stick r 0.61 0
+2636s press a
+2640s press a
+2644s press a
+2645s stick r 0.6 0
+2648s press a
+2652s press a
+2655s stick r 0.61 0
+2656s press a
+2660s press a
+2664s press a
+2665s stick r 0.6 0
+2668s press a
+2672s press a
+2675s stick r 0.61 0
+2676s press a
+2680s press a
+2684s press a
+2685s stick r 0.6 0
+2688s press a
+2692s press a
+2695s stick r 0.61 0
+2696s press a
+2700s press a
+2704s press a
+2705s stick r 0.6 0
+2708s press a
+2712s press a
+2715s stick r 0.61 0
+2716s press a
+2720s press a
+2724s press a
+2725s stick r 0.6 0
+2728s press a
+2732s press a
+2735s stick r 0.61 0
+2736s press a
+2740s press a
+2744s press a
+2745s stick r 0.6 0
+2748s press a
+2752s press a
+2755s stick r 0.61 0
+2756s press a
+2760s press a
+2764s press a
+2765s stick r 0.6 0
+2768s press a
+2772s press a
+2775s stick r 0.61 0
+2776s press a
+2780s press a
+2784s press a
+2785s stick r 0.6 0
+2788s press a
+2792s press a
+2795s stick r 0.61 0
+2796s press a
+2800s press a
+2804s press a
+2805s stick r 0.6 0
+2808s press a
+2812s press a
+2815s stick r 0.61 0
+2816s press a
+2820s press a
+2824s press a
+2825s stick r 0.6 0
+2828s press a
+2832s press a
+2835s stick r 0.61 0
+2836s press a
+2840s press a
+2844s press a
+2845s stick r 0.6 0
+2848s press a
+2852s press a
+2855s stick r 0.61 0
+2856s press a
+2860s press a
+2864s press a
+2865s stick r 0.6 0
+2868s press a
+2872s press a
+2875s stick r 0.61 0
+2876s press a
+2880s press a
+2884s press a
+2885s stick r 0.6 0
+2888s press a
+2892s press a
+2895s stick r 0.61 0
+2896s press a
+2900s press a
+2904s press a
+2905s stick r 0.6 0
+2908s press a
+2912s press a
+2915s stick r 0.61 0
+2916s press a
+2920s press a
+2924s press a
+2925s stick r 0.6 0
+2928s press a
+2932s press a
+2935s stick r 0.61 0
+2936s press a
+2940s press a
+2944s press a
+2945s stick r 0.6 0
+2948s press a
+2952s press a
+2955s stick r 0.61 0
+2956s press a
+2960s press a
+2964s press a
+2965s stick r 0.6 0
+2968s press a
+2972s press a
+2975s stick r 0.61 0
+2976s press a
+2980s press a
+2984s press a
+2985s stick r 0.6 0
+2988s press a
+2992s press a
+2995s stick r 0.61 0
+2996s press a
+3000s press a
+3004s press a
+3005s stick r 0.6 0
+3008s press a
+3012s press a
+3015s stick r 0.61 0
+3016s press a
+3020s press a
+3024s press a
+3025s stick r 0.6 0
+3028s press a
+3032s press a
+3035s stick r 0.61 0
+3036s press a
+3040s press a
+3044s press a
+3045s stick r 0.6 0
+3048s press a
+3052s press a
+3055s stick r 0.61 0
+3056s press a
+3060s press a
+3064s press a
+3065s stick r 0.6 0
+3068s press a
+3072s press a
+3075s stick r 0.61 0
+3076s press a
+3080s press a
+3084s press a
+3085s stick r 0.6 0
+3088s press a
+3092s press a
+3095s stick r 0.61 0
+3096s press a
+3100s press a
+3104s press a
+3105s stick r 0.6 0
+3108s press a
+3112s press a
+3115s stick r 0.61 0
+3116s press a
+3120s press a
+3124s press a
+3125s stick r 0.6 0
+3128s press a
+3132s press a
+3135s stick r 0.61 0
+3136s press a
+3140s press a
+3144s press a
+3145s stick r 0.6 0
+3148s press a
+3152s press a
+3155s stick r 0.61 0
+3156s press a
+3160s press a
+3164s press a
+3165s stick r 0.6 0
+3168s press a
+3172s press a
+3175s stick r 0.61 0
+3176s press a
+3180s press a
+3184s press a
+3185s stick r 0.6 0
+3188s press a
+3192s press a
+3195s stick r 0.61 0
+3196s press a
+3200s press a
+3204s press a
+3205s stick r 0.6 0
+3208s press a
+3212s press a
+3215s stick r 0.61 0
+3216s press a
+3220s press a
+3224s press a
+3225s stick r 0.6 0
+3228s press a
+3232s press a
+3235s stick r 0.61 0
+3236s press a
+3240s press a
+3244s press a
+3245s stick r 0.6 0
+3248s press a
+3252s press a
+3255s stick r 0.61 0
+3256s press a
+3260s press a
+3264s press a
+3265s stick r 0.6 0
+3268s press a
+3272s press a
+3275s stick r 0.61 0
+3276s press a
+3280s press a
+3284s press a
+3285s stick r 0.6 0
+3288s press a
+3292s press a
+3295s stick r 0.61 0
+3296s press a
+3300s press a
+3304s press a
+3305s stick r 0.6 0
+3308s press a
+3312s press a
+3315s stick r 0.61 0
+3316s press a
+3320s press a
+3324s press a
+3325s stick r 0.6 0
+3328s press a
+3332s press a
+3335s stick r 0.61 0
+3336s press a
+3340s press a
+3344s press a
+3345s stick r 0.6 0
+3348s press a
+3352s press a
+3355s stick r 0.61 0
+3356s press a
+3360s press a
+3364s press a
+3365s stick r 0.6 0
+3368s press a
+3372s press a
+3375s stick r 0.61 0
+3376s press a
+3380s press a
+3384s press a
+3385s stick r 0.6 0
+3388s press a
+3392s press a
+3395s stick r 0.61 0
+3396s press a
+3400s press a
+3404s press a
+3405s stick r 0.6 0
+3408s press a
+3412s press a
+3415s stick r 0.61 0
+3416s press a
+3420s press a
+3424s press a
+3425s stick r 0.6 0
+3428s press a
+3432s press a
+3435s stick r 0.61 0
+3436s press a
+3440s press a
+3444s press a
+3445s stick r 0.6 0
+3448s press a
+3452s press a
+3455s stick r 0.61 0
+3456s press a
+3460s press a
+3464s press a
+3465s stick r 0.6 0
+3468s press a
+3472s press a
+3475s stick r 0.61 0
+3476s press a
+3480s press a
+3484s press a
+3485s stick r 0.6 0
+3488s press a
+3492s press a
+3495s stick r 0.61 0
+3496s press a
+3500s press a
+3504s press a
+3505s stick r 0.6 0
+3508s press a
+3512s press a
+3515s stick r 0.61 0
+3516s press a
+3520s press a
+3524s press a
+3525s stick r 0.6 0
+3528s press a
+3532s press a
+3535s stick r 0.61 0
+3536s press a
+3540s press a
+3544s press a
+3545s stick r 0.6 0
+3548s press a
+3552s press a
+3555s stick r 0.61 0
+3556s press a
+3560s press a
+3564s press a
+3565s stick r 0.6 0
+3568s press a
+3572s press a
+3575s stick r 0.61 0
+3576s press a
+3580s press a
+3584s press a
+3585s stick r 0.6 0
+3588s press a
+3592s press a
+3595s stick r 0.61 0
+3596s press a
+3600s press a

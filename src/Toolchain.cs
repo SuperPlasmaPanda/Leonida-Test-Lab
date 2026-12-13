@@ -48,7 +48,8 @@ namespace Ltl
                 {
                     progress("Getting Rust into the Tools folder (one time, a few minutes)"); evt("getting Rust (one time)");
                     var ri = Path.Combine(Temp(), "rustup-init.exe");
-                    Net.Download("https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe", ri);
+                    const string ru = "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe";   // (not signed: checked against the .sha256 rust-lang.org publishes beside it)
+                Net.Download(ru, ri, Net.Get(ru + ".sha256").Split(' ')[0]);
                     File.AppendAllText(Log, U.Run(ri, "-y --no-modify-path --profile minimal --default-toolchain none", null, 900000));
                     try { File.Delete(ri); } catch { }
                 }
@@ -94,7 +95,7 @@ namespace Ltl
             var ch = Json.Parse(Net.Get("https://aka.ms/vs/17/release/channel"));
             var item = Json.L(ch, "channelItems").First(x => Json.S(x, "id") == "Microsoft.VisualStudio.Manifests.VisualStudio");
             var url = Json.S(Json.L(item, "payloads")[0], "url");
-            var f = Path.Combine(Temp(), "vs-catalogue.json"); Net.Download(url, f);
+            var f = Path.Combine(Temp(), "vs-catalogue.json"); Net.Download(url, f, Json.S(Json.L(item, "payloads")[0], "sha256"));
             var man = Json.Parse(File.ReadAllText(f)); File.Delete(f);
             var byId = new Dictionary<string, object>();
             foreach (var p in Json.L(man, "packages"))
@@ -110,7 +111,7 @@ namespace Ltl
             if (!c.TryGetValue(id.ToLowerInvariant(), out var p)) return false;
             foreach (var pl in Json.L(p, "payloads"))
             {
-                var f = Path.Combine(Temp(), "package.vsix"); Net.Download(Json.S(pl, "url"), f);
+                var f = Path.Combine(Temp(), "package.vsix"); Net.Download(Json.S(pl, "url"), f, Json.S(pl, "sha256"));   // (every file in Microsoft's catalogue has its checksum)
                 using (var z = ZipFile.OpenRead(f))
                     foreach (var e in z.Entries)
                     {
@@ -138,14 +139,15 @@ namespace Ltl
             var want = new[] { "Windows SDK for Windows Store Apps Tools-x86_en-us.msi", "Windows SDK for Windows Store Apps Headers-x86_en-us.msi", "Windows SDK for Windows Store Apps Libs-x86_en-us.msi",
                 "Universal CRT Headers Libraries and Sources-x86_en-us.msi", "Windows SDK Desktop Headers x86-x86_en-us.msi", "Windows SDK Desktop Headers x64-x86_en-us.msi", "Windows SDK Desktop Libs x64-x86_en-us.msi" };
             var pls = new Dictionary<string, string>();
-            foreach (var pl in Json.L(c[sdkId], "payloads")) pls[Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant()] = Json.S(pl, "url");
+            var shas = new Dictionary<string, string>();
+            foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
             var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl);
             foreach (var m in want)
             {
                 if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
-                var msi = Path.Combine(dl, m); Net.Download(u, msi);
+                var msi = Path.Combine(dl, m); Net.Download(u, msi, shas[m.ToLowerInvariant()]);
                 var cabs = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(msi)), "[0-9a-f]{32}\\.cab").Cast<Match>().Select(x => x.Value).Distinct();
-                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb));
+                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
                 // An administrative install only unpacks the files: nothing is registered on the PC.
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
                 { p.WaitForExit(); File.AppendAllText(Log, $"SDK {m} : {p.ExitCode}\r\n"); }
@@ -166,14 +168,15 @@ namespace Ltl
             var sdkId = c.Keys.Where(k => Regex.IsMatch(k, @"^win1[01]sdk_10\.0\.\d+$")).OrderByDescending(k => int.Parse(k.Substring(k.LastIndexOf('.') + 1))).First();
             progress("Getting Windows' libraries (one time, nothing installed)");
             var pls = new Dictionary<string, string>();
-            foreach (var pl in Json.L(c[sdkId], "payloads")) pls[Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant()] = Json.S(pl, "url");
+            var shas = new Dictionary<string, string>();
+            foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
             var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl);
             foreach (var m in new[] { "Universal CRT Headers Libraries and Sources-x86_en-us.msi", "Windows SDK for Windows Store Apps Libs-x86_en-us.msi", "Windows SDK Desktop Libs x64-x86_en-us.msi" })
             {
                 if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
-                var msi = Path.Combine(dl, m); Net.Download(u, msi);
+                var msi = Path.Combine(dl, m); Net.Download(u, msi, shas[m.ToLowerInvariant()]);
                 var cabs = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(msi)), "[0-9a-f]{32}\\.cab").Cast<Match>().Select(x => x.Value).Distinct();
-                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb));
+                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
                 { p.WaitForExit(); File.AppendAllText(Log, $"SDK libraries {m} : {p.ExitCode}\r\n"); }
             }

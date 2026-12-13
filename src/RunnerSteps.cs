@@ -326,7 +326,7 @@ namespace Ltl
             // on Legend 0.2.0, 12 Dec 2026: stuck). A build that does not know the setting ignores it.
             if (!r.Has("PRESS=0") && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT")))
             {
-                var ownScript = Path.Combine(Lab.Data, @"Presets\world-spin.txt");
+                var ownScript = Path.Combine(Lab.Data, @"Presets\world-spin.txt"); if (!File.Exists(ownScript)) ownScript = Path.Combine(Lab.AppDir, "world-spin.txt");   // (a copy in Presets wins; the one that comes with the Test Lab otherwise)
                 if (File.Exists(ownScript)) { env[eng.Env + "INPUT_SCRIPT"] = ownScript; Event($"{r.Label}: no key-press script was given, so the Test Lab's own is used ({eng.Env}INPUT_SCRIPT = Presets\\world-spin.txt)"); }
                 else Event($"{r.Label}: no key-press script was given and Presets\\world-spin.txt is not there: only Enter is sent to the window, which some builds do not read");
             }

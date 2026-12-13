@@ -21,6 +21,13 @@ where your game is.
 
 You need your own dump of the game. No game files are in here. Windows 10 or 11.
 
+## New in 2.0
+
+Analysis by category (where each frame's time goes, stutters and their causes, loading, the card's time
+pass by pass), tools that compare builds (what another build does faster, which functions it changed,
+how much memory each uses), and a runner that gets every build past its start screens by itself and closes
+one stuck on a menu. The full list is in [CHANGELOG.md](CHANGELOG.md).
+
 ## What it does
 
 ### Benchmarks that mean something
@@ -35,6 +42,15 @@ folder with every frame time, charts, screenshots and the game's log.
 Each setup also shows how much its own runs differ from each other. If two builds are 0.4 fps
 apart and the runs wobble by 0.8, the Test Lab tells you there is no real difference instead of
 letting you celebrate noise.
+
+### How a benchmark runs
+
+1. Warm-up: the first start of a build makes its shaders. That can take a while, once per build, and this run is not counted.
+2. The game loads the benchmark save. The Test Lab presses through the start screens.
+3. On the deck of Jason's house, the camera turns by itself while Intel's PresentMon times every frame. 44 s is two full turns; Settings sets the length.
+4. The numbers go on the leaderboard and in Recent tests.
+
+Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.
 
 ### Fair A/B test
 
@@ -186,7 +202,7 @@ a `Data\App` folder:
 
 | In `Data\App\` | From |
 |---|---|
-| `Deck\`, `tracy-patch.json` | `app\` in this repository |
+| `Deck\`, `tracy-patch.json`, `world-spin.txt` | `app\` in this repository |
 | `PresentMon\PresentMon-2.6.0-x64.exe` | [Intel PresentMon](https://github.com/GameTechDev/PresentMon), downloaded by the program if missing |
 | `Tracy\` | [Tracy 0.14.1](https://github.com/wolfpld/tracy), downloaded when you ask for advanced frame analysis |
 

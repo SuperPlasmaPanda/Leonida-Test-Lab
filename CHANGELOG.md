@@ -1,6 +1,6 @@
 # Changes
 
-## Next (not released yet)
+## 2.0
 
 New
 - Analysis by category, each page led by its own few key numbers; frame anatomy, delivery, stutter rhythm and
@@ -16,10 +16,17 @@ New
   their own, each row with its run's own picture. Screenshots keep only the game's picture.
 - Play: sessions, the builds' own helpers, the shader cache panel, a desktop shortcut.
 - Agents: preflight, checked calls, and the code map and rules in AGENTS.md.
+- Before the first benchmark, a short note says how a benchmark runs (the ? in the Benchmark window shows it again).
+- The camera-turn script comes with the Test Lab, so every build turns its camera while timed.
 
 Fixed
 - Unknown queue keys one or two letters from a Test Lab key or prefix are refused as typos.
 - Release candidates count as older than their release; a variant is not a newer version.
+- Rust and Microsoft's compiler and SDK files are checked against the checksums their makers publish before
+  they are used.
+- Two builds whose game sits in a folder of the same name (bin, release) no longer share one Play shader cache.
+- The PIX capture key is pressed only when the game is really in front, never into another window.
+- A game standing still in the world (busy card, quiet CPU) is not taken for one stuck on a menu.
 ## 1.2
 
 New
