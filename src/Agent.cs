@@ -643,7 +643,7 @@ namespace Ltl
                 RunTools.ResetCache();
                 return new D { ["checked"] = n, ["frame_generation_on"] = found };
             });
-            Add("gpu_capture", "Reads a PIX graphics capture of one frame (a run queued with PIXGPU=1, or a capture file put in Results\\Internal as <label>-gpu.wpix): the card's time for every pass and the most expensive calls. The list of calls is made once (PIX times them, about a minute) and kept as <label>-gpu-events.csv.",
+            Add("gpu_capture", "Experimental (expect it not to work correctly: PIX often fails to save the capture). Reads a PIX graphics capture of one frame (a run queued with PIXGPU=1, or a capture file put in Results\\Internal as <label>-gpu.wpix): the card's time for every pass and the most expensive calls. The list of calls is made once (PIX times them, about a minute) and kept as <label>-gpu-events.csv.",
                 new[] { "label:string:The run's name", "top:integer:How many of the most expensive calls to list (default 15)" }, new[] { "label" }, a =>
             {
                 string l = S(a, "label"); var csv = Lab.R(l + "-gpu-events.csv");

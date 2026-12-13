@@ -361,7 +361,7 @@ namespace Ltl
             {
                 // PIXGPU=1: PIX takes a graphics capture only of a game it started itself (pixtool attach: "Process not launched
                 // for GPU Capture"), so pixtool starts the game and stays with it; the capture is asked for after the timed seconds.
-                try { pid = PixGpuStart(r, exe, gameArgs, workDir, env, out pixGpuTool); Event($"{r.Label}: started through PIX for a graphics capture (the game runs slower under it: this run's fps is not to be compared)"); }
+                try { pid = PixGpuStart(r, exe, gameArgs, workDir, env, out pixGpuTool); Event($"{r.Label}: started through PIX for a graphics capture (experimental: expect it not to work correctly; the game runs slower under it: this run's fps is not to be compared)"); }
                 catch (Exception e) { r.Done($"not run: PIX did not start the game ({e.Message})"); return null; }
             }
             else

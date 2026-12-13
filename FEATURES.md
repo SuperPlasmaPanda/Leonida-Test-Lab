@@ -61,7 +61,7 @@ Function names: the build's symbol file is found anywhere in its folder (a sourc
 
 `CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since Max's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
 
-## Group C: PIX graphics capture (the capture is built; its readers are not yet)
+## Group C: PIX graphics capture (experimental: expect it not to work correctly; PIX often fails to save the capture)
 
 PIX refuses to attach a graphics capture to a game that is already running ("Process not launched for GPU Capture",
 tried 12 Dec on Popstar RR). So this is its own kind of run: `PIXGPU=1` in a queue file. The Lab starts the game

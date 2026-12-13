@@ -27,6 +27,10 @@ Fixed
 - Two builds whose game sits in a folder of the same name (bin, release) no longer share one Play shader cache.
 - The PIX capture key is pressed only when the game is really in front, never into another window.
 - A game standing still in the world (busy card, quiet CPU) is not taken for one stuck on a menu.
+Known issues
+- The PIX graphics capture (`PIXGPU=1`, agents' `gpu_capture`) is experimental: expect it not to work correctly. PIX
+  takes the capture but often fails to save it.
+
 ## 1.2
 
 New
