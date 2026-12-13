@@ -159,7 +159,8 @@ namespace Ltl
                 using (var p = Process.Start(psi))
                 {
                     var killer = new System.Threading.Timer(_ => { try { p.Kill(); } catch { } }, null, 300000, System.Threading.Timeout.Infinite);
-                    var res = Parse(ReadLines(p.StandardOutput), game, 2000000);   // (from the start: the list of the game's modules is written in the first seconds; the lists count from 2 s) killer.Dispose(); try { p.WaitForExit(5000); } catch { }
+                    var res = Parse(ReadLines(p.StandardOutput), game, 2000000);   // (from the start: the list of the game's modules is written in the first seconds; the lists count from 2 s)
+                    killer.Dispose(); try { p.WaitForExit(5000); } catch { }
                     if (res.Count < 2) return false; File.WriteAllLines(outFile, res); return true;
                 }
             }

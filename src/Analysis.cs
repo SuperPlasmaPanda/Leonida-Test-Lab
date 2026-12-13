@@ -841,8 +841,8 @@ namespace Ltl
                     new { Re = @"(?i)dropped per frame: [1-9]\d* without a host pipeline", Kind = "Picture", What = "Draws left out for a frame while their pipeline was still being made (pop-in)" },
                     new { Re = @"(?i)prologue differs, skipped", Kind = "Speed", What = "A speed-up hook not applied (the game's code there differs): the slower original runs" },
                     new { Re = @"(?i)\bfallbacks=[1-9]|\bfalls? back\b|\bfalling back\b|\bfell back\b", Kind = "Speed", What = "A faster way given up for a fallback" },
-                    new { Re = @"(?i)is not allowed.*\busing\b|not supported|unsupported", Kind = "Setting", What = "A setting or feature not supported here: something else is used" },
-                    new { Re = @"(?i)running without|\bwithout it\b", Kind = "Setting", What = "A part the build looked for is missing: it runs without it" },
+                    new { Re = @"(?i)is not allowed.*\busing\b|not supported|(?<!\b0 )unsupported(?!\w|\s*[:=]\s*0\b)", Kind = "Setting", What = "A setting or feature not supported here: something else is used" },
+                    new { Re = @"(?i)running without(?! (?:errors?|problems?|issues?|warnings?)\b)|\bwithout it\b", Kind = "Setting", What = "A part the build looked for is missing: it runs without it" },
                     new { Re = @"(?i)\b(simplified|approximat\w+|lower quality|reduced quality)\b", Kind = "Picture", What = "A simplified or approximate way of drawing" },
                 };
                 var hits = new List<string[]>(); var counted = new HashSet<int>();   // (a line counts once, for the first kind it fits)
@@ -857,7 +857,7 @@ namespace Ltl
                 add("Shortcuts the build took (fallback counter)", hits.Count == 0 ? "The build's log names no dropped draws, skipped speed-ups, fallbacks or unsupported settings in this run. Hand-written replacement shaders are not counted: they are fine when they draw the same picture." : $"The build's own log names {hits.Count} kind(s) of shortcut in this run. \"Picture\" ones can change what is drawn (compare the screenshots); \"Speed\" ones run a slower way; \"Setting\" ones mean something asked for was not used. Hand-written replacement shaders are not counted: they are fine when they draw the same picture.", null, hits.Count == 0 ? null : ft, "shortcuts");
                 json["shortcuts"] = hits.Select(h => (object)new Dictionary<string, object> { ["kind"] = h[0], ["what"] = h[1], ["times"] = int.Parse(h[2]), ["example"] = h[3] }).ToArray();
                 // Slowest shaders to build: "a making took long ms=N ... shaders=[stage HASH, ...]"; asked=true: the game was waiting for it (a hitch).
-                var mk = gl.Select(l => Regex.Match(l, @"took long\b.*?\bms=(\d+(?:\.\d+)?).*?\basked=(true|false).*?\bshaders=\[([^\]]*)\]")).Where(m => m.Success).ToList();
+                var mk = gl.Select(l => Regex.Match(l, @"took long\b(?=.*?\bms=(\d+(?:\.\d+)?))(?=(?:.*?\basked=(true|false))?)(?=.*?\bshaders=\[([^\]]*)\])")).Where(m => m.Success).ToList();
                 if (mk.Count > 0)
                 {
                     var bySh = new Dictionary<string, double[]>();
@@ -866,7 +866,7 @@ namespace Ltl
                     var top = bySh.OrderByDescending(x => x.Value[2]).Take(12).ToList(); int askedN = mk.Count(m => m.Groups[2].Value == "true");
                     var st2 = new List<string> { "| Shader (stage and hash) | Slowest build (ms) | Builds that took long | All of them (ms) | The game waited for it |", "|---|---|---|---|---|" };
                     foreach (var x in top) st2.Add($"| {x.Key} | {x.Value[2]:0} | {x.Value[0]:0} | {x.Value[1]:0} | {x.Value[3]:0} |");
-                    add("Slowest shaders to build", $"{mk.Count} pipeline builds took long in this run ({askedN} while the game waited for one, which is a hitch). The slowest: {top[0].Key}, {top[0].Value[2]:0} ms. Hashes are the game's own shaders, the same in every build, so the same slow shader can be compared between builds.", null, st2, "slow_shaders");
+                    add("Slowest shaders to build", $"{mk.Count} pipeline builds took long in this run ({askedN} while the game waited for one, which is a hitch). The slowest: {top[0].Key}, {top[0].Value[2]:0} ms. Hashes are the game's own shaders, the same in every build, so the same slow shader can be compared between builds.", null, st2, "slowest_shaders");
                     json["slowest_shaders"] = top.Select(x => (object)new Dictionary<string, object> { ["shader"] = x.Key, ["slowest_ms"] = Math.Round(x.Value[2]), ["times_long"] = (int)x.Value[0], ["game_waited"] = (int)x.Value[3] }).ToArray();
                 }
             }

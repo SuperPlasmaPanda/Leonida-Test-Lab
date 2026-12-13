@@ -53,8 +53,11 @@ namespace Ltl
         {
             int pp = playPid; long t = Interlocked.Read(ref playTicks);
             if (pp != 0 && (t == 0 ? LabProc.Alive(pp) : OwnGames.StartTicks(pp) == t)) return $"{playName} is being played (started with Play)";
+            var w = Warming; if (w != null) return $"{w}'s shaders are being warmed up (Warm up in Play)";
             var f = U.ForeignGame(); return f == null ? null : $"a game the Test Lab did not start is running ({f})";
         }
+        // The build whose shaders Play's Warm up is making now, or null: no test starts while it runs (it uses every core).
+        public static volatile string Warming;
         static string held;
         // why: what holds the tests, or null when nothing does (quiet: no "go on" line, as when the queue is empty).
         static void Hold(string why, bool quiet = false)

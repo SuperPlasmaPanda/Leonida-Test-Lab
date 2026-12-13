@@ -157,7 +157,7 @@ namespace Ltl
         void PlayWarmFill(KnownBuild k, string build)
         {
             if (!(win.FindName("PlayWarm") is Button pw)) return;
-            bool can = WarmCmd(k.Exe) != null;
+            bool can = WarmCmd(k.Exe, () => win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }))) != null;
             bool mineNow = warming == build; var at = Lab.Get("ShaderWarm:" + build, "");
             pw.Visibility = can || mineNow ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || mineNow;
             ((TextBlock)win.FindName("PlayWarmText")).Text = mineNow ? "Stop" : "Warm up";
@@ -176,8 +176,8 @@ namespace Ltl
         }
         void StopWarm()
         {
-            if (warming == null || warmPid <= 0) return;
-            warmStopped = true; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch { }
+            if (warming == null) return;
+            warmStopped = true; if (warmPid <= 0) return; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch { }
         }
         // Release notes as a page to read: headings, lists and paragraphs in the window's own look (not a log in code type)
         void ShowNotes(string title, string text)
@@ -322,7 +322,7 @@ namespace Ltl
             tail = tail ?? "";
             double n(string s) => double.Parse(s.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture);
             string K(double v) => v >= 10000 ? (v / 1000).ToString(v >= 100000 ? "0" : "0.#", U.Inv) + "k" : v.ToString("N0", U.Inv);
-            var a = Regex.Matches(tail, @"(\d[\d,]*)\s*(?:/|of)\s*(\d[\d,]*)(?!\s*(?:ms|s|MB|GB|fps)\b)");
+            var a = Regex.Matches(tail, @"(\d[\d,]*)\s*(?:/|of)\s*(\d[\d,]*)(?![\d,])(?!\s*(?:ms|s|MB|GB|fps)\b)");
             var u = Regex.Matches(tail, @"unique shaders:\s*(\d+),\s*processed:\s*(\d+)");
             var f = Regex.Matches(tail, @"files scanned:\s*(\d+)");
             int ia = a.Count == 0 ? -1 : a[a.Count - 1].Index, iu = u.Count == 0 ? -1 : u[u.Count - 1].Index;
@@ -365,20 +365,22 @@ namespace Ltl
         //   prepare-shaders (larp forks), preload (VIctory), precompile (frontier, dilih: the game's shader archive and programs).
         //   null: none (the build makes its shaders while the game runs).
         static readonly Dictionary<string, string> warmCmds = new Dictionary<string, string>();
-        internal static string WarmCmd(string exe)
+        // later: not asked yet: asked on a worker (it can take seconds), later() called when known, null returned for now.
+        internal static string WarmCmd(string exe, Action later = null)
         {
             try
             {
                 if (!File.Exists(exe)) return null;
                 var key = "WarmCmd:" + exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
                 string cmds; lock (warmCmds) if (!warmCmds.TryGetValue(key, out cmds)) { cmds = Lab.Get(key, null); if (cmds != null) warmCmds[key] = cmds; }
+                if (cmds == null && later != null) { System.Threading.ThreadPool.QueueUserWorkItem(_ => { WarmCmd(exe); lock (warmCmds) if (!warmCmds.ContainsKey(key)) warmCmds[key] = ""; later(); }); return null; }
                 if (cmds == null)
                 {
                     var psi = new ProcessStartInfo(exe, "--help") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
-                    string text = ""; using (var p = Process.Start(psi)) { var t = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEndAsync(); if (!p.WaitForExit(15000)) try { p.Kill(); } catch { } text = t.Wait(2000) ? t.Result : ""; }
+                    string text = ""; bool answered; using (var p = Process.Start(psi)) { var t = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEndAsync(); answered = p.WaitForExit(15000); if (!answered) try { p.Kill(); } catch { } text = t.Wait(2000) ? t.Result : ""; }
                     var sec = Regex.Match(text, @"Commands:\s*\r?\n((?:[ \t]+\S.*\r?\n?)+)");
                     cmds = string.Join(",", Regex.Matches(sec.Groups[1].Value, @"^[ \t]{1,4}([a-z][a-z0-9-]*)\b", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value));
-                    lock (warmCmds) warmCmds[key] = cmds; Lab.Set(key, cmds);
+                    lock (warmCmds) warmCmds[key] = cmds; if (answered) Lab.Set(key, cmds);   // (no answer in time: asked again next start)
                 }
                 var has = new HashSet<string>(cmds.Split(',')); var g = Lab.GameDir;
                 if (has.Contains("prepare-shaders")) return "prepare-shaders --prepare-mode balanced";
@@ -395,7 +397,9 @@ namespace Ltl
         void WarmShaders(KnownBuild k)
         {
             if (WarmCmd(k.Exe) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
-            string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
+            if (warming != null) return;
+            if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
+            string dir = CacheOf(k); warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
             var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -408,8 +412,11 @@ namespace Ltl
                     var how = WarmCmd(k.Exe);
                     // (the build's Play settings too: the pipelines it makes depend on them, as in the game)
                     foreach (var kv in PlayOverrides(k.Name)) if (!string.IsNullOrEmpty(kv.Value) && !env.ContainsKey(kv.Key)) env[kv.Key] = kv.Value;
-                    warmStopped = false; int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
-                    System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
+                    // (and the build's saved settings, as Play passes them: its own cache folder among them, so Play uses what this makes)
+                    foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !env.ContainsKey(kv[0]) && (kv[0].StartsWith("VICTORY_") || (!string.IsNullOrEmpty(eng?.Env) && kv[0].StartsWith(eng.Env)))) env[kv[0]] = kv[1]; }
+                    int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
+                    System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
+                    if (warmStopped) try { wp?.Kill(); } catch { }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
                     while (LabProc.Alive(id))
                     {
                         System.Threading.Thread.Sleep(2000);
@@ -429,9 +436,10 @@ namespace Ltl
                     warmStep = warmPhase = warmNums = ""; warmPct = -1;
                     // done only when it ended by itself without an error (stopped, crashed or over at once: not warmed)
                     int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch { }
-                    ok = code == 0 && Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
+                    wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch { }
+                Runner.Warming = null;
                 win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));
             });
         }

@@ -77,15 +77,19 @@ namespace Ltl
         // The benchmark's spot: <label>-deck.jpg; for older runs, the last of the first stretch of
         // pictures recognised as the deck. None: no picture (rather than a wrong one).
         // (a finished run's choice is kept in Results\Internal\pic-cache.txt, label|path, so a start looks at no screenshots)
-        static Dictionary<string, string> picCacheD;
+        static volatile Dictionary<string, string> picCacheD; static readonly object picCacheGate = new object();
         static Dictionary<string, string> picCache
         {
             get
             {
                 if (picCacheD != null) return picCacheD;
-                var d = new Dictionary<string, string>();
-                try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { }
-                return picCacheD = d;
+                lock (picCacheGate)   // (read once: the window and the picture worker can both ask first)
+                {
+                    if (picCacheD != null) return picCacheD;
+                    var d = new Dictionary<string, string>();
+                    try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { }
+                    return picCacheD = d;
+                }
             }
         }
         public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label); }
@@ -149,6 +153,7 @@ namespace Ltl
         static readonly Dictionary<string, RunFrames> frameCache = new Dictionary<string, RunFrames>();
         public static RunFrames FramesOf(string label)
         {
+            if (string.IsNullOrEmpty(label)) return null;   // (no run picked yet: a Lab with no results)
             lock (frameCache) if (frameCache.TryGetValue(label, out var c)) return c;
             RunFrames r = null; var pm = Lab.R(label + "-presentmon.csv");
             var t = PmTable.Load(pm);
@@ -241,7 +246,8 @@ namespace Ltl
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
-                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there) if (exe == null || !File.Exists(exe)) continue;
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there)
+                        if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
                         if (lc.Length >= 4)

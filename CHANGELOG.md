@@ -36,32 +36,15 @@
 - Helpers shows tick boxes for its switches, the start-up choice as three options, and the keys in game as a list.
 - What's new opens as a page to read (headings, lists) instead of a log.
 - Menus, tooltips and progress bars use the window's own dark look everywhere.
+- Warm up uses each build's own command (prepare-shaders, preload or precompile) with its Play settings and saved settings, so Play uses what it made. A build with none says so.
+- No warm-up starts while a benchmark or a game runs, and queued tests wait for a warm-up to end.
+- The Test Lab shows its own patch notes on the first start after an update (right-click Update any time).
+- Notes, Update and log windows have the Test Lab's own frame, and every window has slim dark scroll bars.
 
-## 2.0.2
-
-### Fixed
-- Play shows every build you added, also the ones not benchmarked yet (a "new" card each). Before, a new install showed "0 builds" after adding some.
-- A build that had its shaders in the old shared cache folder keeps using it after an update, so it does not compile them again.
-- Play passes the Series X or S you pick to every fork, not only to VIctory itself.
-- Play passes the intro-skip key presses and other settings under a fork's own names (LARP_, VCRR_...), as benchmarks already did.
-- A launcher that sets a fork's own settings (LARP_..., VCRR_...) is read in full when a build is added.
-- A launcher at the top of a release (play-x.cmd beside bin\) is found when the game is in bin\.
-- A release with several downloads (NVIDIA and AMD, or the source) gets the one for this PC. A .7z or .rar build says it has to be unpacked by hand instead of downloading the source code.
-- A direct link to a fork's exe keeps its name (vodka.exe), so it is recognised.
-- Two versions of one fork added from their release links get two names (funk-larp-v1.5.2, funk-larp-v1.5.3) instead of the second replacing the first.
-- Picking a launcher (vodka-launcher.exe) instead of the game adds its folder, and the game in it.
-- A folder of yours named "builds" holding several releases no longer gives them all one name.
-- A build being unpacked or compiled while the Test Lab is open shows once it is ready, without a restart.
-- Settings.txt can no longer be emptied when two parts of the Test Lab save an option at the same moment.
-- A Play start that fails says why and leaves queued tests as they were.
-- No "Test finished" pop-ups for old runs when the Test Lab starts.
-- A shader warm-up that ends at once is reported as failed, not "warmed".
-- The update check reads any version tag, and says so when it cannot.
-- A Test Lab unzipped where it cannot write says so instead of closing.
-
-### Faster
-- The build list loads about 7 times faster when the Test Lab starts.
-- An update removes the old version of the app once the new one runs.
+### Benchmarks and analysis
+- Screenshots keep only the game's picture (no title bar, borders or black bars) on every way they are taken; the reference pictures of the deck match.
+- Tests also use the shader cache a build keeps in its own folder (copied into its test cache, new files only).
+- Analysis: busiest locks (where the game's working threads wait), shortcuts the build took (dropped draws, skipped speed-ups, fallbacks), slowest shaders to build.
 ## 2.0.1
 
 ### Fixed

@@ -173,18 +173,18 @@ namespace Ltl
                     if (cancel) { end("Stopped. Nothing was changed.", false); return; }
 
                     // install: the notes and Data\App beside the program (never Settings.txt, builds, saves or results); the program itself on restart
-                    step(3, null);
-                    var root = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
-                    foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })
-                        if (File.Exists(Path.Combine(root, name))) File.Copy(Path.Combine(root, name), Path.Combine(here, name), true);
-                    var app = Path.Combine(root, "Data", "App"); if (Directory.Exists(app)) CopyDir(app, Path.Combine(here, "Data", "App"));
-                    step(3, "ok");
-
-                    // restart: the Test Lab swaps its program and opens again (refused while a game or a test runs)
+                    // (refused while a game or a test runs: then nothing is copied, so the running program and its Data\App stay matched)
                     w.Dispatcher.Invoke(() =>
                     {
                         if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end("The new version is ready. A game is running: close it, then press Update again.", false); return; }
                         if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return; }
+                        step(3, null);
+                        var root = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
+                        foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })
+                            if (File.Exists(Path.Combine(root, name))) File.Copy(Path.Combine(root, name), Path.Combine(here, name), true);
+                        var app = Path.Combine(root, "Data", "App"); if (Directory.Exists(app)) CopyDir(app, Path.Combine(here, "Data", "App"));
+                        step(3, "ok");
+                        // restart: the Test Lab swaps its program and opens again
                         step(4, $"to {tm.Value}"); over = true; close.IsEnabled = false;
                         var rq = Lab.R("agent-requests"); Directory.CreateDirectory(rq);
                         var tmp = Path.Combine(rq, "update.tmp"); File.WriteAllText(tmp, Json.Write(new System.Collections.Generic.Dictionary<string, object> { ["action"] = "restart", ["data"] = new System.Collections.Generic.Dictionary<string, object> { ["with"] = newExe } }));
