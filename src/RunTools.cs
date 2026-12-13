@@ -18,9 +18,11 @@ namespace Ltl
     public static class RunTools
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
-        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "wpr", "pix" };
+        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" };
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
-        public static readonly string[] Captures = { "wpr", "pix" };
+        public static readonly string[] Captures = { "wpr", "pix", "rgp" };
+        // Shown only where it can work: AMD's profiler only when the card games draw on is AMD's.
+        public static bool Offered(string id) => id != "rgp" || Rgp.CardIsAmd();
         public const string DefaultWpr = "CPU,VirtualAllocation";
         // One honest line on the cost (the Tools window, the pop-up after an install, Settings).
         public const string CostLine = "Captures make runs slower, so runs with them go on a leaderboard of their own (one per set of tools), never mixed with plain runs.";
@@ -41,12 +43,13 @@ namespace Ltl
                 case "nvidia-smi": return "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
                 case "wpr": return "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";
+                case "rgp": return "an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (AMD cards, RX 5000 and newer)";
             }
             return "";
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -85,6 +88,7 @@ namespace Ltl
             var p = new List<string>();
             if (On("wpr")) p.Add("WPR");
             if (On("pix")) p.Add("PIX");
+            if (On("rgp") && Offered("rgp")) p.Add("RGP");
             return SetName(p);
         }
 
@@ -137,6 +141,7 @@ namespace Ltl
                 if (part == "Tracy (deep)" || part == "Deep") l.Add("DEEP=1");
                 else if (part == "WPR") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
                 else if (part == "PIX") l.Add("PIX=1");
+                else if (part == "RGP") l.Add("RGP=1");
             }
             if (l.Any(x => x == "DEEP=1")) l.Add("COMPILE=1");   // (a deep run builds its own diagnostics copy)
             return l;
@@ -153,7 +158,7 @@ namespace Ltl
             if (tf.TryGetValue("nvidia-smi", out var smi) && smi.StartsWith("off")) lines.Add("NVSMI=0");
         }
         // The queue keys that choose tools (left out when a run is queued again with KeysFor).
-        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
+        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|RGP|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
         // A line on two tool sets that are not the same, or null when they are.
         public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";
         static string Low(string set) => string.IsNullOrEmpty(set) ? "no capture tools" : set;

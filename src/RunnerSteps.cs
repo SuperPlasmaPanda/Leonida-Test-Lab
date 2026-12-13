@@ -258,7 +258,7 @@ namespace Ltl
             if (Helper.PresentMon() == null) GetPresentMon(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
             var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
-            WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"));
+            WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"), plan.Rgp);
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
@@ -267,7 +267,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             try { File.Delete(Lab.R(r.Label + "-timed.txt")); } catch { }   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-presentmon.csv", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-memory.csv", "-deck.jpg" }) { try { File.Delete(Lab.R(r.Label + old)); } catch { } }
+            foreach (var old in new[] { "-crash.txt", "-presentmon.csv", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) { try { File.Delete(Lab.R(r.Label + old)); } catch { } }
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -303,6 +303,15 @@ namespace Ltl
             {
                 var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 130000);
                 wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
+            }
+            // RGP=1: AMD's panel must be waiting before the game starts (its driver connects when the game makes its device).
+            Rgp.Session rgpSession = null; bool rgpOn = false;
+            if (plan.Rgp && Captures.MakeRoom(RgpMb, r.Label, Event) is string noRgp) { Event($"{r.Label}: no Radeon GPU Profiler capture: {noRgp}"); plan.Rgp = false; }
+            if (plan.Rgp)
+            {
+                rgpSession = Rgp.Start(r.Label, exe, out var rgpWhy);
+                if (rgpSession != null) { AddTool(rgpSession.P.Id); Event($"{r.Label}: AMD's Radeon Developer Panel is waiting for the game (one frame is captured after the timed seconds)"); }
+                else { plan.Rgp = false; Event($"{r.Label}: no Radeon GPU Profiler capture: {rgpWhy}"); }
             }
             int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1");
             if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
@@ -517,7 +526,7 @@ namespace Ltl
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                    var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
+                    var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                     if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
@@ -634,6 +643,17 @@ namespace Ltl
                 if (ZWin.GetForegroundWindow() != gh) Event($"{r.Label}: no PIX graphics capture: Windows did not bring the game to the front, so F11 was not pressed");
                 else { ZWin.TapKey(0x7A); Sleep(1000); if (wasFront != gh && wasFront != IntPtr.Zero) ZWin.GiveFocus(wasFront); for (int i = 0; i < 45 && LabProc.Alive(pid); i++) Sleep(1000); }
             }
+            // RGP=1: one frame, after the timed seconds (the timed numbers never pay for the capture itself).
+            if (rgpSession != null)
+            {
+                if (timedFrom >= 0 && LabProc.Alive(pid))
+                {
+                    r.Progress("Taking the Radeon GPU Profiler capture", 98);
+                    var res = Rgp.Capture(rgpSession, () => LabProc.Alive(pid)); rgpOn = res == "saved";
+                    Event($"{r.Label}: Radeon GPU Profiler capture {(rgpOn ? $"saved: {r.Label}.rgp ({new FileInfo(rgpSession.Output).Length / 1048576} MB)" : "not saved: " + res + $" (see {r.Label}-rgp.log)")}");
+                }
+                Rgp.Stop(rgpSession);
+            }
             // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
             // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card) and PIX when it is
             // on this PC: <run>-after-wpr.etl and <run>-after.wpix. Any step that fails is said and the run goes on.
@@ -676,7 +696,7 @@ namespace Ltl
 
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
-            WriteTools(r, plan, deep, wprOn, pixOn || pixGpu);
+            WriteTools(r, plan, deep, wprOn, pixOn || pixGpu, rgpOn);
             facts.ToolSet = RunTools.Of(r.Label); facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (ms != null && ms.Length > 0)
             {
@@ -709,7 +729,9 @@ namespace Ltl
         }
 
         // ---------------- the tools of a run ----------------
-        class ToolPlan { public bool Pix, Smi; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        class ToolPlan { public bool Pix, Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        // A Radeon GPU Profiler capture of one frame: room kept for it (instruction tracing off; AMD's default trace buffers).
+        const long RgpMb = 1024;
         // PIX's capture runs this much longer than the timed seconds (pixtool attaches first, which takes a moment).
         const int PixMarginMs = 5000;
         // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
@@ -733,19 +755,21 @@ namespace Ltl
                 if (val(key) != null) { on = val(key) != "0" && val(key) != ""; why = "queue file"; } else { on = global(id); why = from(id); }
                 set(on); p.Why[id] = (on ? "on" : "off") + " (" + why + ")";
             };
-            one("PIX", "pix", v => p.Pix = v); one("NVSMI", "nvidia-smi", v => p.Smi = v);
+            one("PIX", "pix", v => p.Pix = v); one("NVSMI", "nvidia-smi", v => p.Smi = v); one("RGP", "rgp", v => p.Rgp = v);
             if (r.Has("DEEP=1") && !p.Smi) { p.Smi = true; p.Why["nvidia-smi"] = "on (DEEP=1: every field, 10 times a second)"; }
             // A capture that is not on this PC is left out here, before the game's exe is chosen: such a run is then what it
             // would be without it.
+            if (p.Rgp && Rgp.Cli() == null) { p.Rgp = false; p.Why["rgp"] = "off (Radeon GPU Profiler is not on this PC)"; Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but AMD's tools are not on this PC (Settings > All tools > Get it): run without it"); }
+            if (p.Rgp && !Rgp.CardIsAmd()) { p.Rgp = false; p.Why["rgp"] = "off (the game's card is not AMD's)"; Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but the card games draw on here is not AMD's: run without it"); }
             if (p.Pix && Tools.PixTool() == null) { p.Pix = false; p.Why["pix"] = "off (PIX is not on this PC)"; Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             return p;
         }
         // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
-        static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool pix)
+        static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool pix, bool rgp)
         {
-            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null });
+            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null, rgp ? "RGP" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
-            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix) };
+            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix), line("rgp", rgp) };
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch { }
         }

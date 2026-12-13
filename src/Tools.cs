@@ -22,6 +22,8 @@ namespace Ltl
         // installer's digital signature must be valid and name this company before it is run. InstallArgs: its own
         // quiet-with-progress switches ({file} is the downloaded file).
         public string LinkPage, LinkPattern, Signer, InstallExe, InstallArgs, Winget;
+        // A .zip instead of an installer: unpacked into Data\Tools\<Unzip>; SignedExe (a program inside it) must be signed by Signer.
+        public string Unzip, SignedExe;
         public bool Installable => LinkPage != null || Winget != null;
         public Func<string> Find;         // its path on this PC, or null
         public string Path => Safe(Find);
@@ -71,6 +73,14 @@ namespace Ltl
                 LinkPattern = @"https://download\.microsoft\.com/download/[^""'<> ]+/PIX-[0-9.]+-Installer-x64\.exe", Signer = "Microsoft Corporation",
                 InstallArgs = "/passive /norestart",
                 Find = () => FirstFile(System.IO.Path.Combine(Pf, "Microsoft PIX"), "WinPix.exe") },
+            // AMD: the Radeon Developer Tool Suite (Radeon Developer Panel CLI and Radeon GPU Profiler), a .zip on AMD's own
+            // server, linked from the tools' own release page; nothing installed, unpacked into Data\Tools.
+            new ToolInfo { Id = "rgp", Name = "Radeon GPU Profiler", Maker = "AMD", License = "free, open source (MIT)",
+                What = "AMD's profiler: one frame of the game's work on an AMD card (RX 5000 and newer), every draw with the card's time for it", HowGot = "AMD's Radeon Developer Tool Suite .zip from AMD's own server, its programs' signatures checked, unpacked into Data\\Tools (nothing installed)",
+                Page = "https://gpuopen.com/rgp/", LinkPage = "https://github.com/GPUOpen-Tools/radeon_developer_panel/releases/latest",
+                LinkPattern = @"https://gpuopen\.com/download/RadeonDeveloperToolSuite-[0-9-]+\.zip", Signer = "Advanced Micro Devices",
+                Unzip = "RadeonDeveloperToolSuite", SignedExe = "RadeonDeveloperPanelCLI.exe",
+                Find = () => FirstFile(System.IO.Path.Combine(Lab.Tools, "RadeonDeveloperToolSuite"), "RadeonDeveloperPanelCLI.exe") },
         };
 
         // The programs inside the tools that runs and the Analysis window use (null: not on this PC).
@@ -117,6 +127,7 @@ namespace Ltl
             var url = System.Net.WebUtility.HtmlDecode(m.Value);
             var dir = System.IO.Path.Combine(Lab.Tools, "Installers"); Directory.CreateDirectory(dir);
             var file = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(new Uri(url).AbsolutePath));
+            if (t.Unzip != null) return Unzip(t, url, file, say);
             if (!File.Exists(file) || !Signed(file, t.Signer))
             {
                 var tmp = file + ".part";
@@ -143,6 +154,29 @@ namespace Ltl
             }
             catch (System.ComponentModel.Win32Exception) { return "Not installed: Windows' permission was declined."; }
             return t.Here ? "Installed." : "The installer finished, but the tool was not found where it usually goes (see tools-install.txt).";
+        }
+
+        // A tool that comes as a .zip: downloaded, unpacked beside its final folder, its program's signature checked, then
+        // put in place (an older copy replaced only then). The .zip goes once it is unpacked.
+        static string Unzip(ToolInfo t, string url, string zip, Action<string> say)
+        {
+            var tmp = zip + ".part";
+            if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch { } return "The maker's server answered with a page instead of the file: not installed."; }
+            var dest = System.IO.Path.Combine(Lab.Tools, t.Unzip); var unpack = dest + ".new";
+            try
+            {
+                say("Unpackingâ€¦");
+                if (Directory.Exists(unpack)) Directory.Delete(unpack, true);
+                System.IO.Compression.ZipFile.ExtractToDirectory(tmp, unpack);
+                var exe = Directory.EnumerateFiles(unpack, t.SignedExe, SearchOption.AllDirectories).FirstOrDefault();
+                if (exe == null) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not in the download."; }
+                if (!Signed(exe, t.Signer)) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not signed by {t.Signer}, so the download was deleted."; }
+                if (Directory.Exists(dest)) Directory.Delete(dest, true);
+                Directory.Move(unpack, dest);
+                return t.Here ? "Installed." : "Unpacked, but the tool was not found in it.";
+            }
+            catch (Exception e) { try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch { } return "Not installed: " + e.Message; }
+            finally { try { File.Delete(tmp); } catch { } }
         }
 
         // Downloads with progress; false when the server answers with a web page (a sign-in) instead of the file.

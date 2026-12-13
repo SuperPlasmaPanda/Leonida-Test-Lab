@@ -32,21 +32,21 @@ namespace Ltl
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
         // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : null;
+        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : kind == "rgp" ? Rgp.Viewer() : null;
         // Opens a capture file in its viewer: "opened ..." or why not.
         public static string OpenFile(string kind, string file)
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = CaptureViewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : "Windows Performance Analyzer") + " is not on this PC.";
+            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : "Windows Performance Analyzer") + " is not on this PC.";
             // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
             U.Open(v, (kind == "wpr" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
         // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
         public static string OpenCapture(string kind, string label)
         {
-            var f = Lab.R(label + (kind == "pix" ? ".wpix" : "-wpr.etl"));
-            if (!File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : "WPR trace")} for {label}.";
+            var f = Lab.R(label + (kind == "pix" ? ".wpix" : kind == "rgp" ? ".rgp" : "-wpr.etl"));
+            if (!File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : "WPR trace")} for {label}.";
             return OpenFile(kind, f);
         }
 
@@ -67,14 +67,14 @@ namespace Ltl
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
                 + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Run\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Category\" Margin=\"4,18,0,6\"/></StackPanel>"
                 + "<StackPanel DockPanel.Dock=\"Bottom\">"
-                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
+                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BRgp\" Content=\"Open in Radeon GPU Profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
                 + "<Button x:Name=\"BLog\" Content=\"Open the game's log\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
             try { analysisWin?.Close(); } catch { }
             var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; var display = DisplayF;
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
-            var bPix = (Button)w.FindName("BPix"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
+            var bPix = (Button)w.FindName("BPix"); var bRgp = (Button)w.FindName("BRgp"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
             pick.ItemsSource = runs;
             Func<string> dirNow = () => Path.Combine(bdir, (pick.SelectedItem as RunItem ?? runs[0]).Name);
             List<Analysis.Part> parts = new List<Analysis.Part>(); string cat = category ?? "Summary";
@@ -168,7 +168,7 @@ namespace Ltl
                 }
                 // The other captures a run can have (captures.txt in its folder): a button each, only when the run has one.
                 var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
-                foreach (var bc in new[] { Tuple.Create(bPix, "pix", "The PIX timing capture of the timed seconds: every thread, the card's work and the waits."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
+                foreach (var bc in new[] { Tuple.Create(bPix, "pix", "The PIX timing capture of the timed seconds: every thread, the card's work and the waits."), Tuple.Create(bRgp, "rgp", "AMD's Radeon GPU Profiler capture of one frame after the timed seconds: every draw and dispatch with the card's time for it, its waits and its shaders."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
                 {
                     bool has = caps.TryGetValue(bc.Item2, out var cf) && File.Exists(cf);
                     bc.Item1.Visibility = has ? Visibility.Visible : Visibility.Collapsed; bc.Item1.Tag = bc.Item2;
@@ -180,7 +180,7 @@ namespace Ltl
             bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
             ((Button)w.FindName("BLog")).Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "game-log.txt")));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
-            foreach (var bc in new[] { bPix, bWpa })
+            foreach (var bc in new[] { bPix, bRgp, bWpa })
                 bc.Click += (s, e) =>
                 {
                     var kind = (string)((Button)s).Tag; var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);

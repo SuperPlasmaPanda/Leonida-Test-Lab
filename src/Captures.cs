@@ -1,4 +1,4 @@
-﻿// The storage limit for raw recordings. Every kind of capture the Test Lab can make (Windows' recorder, PIX, Tracy,
+// The storage limit for raw recordings. Every kind of capture the Test Lab can make (Windows' recorder, PIX, Tracy,
 // crash dumps) is large, and a queue can be long: nobody may come home to a full drive. So before any capture starts,
 // MakeRoom is asked. It deletes the oldest raw recordings first, and when the capture still would not fit under the
 // limit (the CaptureBudgetGB setting) or would leave the drive short, the capture is skipped and the run says so.
@@ -16,7 +16,7 @@ namespace Ltl
     {
         public const int DefaultBudgetGb = 10, KeepFreeGb = 15;
         public static int BudgetGb => Lab.GetInt("CaptureBudgetGB", DefaultBudgetGb, 2, 500);
-        static readonly string[] Kinds = { "*.etl", "*.wpix", "*.tracy", "*.dmp" };
+        static readonly string[] Kinds = { "*.etl", "*.wpix", "*.rgp", "*.tracy", "*.dmp" };
 
         // The raw recordings in Results\Internal: path, bytes, when written. (A recording's symbol folder counts with it.)
         public static List<Tuple<string, long, DateTime>> Files()

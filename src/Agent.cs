@@ -962,6 +962,7 @@ namespace Ltl
                 if (t == null) return "Unknown tool: use an id from list_tools.";
                 if (!RunTools.IsUsable(id)) return $"{t.Name} is not used in runs ({(id == "wpa" ? "it opens WPR traces: the Analysis window's button does" : "compiling uses it; it is not a tool of its own in a run")}).";
                 if (id == "presentmon") return new D { ["id"] = id, ["on"] = true, ["note"] = "PresentMon is always on: the leaderboards are its numbers." };
+                if (B(a, "on") && !RunTools.Offered(id)) return $"{t.Name} works only with an AMD card, and the card games draw on here is not AMD's: not turned on.";
                 var wp = S(a, "wpr_profiles");
                 if (id == "wpr" && !string.IsNullOrWhiteSpace(wp))
                 {
@@ -1020,7 +1021,7 @@ namespace Ltl
                     case "run_folder": return folder(ExportDir(lb), $"No folder for {lb} yet.");
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
-                    case "pix": case "wpr": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
+                    case "pix": case "wpr": case "rgp": { var r = MainUi.OpenCapture(S(a, "what"), lb); return r; }
                 }
                 return "what: results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder";
             });

@@ -287,8 +287,9 @@ namespace Ltl
                 Action showUse = () =>
                 {
                     if (use == null) return; bool h = t.Here;
-                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && (h || RunTools.On(t.Id));   // (on but gone from this PC: it can still be turned off)
-                    use.ToolTip = (t.Id == "presentmon" ? "" : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
+                    bool ok = RunTools.Offered(t.Id);   // (AMD's profiler: only with an AMD card)
+                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && ((h && ok) || RunTools.On(t.Id));   // (on but gone from this PC: it can still be turned off)
+                    use.ToolTip = (t.Id == "presentmon" ? "" : !ok ? "Only for AMD cards: the card games draw on here is not AMD's. " : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
                 };
                 if (use != null)
                 {
@@ -379,10 +380,10 @@ namespace Ltl
             Action fillTools = () =>
             {
                 useTools.Children.Clear();
-                foreach (var id in RunTools.Usable)
+                foreach (var id in RunTools.Usable.Where(x => RunTools.Offered(x) || RunTools.On(x)))
                 {
                     var t = Tools.Get(id); bool h = t.Here;
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
                     System.Windows.Controls.ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };

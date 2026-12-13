@@ -135,11 +135,11 @@ namespace Ltl
         public static Dictionary<string, object> Captures(string label)
         {
             var d = new Dictionary<string, object>();
-            foreach (var k in new[] { Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
+            foreach (var k in new[] { Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("rgp", ".rgp"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
                 if (File.Exists(Lab.R(label + k.Item2))) d[k.Item1] = Lab.R(label + k.Item2);
             return d;
         }
-        public static string CaptureName(string kind) => kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
+        public static string CaptureName(string kind) => kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "rgp" ? "Radeon GPU Profiler capture of one frame (open in Radeon GPU Profiler)" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
 
         // One run's folder (after the run, from its files in Results\Internal).
         public static void ExportRun(RunFacts x)
