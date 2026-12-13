@@ -1,4 +1,4 @@
-﻿// The steps of one test (see Runner.cs).
+// The steps of one test (see Runner.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -208,10 +208,21 @@ namespace Ltl
             // A launcher that keeps its cache inside the build's own folder (Neptune: %~dp0cache): some builds refuse game data
             // inside their source folder and close at once, so that cache goes to Data\Cache\<build>\<same name> instead.
             // A test's own VICTORY_CACHE_DIR line is left as written.
-            if (env.TryGetValue("VICTORY_CACHE_DIR", out var cdir) && !r.Lines.Skip(1).Any(l => l.StartsWith("VICTORY_CACHE_DIR=", StringComparison.OrdinalIgnoreCase)))
+            foreach (var ck in new[] { "VICTORY_CACHE_DIR", (own ?? "VICTORY_") + "CACHE_DIR" }.Distinct())
+            if (env.TryGetValue(ck, out var cdir) && !r.Lines.Skip(1).Any(l => l.StartsWith(ck + "=", StringComparison.OrdinalIgnoreCase)))
             {
                 var treeFull = Path.GetFullPath(r.Tree).TrimEnd('\\') + "\\";
-                try { var cfull = Path.GetFullPath(cdir); if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase)) env["VICTORY_CACHE_DIR"] = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); } catch { }
+                try
+                {
+                    var cfull = Path.GetFullPath(cdir);
+                    if (cfull.StartsWith(treeFull, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var to = Path.Combine(cacheDir, cfull.Substring(treeFull.Length)); env[ck] = to;
+                        // The shaders the build came with (or that Warm up / Play made there) are used too: copied over, new files only.
+                        int n = SeedCache(cfull, to); if (n > 0) Event($"{r.Label}: {n:N0} shader cache files the build keeps in its own folder copied to its test cache");
+                    }
+                }
+                catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
@@ -1047,6 +1058,18 @@ namespace Ltl
             return o;
         }
         static string LaunchFile(string tree) => Path.Combine(Lab.R("launchers"), Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
+        // Files in `from` that `to` does not have yet, copied (nothing overwritten). Returns how many.
+        internal static int SeedCache(string from, string to)
+        {
+            if (!Directory.Exists(from)) return 0; int n = 0;
+            foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var d = Path.Combine(to, f.Substring(from.TrimEnd('\\').Length + 1));
+                if (File.Exists(d)) continue;
+                try { Directory.CreateDirectory(Path.GetDirectoryName(d)); File.Copy(f, d); n++; } catch { }
+            }
+            return n;
+        }
         static void SaveLaunch(string tree, Launch l)
         {
             Directory.CreateDirectory(Lab.R("launchers"));
