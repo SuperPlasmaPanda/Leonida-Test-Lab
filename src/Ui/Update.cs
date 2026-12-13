@@ -31,6 +31,29 @@ namespace Ltl
                 try { var v = NewerVersion(out _); win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); }); } catch { }
             });
         }
+        // A window in the Test Lab's own frame (as its dialogs: the dark bar with the LTL mark, its title and a close
+        // button; no Windows title bar). Resizable ones keep a border to drag. The content goes in with SetFrame.
+        internal Window LabFrame(string title, double width, double height, bool resize = true)
+        {
+            var w = new Window { Title = title, Width = width, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush("#1A1623"), Foreground = Brush(TxtC),
+                FontFamily = new FontFamily("Segoe UI"), WindowStyle = WindowStyle.None, ResizeMode = resize ? ResizeMode.CanResize : ResizeMode.NoResize, BorderBrush = Brush("#3A3048"), BorderThickness = new Thickness(1), UseLayoutRounding = true };
+            if (height > 0) w.Height = height; else w.SizeToContent = SizeToContent.Height;
+            System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome { CaptionHeight = 44, ResizeBorderThickness = new Thickness(resize ? 6 : 0), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
+            var dock = new DockPanel();
+            var bar = new Grid { Height = 44, Background = Brush("#17131F") }; DockPanel.SetDock(bar, Dock.Top);
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+            left.Children.Add(new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = Brush(AccC), Child = new TextBlock { Text = "LTL", FontSize = 9.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+            left.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            bar.Children.Add(left);
+            var x = new Button { HorizontalAlignment = HorizontalAlignment.Right, Width = 44, Cursor = System.Windows.Input.Cursors.Hand, Foreground = Brush("#C4BBD1"), ToolTip = "Close",
+                Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"Transparent\"><TextBlock Text=\"&#xE8BB;\" FontFamily=\"Segoe MDL2 Assets\" FontSize=\"10\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Foreground=\"{TemplateBinding Foreground}\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#C42B1C\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>") };
+            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(x, true); x.Click += (s, e) => w.Close(); bar.Children.Add(x);
+            dock.Children.Add(bar); w.Content = dock;
+            w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
+            return w;
+        }
+        internal static void SetFrame(Window w, UIElement content) => ((DockPanel)w.Content).Children.Add(content);
+
         // The Test Lab's own CHANGELOG.md (beside the program): the sections newer than "from" (or this version's alone)
         void LabNotes(string from = null)
         {
@@ -51,10 +74,9 @@ namespace Ltl
         void UpdateLab()
         {
             // the window that shows each step
-            var w = new Window { Title = "Update the Test Lab", Width = 460, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush(BgC) };
+            var w = LabFrame("Update the Test Lab", 460, 0, false);
             var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
-            var head = new TextBlock { Text = "Update the Test Lab", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) };
-            var steps = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var steps = new StackPanel();
             var names = new[] { "Checking for a newer version", "Downloading", "Verifying the download", "Installing", "Restarting" };
             var marks = names.Select(n =>
             {
@@ -68,8 +90,8 @@ namespace Ltl
             var bar = new ProgressBar { Height = 4, Margin = new Thickness(0, 14, 0, 0), Maximum = 100, Foreground = Brush(GoodC), Background = Brush(LineC), IsIndeterminate = true };
             var msg = new TextBlock { Margin = new Thickness(0, 12, 0, 0), FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             var close = new Button { Content = "Cancel", Style = (Style)win.TryFindResource("Tool"), Height = 32, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(16, 6, 16, 6) };
-            sp.Children.Add(head); sp.Children.Add(steps); sp.Children.Add(bar); sp.Children.Add(msg); sp.Children.Add(close);
-            w.Content = sp;
+            sp.Children.Add(steps); sp.Children.Add(bar); sp.Children.Add(msg); sp.Children.Add(close);
+            SetFrame(w, sp);
             bool cancel = false, over = false; close.Click += (s, e) => { if (over) w.Close(); else { cancel = true; close.IsEnabled = false; msg.Text = "Stopping…"; } };
             w.Closing += (s, e) => { if (!over) cancel = true; };
 

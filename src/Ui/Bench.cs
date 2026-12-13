@@ -687,9 +687,9 @@ namespace Ltl
         // ---------- the Lab menu: events and this PC, in a window of their own ----------
         void ShowLabText(string title, Func<string> text)
         {
-            var w = new Window { Title = title, Width = 860, Height = 560, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush(SurfC) };
+            var w = LabFrame(title, 860, 560);
             var box = new TextBox { Text = text(), IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, Padding = new Thickness(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
-            w.Content = box; w.Loaded += (s, e) => box.ScrollToEnd(); w.Show();
+            SetFrame(w, box); w.Loaded += (s, e) => box.ScrollToEnd(); w.Show();
         }
         void WireBench()
         {

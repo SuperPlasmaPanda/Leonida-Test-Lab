@@ -182,9 +182,8 @@ namespace Ltl
         // Release notes as a page to read: headings, lists and paragraphs in the window's own look (not a log in code type)
         void ShowNotes(string title, string text)
         {
-            var w = new Window { Title = title, Width = 720, Height = 640, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush(BgC) };
+            var w = LabFrame(title, 720, 640);
             var sp = new StackPanel { Margin = new Thickness(36, 28, 36, 36), MaxWidth = 680 };
-            sp.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(0, 0, 0, 14), TextWrapping = TextWrapping.Wrap });
             Func<string, TextBlock> para = s =>
             {
                 var tb = new TextBlock { FontSize = 13.5, Foreground = Brush("#D9D2E2"), TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
@@ -215,7 +214,7 @@ namespace Ltl
                 }
                 var p = para(l.Trim()); p.Margin = new Thickness(0, 2, 0, 2); sp.Children.Add(p);
             }
-            w.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
+            SetFrame(w, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp, Background = Brush(BgC) });
             w.Show();
         }
         Button Tool(string text, string icon, Action click, string tip)
@@ -339,7 +338,7 @@ namespace Ltl
             {
                 var m = a[a.Count - 1]; double done = n(m.Groups[1].Value), tot = n(m.Groups[2].Value);
                 int ls = tail.LastIndexOf('\n', m.Index) + 1; var line = tail.Substring(ls, m.Index - ls);
-                if (tot > 0 && done <= tot) return (Regex.IsMatch(line, "pipeline", RegexOptions.IgnoreCase) ? "Making pipelines" : "Warming shaders", $"{K(done)} of {K(tot)}", done / tot * 100);
+                if (tot > 0 && done <= tot) return (Regex.IsMatch(line, "pipeline", RegexOptions.IgnoreCase) ? "Making pipelines" : Regex.IsMatch(line, "shader", RegexOptions.IgnoreCase) ? "Translating shaders" : "Warming shaders", $"{K(done)} of {K(tot)}", done / tot * 100);
             }
             return ("Starting", "", -1);
         }
@@ -417,7 +416,9 @@ namespace Ltl
                         // the newest "N / M" or "processed: N" the build wrote, shown on the Shaders button
                         try
                         {
-                            string last = ""; using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { if (fs.Length > 4096) fs.Seek(-4096, SeekOrigin.End); last = new StreamReader(fs).ReadToEnd(); }
+                            // (some builds write their progress to the error stream: the file written last is read)
+                            var src = new[] { log, log + ".err" }.Where(File.Exists).OrderByDescending(f => new FileInfo(f).Length > 0 ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue).First();
+                            string last = ""; using (var fs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { if (fs.Length > 4096) fs.Seek(-4096, SeekOrigin.End); last = new StreamReader(fs).ReadToEnd().Replace("\r", "\n"); }
                             var (ph, nums, pct) = WarmProgress(last); var mins = (int)(DateTime.Now - t0).TotalMinutes;
                             nums = (nums != "" ? nums + " · " : "") + (mins < 1 ? "under a minute" : $"{mins} min");
                             var step = ph + " " + nums;
