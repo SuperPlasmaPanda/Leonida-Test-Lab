@@ -25,8 +25,23 @@ controller.
 
 VIctory and its forks, as ready releases, folders or source code. Tested so far:
 
-bandaid · CNF · Darner · dilih · Frontier · Gimzzy · Larpception · LarpCity · Legend · Nerr · Popstar RR ·
-Sunset · VIbox · VODKA · Winner
+<p align="center">
+<kbd>&nbsp;bandaid&nbsp;</kbd>
+<kbd>&nbsp;CNF&nbsp;</kbd>
+<kbd>&nbsp;Darner&nbsp;</kbd>
+<kbd>&nbsp;dilih&nbsp;</kbd>
+<kbd>&nbsp;Frontier&nbsp;</kbd>
+<kbd>&nbsp;Gimzzy&nbsp;</kbd>
+<kbd>&nbsp;Larpception&nbsp;</kbd>
+<kbd>&nbsp;LarpCity&nbsp;</kbd>
+<kbd>&nbsp;Legend&nbsp;</kbd>
+<kbd>&nbsp;Nerr&nbsp;</kbd>
+<kbd>&nbsp;Popstar RR&nbsp;</kbd>
+<kbd>&nbsp;Sunset&nbsp;</kbd>
+<kbd>&nbsp;VIbox&nbsp;</kbd>
+<kbd>&nbsp;VODKA&nbsp;</kbd>
+<kbd>&nbsp;Winner&nbsp;</kbd>
+</p>
 
 ## Download
 
