@@ -98,10 +98,25 @@ namespace Ltl
         public static string FindExe(string tree, Engine only = null)
         {
             if (!Directory.Exists(tree ?? "")) return null;
-            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = FindFile(tree, x); if (f != null) return f; }
+            // (one walk of the folder for every name, not one per name: a source tree with its build output is big)
+            var exes = ExesIn(tree);
+            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = exes.FirstOrDefault(p => string.Equals(Path.GetFileName(p), x, StringComparison.OrdinalIgnoreCase)); if (f != null) return f; }
             if (only != null) return null;
             // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first)
-            try { return Directory.GetFiles(tree, "*.exe", SearchOption.AllDirectories).Where(p => !p.Contains(@"\deps\") && !p.Contains(@"\build\CMakeFiles")).OrderBy(p => p.Length).FirstOrDefault(p => Probe(p) != null); } catch { return null; }
+            try { return exes.FirstOrDefault(p => Probe(p) != null); } catch { return null; }
+        }
+        // Every .exe in a folder, the shortest path first. Folders that hold only compiler leftovers or source control are not
+        // walked (deps, incremental, .fingerprint, build\CMakeFiles, .git): they are most of a source tree's files and never the game.
+        static readonly HashSet<string> notWalked = new HashSet<string>(new[] { "deps", "incremental", ".fingerprint", "CMakeFiles", ".git", "node_modules" }, StringComparer.OrdinalIgnoreCase);
+        static List<string> ExesIn(string tree)
+        {
+            var l = new List<string>(); var todo = new Stack<string>(); todo.Push(tree);
+            while (todo.Count > 0)
+            {
+                var d = todo.Pop();
+                try { l.AddRange(Directory.GetFiles(d, "*.exe")); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
+            }
+            return l.OrderBy(p => p.Length).ToList();
         }
         // The engine of a build's folder, among the built-in one and the packs already on this PC.
         public static Engine OfTree(string tree, string kind = null, string exe = null)
