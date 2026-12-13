@@ -571,6 +571,29 @@ namespace Ltl
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "port-queue.md"); File.WriteAllLines(pf, page);
                 return new D { ["build"] = me, ["page"] = pf, ["runs_used"] = used.ToDictionary(u => u.Key, u => (object)u.Value.Item1), ["queue"] = list, ["hooks"] = "builds_inside with this build and the faster one lists the game functions each answers" };
             });
+            Add("unclaimed_hot_spots", "The functions that take the most CPU time in a build (from a run with AFTER=1 and the build's symbol file), each looked up in every other fork's source on this PC: different there (one of the two forks changed it: a lead), the same in every fork (unclaimed: nobody has worked on it yet), or not there. For Rust forks laid out as crates\\<crate>\\src.",
+                new[] { "build:string:The build (its folder name in Builds)", "run:string:A run with function names (default: the build's newest)", "top:integer:How many functions (default 15)" }, new[] { "build" }, a =>
+            {
+                string b = S(a, "build"); var trees = HotSpots.Trees();
+                var mine = trees.Where(x => x.Key.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Key, b, StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).FirstOrDefault();
+                if (mine == null) return $"No source of '{b}' in {Lab.Builds} (a folder with crates and Cargo.toml).";
+                var runs = RunsTable().Where(r => string.Equals(r.Build, b, StringComparison.OrdinalIgnoreCase) && (S(a, "run") == null || r.Label == S(a, "run"))).Select(r => r.Label).Reverse();
+                object code = null; string used = null;
+                foreach (var l in runs) { try { var aj = Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); code = Json.At(aj, "slowest_code"); if (code is List<object> lc && lc.Count > 0) { used = l; break; } } catch { } }
+                if (used == null) return $"No run of '{b}' has function names yet: queue one with AFTER=1 (the build needs its symbol file, its .pdb, in its folder), or read_recording a kept one.";
+                var others = trees.Where(x => x.Value != mine).ToList(); var list = new List<object>(); var page = new List<string> { $"# Hot spots of {b} ({used}) in the other forks", "", "| Function | CPU | Different in | Same in | Not in |", "|---|---|---|---|---|" };
+                foreach (var row in ((List<object>)code).Take(I(a, "top", 15)))
+                {
+                    string fn = Json.S(row, "function"); var me = HotSpots.Body(mine, fn);
+                    if (me == null) { list.Add(new D { ["function"] = fn, ["pct_of_game_cpu"] = Json.N(row, "pct_of_game_cpu"), ["note"] = "not found in its own source (a library's code, or inlined)" }); continue; }
+                    var by = others.ToDictionary(o => o.Key, o => HotSpots.Body(o.Value, fn));
+                    var changed = by.Where(x => x.Value != null && x.Value != me).Select(x => x.Key).ToList(); var same = by.Where(x => x.Value == me).Select(x => x.Key).ToList(); var not = by.Where(x => x.Value == null).Select(x => x.Key).ToList();
+                    list.Add(new D { ["function"] = fn, ["pct_of_game_cpu"] = Json.N(row, "pct_of_game_cpu"), ["unclaimed"] = changed.Count == 0, ["changed_in"] = changed, ["same_in"] = same, ["not_in"] = not });
+                    page.Add($"| {fn} | {Json.N(row, "pct_of_game_cpu"):0.0}% | {(changed.Count == 0 ? "nobody (unclaimed)" : string.Join(", ", changed))} | {same.Count} | {not.Count} |");
+                }
+                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "hot-spots-" + b + ".md"); File.WriteAllLines(pf, page);
+                return new D { ["build"] = b, ["run"] = used, ["page"] = pf, ["other_sources"] = others.Select(o => (object)o.Key).ToList(), ["functions"] = list };
+            });
             Add("update_changes", "Which update changed what: the parts of a frame that got faster or slower between an old and a new version of a build, each lined up with the lines of the release notes that speak of it. Give two builds (their newest timed runs are used) or two run names. The release notes come from notes, or from release-notes.txt in the new build's folder. Also written as a page in Results\\Comparisons.",
                 new[] { "old:string:The old version: a build's folder name or a run's name", "new:string:The new version: a build's folder name or a run's name", "notes:string:The release notes or changelog of the new version, as text" }, new[] { "old", "new" }, a =>
             {

@@ -52,7 +52,9 @@ reads to `after-threads.txt`). `read_recording` runs it again on a kept recordin
 | Who stole the CPU | Who took the CPU from the game | `cpu_taken` |
 | Files behind the stutters | Files the game read | `files_read` |
 
-Not built yet in this group: memory churn is not approved; "unclaimed hot spots" needs function names (symbols).
+| Unclaimed hot spots | (agent) `unclaimed_hot_spots`: each of the build's busiest functions looked up in every other fork's source on the PC (different there, the same everywhere = unclaimed, not there); page `hot-spots-<build>.md` | HotSpots.cs |
+
+Function names: the build's symbol file is found anywhere in its folder (a source build keeps larp.pdb in src\target\release). Not built yet in this group: memory churn is not approved.
 
 ## Where the card's time goes, pass by pass (built; proven by its first run)
 
