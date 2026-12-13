@@ -75,6 +75,7 @@ Codex (`~/.codex/config.toml`):
 | `bottleneck_test` | measures the limit: the same build with few pixels against many (then `explore_result`) |
 | `best_of_builds` | which build is fastest at each part of a frame, against a reference build (page in `Results\Comparisons`) |
 | `update_changes` | what got faster or slower between an old and a new version, lined up with the release notes (`notes`, or `release-notes.txt` in the build's folder) |
+| `CARDTIMES=1` | the build's own timer of each pass on the card (`<PREFIX>_CARD_TIMES`, every larp-family build has it, no shader rebuild): the analysis gets "Where the card's time goes, pass by pass" and `card-times.csv`; the passes join `best_of_builds`, `guard` and `update_changes` as "card: <pass>". Such a run goes on a list of its own ("Card times") |
 | `gpu_capture` | reads a PIX graphics capture of one frame (a run with `PIXGPU=1`): the card's time by pass and the most expensive calls |
 | `guard` | the guard on a build of our own: is its newest result worse than a reference's (fps, 1% low, stutters, frames off the beat, each part of the frame)? Answers ok, worse or better with the reasons |
 | `why` | why a run got its result, or why one of two is slower, in a few sentences with the numbers |

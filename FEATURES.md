@@ -54,6 +54,10 @@ reads to `after-threads.txt`). `read_recording` runs it again on a kept recordin
 
 Not built yet in this group: memory churn is not approved; "unclaimed hot spots" needs function names (symbols).
 
+## Where the card's time goes, pass by pass (built; proven by its first run)
+
+`CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since Max's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
+
 ## Group C: PIX graphics capture (the capture is built; its readers are not yet)
 
 PIX refuses to attach a graphics capture to a game that is already running ("Process not launched for GPU Capture",

@@ -33,6 +33,8 @@ namespace Ltl
                 string line = r.Get("line") ?? ""; if (!int.TryParse(r.Get("number"), out var n) || !U.TryD(r.Get("median"), out var med) || !int.TryParse(r.Get("occurrences"), out var occ) || occ < 5) continue;
                 var name = NumberName(line, n); if (name != null) m[name] = med;
             }
+            // The build's own timer of each pass on the card (CARDTIMES=1): every pass as a part of the frame
+            foreach (var r in U.Csv(Path.Combine(runDir, "card-times.csv"))) if (U.TryD(r.Get("ms_per_frame"), out var cm) && cm > 0) m["card: " + r.Get("pass")] = cm;
             return m;
         }
 

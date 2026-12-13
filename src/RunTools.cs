@@ -47,7 +47,7 @@ namespace Ltl
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems", GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Card times", "Nsight Systems", GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -99,6 +99,8 @@ namespace Ltl
                 if (has("WPR")) p.Add("WPR");
                 set = SetName(p); final = st != "" && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$");
             }
+            // (the pass timer costs the card a little: such runs go on a list of their own)
+            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1")) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { "Card times" }));
             if (File.Exists(FrameGen.Marker(label))) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { GenFrames }));
             if (final) lock (cache) { if (cache.Count > 5000) cache.Clear(); cache[label] = set; }
             return set;

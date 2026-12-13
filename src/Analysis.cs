@@ -733,7 +733,21 @@ namespace Ltl
                 }
             }
             catch { }
-            // Everything the build's log counts: every line it repeats, with each number it holds (median, first third, last third).
+            // Where the card's time goes, by the build's own timer (a run with CARDTIMES=1): the passes of the timed seconds.
+            try
+            {
+                DateTime? cf = null, ct = null; var tl = U.Lines(Lab.R((Json.S(run, "label") ?? "") + "-timed.txt"));
+                if (DateTime.TryParse(U.Key(tl, "start_utc") ?? "", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal, out var t0) && int.TryParse(U.Key(tl, "seconds") ?? "", out var secs)) { cf = t0; ct = t0.AddSeconds(secs + 5); }
+                var ctr = CardTimes.Read(log, cf, ct); if (ctr.Lines == 0 && cf != null) ctr = CardTimes.Read(log, null, null);
+                if (ctr.Lines > 0)
+                {
+                    File.WriteAllLines(F("card-times.csv"), new[] { "pass,ms_per_frame,times_per_frame,longest_ms" }.Concat(ctr.Kinds.Select(k => $"\"{k.Name.Replace("\"", "'")}\",{k.Ms.ToString("0.###", U.Inv)},{k.PerFrame.ToString("0.#", U.Inv)},{k.Longest.ToString("0.###", U.Inv)}")));
+                    BarChart(F("analysis-card-passes.png"), "The card's time by pass (ms a frame)", ctr.Kinds.Take(20).Select(k => Tuple.Create(k.Name.Length > 60 ? k.Name.Substring(0, 60) : k.Name, k.Ms)).ToList(), "ms");
+                    add("Where the card's time goes, pass by pass", $"From the build's own timer, {ctr.Lines} reports{(cf != null ? " in the timed seconds" : "")}: the graphics queue was busy {ctr.Graphics:0.0} ms a frame and the compute queue {ctr.Compute:0.0} ms (the two run at once, so a pass's time holds what the other queue took from it). Every pass: card-times.csv.", "analysis-card-passes.png",
+                        new[] { "| Pass | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(ctr.Kinds.Take(25).Select(k => $"| {k.Name.Replace("|", "/")} | {k.Ms:0.00} | {k.PerFrame:0.#} | {k.Longest:0.00} |")).ToList(), "card_passes");
+                }
+            }
+            catch { }            // Everything the build's log counts: every line it repeats, with each number it holds (median, first third, last third).
             try
             {
                 var shapes = new Dictionary<string, List<double[]>>();
