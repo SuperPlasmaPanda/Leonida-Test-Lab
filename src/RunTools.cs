@@ -28,6 +28,9 @@ namespace Ltl
         public const string CostLine = "Captures make runs slower, so runs with them go on a leaderboard of their own (one per set of tools), never mixed with plain runs.";
 
         public static bool IsUsable(string id) => Usable.Contains(id);
+        // The "nvidia-smi" switch turns the card's readings on or off; for a card that is not NVIDIA's they come from the
+        // Test Lab's own reader (Gpu.cs: AMD's display library and Windows), which every PC has.
+        public static bool ReadsItself(string id) { if (id != "nvidia-smi") return false; try { var v = Gpu.Main()?.Vendor; return v != null && v != "nvidia"; } catch { return false; } }
         public static bool IsCapture(string id) => Captures.Contains(id);
         public static bool Default(string id) => id == "presentmon" || id == "nvidia-smi";
         public static bool On(string id) => id == "presentmon" || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
@@ -40,7 +43,7 @@ namespace Ltl
             switch (id)
             {
                 case "presentmon": return "times every run (always on: the leaderboards are its numbers)";
-                case "nvidia-smi": return "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
+                case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from AMD's display library and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
                 case "wpr": return "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";
                 case "rgp": return "an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (AMD cards, RX 5000 and newer)";

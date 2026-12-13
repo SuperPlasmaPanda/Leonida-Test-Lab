@@ -401,7 +401,8 @@ namespace Ltl
                     if (ADL2_New_QueryPMLogData_Get(ctx, a, buf) != 0) return false;
                     double? s(int i) { int on = Marshal.ReadInt32(buf, 4 + i * 8), v = Marshal.ReadInt32(buf, 8 + i * 8); return on != 0 ? v : (double?)null; }
                     double? deg(params int[] ids) { foreach (var i in ids) { var v = s(i); if (v > 0) return v; } return null; }   // (0 degrees: not read)
-                    r.CoreMhz = s(1); r.MemMhz = s(2); r.Temp = deg(8, 28); r.MemTemp = deg(9); r.Hotspot = deg(27, 50);
+                    // (a sensor this card does not give keeps what Windows' graphics kernel read: APUs give fewer)
+                    r.CoreMhz = s(1) ?? r.CoreMhz; r.MemMhz = s(2) ?? r.MemMhz; r.Temp = deg(8, 28) ?? r.Temp; r.MemTemp = deg(9); r.Hotspot = deg(27, 50);
                     r.FanRpm = s(14) ?? r.FanRpm; r.FanPct = s(15); r.Busy = s(19); r.MemBusy = s(20);
                     var gv = s(21); if (gv > 0) r.Volts = gv / 1000.0;
                     // board power where the card gives it (RX 7000 and newer), else the chip's (older cards: less than the board)

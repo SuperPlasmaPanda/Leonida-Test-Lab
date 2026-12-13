@@ -974,8 +974,8 @@ namespace Ltl
                 bool on = B(a, "on"); RunTools.Set(id, on);
                 // (the window's leaderboards switch to the board new runs go on, as when the person ticks it)
                 if (RunTools.IsCapture(id)) Lab.Set("BoardTools", RunTools.GlobalSet());
-                return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here, ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
-                    ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
+                return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here || RunTools.ReadsItself(id), ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
+                    ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here || RunTools.ReadsItself(id) ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
             });
             Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Microsoft's compiler files come by themselves the first time a build is compiled. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {

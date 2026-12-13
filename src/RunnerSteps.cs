@@ -856,7 +856,8 @@ namespace Ltl
                     n = n.ToLowerInvariant(); int s = 0;
                     if (Regex.IsMatch(n, @"source|\bsrc\b|symbol|pdb|debug")) s -= 100;
                     if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
-                    foreach (var v in new[] { "nvidia", "amd", "intel" }) if (n.Contains(v)) s += v == vendor ? 20 : -20;
+                    // (the maker as a word of its own: "amd64" is any 64-bit PC, not an AMD card)
+                    foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])"))) s += v == vendor ? 20 : -20;
                     if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
                     return s;
                 }
