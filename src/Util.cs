@@ -204,6 +204,8 @@ namespace Ltl
             return null;
         }
         public static bool GameRunning() => Engine.ProcNames.Any(n => Process.GetProcessesByName(n).Any(p => n == "victory" || GameProc(p)));
+        // A game being played, not a shader warm-up (prepare-shaders / preload): a warm-up goes on by itself through a Lab restart
+        public static bool PlayingNow() => Engine.ProcNames.Any(n => Process.GetProcessesByName(n).Any(p => (n == "victory" || GameProc(p)) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id), @"\s(prepare-shaders|preload)\b")));
         // (Names like app.exe are common: only one started from the Builds folder or the PS5 game folder counts as the game.)
         public static bool GameProc(Process p)
         {

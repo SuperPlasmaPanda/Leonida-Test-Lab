@@ -296,7 +296,7 @@ namespace Ltl
             catch { }
             return null;
         }
-        readonly HashSet<string> warmLooked = new HashSet<string>();
+        readonly HashSet<string> warmLooked = new HashSet<string>(); int warmPid;
         void WarmShaders(KnownBuild k)
         {
             string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
@@ -311,7 +311,7 @@ namespace Ltl
                     // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
                     var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
-                    int id = already?.Id ?? LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
+                    int id = already?.Id ?? LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
                     while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120)
                     {

@@ -77,6 +77,7 @@ namespace Ltl
         // The benchmark's spot: <label>-deck.jpg; for older runs, the last of the first stretch of
         // pictures recognised as the deck. None: no picture (rather than a wrong one).
         static readonly Dictionary<string, string> picCache = new Dictionary<string, string>();
+        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label); }
         public static string Picture(string label)
         {
             lock (picCache) if (picCache.TryGetValue(label, out var c)) return c;

@@ -135,12 +135,12 @@ namespace Ltl
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
             TB("BuildsTitle").Text = $"by Series {m} fps";
-            var pick = ShowPlayView(rows, m);
-            FillBuildCards(rows);
+            var pick = ShowPlayView(rows, m); Mark(" play view");
+            FillBuildCards(rows); Mark(" cards");
             ShowSay(); ToastTick();
-            ShowLive();
-            FillSettingsCheck(playMode ? pick : cmp[0] ?? best);
-            ShowBench();
+            ShowLive(); Mark(" say, toasts, live");
+            FillSettingsCheck(playMode ? pick : cmp[0] ?? best); Mark(" settings check");
+            ShowBench(); Mark(" benchmark view");
             // Play mode: the benchmark side is tucked away (Refresh shows its top cards again each time)
             if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard", "NextCard" }) ui[n].Visibility = Visibility.Collapsed;
         }
@@ -163,10 +163,10 @@ namespace Ltl
             var live = rows.Where(r => !r.Archived).ToList();
             if (!playPicked || playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
                 playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
-            var k = playPick == null ? null : FindBuild(playPick);
+            Mark("   pick"); var k = playPick == null ? null : FindBuild(playPick); Mark("   find build");
             // (the BUILD menu shows the build the panel shows, also before a card is clicked)
             if (playMode && !playPicked && k != null && !ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k;
-            var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
+            Mark("   menu"); var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             var pretty = U.Pretty(playPick ?? "");
             bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read)
@@ -187,13 +187,14 @@ namespace Ltl
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
             // the picture: the newest deck picture of any of its runs, else its own colours with its name
-            var pic = E<Image>("PlayPic"); var th = BigPic(NewestDeck(live.Where(r => r.Build == playPick))); if (!ReferenceEquals(pic.Source, th)) pic.Source = th;
+            Mark("   text"); var nd = NewestDeck(live.Where(r => r.Build == playPick)); Mark("   newest deck"); var pic = E<Image>("PlayPic"); var th = BigPic(nd); if (!ReferenceEquals(pic.Source, th)) pic.Source = th;
             ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null || (playPick == null && !loading);   // (no build yet: the button adds one)
-            FillPlayMore(k, playPick);
+            Mark("  play hero"); FillPlayMore(k, playPick); Mark("  play extras");
             try { FillPlaySettings(playPick, k, mine); } catch { }
+            Mark("  play settings");
             return mine;
         }
 
@@ -201,7 +202,7 @@ namespace Ltl
         void FillBuildCards(List<BoardRow> rows)
         {
             var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => FileTime(r.Key)) }).OrderByDescending(x => x.Best.Med).ToList();
-            var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
+            Mark("   card groups"); var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
             var pins = Pins(); if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
             groups = groups.Where(g => pins.Contains(g.Build)).Concat(groups.Where(g => !pins.Contains(g.Build))).ToList();
             // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
@@ -209,7 +210,7 @@ namespace Ltl
             int shown = groups.Count + fresh.Count;
             if (win.FindName("LibCount") is TextBlock lc) lc.Text = E<ComboBox>("BuildBox").ItemsSource == null && shown == 0 ? "reading builds..." : shown + (shown == 1 ? " build" : " builds");
             var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N)) + ";" + string.Join(";", fresh.Select(b => b.Name)) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null);
-            if (sig == cardsSig) return; cardsSig = sig;
+            Mark("   card sig"); if (sig == cardsSig) return; cardsSig = sig;
             int i = 0; var all = rows.Where(r => !r.Archived).ToList();
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
             {
@@ -232,6 +233,7 @@ namespace Ltl
                     MemLine = "", Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play",
                 };
             })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
+            Mark("   card items");
             LayoutCards();
         }
 
@@ -250,6 +252,28 @@ namespace Ltl
         }
 
         // The newest deck picture of a build's runs (any of them, not only its best), big enough for a card; cached.
+        // Deck pictures not found yet are looked for one at a time on one worker (finding one can mean looking at each of a
+        // run's screenshots); the cards are filled again when the line is empty. True: being looked for now.
+        static readonly HashSet<string> deckAsked = new HashSet<string>(); static readonly Queue<string> deckLine = new Queue<string>(); static bool deckWorking;
+        static bool DeckLater(string label)
+        {
+            lock (deckAsked)
+            {
+                if (deckAsked.Contains(label)) return deckLine.Contains(label) || deckWorking && !Data.PictureKnown(label) && deckNow == label;
+                deckAsked.Add(label); deckLine.Enqueue(label); if (deckWorking) return true; deckWorking = true;
+            }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                while (true)
+                {
+                    string l; lock (deckAsked) { if (deckLine.Count == 0) { deckWorking = false; deckNow = null; break; } l = deckNow = deckLine.Dequeue(); }
+                    try { Data.Picture(l); } catch { }
+                }
+                Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), System.Windows.Threading.DispatcherPriority.Background);
+            });
+            return true;
+        }
+        static string deckNow;
         static string NewestDeck(IEnumerable<BoardRow> rows)
         {
             string best = null; DateTime when = DateTime.MinValue;
@@ -258,14 +282,37 @@ namespace Ltl
                 var idx = Data.Index();
                 foreach (var r in rows) foreach (var l in (r.Picture ?? "").Split('|'))
                 {
-                    if (l == "" || !idx.TryGetValue(l, out var files)) continue; var p = Data.Picture(l); var f = p == "" ? null : new FileInfo(p);
+                    if (l == "" || !idx.TryGetValue(l, out var files)) continue;
+                    // (finding a run's deck picture can mean looking at each of its screenshots: on a worker, the first time)
+                    if (!Data.PictureKnown(l) && DeckLater(l)) continue;
+                    var p = Data.Picture(l); var f = p == "" ? null : new FileInfo(p);
                     if (f != null && f.Exists && f.LastWriteTimeUtc > when) { when = f.LastWriteTimeUtc; best = f.FullName; }
                 }
             }
             catch { }
             return best;
         }
-        string MemLineOf(BoardRow r) { var m = SetupMem(r); return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
+        // A card's memory line reads each timed run's pc-activity.csv (big): on a worker, the cards filled again when read
+        readonly HashSet<string> memAsked = new HashSet<string>(); int memPending;
+        string MemLineOf(BoardRow r)
+        {
+            var want = Timed(r).Where(l => !string.IsNullOrEmpty(l)).ToList(); bool have; lock (memCache) have = want.All(memCache.ContainsKey);
+            if (!have)
+            {
+                var ask = want.Where(memAsked.Add).ToList();
+                if (ask.Count > 0)
+                {
+                    System.Threading.Interlocked.Increment(ref memPending);
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        foreach (var l in ask) try { MemOf(l); } catch { }
+                        // (the cards filled again once, when every card's memory is read)
+                        if (System.Threading.Interlocked.Decrement(ref memPending) == 0) win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; ShowBest(); }), System.Windows.Threading.DispatcherPriority.Background);
+                    });
+                }
+                return "";
+            }
+            var m = SetupMem(r); return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
         static readonly Dictionary<string, ImageSource> bigPics = new Dictionary<string, ImageSource>();
         // A picture not read yet is read on a worker (none for now: the card shows its colours), and the cards are
         // filled again once every asked-for picture is in; wait: read it here (one picture, a run's own page)

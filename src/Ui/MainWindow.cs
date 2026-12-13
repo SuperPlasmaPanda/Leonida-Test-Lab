@@ -324,6 +324,12 @@ namespace Ltl
             {
                 if (!Box("A test is running. Close the Test Lab and stop it?\n\nIt is not counted, and it stays in the queue for next time.", "Leonida Test Lab", "Close and stop it")) { e.Cancel = true; return; }
             }
+            // a shader warm-up going on: closing stops it too, when the person says so (an update's restart leaves it running)
+            if (!restarting && warming != null && warmPid > 0)
+            {
+                if (!Box($"{U.Pretty(warming)[0]}'s shaders are being warmed up. Close the Test Lab and stop the warm-up?\n\nThe shaders made so far are kept: the next warm-up goes on from there.", "Leonida Test Lab", "Close and stop it", true)) { e.Cancel = true; return; }
+                try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch { }
+            }
             Runner.Stop();
         }
 
@@ -868,7 +874,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "skip": Skip(); note = "skipped the run going on"; break;
                         case "restart":
                             // Never while a game started with Play is running: restarting must not end the person's game.
-                            if ((playProc != null && !playProc.HasExited) || (Runner.Current == null && U.GameRunning())) { note = "not restarted: a game is being played. Ask again when it is closed"; break; }
+                            if ((playProc != null && !playProc.HasExited) || (Runner.Current == null && U.PlayingNow())) { note = "not restarted: a game is being played. Ask again when it is closed"; break; }
                             // "with": the full path of a newer Test Lab program. The window then puts it in its own place (its own exe
                             // is kept beside it as .old-<time>.exe) and starts that. Only between tests, and only a Test Lab program.
                             updateWith = Json.S(data, "with");
