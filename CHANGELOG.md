@@ -25,6 +25,18 @@
 ### Faster
 - The build list loads about 7 times faster when the Test Lab starts.
 - An update removes the old version of the app once the new one runs.
+- Play opens in about a second instead of up to 20: pictures and memory lines fill in after the cards, on a worker.
+- The window opens with its builds already in it. Each run's picture and what each build's program offers are remembered, so a start reads no screenshots or programs.
+
+### Play
+- Warm up sits beside Play (a dot: never done for this build). While it runs it turns into Stop, and the step it is on (finding shaders, translating, making pipelines) shows with its numbers and a bar.
+- A warm-up runs only when you press Warm up. Closing the Test Lab asks first and stops it; an update's restart stops it too. What it made is kept, so the next Warm up goes on from there.
+- Update in the top bar: gets the newest Test Lab from GitHub and puts it in place, showing each step (checking, downloading with MB and %, verifying, installing, restarting) and which one failed if one does. A dot shows when a newer version is out.
+- The buttons under Play are one quiet row: Shaders, Helpers, What's new, Notes and a ... menu (pin, desktop shortcut, its folder), with the controller at the end.
+- Helpers shows tick boxes for its switches, the start-up choice as three options, and the keys in game as a list.
+- What's new opens as a page to read (headings, lists) instead of a log.
+- Menus, tooltips and progress bars use the window's own dark look everywhere.
+
 ## 2.0.2
 
 ### Fixed
