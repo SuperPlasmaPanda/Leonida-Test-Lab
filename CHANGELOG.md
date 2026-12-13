@@ -1,5 +1,35 @@
 # Changes
 
+## 2.0.3
+
+### Fixed
+- The window no longer stops refreshing when the pointer rests on a build card as the Test Lab opens. A tooltip's timer stopped every other timer in the window (the queue, toasts, the controller and agent requests too).
+- A frozen game can no longer hang the test runner.
+- The run time limit never cuts a run while it is being timed.
+- Runs timed from the world at 30 fps are no longer thrown out as start screens.
+- A run done again never reuses the files of its earlier try.
+- A download that breaks leaves the build that was there whole.
+- Benchmarking from a link never replaces a different build that has the same folder name.
+- One bad queue file never stops the queue.
+- One bad deck picture no longer turns deck recognition off.
+- A failed restart leaves the Test Lab working as it was.
+- Only one Play at a time. Closing the Test Lab during Play gives the queue back.
+- Notes stay with their build when you switch builds while typing.
+- Shader caches can't be cleared during a warm-up.
+- Benchmark again and the fair A/B test buttons no longer stay off after a run finishes.
+- The Newest sort works, and the settings check reads the run's own game log.
+- The fair check badge is never stuck on Checking.
+- Controller moves no longer lose every other press.
+- Cleanup never deletes files under a running test.
+- Runs that are skipped before their game starts get a final status.
+- Missing values show a dash instead of NaN, and charts with no data no longer break.
+- The name you type in Add build is the name shown for a folder or exe you add.
+
+### Faster
+- The Benchmark view, its dashboard and run pages read run files in the background, so the window never waits on them.
+- The Analysis and Events windows load in the background.
+- Queuing a benchmark no longer freezes the window for half a second while it checks what else is busy.
+
 ## 2.0.2
 
 ### Fixed
