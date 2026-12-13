@@ -176,6 +176,11 @@ Windows 10 or 11 with the [.NET SDK](https://dotnet.microsoft.com/download). Run
     cd src
     dotnet build -c Release
 
+Check it with its self test (the exit code is the number of failures; details in
+`Data\Results\Internal\selftest.txt`):
+
+    "src\bin\Release\net48\Leonida Test Lab.exe" --selftest
+
 It is one C# project (.NET Framework 4.8, WPF) with no packages. Next to the built exe it expects
 a `Data\App` folder:
 

@@ -1,5 +1,25 @@
 # Changes
 
+## Next (not released yet)
+
+New
+- Analysis by category, each page led by its own few key numbers; frame anatomy, delivery, stutter rhythm and
+  causes, loading breakdown, hitch autopsy, bottleneck verdict, lost wake-ups (busy threads woken by a timer).
+- Card time pass by pass (`CARDTIMES=1`), a PIX graphics capture of one frame (`PIXGPU=1`), and a Windows and PIX
+  recording after the timed seconds (`AFTER=1`). A storage limit for recordings, shown in This PC.
+- Between builds: port queue (what other builds do faster), hook comparison, unclaimed hot spots, RAM breakdown,
+  builds_inside, the why command, guard (is our build's newest result worse than a reference's).
+- `INI=` queue key for builds that read some options only from their settings file.
+- The runner acts on the game's state: it presses Enter until the world, closes a game stuck on a menu and runs it
+  once more, and keeps the PC awake. Frame generation is checked; a run with generated frames goes on its own list.
+- Leaderboards: the newest version of a build on the main list, A/B experiments and each set of tools on lists of
+  their own, each row with its run's own picture. Screenshots keep only the game's picture.
+- Play: sessions, the builds' own helpers, the shader cache panel, a desktop shortcut.
+- Agents: preflight, checked calls, and the code map and rules in AGENTS.md.
+
+Fixed
+- Unknown queue keys one or two letters from a Test Lab key or prefix are refused as typos.
+- Release candidates count as older than their release; a variant is not a newer version.
 ## 1.2
 
 New

@@ -134,6 +134,11 @@ Codex (`~/.codex/config.toml`):
 A game that closes by itself before it was timed (often a crash while loading that does not come back) is run
 once more (`RETRY=1`); the first try stays in the list with "run once more" in its result.
 
+A game that does nothing before its world is stuck: quiet (little CPU, an idle card, nothing read or written, a still
+picture) for 5 minutes, or its window not answering with no CPU for a minute. It is closed with a `-shot-stuck.jpg`
+and run once more. `PRESS=0` stops the Test Lab's own Enter and Space presses, for a build that drives its menus
+itself.
+
 Noise between runs is about 2-3%. Use 3 runs per setup to decide; compare on this PC only.
 Heavy programs running at the same time lower the numbers (each run lists the ones that did).
 
@@ -297,7 +302,9 @@ A queued test is a text file: line 1 the run's name, then `KEY=value` lines (`#`
 ends). `queue_benchmark` and `queue_ab` write these for you; `queue_test` takes your own.
 
 **Queue files are checked when they come in** (`src/QueueCheck.cs`): every few seconds while the window is open,
-and again when the runner takes one. A file that cannot run as meant is not run: it goes to
+and again when the runner takes one. A key the Test Lab does not know is passed to the game as it is (a new switch
+of a build), unless it is a letter or two away from a Test Lab key or a known prefix (`PRELOAD_MINUTE`,
+`VICTROY_X`): that is a typo, and the file is refused with "did you mean". A file that cannot run as meant is not run: it goes to
 `Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
 (so `wait_for_runs` returns; a run going on, or an earlier run of that name, keeps its own status), and the events
 get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
