@@ -157,7 +157,7 @@ namespace Ltl
         void PlayWarmFill(KnownBuild k, string build)
         {
             if (!(win.FindName("PlayWarm") is Button pw)) return;
-            bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
+            bool can = WarmCmd(k.Exe) != null;
             bool mineNow = warming == build; var at = Lab.Get("ShaderWarm:" + build, "");
             pw.Visibility = can || mineNow ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || mineNow;
             ((TextBlock)win.FindName("PlayWarmText")).Text = mineNow ? "Stop" : "Warm up";
@@ -302,7 +302,7 @@ namespace Ltl
         {
             var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
-            bool canWarm = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders")) && warming == null;
+            bool canWarm = WarmCmd(k.Exe) != null && warming == null;
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited);
             add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
             add("Clear shader cache…", () =>
@@ -354,7 +354,7 @@ namespace Ltl
                     try
                     {
                         if (!Engine.ProcNames.Contains(p.ProcessName) || !U.GameProc(p)) continue;
-                        if (Regex.IsMatch(LabProcEnv.CommandLine(p.Id), @"\s(prepare-shaders|preload)\b")) p.Kill();
+                        if (Regex.IsMatch(LabProcEnv.CommandLine(p.Id), @"\s(prepare-shaders|preload|precompile)\b")) p.Kill();
                     }
                     catch { }
                 }
@@ -362,8 +362,40 @@ namespace Ltl
             catch { }
         }
         int warmPid; bool warmStopped; string warmPhase = "", warmNums = "";
+        // The warm-up a build's program offers, read from its own command list (its --help), once per program:
+        //   prepare-shaders (larp forks), preload (VIctory), precompile (frontier, dilih: the game's shader archive and programs).
+        //   null: none (the build makes its shaders while the game runs).
+        static readonly Dictionary<string, string> warmCmds = new Dictionary<string, string>();
+        internal static string WarmCmd(string exe)
+        {
+            try
+            {
+                if (!File.Exists(exe)) return null;
+                var key = "WarmCmd:" + exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
+                string cmds; lock (warmCmds) if (!warmCmds.TryGetValue(key, out cmds)) { cmds = Lab.Get(key, null); if (cmds != null) warmCmds[key] = cmds; }
+                if (cmds == null)
+                {
+                    var psi = new ProcessStartInfo(exe, "--help") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
+                    string text = ""; using (var p = Process.Start(psi)) { var t = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEndAsync(); if (!p.WaitForExit(15000)) try { p.Kill(); } catch { } text = t.Wait(2000) ? t.Result : ""; }
+                    var sec = Regex.Match(text, @"Commands:\s*\r?\n((?:[ \t]+\S.*\r?\n?)+)");
+                    cmds = string.Join(",", Regex.Matches(sec.Groups[1].Value, @"^[ \t]{1,4}([a-z][a-z0-9-]*)\b", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value));
+                    lock (warmCmds) warmCmds[key] = cmds; Lab.Set(key, cmds);
+                }
+                var has = new HashSet<string>(cmds.Split(',')); var g = Lab.GameDir;
+                if (has.Contains("prepare-shaders")) return "prepare-shaders --prepare-mode balanced";
+                if (has.Contains("preload")) return $"preload \"{g}\"";
+                if (has.Contains("precompile"))
+                {
+                    var files = Directory.GetFiles(g, "shaders*.rpf").Concat(Directory.GetFiles(g, "*.exe")).Concat(Directory.GetFiles(g, "*.dll")).Select(U.Quote);
+                    return "precompile " + string.Join(" ", files);
+                }
+                return null;
+            }
+            catch { return null; }
+        }
         void WarmShaders(KnownBuild k)
         {
+            if (WarmCmd(k.Exe) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
             var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
@@ -374,7 +406,9 @@ namespace Ltl
                     var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
                     // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
                     var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
-                    var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
+                    var how = WarmCmd(k.Exe);
+                    // (the build's Play settings too: the pipelines it makes depend on them, as in the game)
+                    foreach (var kv in PlayOverrides(k.Name)) if (!string.IsNullOrEmpty(kv.Value) && !env.ContainsKey(kv.Key)) env[kv.Key] = kv.Value;
                     warmStopped = false; int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
                     while (LabProc.Alive(id))

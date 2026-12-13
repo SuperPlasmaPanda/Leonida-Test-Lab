@@ -25,7 +25,7 @@ namespace Ltl
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
-                try { var v = NewerVersion(out _); win.Dispatcher.BeginInvoke(new Action(() => { newerLab = v; UpdateDot(); })); } catch { }
+                try { var v = NewerVersion(out _); win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); }); } catch { }
             });
         }
         void UpdateDot()
