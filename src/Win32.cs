@@ -211,6 +211,16 @@ namespace Ltl
 
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+        // The game's own picture inside its window, in the window's coordinates (title bar and borders left out).
+        public static System.Drawing.Rectangle ClientIn(IntPtr h)
+        {
+            if (!GetWindowRect(h, out var w) || !GetClientRect(h, out var c)) return System.Drawing.Rectangle.Empty;
+            var p = new POINT(); if (!ClientToScreen(h, ref p)) return System.Drawing.Rectangle.Empty;
+            return new System.Drawing.Rectangle(p.X - w.L, p.Y - w.T, c.R - c.L, c.B - c.T);
+        }
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int max);

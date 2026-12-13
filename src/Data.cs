@@ -89,7 +89,7 @@ namespace Ltl
                 bool inRun = false;
                 foreach (var f in files.Where(f => Regex.IsMatch(f.Name, @"shot-[a-z0-9]+\.jpg$|burst-\d+\.jpg$") && !f.Name.Contains("shot-busy")).OrderBy(f => f.LastWriteTime))
                 {
-                    bool isDeck = false; try { isDeck = LabDeck.IsDeck(f.FullName, 0.04); } catch { }
+                    bool isDeck = false; try { isDeck = LabDeck.IsDeck(f.FullName, ShotCrop.TopOf(f.FullName)); } catch { }
                     if (isDeck) { best = f.FullName; inRun = true; } else if (inRun) break;
                 }
             }

@@ -501,8 +501,8 @@ namespace Ltl
                         // While timed: still a view of the idle game? If not, the player was moved.
                         try
                         {
-                            if (byDeck && timedFrom >= 0 && deckSeen != null && !touched && !LabDeck.InScene(sp, 0.04)) { touched = true; Event($"{r.Label}: the game left the benchmark's spot at {(int)secs} s (the player was moved): this run will be done again"); }
-                            if (byDeck && deckSeen == null && timedFrom < 0 && LabDeck.IsDeck(sp, 0.04)) { deckSeen = secs; Event($"{r.Label}: on the deck at {(int)secs} s; timing in 5 s"); }
+                            if (byDeck && timedFrom >= 0 && deckSeen != null && !touched && !LabDeck.InScene(sp, 0)) { touched = true; Event($"{r.Label}: the game left the benchmark's spot at {(int)secs} s (the player was moved): this run will be done again"); }
+                            if (byDeck && deckSeen == null && timedFrom < 0 && LabDeck.IsDeck(sp, 0)) { deckSeen = secs; Event($"{r.Label}: on the deck at {(int)secs} s; timing in 5 s"); }
                         }
                         catch { }
                     }
@@ -556,7 +556,7 @@ namespace Ltl
                     tele?.Join(8000); waitsT?.Join(3000);
                     facts.Background = Background(cpuA, timedSecs);
                     var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
-                    try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0.04)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
+                    try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     // (runs with capture tools go on a leaderboard of their own: one per set of tools)
                     var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn || r.Has("PIXGPU=1") ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
@@ -1416,7 +1416,7 @@ namespace Ltl
                     {
                         if (cp.WaitForExit(6000) && cp.ExitCode == 0 && File.Exists(bmpFile))
                         {
-                            using (var img = Image.FromFile(bmpFile)) img.Save(path, ImageFormat.Jpeg);
+                            using (var img = new Bitmap(bmpFile)) { var cut = ShotCrop.Cut(img, ZWin.ClientIn(h)); (cut ?? img).Save(path, ImageFormat.Jpeg); cut?.Dispose(); }
                             File.Delete(bmpFile); return;
                         }
                         try { if (!cp.HasExited) cp.Kill(); } catch { }
