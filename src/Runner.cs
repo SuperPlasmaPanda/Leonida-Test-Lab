@@ -54,11 +54,13 @@ namespace Ltl
         {
             int pp = playPid; long t = Interlocked.Read(ref playTicks);
             if (pp != 0 && (t == 0 ? LabProc.Alive(pp) : OwnGames.StartTicks(pp) == t)) return $"{playName} is being played (started with Play)";
+            // (a desktop shortcut's Play, from the moment the Test Lab was started with it until the game starts)
+            var a = PlayAsked; if (a != null || File.Exists(Lab.R("play-request.txt"))) return $"{a ?? "a build"} is about to be played (a desktop shortcut)";
             var w = Warming; if (w != null) return $"{w}'s shaders are being warmed up (Warm up in Play)";
             var f = U.ForeignGame(); return f == null ? null : $"a game the Test Lab did not start is running ({f})";
         }
         // The build whose shaders Play's Warm up is making now, or null: no test starts while it runs (it uses every core).
-        public static volatile string Warming;
+        public static volatile string Warming, PlayAsked;
         static string held;
         // why: what holds the tests, or null when nothing does (quiet: no "go on" line, as when the queue is empty).
         static void Hold(string why, bool quiet = false)

@@ -136,7 +136,9 @@ namespace Ltl
         static PadB Decode(byte[] r, int n)
         {
             int lx, ly, b0, b1;
-            if (r[0] == 0x01 && n >= 11 && n < 20) { lx = r[1]; ly = r[2]; b0 = r[5]; b1 = r[6]; }
+            // (Windows hands every report at the longest size the pad declares: 64 bytes over USB, 78 over Bluetooth, so a
+            //  Bluetooth pad's short 0x01 report comes padded; told apart by that size, not by its own length)
+            if (r[0] == 0x01 && ((n >= 11 && n < 20) || n > 64)) { lx = r[1]; ly = r[2]; b0 = r[5]; b1 = r[6]; }
             else if (r[0] == 0x01) { lx = r[1]; ly = r[2]; b0 = r[8]; b1 = r[9]; }
             else if (r[0] == 0x31 && n > 11) { lx = r[2]; ly = r[3]; b0 = r[9]; b1 = r[10]; }
             else return PadB.None;
@@ -197,9 +199,18 @@ namespace Ltl
         {
             if (padRing != null && padCard != null) AdornerLayer.GetAdornerLayer(padCard)?.Remove(padRing);
             padCard = card; padRing = null; if (card == null) return;
-            var layer = AdornerLayer.GetAdornerLayer(card); if (layer != null) { padRing = new RingAdorner(card); layer.Add(padRing); }
-            card.BringIntoView();
-            playPick = (string)card.Tag; playPicked = true; Lab.Set("PlayPick", playPick); SafeRefresh();
+            var tag = (string)card.Tag;
+            playPick = tag; playPicked = true; Lab.Set("PlayPick", playPick); SafeRefresh();
+            // (the pick makes the cards again: the ring goes on the new copy of the card, once it is laid out)
+            win.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (playPick != tag) return;
+                var c = Cards().FirstOrDefault(x => (string)x.Tag == tag) ?? card;
+                if (padRing != null && padCard != null) AdornerLayer.GetAdornerLayer(padCard)?.Remove(padRing);
+                padCard = c; padRing = null;
+                var layer = AdornerLayer.GetAdornerLayer(c); if (layer != null) { padRing = new RingAdorner(c); layer.Add(padRing); }
+                c.BringIntoView();
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
         void Move(PadB dir)
         {

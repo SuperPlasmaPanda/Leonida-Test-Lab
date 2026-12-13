@@ -19,7 +19,7 @@ namespace Ltl
             if (args.Length > 0 && args[0] == "--helper") return Helper.Main(args);
             if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
             if (args.Length > 0 && args[0] == "agent") return Agent.Main(args.Skip(1).ToArray());
-            int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) MainUi.PlayArg = args[pi + 1];
+            int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
             // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
             using (var m = new System.Threading.Mutex(true, "Local\\LeonidaTestLab.Window" + Environment.GetEnvironmentVariable("LTL_PREVIEW"), out bool mine))
             {

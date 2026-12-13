@@ -89,6 +89,8 @@ namespace Ltl
             outer.Children.Insert(outer.Children.IndexOf(hero) + 1, playTools);
             playNote = new TextBox { Background = Brush(SurfC), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 34, Visibility = Visibility.Collapsed, ToolTip = "Your notes for this build (saved as you leave the box)" };
             playNote.LostFocus += (s, e) => { if (playNote.Tag is string b) { Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); if (playNote.Text.Trim() == "") playNote.Visibility = Visibility.Collapsed; } };
+            // (closing the window raises no LostFocus: a note being typed is kept then too)
+            win.Closing += (s, e) => { if (playNote.IsKeyboardFocusWithin && playNote.Tag is string b) Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); };
             outer.Children.Insert(outer.Children.IndexOf(playTools) + 1, playNote);
         }
 
@@ -98,7 +100,7 @@ namespace Ltl
             {
                 EnsurePlayMore();
                 if (build == null) { playMeta.Visibility = playWarn.Visibility = playTools.Visibility = playNote.Visibility = Visibility.Collapsed; return; }
-                var mine = Sessions().Where(s => s.Build == build).OrderByDescending(s => s.Start).ToList();
+                var mine = Sessions().Where(s => s.Build == build || s.Build == k?.Name).OrderByDescending(s => s.Start).ToList();
                 var sig = build + "|" + mine.Count + "|" + (DateTime.UtcNow.Ticks / TimeSpan.FromSeconds(20).Ticks) + "|" + shaderSize + "|" + warming + "|" + warmStep + "|" + updateNote;
                 if (sig == playMoreSig) return; playMoreSig = sig;
                 // last played · total · health
@@ -125,8 +127,8 @@ namespace Ltl
                 if (k != null)
                 {
                     ShaderSizeLater(k);
-                    PlayWarmFill(k, build);
-                    var sh = Tool(shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "\uE9F5", null, ShaderTip(k));
+                    PlayWarmFill(k, k.Name);   // (the build as its warm-up, shader size and sessions are kept: a merged folder shows under another name)
+                    var sh = Tool(shaderSize.TryGetValue(k.Name, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "\uE9F5", null, ShaderTip(k));
                     sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
                     if (File.Exists(k.Exe)) BuildHelpers(k);
                     var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "\uE7BC", () => ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)), "This build's release notes"));
@@ -256,18 +258,29 @@ namespace Ltl
             catch { }
             preFor = k?.Name; preAt = DateTime.UtcNow; return preWarn = w;
         }
-        static string driverNow; static DateTime driverAt;
+        // The NVIDIA driver as NVIDIA numbers it (560.94), from Windows' driver version (32.0.15.6094: its last five digits).
+        // Asked of Windows on a worker (WMI can take seconds): until the first answer, none is known.
+        static string driverNow; static DateTime driverAt; static int driverAsking;
+        internal static string NvVersion(string windows)
+        {
+            var d = new string((windows ?? "").Where(char.IsDigit).ToArray()); if (d.Length < 5 || !(windows ?? "").Contains(".")) return null;
+            d = d.Substring(d.Length - 5); return d.Substring(0, 3).TrimStart('0') + "." + d.Substring(3);
+        }
         static string CurrentDriver()
         {
-            if (driverNow != null && (DateTime.UtcNow - driverAt).TotalMinutes < 10) return driverNow == "" ? null : driverNow;
-            driverAt = DateTime.UtcNow; driverNow = "";
-            try
-            {
-                using (var s = new System.Management.ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController"))
-                    foreach (System.Management.ManagementObject o in s.Get()) if (((o["Name"] as string) ?? "").IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) { var v = (o["DriverVersion"] as string) ?? ""; var m = Regex.Match(v, @"(\d)\.(\d{2})\.(\d{2})\.(\d{2})$"); if (m.Success) { var digits = (v.Replace(".", "")); digits = digits.Substring(digits.Length - 5); driverNow = digits.Substring(0, 3) + "." + digits.Substring(3); } }
-            }
-            catch { }
-            return driverNow == "" ? null : driverNow;
+            if ((driverNow == null || (DateTime.UtcNow - driverAt).TotalMinutes >= 10) && System.Threading.Interlocked.Exchange(ref driverAsking, 1) == 0)
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    string found = "";
+                    try
+                    {
+                        using (var s = new System.Management.ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController"))
+                            foreach (System.Management.ManagementObject o in s.Get()) if (((o["Name"] as string) ?? "").IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) found = NvVersion(o["DriverVersion"] as string) ?? "";
+                    }
+                    catch { }
+                    driverNow = found; driverAt = DateTime.UtcNow; driverAsking = 0;
+                });
+            return string.IsNullOrEmpty(driverNow) ? null : driverNow;
         }
         string LastTestedDriver()
         {
@@ -275,7 +288,7 @@ namespace Ltl
             {
                 var l = runInfo.Keys.Where(x => !x.EndsWith("-warm")).OrderByDescending(FileTime).FirstOrDefault(); var dir = l != null ? RunDir(l) : null;
                 var rj = dir != null ? Path.Combine(dir, "run.json") : null; if (rj == null || !File.Exists(rj)) return null;
-                return Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_driver") as string;
+                return NvVersion(Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_driver") as string);   // (run.json keeps Windows' number)
             }
             catch { return null; }
         }
@@ -302,15 +315,25 @@ namespace Ltl
         {
             var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
-            bool canWarm = WarmCmd(k.Exe) != null && warming == null;
+            bool canWarm = WarmCmd(k.Exe, () => { }) != null && warming == null;   // (not known yet: asked on a worker, never on the window's thread)
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited) || warming != null;
             add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
             add("Clear shader cache…", () =>
             {
                 string dir = CacheOf(k);
                 if (!Box($"Delete the shader cache of {U.Pretty(k.Name)[0]}?\n\n{dir}\n\nThe game builds it again as you play (expect stutters at first). Saves are not touched.", "Clear shader cache", "Clear", true)) return;
-                try { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, true); } catch (Exception ex) { Msg("Some files could not be deleted: " + ex.Message, "Clear shader cache"); }
-                shaderAt.Remove(k.Name); ShaderSizeLater(k);
+                // (thousands of files: deleted on a worker, the window answers meanwhile; no cache yet is nothing to delete)
+                Toast("Clearing the shader cache…", U.Pretty(k.Name)[0], Txt2C, null);
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    string err = null;
+                    try { if (Directory.Exists(dir)) { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, true); } } catch (Exception ex) { err = ex.Message; }
+                    win.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (err != null) Msg("Some files could not be deleted: " + err, "Clear shader cache"); else Toast("Shader cache cleared", U.Pretty(k.Name)[0], Txt2C, null);
+                        shaderAt.Remove(k.Name); ShaderSizeLater(k);
+                    }));
+                });
             }, !busy, "Deletes it after asking. Never done on its own");
             add("Open its folder", () => { var d = CacheOf(k); Directory.CreateDirectory(d); U.Open("explorer.exe", U.Quote(d)); }, true, null);
             m.IsOpen = true;
@@ -402,7 +425,7 @@ namespace Ltl
         }
         void WarmShaders(KnownBuild k)
         {
-            if (WarmCmd(k.Exe) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
+            if (WarmCmd(k.Exe, () => { }) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             if (warming != null) return;
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
             var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log)); string dir = CacheOf(k);
@@ -473,18 +496,20 @@ namespace Ltl
             catch (Exception e) { Msg("Could not make the shortcut: " + e.Message, "Desktop shortcut"); }
         }
         // (--play from a shortcut: the window plays it once it is up; a second start hands it over through a file)
-        internal static string PlayArg;
+        internal static string PlayArg; string pendingPlay;
         static string PlayRequestFile => Lab.R("play-request.txt");
         internal static void RequestPlay(string build) { try { U.Write(PlayRequestFile, build); } catch { } }
         void PlayRequests()
         {
-            string b = null;
-            if (PlayArg != null) { b = PlayArg; PlayArg = null; }
-            else if (File.Exists(PlayRequestFile)) { try { b = U.Read(PlayRequestFile).Trim(); File.Delete(PlayRequestFile); } catch { } }
+            // (asked while a test runs: kept, and started when it is over; meanwhile no further test starts, see Runner.GameHold)
+            string b = pendingPlay;
+            if (b == null && PlayArg != null) { b = PlayArg; PlayArg = null; }
+            else if (b == null && File.Exists(PlayRequestFile)) { try { b = U.Read(PlayRequestFile).Trim(); Runner.PlayAsked = b; File.Delete(PlayRequestFile); } catch { } }
             if (string.IsNullOrEmpty(b)) return;
-            if (FindBuild(b) == null) { Toast("Shortcut: build not found", b, BadC, null); return; }
-            if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = b; playPicked = true; ShowBest();
-            if (Runner.Current == null && (playProc == null || playProc.HasExited)) PlayBuild(b);
+            if (FindBuild(b) == null) { pendingPlay = Runner.PlayAsked = null; Toast("Shortcut: build not found", b, BadC, null); return; }
+            if (pendingPlay == null) { if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = b; playPicked = true; ShowBest(); }
+            if (Runner.Current == null && (playProc == null || playProc.HasExited)) { pendingPlay = null; try { PlayBuild(b); } finally { Runner.PlayAsked = null; } }
+            else pendingPlay = b;
         }
 
         // ---------------- changelog: a notes file shipped with the build ----------------
@@ -532,7 +557,7 @@ namespace Ltl
                         Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e.Success ? System.Net.WebUtility.HtmlDecode(e.Groups[3].Value).Replace("|", "/") + "|" + e.Groups[1].Value + "|" + e.Groups[2].Value : "|||")); }
                 }
                 catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
-                win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; }));
+                win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; }));   // (asked again when its answer is a day old)
             });
         }
     

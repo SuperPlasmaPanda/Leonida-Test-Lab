@@ -260,7 +260,8 @@ namespace Ltl
         {
             lock (deckAsked)
             {
-                if (deckAsked.Contains(label)) return deckLine.Contains(label) || deckWorking && !Data.PictureKnown(label) && deckNow == label;
+                // (looked for again when it is not known: a run still going on gets new pictures)
+                if (deckLine.Contains(label) || deckNow == label) return true;
                 deckAsked.Add(label); deckLine.Enqueue(label); if (deckWorking) return true; deckWorking = true;
             }
             System.Threading.Tasks.Task.Run(() =>
@@ -285,7 +286,7 @@ namespace Ltl
                 {
                     if (l == "" || !idx.TryGetValue(l, out var files)) continue;
                     // (finding a run's deck picture can mean looking at each of its screenshots: on a worker, the first time)
-                    if (!Data.PictureKnown(l) && DeckLater(l)) continue;
+                    if (!Data.PictureKnown(l)) { DeckLater(l); continue; }   // (never on the window's thread)
                     var p = Data.Picture(l); var f = p == "" ? null : new FileInfo(p);
                     if (f != null && f.Exists && f.LastWriteTimeUtc > when) { when = f.LastWriteTimeUtc; best = f.FullName; }
                 }

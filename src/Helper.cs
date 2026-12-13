@@ -23,7 +23,8 @@ namespace Ltl
 {
     public static class Helper
     {
-        const string MutexName = "Local\\LeonidaTestLab.Helper";
+        // one helper per results folder (it answers the requests in its helper folder): a second copy of the Test Lab gets its own
+        static string MutexName => "Local\\LeonidaTestLab.Helper." + BitConverter.ToString(System.Security.Cryptography.SHA1.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Lab.R("helper")).ToLowerInvariant()))).Replace("-", "").Substring(0, 16);
         static string Dir => Lab.R("helper");
         static int seq;
 

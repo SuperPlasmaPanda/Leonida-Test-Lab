@@ -71,10 +71,12 @@ namespace Ltl
             if (win.FindName("BtnUpdate") is Button b) b.ToolTip = newerLab != null ? $"Version {newerLab} is out (this is {Report.Version}): click to update" : $"Look for a newer Test Lab (this is {Report.Version}). Right-click: what's new in this version";
         }
 
+        Window updating;   // (one update at a time: a second press brings its window forward)
         void UpdateLab()
         {
+            if (updating != null) { updating.Activate(); return; }
             // the window that shows each step
-            var w = LabFrame("Update the Test Lab", 460, 0, false);
+            var w = LabFrame("Update the Test Lab", 460, 0, false); updating = w; w.Closed += (s, e) => updating = null;
             var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
             var steps = new StackPanel();
             var names = new[] { "Checking for a newer version", "Downloading", "Verifying the download", "Installing", "Restarting" };
@@ -126,7 +128,8 @@ namespace Ltl
                     var tm = System.Text.RegularExpressions.Regex.Match(Json.S(j, "tag_name") ?? "", @"\d+(\.\d+){1,3}");
                     if (!tm.Success) { end("The newest release has no version number in its name.", false); return; }
                     Version mine, theirs; Version.TryParse(Report.Version, out mine); Version.TryParse(tm.Value.Contains(".") ? tm.Value : tm.Value + ".0", out theirs);
-                    if (mine != null && theirs != null && theirs <= mine) { step(1, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) x.Item2.Foreground = Brush(Txt3C); marks[0].Item1.Text = ""; marks[0].Item1.Foreground = Brush(GoodC); marks[0].Item3.Text = "none"; }); end($"This is the newest version ({Report.Version}).", true); w.Dispatcher.Invoke(() => { newerLab = null; UpdateDot(); }); return; }
+                    if (mine != null && theirs != null && theirs <= mine) { step(0, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) { x.Item2.Foreground = Brush(Txt3C); x.Item2.FontWeight = FontWeights.Normal; }   // (nothing after the check is done: its steps stay plain)
+                     marks[0].Item1.Text = ""; marks[0].Item1.Foreground = Brush(GoodC); marks[0].Item3.Text = "none"; }); end($"This is the newest version ({Report.Version}).", true); w.Dispatcher.Invoke(() => { newerLab = null; UpdateDot(); }); return; }
                     object asset = null; if (Json.At(j, "assets") is System.Collections.IList al) foreach (var a in al) if ((Json.S(a, "name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { asset = a; break; }
                     if (asset == null) { end($"Version {tm.Value} has no zip to download yet. Try again later.", false); return; }
                     var url = Json.S(asset, "browser_download_url"); var digest = (Json.S(asset, "digest") ?? "").Replace("sha256:", "");
@@ -159,7 +162,7 @@ namespace Ltl
                     step(2, null); pct(-1);
 
                     // verify: the checksum GitHub publishes for the file (when it has one), then that it holds a Test Lab program
-                    if (digest != "")
+                    if (digest == "") { end("GitHub publishes no checksum for this download, so it cannot be checked. Nothing was changed.", false); return; }
                     {
                         string h; using (var f = File.OpenRead(zip)) using (var sha = SHA256.Create()) h = BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "");
                         if (!h.Equals(digest, StringComparison.OrdinalIgnoreCase)) { end("The download did not match the checksum GitHub publishes for it. Nothing was changed.", false); return; }
@@ -169,6 +172,9 @@ namespace Ltl
                     var newExe = Directory.GetFiles(unz, "Leonida Test Lab.exe", SearchOption.AllDirectories).FirstOrDefault();
                     string theirsName = null; try { theirsName = System.Reflection.AssemblyName.GetAssemblyName(newExe).Name; } catch { }
                     if (newExe == null || theirsName != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
+                    // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)
+                    Version inside = null; try { inside = System.Reflection.AssemblyName.GetAssemblyName(newExe).Version; } catch { }
+                    if (inside == null || theirs == null || inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {tm.Value}'s download says it is {inside?.ToString(3) ?? "unknown"}. Nothing was changed.", false); return; }
                     step(2, "ok");
                     if (cancel) { end("Stopped. Nothing was changed.", false); return; }
 
@@ -180,16 +186,23 @@ namespace Ltl
                         if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return; }
                         if (Runner.Warming != null) { end("The new version is ready. Shaders are being warmed up: press Update again when that is done (or Stop it).", false); return; }
                         step(3, null);
-                        var root = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
-                        foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })
-                            if (File.Exists(Path.Combine(root, name))) File.Copy(Path.Combine(root, name), Path.Combine(here, name), true);
-                        var app = Path.Combine(root, "Data", "App"); if (Directory.Exists(app)) CopyDir(app, Path.Combine(here, "Data", "App"));
+                        // (here, on the window's thread, right after the checks: no test can start in between, as a request read
+                        //  seconds later could find. The program first, then its files: one that fails puts the program back.)
+                        Runner.Stop();
+                        var swapErr = SwapProgram(newExe, out var kept);
+                        if (swapErr != null) { EnsureRunner(false); end("Could not put the new program in place (" + swapErr + "). Nothing was changed.", false); return; }
+                        try
+                        {
+                            var root = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
+                            foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })
+                                if (File.Exists(Path.Combine(root, name))) File.Copy(Path.Combine(root, name), Path.Combine(here, name), true);
+                            var app = Path.Combine(root, "Data", "App"); if (Directory.Exists(app)) CopyDir(app, Path.Combine(here, "Data", "App"));
+                        }
+                        catch (Exception ex) { try { UnswapProgram(kept); } catch { } EnsureRunner(false); end("Could not install its files (" + ex.Message + "). The program in use was kept.", false); return; }
                         step(3, "ok");
                         // restart: the Test Lab swaps its program and opens again
                         step(4, $"to {tm.Value}"); over = true; close.IsEnabled = false;
-                        var rq = Lab.R("agent-requests"); Directory.CreateDirectory(rq);
-                        var tmp = Path.Combine(rq, "update.tmp"); File.WriteAllText(tmp, Json.Write(new System.Collections.Generic.Dictionary<string, object> { ["action"] = "restart", ["data"] = new System.Collections.Generic.Dictionary<string, object> { ["with"] = newExe } }));
-                        File.Move(tmp, Path.Combine(rq, $"restart-update-{DateTime.Now:HHmmss}.json"));
+                        updateWith = null; restarting = true; Directory.CreateDirectory(Lab.R("agent-requests"));   // (the window restarts on its next tick, already as the new program)
                     });
                 }
                 catch (Exception ex) { end("Could not update: " + ex.Message, false); }

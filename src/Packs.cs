@@ -118,7 +118,7 @@ namespace Ltl
             var asset = Json.L(rel, "assets").FirstOrDefault(a => Regex.IsMatch(Json.S(a, "name") ?? "", @"^MinGit-[\d.]+-64-bit\.zip$"));
             if (asset == null) throw new Exception("no MinGit download was found in Git for Windows' latest release");
             var tmp = Path.Combine(Lab.Tools, "Downloads", "mingit.zip"); Directory.CreateDirectory(Path.GetDirectoryName(tmp));
-            Net.Download(Json.S(asset, "browser_download_url"), tmp);
+            Net.Download(Json.S(asset, "browser_download_url"), tmp, (Json.S(asset, "digest") ?? "").Replace("sha256:", ""));   // (GitHub publishes each file's checksum)
             var into = Path.Combine(Lab.Tools, "MinGit"); if (Directory.Exists(into)) Directory.Delete(into, true);
             System.IO.Compression.ZipFile.ExtractToDirectory(tmp, into); try { File.Delete(tmp); } catch { }
             if (!File.Exists(mine)) throw new Exception("Git was downloaded but git.exe is not in it");

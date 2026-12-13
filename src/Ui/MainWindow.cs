@@ -74,7 +74,7 @@ namespace Ltl
             Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
-            Data.Defer = ReadLater;
+            Data.Defer = ReadLater; ExeKnown = () => { playMoreSig = null; cardsSig = null; ShowBest(); };
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
@@ -807,7 +807,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 // A build with its own switch for it skips the videos itself; one without gets Enter pressed
                 // through them (every 2 s for the first 40 s), as the benchmarks do.
-                if (ExeHas(k.Exe, "VICTORY_SKIP_BINK")) psi.EnvironmentVariables["VICTORY_SKIP_BINK"] = "1";
+                if (ExeHas(k.Exe, "VICTORY_SKIP_BINK", true)) psi.EnvironmentVariables["VICTORY_SKIP_BINK"] = "1";
                 else if (!psi.EnvironmentVariables.ContainsKey("VICTORY_KEYS")) psi.EnvironmentVariables["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 19).Select(i => $"{i * 2}:Enter"));
             }
             // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
@@ -860,7 +860,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // Whether a build's program mentions a word (an option, a variable). Answers are kept in Results\Internal\exe-words.txt
         // (path|time|word=0/1), so a start reads no program; a program not yet asked about is read once for all its words.
         static Dictionary<string, bool> exeHas; static readonly object exeLock = new object(); static string exeBytesKey; static byte[] exeBytes;
-        internal static bool ExeHas(string exe, string word)
+        // On the window's thread a word not known yet is "no" for now: the program (up to a few hundred MB) is read on a worker
+        // for every word asked meanwhile, and ExeKnown redraws what asked. wait: read now (starting a game needs the real answer).
+        internal static Action ExeKnown; static readonly Dictionary<string, HashSet<string>> exeAsk = new Dictionary<string, HashSet<string>>();
+        internal static bool ExeHas(string exe, string word, bool wait = false)
         {
             try
             {
@@ -872,6 +875,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         try { foreach (var l in File.ReadAllLines(Lab.R("exe-words.txt"))) { int e = l.LastIndexOf('='); if (e > 0) exeHas[l.Substring(0, e)] = l.EndsWith("1"); } } catch { }
                     }
                     var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks; var key = stamp + "|" + word; if (exeHas.TryGetValue(key, out var known)) return known;
+                    if (!wait && Application.Current?.Dispatcher.CheckAccess() == true)
+                    {
+                        bool first = !exeAsk.TryGetValue(exe, out var words); if (first) exeAsk[exe] = words = new HashSet<string>(); words.Add(word);
+                        if (first) System.Threading.Tasks.Task.Run(() =>
+                        {
+                            System.Threading.Thread.Sleep(50);   // (the words the same redraw asks for, read in one go)
+                            HashSet<string> all; lock (exeLock) { all = exeAsk[exe]; exeAsk.Remove(exe); }
+                            foreach (var x in all) try { ExeHas(exe, x, true); } catch { }
+                            Application.Current?.Dispatcher.BeginInvoke(new Action(() => ExeKnown?.Invoke()), System.Windows.Threading.DispatcherPriority.Background);
+                        });
+                        return false;
+                    }
                     if (exeBytesKey != stamp) { exeBytes = File.ReadAllBytes(exe); exeBytesKey = stamp; }
                     var data = exeBytes; var w = Encoding.ASCII.GetBytes(word); bool found = false;
                     for (int i = 0; i <= data.Length - w.Length && !found; i++) { if (data[i] != w[0]) continue; int j = 1; while (j < w.Length && data[i + j] == w[j]) j++; found = j == w.Length; }
@@ -1058,19 +1073,50 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (restarting)
             {
                 Runner.Stop();
-                var exe = Process.GetCurrentProcess().MainModule.FileName;   // (this very program: another exe in the folder may be an older one)
+                var exe = ProgramPath;   // (this very program: another exe in the folder may be an older one)
                 if (!string.IsNullOrEmpty(updateWith))
                 {
                     // (a running program's file can be renamed, not overwritten: it steps aside and the new one takes its name)
                     // (only the version before this one is kept: older ones go)
-                    foreach (var o in Directory.GetFiles(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".old-*.exe")) try { File.Delete(o); } catch { }
-                    var old = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + $".old-{DateTime.Now:HHmmss}.exe");
-                    try { File.Move(exe, old); try { File.Copy(updateWith, exe); } catch { File.Move(old, exe); throw; } }
-                    catch (Exception ex) { U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {ex.Message}"); }
+                    var err = SwapProgram(updateWith);
+                    if (err != null) U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
                 }
                 try { Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
                 catch (Exception ex) { restarting = false; U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
             }
+        }
+    }
+
+    public partial class MainUi
+    {
+        // Puts a newer Test Lab program in this one's place. The new file is copied in full beside it first and checked; only
+        // then do two renames in one folder swap them (a running program can be renamed, not overwritten), so a copy that fails
+        // part-way (a full disk, a virus scanner holding the file) never leaves a broken program. The one before is kept as
+        // .old-<time>.exe until the new one runs. null: done; otherwise why nothing was changed.
+        static readonly string ProgramPath = Process.GetCurrentProcess().MainModule.FileName;   // (read before any rename)
+        internal static string SwapProgram(string newExe) => SwapProgram(newExe, out _);
+        internal static string SwapProgram(string newExe, out string old)
+        {
+            old = null; var exe = ProgramPath; var folder = Path.GetDirectoryName(exe); var stem = Path.GetFileNameWithoutExtension(exe);
+            var next = Path.Combine(folder, stem + ".new.exe");
+            try
+            {
+                foreach (var o in Directory.GetFiles(folder, stem + ".old-*.exe")) try { File.Delete(o); } catch { }
+                File.Copy(newExe, next, true);
+                string theirs = null; try { theirs = System.Reflection.AssemblyName.GetAssemblyName(next).Name; } catch { }
+                if (theirs != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
+                var kept = Path.Combine(folder, stem + $".old-{DateTime.Now:HHmmss}.exe");
+                File.Move(exe, kept);
+                try { File.Move(next, exe); } catch { File.Move(kept, exe); throw; }
+                old = kept; return null;
+            }
+            catch (Exception ex) { try { File.Delete(next); } catch { } return ex.Message; }
+        }
+        // Puts it back: the program kept as .old-*.exe takes its name again (an install that could not finish).
+        internal static void UnswapProgram(string old)
+        {
+            var exe = ProgramPath; var bad = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".new.exe"); try { File.Delete(bad); } catch { }
+            File.Move(exe, bad); File.Move(old, exe); try { File.Delete(bad); } catch { }
         }
     }
 

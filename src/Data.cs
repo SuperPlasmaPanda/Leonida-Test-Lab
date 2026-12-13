@@ -96,11 +96,15 @@ namespace Ltl
                 }
             }
         }
-        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label); }
+        static readonly Dictionary<string, Tuple<string, string>> picSoft = new Dictionary<string, Tuple<string, string>>();
+        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label) || picSoft.ContainsKey(label) && Index().TryGetValue(label, out var l) && picSoft[label].Item1 == l.Count + "|" + (l.Count == 0 ? 0 : l.Max(x => x.LastWriteTimeUtc.Ticks)); }
         public static string Picture(string label)
         {
             lock (picCache) if (picCache.TryGetValue(label, out var c)) return c;
             var files = Index().TryGetValue(label, out var l) ? l : new List<FileInfo>();
+            // (a run not done is kept in memory only, for as long as its pictures are the same ones: looked at again when one is added)
+            var mark = files.Count + "|" + (files.Count == 0 ? 0 : files.Max(x => x.LastWriteTimeUtc.Ticks));
+            lock (picCache) if (picSoft.TryGetValue(label, out var soft) && soft.Item1 == mark) return soft.Item2;
             string best = "";
             var deck = files.FirstOrDefault(f => f.Name == label + "-deck.jpg");
             if (deck != null) best = deck.FullName;
@@ -117,6 +121,7 @@ namespace Ltl
             // (a run never timed keeps none: its last picture would be a loading or menu screen)
             if (best == "" && File.Exists(Lab.R(label + "-timed.txt"))) best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
             if (Done(label)) lock (picCache) { picCache[label] = best; try { File.AppendAllText(Lab.R("pic-cache.txt"), label + "|" + best + "\r\n"); } catch { } }
+            else lock (picCache) picSoft[label] = Tuple.Create(mark, best);
             return best;
         }
 

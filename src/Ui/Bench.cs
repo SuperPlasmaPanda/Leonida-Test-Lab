@@ -128,6 +128,8 @@ namespace Ltl
                 try { DeepOf(label); } catch { }
                 try { MemOf(label); } catch { }
                 try { CondOf(label); } catch { }
+                // (a run with no status file is not under way: its files were moved out, so there is nothing to check)
+                if (FairCached(label) == null && !Data.Done(label) && !File.Exists(Lab.R(label + "-status.txt"))) lock (fairs) fairs[label] = new Fair { Why = "Not checked: this run's files are not in the results any more." };
                 if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) fairs[label] = f; }
                 if (System.Threading.Interlocked.Decrement(ref readPending) == 0)
                     win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), System.Windows.Threading.DispatcherPriority.Background);
