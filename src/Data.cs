@@ -294,7 +294,9 @@ namespace Ltl
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
             try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
-            try { return Directory.GetFiles(Lab.Queue, "*.txt").Any(f => U.First(f).StartsWith(name + "-")); } catch { return false; }
+            // (queued, paused or held: a set waiting anywhere has the name too)
+            foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch { }
+            return false;
         }
         public static string TreeOf(string dir) => Regex.Replace((dir ?? "").TrimEnd('\\'), @"\\target\\(release|debug)$", "");
 

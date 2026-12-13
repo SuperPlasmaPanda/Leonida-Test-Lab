@@ -65,7 +65,7 @@ namespace Ltl
             Func<string, string> A = suf => ask.Where(k => Regex.IsMatch(k.Key, @"^[A-Z0-9]+_" + suf + "$")).Select(k => k.Value).FirstOrDefault();
             // the timed seconds, in the log's own clock (UTC)
             string t0 = null, t1 = null; var tl = U.Lines(Lab.R(label + "-timed.txt"));
-            if (DateTime.TryParse(U.Key(tl, "start_utc"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var ts)) { t0 = ts.ToString("yyyy-MM-ddTHH:mm:ss"); t1 = ts.AddSeconds(U.D(U.Key(tl, "seconds"), 30)).ToString("yyyy-MM-ddTHH:mm:ss"); }
+            if (DateTime.TryParse(U.Key(tl, "start_utc"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var ts)) { t0 = ts.ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); t1 = ts.AddSeconds(U.D(U.Key(tl, "seconds"), 30)).ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); }
             var keep = new List<string>(); var f = Path.Combine(dir, "game-log.txt");
             var want = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|upscaler=""|Ray Reconstruction|ray_reconstruction|host pads: connected|on DLSS's picture|frame generation: on| start: .*switches=");
             // (a frame report "N without a host pipeline (M being made)" counts when N or M is not 0)
@@ -153,14 +153,15 @@ namespace Ltl
             {
                 // 1. the numbers
                 double cap = 0; foreach (var l in U.Lines(Lab.R(label + "-switches.txt"))) { var mc = Regex.Match(l, @"^[A-Z0-9]+_(FRAME_RATE|FPS_CAP|FPS_LIMIT)=(\d+)$"); if (mc.Success) cap = U.D(mc.Groups[2].Value); }
+                Func<string, string, string, string> Nf = (k, fmt, unit) => { var v = N(k); return double.IsNaN(v) ? "–" : v.ToString(fmt, U.Inv) + (unit ?? ""); };   // (a value an older run has not got: a dash, not NaN)
                 var strip = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, 0, 12) };
                 Action<string, string, string, string> tile = (val, lab, col, tip) => { var s = Stat(val, lab, 28, col, tip); s.Margin = new Thickness(0, 0, 14, 0); strip.Children.Add(s); };
-                tile(N("fps_median").ToString("0.0", U.Inv), "fps, median", AccC, $"Average {N("fps_average"):0.0} fps over {N("frames"):0} frames");
-                tile(N("fps_1pct_low").ToString("0.0", U.Inv), "1% low", TxtC, "fps of the 99th percentile frame time");
-                tile(N("fps_01pct_low").ToString("0.0", U.Inv), "0.1% low", TxtC, null);
-                tile(N("frametime_p99_ms").ToString("0.0", U.Inv) + " ms", "99% of frames under", TxtC, null);
-                tile(N("frametime_max_ms").ToString("0.0", U.Inv) + " ms", "longest frame", N("frametime_max_ms") > 100 ? WarnC : TxtC, null);
-                tile(N("stutters").ToString("0", U.Inv), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames over twice the median and 50 ms");
+                tile(Nf("fps_median", "0.0", null), "fps, median", AccC, $"Average {N("fps_average"):0.0} fps over {N("frames"):0} frames");
+                tile(Nf("fps_1pct_low", "0.0", null), "1% low", TxtC, "fps of the 99th percentile frame time");
+                tile(Nf("fps_01pct_low", "0.0", null), "0.1% low", TxtC, null);
+                tile(Nf("frametime_p99_ms", "0.0", " ms"), "99% of frames under", TxtC, null);
+                tile(Nf("frametime_max_ms", "0.0", " ms"), "longest frame", N("frametime_max_ms") > 100 ? WarnC : TxtC, null);
+                tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames over twice the median and 50 ms");
                 if (cap > 0) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
                 sp.Children.Add(panel(strip));
                 // 2. what limited it
@@ -171,7 +172,7 @@ namespace Ltl
                     var vr = new WrapPanel { Margin = new Thickness(2, 12, 0, 12) };
                     vr.Children.Add(new TextBlock { Text = "", FontFamily = Mdl2, FontSize = 15, Foreground = Brush(AccC), Margin = new Thickness(0, 2, 10, 0) });
                     var vt = Tx(verdict, 16, TxtC, FontWeights.SemiBold); vt.FontFamily = DisplayF; vr.Children.Add(vt);
-                    if (!double.IsNaN(cpu)) vr.Children.Add(new TextBlock { Text = $"CPU busy {cpu:0.0} ms, card busy {gpu:0.0} ms, of a {ft:0.0} ms frame", FontSize = 13.5, Foreground = Brush(Txt2C), Margin = new Thickness(14, 2, 0, 0), ToolTip = "Medians per frame, from PresentMon. The higher one limits the fps." });
+                    if (!double.IsNaN(cpu) && !double.IsNaN(gpu) && !double.IsNaN(ft)) vr.Children.Add(new TextBlock { Text = $"CPU busy {cpu:0.0} ms, card busy {gpu:0.0} ms, of a {ft:0.0} ms frame", FontSize = 13.5, Foreground = Brush(Txt2C), Margin = new Thickness(14, 2, 0, 0), ToolTip = "Medians per frame, from PresentMon. The higher one limits the fps." });
                     sp.Children.Add(vr);
                 }
             }

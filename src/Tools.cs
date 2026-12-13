@@ -194,10 +194,11 @@ namespace Ltl
             public uint fdwRevocationChecks = 0;   // WTD_REVOKE_NONE
             public uint dwUnionChoice = 1;         // WTD_CHOICE_FILE
             public IntPtr pFile;
-            public uint dwStateAction = 0, hWVTStateData = 0;
+            public uint dwStateAction = 0; public IntPtr hWVTStateData = IntPtr.Zero;   // (a handle: pointer-sized)
             public IntPtr pwszURLReference = IntPtr.Zero;
             public uint dwProvFlags = 0x10;        // WTD_CACHE_ONLY_URL_RETRIEVAL
             public uint dwUIContext = 0;
+            public IntPtr pSignatureSettings = IntPtr.Zero;
         }
         [System.Runtime.InteropServices.DllImport("wintrust.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         static extern int WinVerifyTrust(IntPtr hwnd, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid action, Data data);

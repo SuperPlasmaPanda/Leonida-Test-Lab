@@ -172,7 +172,7 @@ namespace Ltl
                 var label = r.Get("label"); var info = Data.Info(label); var pm = Data.PmStats(label);
                 l.Add(new RunRow { Label = label, Setup = Data.GroupKey(label), Build = info.Build, Console = info.Mode == "S" ? "series-s" : "series-x", When = r.Get("when"), Result = r.Get("result"), Why = info.Why,
                     Fps = pm != null ? Math.Round(pm[0], 2) : fps, Low = pm != null ? Math.Round(pm[1], 2) : (double?)null, TimedBy = pm != null ? "PresentMon" : "built-in frame timer",
-                    Warm = label.Contains("warm"), ToolSet = RunTools.Of(label) });
+                    Warm = Regex.IsMatch(label, @"-warm\d*$"), ToolSet = RunTools.Of(label) });
             }
             return l;
         }
@@ -406,13 +406,16 @@ namespace Ltl
                     case "build": repo = Path.Combine(Lab.Builds, v); if (!Directory.Exists(repo)) return $"No build '{v}' in {Lab.Builds} (see list_builds)."; extra.Add("AUTO=1"); bas = v; break;
                     case "folder": if (!Directory.Exists(v)) return "No folder " + v; repo = v; extra.Add("AUTO=1"); bas = U.Leaf(v); break;
                     case "exe": if (!File.Exists(v)) return "No file " + v; repo = Path.GetDirectoryName(v); extra.Add("PREBUILT=1"); extra.Add("EXE=" + v); bas = U.Leaf(repo); break;
-                    default: if (!Regex.IsMatch(v, @"^https?://\S+$")) return "Not a link: " + v; bas = Data.NameFrom(v); repo = Path.Combine(Lab.Builds, Safe(bas)); extra.Add("AUTO=1"); break;
+                    default: if (!Regex.IsMatch(v, @"^https?://\S+$")) return "Not a link: " + v; bas = Data.NameFrom(v); repo = Path.Combine(Lab.Builds, Safe(bas)); extra.Add("AUTO=1");
+                        // (a folder of that name from another link is another build: downloading would replace it, edits and all)
+                        if (Directory.Exists(repo)) { var from = Regex.Match(U.Read(Path.Combine(repo, "downloaded-from.txt")), @"(?m)^link:\s*(\S+)").Groups[1].Value; if (!string.Equals(from, v, StringComparison.OrdinalIgnoreCase)) return $"There is a build named {Safe(bas)} already" + (from == "" ? " (not downloaded from a link)" : $" (from {from})") + ": add this one with add_build and a name of its own, then benchmark it by build."; }
+                        break;
                 }
                 var name = Safe(S(a, "name") ?? $"{bas}-{DateTime.Now:MMddHHmm}");
                 if (Data.NameUsed(name)) return $"The name '{name}' was used before: pick another (runs are kept by name).";
                 var mode = S(a, "console") == "series-s" ? "series-s" : "series-x"; int n = Math.Max(1, Math.Min(10, I(a, "runs", 1)));
                 var set = new List<string>();
-                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(kv.Key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={kv.Value}"); }
+                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(kv.Key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={Convert.ToString(kv.Value, U.Inv)}"); }
                 var runs = new List<string>(); if (B(a, "warmup", true)) runs.Add("warm"); for (int k = 1; k <= n; k++) runs.Add("r" + k);
                 var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0; var labels = new List<string>();
                 foreach (var r in runs)
@@ -449,7 +452,7 @@ namespace Ltl
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
                 var used = NameInUse(label); if (used != null) return new D { ["refused"] = label, ["problems"] = new List<string> { used } };
-                var lines = Json.L(a, "lines").Select(Convert.ToString).ToList();
+                var lines = Json.L(a, "lines").Select(x => Convert.ToString(x, U.Inv)).ToList();
                 var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
                 var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all, out var notes); if (problems.Count > 0) return new D { ["refused"] = label, ["problems"] = problems, ["lines"] = all };
@@ -461,7 +464,7 @@ namespace Ltl
             Add("explore_setting", "Settings explorer: tests one build with one game setting at several values (a warm-up and N timed runs each, everything else the same), as setups named <name>-<value>. Follow with wait_for_runs, then explore_result with the same name. A setting the Test Lab does not know is passed to the game as written.",
                 new[] { "build:string:A build in Builds\\ (see list_builds)", "setting:string:The game setting, with the build's prefix (for example LARP_UPSCALER_SCALE)", "values:strings:The values to try (2 to 6)", "name:string:A name for this exploration (default: the build and the setting)", "runs:integer:Timed runs for each value (default 2)", "settings:map:Other game settings, the same for every value" }, new[] { "build", "setting", "values" }, a =>
             {
-                var vals = Json.L(a, "values").Select(Convert.ToString).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList(); string key = S(a, "setting");
+                var vals = Json.L(a, "values").Select(x => Convert.ToString(x, U.Inv)).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList(); string key = S(a, "setting");
                 if (vals.Count < 2 || vals.Count > 6) return "Give 2 to 6 different values.";
                 if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
                 string bas = Safe(S(a, "name") ?? $"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}"); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
@@ -506,7 +509,7 @@ namespace Ltl
             {
                 var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList();
                 if (S(a, "setup") != null) rows = rows.Where(r => r.Label.StartsWith(S(a, "setup"))).ToList();
-                var only = Json.L(a, "builds").Select(Convert.ToString).ToList(); if (only.Count > 0) rows = rows.Where(r => only.Contains(r.Build, StringComparer.OrdinalIgnoreCase)).ToList();
+                var only = Json.L(a, "builds").Select(x => Convert.ToString(x, U.Inv)).ToList(); if (only.Count > 0) rows = rows.Where(r => only.Contains(r.Build, StringComparer.OrdinalIgnoreCase)).ToList();
                 var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
                 foreach (var g in rows.GroupBy(r => r.Build))
                     foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
@@ -576,7 +579,7 @@ namespace Ltl
             Add("ram_breakdown", "Where each build's memory is, side by side (newest version of each build, its newest plain timed run, setups hidden from the leaderboard left out): the game's memory in RAM, the part it has reserved that is not in RAM (in the page file, or never touched), its memory on the graphics card, and the card's data kept in the PC's RAM (shared). From what every run records (memory.csv at the end of the run; the timed seconds of pc-activity.csv). A page ram-breakdown.md in Results\\Comparisons.",
                 new[] { "builds:strings:Only these builds (default: all)" }, null, a =>
             {
-                var arch = Data.Archived(); var only = Json.L(a, "builds").Select(Convert.ToString).ToList();
+                var arch = Data.Archived(); var only = Json.L(a, "builds").Select(x => Convert.ToString(x, U.Inv)).ToList();
                 var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build) && r.ToolSet == "" && !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup) && (only.Count == 0 || only.Contains(r.Build, StringComparer.OrdinalIgnoreCase))).ToList();
                 rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();
                 var list = new List<D>();
@@ -616,7 +619,7 @@ namespace Ltl
             Add("check_frame_generation", "Finds runs whose frames were partly made up by a frame generator (PresentMon: the game started a new frame only every second or third frame shown; or the build's log says it was on). Such a run goes on a list of its own, never among real results. New runs are checked when they end; this checks the runs already there.",
                 new[] { "runs:strings:Only these runs (default: every timed run)" }, null, a =>
             {
-                var only = Json.L(a, "runs").Select(Convert.ToString).ToList();
+                var only = Json.L(a, "runs").Select(x => Convert.ToString(x, U.Inv)).ToList();
                 var found = new D(); int n = 0;
                 foreach (var r in RunsTable().Where(r => !r.Warm && (only.Count == 0 || only.Contains(r.Label))).Select(r => r.Label).Distinct()) { n++; var g = FrameGen.Check(r); if (g != null) found[r] = g; }
                 RunTools.ResetCache();
@@ -689,7 +692,7 @@ namespace Ltl
             Add("builds_inside", "What builds do differently, read from the builds themselves (no test is run): the switches each understands and which only one has; each build's threads (how many, how many work, the groups by name; from its newest run); and, for builds that ship their source, how alike the sources are (which fork is nearest to which) with the files that differ between two. With about, only differing files whose name or changed lines mention that word (a pass that is faster in one build: the code to port). Pages in Results\\Comparisons.",
                 new[] { "builds:strings:Builds in Builds\\ (two or more)", "about:string:A word to narrow the differing source files to, such as shadow or reflection" }, new[] { "builds" }, a =>
             {
-                var names = (Json.At(a, "builds") as System.Collections.IEnumerable)?.Cast<object>().Select(Convert.ToString).ToList() ?? new List<string>(); if (names.Count < 2) return "Give two or more builds (list_builds shows them).";
+                var names = (Json.At(a, "builds") as System.Collections.IEnumerable)?.Cast<object>().Select(x => Convert.ToString(x, U.Inv)).ToList() ?? new List<string>(); if (names.Count < 2) return "Give two or more builds (list_builds shows them).";
                 foreach (var n in names) if (!Directory.Exists(Path.Combine(Lab.Builds, n))) return $"No build '{n}' in {Lab.Builds} (see list_builds).";
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var res = new D();
                 var sw = names.ToDictionary(n => n, n => BuildMap.Switches(Path.Combine(Lab.Builds, n), Engine.OfTree(Path.Combine(Lab.Builds, n))?.Env));
@@ -769,7 +772,7 @@ namespace Ltl
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
             {
-                var labels = Json.L(a, "labels").Select(Convert.ToString).ToList(); var end = DateTime.Now.AddSeconds(Math.Min(900, I(a, "timeout_seconds", 240))); List<D> st;
+                var labels = Json.L(a, "labels").Select(x => Convert.ToString(x, U.Inv)).ToList(); var end = DateTime.Now.AddSeconds(Math.Min(900, I(a, "timeout_seconds", 240))); List<D> st;
                 while (true)
                 {
                     st = labels.Select(l => { var s = Status(l) ?? ""; bool fin = Regex.IsMatch(s, "^(done|not run|build failed)"); var pm = fin ? Data.PmStats(l) : null; return new D { ["label"] = l, ["status"] = s == "" ? null : s, ["finished"] = fin, ["fps"] = pm != null ? (object)Math.Round(pm[0], 2) : null }; }).ToList();
@@ -785,7 +788,7 @@ namespace Ltl
                 foreach (var f in QueueFiles().Concat(PausedFiles()))
                 {
                     var l = U.First(f);
-                    if (B(a, "all") || (lb != null && (l == lb || l.StartsWith(lb + "-")))) { Directory.CreateDirectory(dest); var to = Path.Combine(dest, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); gone.Add(l); }
+                    if (B(a, "all") || (lb != null && (l == lb || l.StartsWith(lb + "-")))) { Directory.CreateDirectory(dest); try { File.Move(f, Data.FreePath(dest, Path.GetFileName(f))); gone.Add(l); } catch (FileNotFoundException) { } }   // (gone meanwhile: the runner took it)
                 }
                 return new D { ["cancelled"] = gone };
             });

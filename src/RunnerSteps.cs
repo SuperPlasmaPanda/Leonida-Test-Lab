@@ -181,7 +181,7 @@ namespace Ltl
             if (r.Has("PRELOAD=1")) Preload(r, launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : builtExe, cacheDir, userHome);
 
             // (Skip pressed while it was being built, its launcher read or its shaders preloaded: the game is not started)
-            if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }
+            if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("not run: skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }
             // 4. The game, from a fresh copy of the benchmark save.
             var saveCopies = Path.Combine(Lab.Cache, "Save copy");
             try { if (Directory.Exists(saveCopies)) foreach (var d in Directory.GetDirectories(saveCopies)) Directory.Delete(d, true); } catch { }

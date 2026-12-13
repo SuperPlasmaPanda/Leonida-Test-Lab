@@ -85,9 +85,13 @@ namespace Ltl
             {
                 var picked = items.Where(j => j.Box.IsChecked == true).ToList(); if (picked.Count == 0) { info.Text = "Tick what to delete first."; return; }
                 if (!Box($"Delete {Size(picked.Sum(j => j.Bytes))} for good?\n\n{string.Join("\n", picked.Select(j => "· " + j.Name))}\n\nThis cannot be undone.", "Free up space", "Delete", true)) return;
+                // (a test or a game may have started while this was open: never delete under it; and no test starts while deleting)
+                if (Runner.Current != null || U.GameRunning()) { info.Text = "A test or the game is running now: delete when it ends."; return; }
+                var held = MoveAll(Lab.Queue, Lab.Paused);
                 info.Text = "Deleting..."; ((Button)s).IsEnabled = false;
                 Task.Run(() =>
                 {
+                    try {
                     foreach (var j in picked)
                     {
                         try
@@ -100,6 +104,8 @@ namespace Ltl
                     // (builds that are gone leave the BUILD menu)
                     try { foreach (var lf in Directory.GetFiles(Lab.R("launchers"), "*.txt")) { var ll = U.Lines(lf); if (ll.Length >= 2 && ll[1].Trim() != "" && !File.Exists(ll[1].Trim())) File.Delete(lf); } } catch { }
                     Data.ResetIndex();
+                    }
+                    finally { foreach (var f in held) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, Path.GetFileName(f))); } catch { } } }
                     try { d.Dispatcher.BeginInvoke(new Action(() => { storageFor = "-"; resultsStamp = -1; d.Close(); SafeRefresh(); })); } catch { }
                 });
             };

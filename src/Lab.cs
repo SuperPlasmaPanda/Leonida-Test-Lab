@@ -102,7 +102,7 @@ namespace Ltl
             string[] lines = null;
             for (int i = 0; lines == null && i < 10; i++)
             {
-                try { if (File.Exists(CfgFile)) lines = File.ReadAllLines(CfgFile); else if (i >= 1) return fallback; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                try { if (File.Exists(CfgFile)) { using (var fs = new FileStream(CfgFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Replace("\r", "").Split('\n'); } else if (i >= 1) return fallback; }   /* (shared for delete: a writer swapping the file in never fails because of a reader) */ catch (IOException) { } catch (UnauthorizedAccessException) { }
                 if (lines == null) System.Threading.Thread.Sleep(30);
             }
             if (lines == null) return fallback;

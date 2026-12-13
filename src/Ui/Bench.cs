@@ -125,6 +125,8 @@ namespace Ltl
                 {
                     try { Data.FramesOf(l); } catch { }
                     Fair f; try { f = FairOf(l); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; }   // (an answer either way: never "Checking..." for good)
+                    // (a run not finished yet, its results folder maybe not written, is asked again later, not kept as "no game log")
+                    if (!Data.Done(l)) { win.Dispatcher.BeginInvoke(new Action(() => benchAsked.Remove(l))); continue; }
                     lock (fairs) fairs[l] = f;
                     if (++n % 6 == 0 || n == want.Count) win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; ShowBench(); }));
                 }
@@ -138,6 +140,8 @@ namespace Ltl
             var host = E<Border>("BenchView"); if (host == null) return;
             var board = BoardRows();
             var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
+            // (and the queue the right rail shows: what is queued, paused or running now)
+            try { sig += "|" + string.Join(",", Lab.QueueFiles(Lab.Queue).Select(Path.GetFileName)) + "|" + (Directory.Exists(Lab.Paused) ? string.Join(",", Directory.GetFiles(Lab.Paused, "*.txt").Select(Path.GetFileName)) : "") + "|" + Runner.Current; } catch { }
             if (sig == benchSig) return; benchSig = sig;
             AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }

@@ -137,7 +137,7 @@ namespace Ltl
                 }
             }
             catch { }
-            lock (condCache) condCache[label] = c;
+            if (Data.Done(label)) lock (condCache) condCache[label] = c;   // (kept once the run is finished: before that its results folder may not be written)
             return c;
         }
 
@@ -358,7 +358,7 @@ namespace Ltl
             };
             item("GPU driver", c.Driver, r != null && r.Driver != null && c.Driver != r.Driver, r != null ? "#1 ran on " + (r.Driver ?? "?") : null);
             item("GPU temp", c.Temp, r != null && c.TempV != null && r.TempV != null && Math.Abs(c.TempV.Value - r.TempV.Value) > 5, r != null ? "#1: " + (r.Temp ?? "?") + " (a hotter card may clock lower)" : "Average while timed");
-            item("GPU clock", c.Clock, r != null && c.ClockV != null && r.ClockV != null && Math.Abs(c.ClockV.Value - r.ClockV.Value) / r.ClockV.Value > 0.03, r != null ? "#1: " + (r.Clock ?? "?") : "Average while timed");
+            item("GPU clock", c.Clock, r != null && c.ClockV != null && r.ClockV > 0 && Math.Abs(c.ClockV.Value - r.ClockV.Value) / r.ClockV.Value > 0.03, r != null ? "#1: " + (r.Clock ?? "?") : "Average while timed");
             item("Power plan", c.Power, r != null && r.Power != null && c.Power != r.Power, r != null ? "#1: " + (r.Power ?? "?") : null);
             var dd = DeepOf(sel); var dr = isFirst ? null : DeepOf(first);
             if (dd != null)

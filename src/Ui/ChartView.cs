@@ -97,7 +97,8 @@ namespace Ltl
 
         static void Bars(StackPanel root, Analysis.ChartSpec c)
         {
-            double max = c.Rows.Max(r => r.Item2), total = c.Rows.Sum(r => r.Item2);
+            if (c.Rows.Count == 0) return;
+            double max = c.Rows.Max(r => r.Item2), total = c.Rows.Sum(r => r.Item2); if (!(max > 0)) max = 1;   // (all zero: empty bars, not NaN widths)
             var g = new Grid { Margin = new Thickness(0, 10, 0, 0) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 430 }); g.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(g);
             for (int i = 0; i < c.Rows.Count; i++)
             {
@@ -127,7 +128,7 @@ namespace Ltl
                     double a = lo + (hi - lo) * i / bins, b = lo + (hi - lo) * (i + 1) / bins; double bh = h * count[i] / max;
                     var slot = new Border { Width = w / bins, Height = h, Background = Brushes.Transparent }; Canvas.SetLeft(slot, x0 + w * i / bins); Canvas.SetTop(slot, top);
                     var bar = new Border { Height = Math.Max(count[i] > 0 ? 2 : 0, bh), Margin = new Thickness(1, 0, 1, 0), VerticalAlignment = VerticalAlignment.Bottom, Background = B("#F2709C"), CornerRadius = new CornerRadius(2, 2, 0, 0) }; slot.Child = bar;
-                    slot.ToolTip = Tip($"{a:0.0}–{b:0.0} ms  ({1000 / b:0.0}–{1000 / a:0.0} fps)\n{count[i]} frames · {100.0 * count[i] / c.Ms.Length:0.#}% of all" + (i == bins - 1 ? "\n(includes everything slower)" : "")); Quick(slot);
+                    slot.ToolTip = Tip($"{a:0.0}–{b:0.0} ms  ({1000 / b:0.0}–{(a > 0 ? (1000 / a).ToString("0.0", U.Inv) : "…")} fps)\n{count[i]} frames · {100.0 * count[i] / c.Ms.Length:0.#}% of all" + (i == bins - 1 ? "\n(includes everything slower)" : "")); Quick(slot);
                     slot.MouseEnter += (s, e) => bar.Background = B("#FFB36B"); slot.MouseLeave += (s, e) => bar.Background = B("#F2709C"); cv.Children.Add(slot);
                 }
                 cv.Children.Add(new Line { X1 = x0, X2 = x0 + w, Y1 = top + h, Y2 = top + h, Stroke = B("#3A3247"), StrokeThickness = 1 });

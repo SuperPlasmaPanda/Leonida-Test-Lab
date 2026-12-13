@@ -45,7 +45,7 @@ namespace Ltl
             lock (deepCache) if (deepCache.TryGetValue(label, out var c)) return c;
             RunDeep d = null;
             try { d = BuildDeep(label); } catch { }
-            lock (deepCache) deepCache[label] = d;
+            if (Data.Done(label)) lock (deepCache) deepCache[label] = d;   // (kept once the run is finished and its results folder written: before that it is read again)
             return d;
         }
 

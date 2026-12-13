@@ -903,6 +903,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 object r = null; try { r = Json.Parse(U.Read(f)); } catch { }
                 var done = System.IO.Path.Combine(rq, "done"); Directory.CreateDirectory(done);
+                // (taken before it is done: a request whose action waits on a message box is never read again meanwhile)
+                try { var d = System.IO.Path.Combine(done, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { continue; }
                 string note = "ignored"; var data = Json.At(r, "data");
                 try
                 {
@@ -1040,7 +1042,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 }
                 catch (Exception ex) { note = "failed: " + (ex.InnerException ?? ex).Message + " " + (ex.InnerException ?? ex).StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
                 U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
-                try { var d = System.IO.Path.Combine(done, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { }
+
             }
             if (restarting)
             {

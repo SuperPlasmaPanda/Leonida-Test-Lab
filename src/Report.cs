@@ -152,7 +152,7 @@ namespace Ltl
             var df = Path.Combine(x.Tree ?? "", "downloaded-from.txt");
             foreach (var l in U.Lines(df)) { if (l.StartsWith("link: ")) src = l.Substring(6); else if (l.StartsWith("commit: ")) commit = l.Substring(8); }
             if (src == "") src = x.Tree ?? "";
-            string mode = x.Lines.Any(l => l.Contains("series-s")) ? "Series S" : "Series X";
+            string mode = (U.Key(x.Lines, "ARGS") ?? "").Contains("series-s") ? "Series S" : "Series X";   // (the run's own arguments, as Data.Info reads them: not a note that names a console)
             var run = new Dictionary<string, object>
             {
                 ["test_lab_version"] = Version, ["build"] = b, ["run"] = rn, ["label"] = label,
