@@ -630,7 +630,7 @@ namespace Ltl
             // picture and numbers
             var top = new Grid(); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); top.ColumnDefinitions.Add(new ColumnDefinition());
             var picPath = Data.Picture(label); var picBox = new Border { CornerRadius = new CornerRadius(10), Background = Placeholder(ri?.Build ?? label), ClipToBounds = true, MinHeight = 180 };
-            if (picPath != "" && File.Exists(picPath)) { var img = new Image { Source = BigPic(picPath), Stretch = Stretch.UniformToFill, Cursor = Cursors.Hand, ToolTip = "Open the picture" }; img.MouseLeftButtonUp += (s, e) => ShowPicture(picPath, label); picBox.Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = new Grid { Width = 640, Height = 360, Children = { img } } }; }
+            if (picPath != "" && File.Exists(picPath)) { var img = new Image { Source = BigPic(picPath, true), Stretch = Stretch.UniformToFill, Cursor = Cursors.Hand, ToolTip = "Open the picture" }; img.MouseLeftButtonUp += (s, e) => ShowPicture(picPath, label); picBox.Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = new Grid { Width = 640, Height = 360, Children = { img } } }; }
             else picBox.Child = Tx("No picture of the deck for this run", 13, "#B3FFFFFF");
             top.Children.Add(picBox);
             var stats = new UniformGrid { Columns = 2 }; Grid.SetColumn(stats, 2);

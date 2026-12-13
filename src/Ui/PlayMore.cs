@@ -130,6 +130,7 @@ namespace Ltl
                     // the warm-up under Play: offered for every build that has one, louder when never done for this build
             // Warm up, the small button beside Play: its label short (or how far it is), the rest in its tooltip; a dot
             // when this build was never warmed
+            if (warming == null && k != null && File.Exists(k.Exe) && warmLooked.Add(k.Name) && RunningWarm(k.Exe) != null) { WarmShaders(k); return; }
             if (win.FindName("PlayWarm") is Button pw) try
             {
                 bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
@@ -281,6 +282,21 @@ namespace Ltl
             if (ia >= 0) { double done = n(a[a.Count - 1].Groups[1].Value), tot = n(a[a.Count - 1].Groups[2].Value); if (tot > 0 && done <= tot) return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0}", done / tot * 100); }
             return ("", -1);
         }
+        // A warm-up of this exe already going (started by an earlier window, or twice): its process, so it is followed, not started again
+        static System.Diagnostics.Process RunningWarm(string exe)
+        {
+            try
+            {
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                {
+                    var cl = LabProcEnv.CommandLine(p.Id);
+                    if (cl.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0 && Regex.IsMatch(cl, @"\s(prepare-shaders|preload)\b")) return p;
+                }
+            }
+            catch { }
+            return null;
+        }
+        readonly HashSet<string> warmLooked = new HashSet<string>();
         void WarmShaders(KnownBuild k)
         {
             string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
@@ -290,11 +306,12 @@ namespace Ltl
                 var t0 = DateTime.Now; bool ok = false;
                 try
                 {
+                    var already = RunningWarm(k.Exe); if (already != null) try { t0 = already.StartTime; } catch { }
                     var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
                     // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
                     var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
-                    int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
+                    int id = already?.Id ?? LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
                     while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120)
                     {

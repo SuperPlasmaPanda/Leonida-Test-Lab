@@ -335,7 +335,7 @@ namespace Ltl
 
         // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
         int refreshes; System.Diagnostics.Stopwatch rsw;
-        void Mark(string what) { if (refreshes <= 2 && rsw != null) try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} refresh {refreshes} {what}: {rsw.ElapsedMilliseconds} ms\r\n"); } catch { } }
+        void Mark(string what) { if (refreshes <= 5 && rsw != null) try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} refresh {refreshes} {what}: {rsw.ElapsedMilliseconds} ms\r\n"); } catch { } }
         void Refresh()
         {
             refreshes++; rsw = System.Diagnostics.Stopwatch.StartNew(); if (refreshes == 1) try { File.WriteAllText(Lab.R("startup-timing.txt"), $"first refresh {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms after the start\r\n"); } catch { }
@@ -719,9 +719,15 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         }
 
         List<KnownBuild> allBuilds;   // (every build the menu knows, also the folders it shows as one)
+        string buildsStamp; DateTime buildsAt;
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");
+            // (read again only when a build folder or the results changed, a build was just added, or every 5 min: reading
+            // every build takes about a second, and the window stood still that long every 3 s)
+            var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + resultsStamp; } catch { }
+            if (box.ItemsSource != null && selectWhenAdded == null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
+            buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
             // launcher); best first by its best fps on this series, never benchmarked after (a "new" tag), by name.
             allBuilds = Data.KnownBuilds();

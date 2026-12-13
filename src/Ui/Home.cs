@@ -69,6 +69,7 @@ namespace Ltl
             playMode = Lab.Get("UiMode", "play") != "bench";
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
+            picsReady = () => { cardsSig = null; ShowBest(); };
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
             WirePlaySettings(); WireBench(); WireCardLift(); WireSwitcher(); WirePad();
             // the hero's rounded corners clip its picture
@@ -266,12 +267,22 @@ namespace Ltl
         }
         string MemLineOf(BoardRow r) { var m = SetupMem(r); return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
         static readonly Dictionary<string, ImageSource> bigPics = new Dictionary<string, ImageSource>();
-        static ImageSource BigPic(string path)
+        // A picture not read yet is read on a worker (none for now: the card shows its colours), and the cards are
+        // filled again once every asked-for picture is in; wait: read it here (one picture, a run's own page)
+        static readonly HashSet<string> picsLoading = new HashSet<string>();
+        static Action picsReady;
+        static ImageSource BigPic(string path, bool wait = false)
         {
-            if (path == null) return null; if (bigPics.TryGetValue(path, out var have)) return have;
-            ImageSource img = null;
-            try { img = GameCrop.Pic(path, 720); } catch { }
-            return bigPics[path] = img;
+            if (path == null) return null; lock (bigPics) if (bigPics.TryGetValue(path, out var have)) return have;
+            if (wait) { ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch { } lock (bigPics) bigPics[path] = img; return img; }
+            lock (bigPics) { if (!picsLoading.Add(path)) return null; }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch { }
+                bool last; lock (bigPics) { bigPics[path] = img; picsLoading.Remove(path); last = picsLoading.Count == 0; }
+                if (last) Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), System.Windows.Threading.DispatcherPriority.Background);
+            });
+            return null;
         }
         // A build with no picture yet gets its own colours: a dark diagonal gradient in a hue from its name.
         static readonly Dictionary<string, Brush> placeholders = new Dictionary<string, Brush>();
