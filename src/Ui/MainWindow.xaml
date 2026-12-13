@@ -99,6 +99,7 @@
           <Grid>
           <Border x:Name="m" Background="Transparent" CornerRadius="6" Padding="12,8" MinHeight="34">
             <DockPanel VerticalAlignment="Center">
+              <Border x:Name="chkBox" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="4" BorderThickness="1" BorderBrush="#5A5168" Margin="0,1,10,0" VerticalAlignment="Top" Visibility="Collapsed"><TextBlock x:Name="chk" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/></Border>
               <TextBlock x:Name="arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#B5ACC4" Margin="16,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
               <StackPanel VerticalAlignment="Center">
               <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
@@ -111,6 +112,8 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="HasItems" Value="True"><Setter TargetName="arrow" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsCheckable" Value="True"><Setter TargetName="chkBox" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="chk" Property="Visibility" Value="Visible"/><Setter TargetName="chkBox" Property="Background" Value="#FFA45C"/><Setter TargetName="chkBox" Property="BorderBrush" Value="#FFA45C"/></Trigger>
             <Trigger Property="ToolTip" Value="{x:Null}"><Setter TargetName="tip" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="m" Property="Opacity" Value="0.45"/></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="m" Property="Background" Value="#2E2639"/></Trigger>
@@ -334,7 +337,8 @@
       </StackPanel>
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
         <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
-        <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
+        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="Update" Margin="7,0,0,0" FontSize="12.5" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
+<Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
@@ -530,11 +534,18 @@
                     <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#352F40"/></Trigger></ControlTemplate.Triggers>
                   </ControlTemplate></Button.Template>
                   <Grid><StackPanel Orientation="Horizontal" TextElement.Foreground="#EEE8F2" TextElement.FontSize="13" TextElement.FontWeight="SemiBold">
-                    <TextBlock Text="&#xE9F5;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock x:Name="PlayWarmText" Text="Warm up" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    <TextBlock x:Name="PlayWarmIcon" Text="&#xE9F5;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock x:Name="PlayWarmText" Text="Warm up" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
                     <Ellipse x:Name="PlayWarmDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-10,0" Visibility="Collapsed"/></Grid>
                 </Button>
               </Grid>
-              <ProgressBar x:Name="PlayWarmBar" Height="3" Margin="2,8,2,0" Maximum="100" Foreground="#7BD88F" Background="#2A2533" BorderThickness="0" Visibility="Collapsed"/>
+              <!-- the warm-up going on: the step and its numbers, a bar (only moving until the total is known) -->
+              <StackPanel x:Name="PlayWarmBox" Margin="2,10,2,0" Visibility="Collapsed" Background="Transparent">
+                <DockPanel>
+                  <TextBlock x:Name="PlayWarmNums" DockPanel.Dock="Right" FontSize="12" Foreground="#B5ACC4" Typography.NumeralAlignment="Tabular" VerticalAlignment="Bottom"/>
+                  <TextBlock x:Name="PlayWarmPhase" FontSize="12.5" FontWeight="SemiBold" Foreground="#EEE8F2" VerticalAlignment="Bottom"/>
+                </DockPanel>
+                <ProgressBar x:Name="PlayWarmBar" Height="4" Margin="0,6,0,0" Maximum="100" Foreground="#7BD88F" Background="#2A2533" BorderThickness="0"/>
+              </StackPanel>
             </StackPanel>
           </Grid>
           <Border Height="20"/>

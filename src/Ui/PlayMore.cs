@@ -116,55 +116,107 @@ namespace Ltl
                 var warn = PreLaunch(k); playWarn.Text = warn.Count == 0 ? "" : "⚠ " + string.Join("  ·  ", warn.Select(w => w.Item1));
                 playWarn.ToolTip = warn.Count == 0 ? null : string.Join("\n", warn.Select(w => w.Item2)) + "\n\nPlay still starts: these are only warnings.";
                 playWarn.Visibility = warn.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-                // tools
+                // tools: one quiet row (what the build has, what it offers), the rest in More; the warm-up lives beside Play
                 playTools.Children.Clear(); playTools.Visibility = Visibility.Visible;
                 bool pinned = Pins().Contains(build);
-                playTools.Children.Add(Tool(pinned ? "Pinned" : "Pin", pinned ? "" : "", () => { TogglePin(build); playMoreSig = null; FillPlayMore(k, build); }, pinned ? "Unpin: it goes back to its place in the library" : "Keep this build first in the library"));
                 var note = (Lab.Get("Note:" + build, "") ?? "").Replace("\\n", "\n");
                 playNote.Tag = build; if (!playNote.IsKeyboardFocusWithin) playNote.Text = note; playNote.Visibility = note.Trim() != "" || playNote.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
-                playTools.Children.Add(Tool("Notes", "", () => { playNote.Visibility = Visibility.Visible; playNote.Focus(); playNote.CaretIndex = playNote.Text.Length; }, "Your own notes for this build"));
                 if (k != null)
                 {
                     ShaderSizeLater(k);
-                    var sh = Tool(warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…") : shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "", null, ShaderTip(k));
-                    // the warm-up under Play: offered for every build that has one, louder when never done for this build
-            // Warm up, the small button beside Play: its label short (or how far it is), the rest in its tooltip; a dot
-            // when this build was never warmed
-            if (warming == null && k != null && File.Exists(k.Exe) && warmLooked.Add(k.Name) && RunningWarm(k.Exe) != null) { WarmShaders(k); return; }
-            if (win.FindName("PlayWarm") is Button pw) try
-            {
-                bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
-                var at = Lab.Get("ShaderWarm:" + build, "");
-                pw.Visibility = can ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || warming == build;
-                ((TextBlock)win.FindName("PlayWarmText")).Text = warming == build ? (warmPct >= 0 ? $"{warmPct:0}%" : "Warming…") : "Warm up";
-                ((UIElement)win.FindName("PlayWarmDot")).Visibility = warming == null && at == "" ? Visibility.Visible : Visibility.Collapsed;
-                pw.ToolTip = warming == build ? "Warming shaders" + (warmStep != "" ? "\n" + warmStep : "")
-                    : warming != null ? $"Waiting: {U.Pretty(warming)[0]}'s shaders are being warmed"
-                    : "Warm up shaders: makes them all now, on every core, so the game does not stop to make them while you play.\n"
-                      + (at == "" ? "Not done yet for this build." : $"Last done {(DateTime.TryParse(at, out var wd) ? Ago(wd) : at)}.");
-                var bar = (ProgressBar)win.FindName("PlayWarmBar"); bar.Visibility = warming == build && warmPct >= 0 ? Visibility.Visible : Visibility.Collapsed; bar.Value = Math.Max(0, warmPct);
-            }
-            catch { }
-            if (warming == build && warmPct >= 0)
+                    PlayWarmFill(k, build);
+                    var sh = Tool(shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "\uE9F5", null, ShaderTip(k));
+                    sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
+                    if (File.Exists(k.Exe)) BuildHelpers(k);
+                    var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "\uE7BC", () => ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)), "This build's release notes"));
+                    var upd = UpdateFor(k); if (upd != null) { var ub = Tool("Update: " + upd.Item1, "\uE896", () => AddBuildDialog(upd.Item2), $"A newer release is out: {upd.Item1}\nGet it as a new build (this one stays)\n{upd.Item2}"); ub.Foreground = Brush(GoodC); playTools.Children.Add(ub); }
+                }
+                playTools.Children.Add(Tool("Notes", "\uE70B", () => { playNote.Visibility = Visibility.Visible; playNote.Focus(); playNote.CaretIndex = playNote.Text.Length; }, note.Trim() != "" ? "Your notes for this build" : "Write your own notes for this build"));
+                var more = Tool(pinned ? "\u2605" : "More", pinned ? "\uE712" : "\uE712", null, "Pin, desktop shortcut, its folder");
+                ((StackPanel)more.Content).Children.RemoveAt(1);   // (just the … icon)
+                more.Click += (s, e) =>
                 {
-                    // (a bar under the count: how far the warm-up is)
-                    var row = (UIElement)sh.Content; var v = new StackPanel(); sh.Content = null; v.Children.Add(row);
-                    v.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = warmPct, Height = 4, Margin = new Thickness(0, 4, 0, 0), Foreground = Brush(GoodC), Background = Brush("#33FFFFFF"), BorderThickness = new Thickness(0) });
-                    sh.Content = v; sh.Height = 40;
-                }
-            sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
-                    playTools.Children.Add(Tool("Shortcut", "", () => DesktopShortcut(build), "Put a shortcut on the desktop that starts this build through the Test Lab (same settings and save as Play)"));
-                    var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "", () => ShowLabText("What's new: " + U.Pretty(build)[0], () => U.Read(log)), Path.GetFileName(log)));
-                    var upd = UpdateFor(k); if (upd != null) { var ub = Tool("Update: " + upd.Item1, "", () => AddBuildDialog(upd.Item2), $"A newer release is out: {upd.Item1}\nGet it as a new build (this one stays)\n{upd.Item2}"); ub.Foreground = Brush(GoodC); playTools.Children.Add(ub); }
-                }
-                if (k != null && File.Exists(k.Exe)) BuildHelpers(k);
+                    var m = new ContextMenu { PlacementTarget = more, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    var pi = new MenuItem { Header = pinned ? "Pinned first in the library" : "Pin first in the library", IsCheckable = true, IsChecked = pinned }; pi.Click += (s2, e2) => { TogglePin(build); playMoreSig = null; FillPlayMore(k, build); }; m.Items.Add(pi);
+                    var sc = new MenuItem { Header = "Desktop shortcut", ToolTip = "A shortcut on the desktop that starts this build through the Test Lab (same settings and save as Play)" }; sc.Click += (s2, e2) => DesktopShortcut(build); m.Items.Add(sc);
+                    if (k != null && Directory.Exists(k.Dir ?? "")) { var of = new MenuItem { Header = "Open its folder" }; of.Click += (s2, e2) => U.Open("explorer.exe", U.Quote(k.Dir)); m.Items.Add(of); }
+                    m.IsOpen = true;
+                };
+                playTools.Children.Add(more);
+                // the controller Play will hand to the game: a quiet status at the end of the row
                 var pad = Pad.Describe();
-                var pc = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 6), Background = Brushes.Transparent, ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse still work" : "Connected (read only: nothing is sent to it)" };
+                var pc = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 6), Background = Brushes.Transparent, ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse work." : "The controller the game gets: " + pad };
                 pc.Children.Add(new TextBlock { Text = "\uE7FC", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush(pad == "" ? Txt3C : GoodC), VerticalAlignment = VerticalAlignment.Center });
                 pc.Children.Add(new TextBlock { Text = pad == "" ? "no controller" : pad, FontSize = 11, Foreground = Brush(pad == "" ? Txt3C : Txt2C), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
                 playTools.Children.Add(pc);
             }
             catch { }
+        }
+        // Warm up beside Play: "Warm up" (a dot: never done for this build), "Stop" while it runs; under the two buttons
+        // the step it is on, its numbers and a bar (moving only, until the total is known)
+        void PlayWarmFill(KnownBuild k, string build)
+        {
+            if (!(win.FindName("PlayWarm") is Button pw)) return;
+            bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
+            bool mineNow = warming == build; var at = Lab.Get("ShaderWarm:" + build, "");
+            pw.Visibility = can || mineNow ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || mineNow;
+            ((TextBlock)win.FindName("PlayWarmText")).Text = mineNow ? "Stop" : "Warm up";
+            ((TextBlock)win.FindName("PlayWarmIcon")).Text = mineNow ? "\uE71A" : "\uE9F5";
+            ((UIElement)win.FindName("PlayWarmDot")).Visibility = warming == null && at == "" ? Visibility.Visible : Visibility.Collapsed;
+            pw.ToolTip = mineNow ? "Stop the warm-up. What it made so far is kept: Warm up goes on from there."
+                : warming != null ? $"{U.Pretty(warming)[0]}'s shaders are being warmed: one at a time"
+                : "Warm up shaders: makes them all now, on every core, so the game does not stop to make them while you play. Stopped or not, what it makes is kept.\n"
+                  + (at == "" ? "Not done yet for this build." : $"Last done {(DateTime.TryParse(at, out var wd) ? Ago(wd) : at)}.");
+            var box = (FrameworkElement)win.FindName("PlayWarmBox"); box.Visibility = mineNow ? Visibility.Visible : Visibility.Collapsed;
+            if (!mineNow) return;
+            ((TextBlock)win.FindName("PlayWarmPhase")).Text = (warmPhase == "" ? "Starting" : warmPhase) + (warmPct >= 0 ? $"  {warmPct:0}%" : "");
+            ((TextBlock)win.FindName("PlayWarmNums")).Text = warmNums;
+            var bar = (ProgressBar)win.FindName("PlayWarmBar"); bar.IsIndeterminate = warmPct < 0; if (warmPct >= 0) bar.Value = warmPct;
+            box.ToolTip = "Warming " + U.Pretty(build)[0] + "'s shaders: finding them in the game's files, translating each one, then making the pipelines the game drew before.\nThe Test Lab stops it when it closes.";
+        }
+        void StopWarm()
+        {
+            if (warming == null || warmPid <= 0) return;
+            warmStopped = true; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch { }
+        }
+        // Release notes as a page to read: headings, lists and paragraphs in the window's own look (not a log in code type)
+        void ShowNotes(string title, string text)
+        {
+            var w = new Window { Title = title, Width = 720, Height = 640, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush(BgC) };
+            var sp = new StackPanel { Margin = new Thickness(36, 28, 36, 36), MaxWidth = 680 };
+            sp.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(0, 0, 0, 14), TextWrapping = TextWrapping.Wrap });
+            Func<string, TextBlock> para = s =>
+            {
+                var tb = new TextBlock { FontSize = 13.5, Foreground = Brush("#D9D2E2"), TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
+                // **bold** and `code` kept simple: bold as semibold, code as a quieter colour
+                foreach (Match m in Regex.Matches(s, @"\*\*(.+?)\*\*|`([^`]+)`|[^*`]+|[*`]"))
+                    tb.Inlines.Add(m.Groups[1].Success ? new System.Windows.Documents.Run(m.Groups[1].Value) { FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }
+                        : m.Groups[2].Success ? new System.Windows.Documents.Run(m.Groups[2].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Foreground = Brush(ColC) }
+                        : new System.Windows.Documents.Run(m.Value));
+                return tb;
+            };
+            foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
+            {
+                var l = raw.TrimEnd(); var h = Regex.Match(l, @"^(#{1,6})\s+(.*)$"); var b = Regex.Match(l, @"^(\s*)[-*+]\s+(.*)$");
+                if (l.Trim() == "" ) { sp.Children.Add(new Border { Height = 6 }); continue; }
+                if (Regex.IsMatch(l, @"^\s*(-{3,}|={3,})\s*$")) { sp.Children.Add(new Border { Height = 1, Background = Brush(LineC), Margin = new Thickness(0, 10, 0, 10) }); continue; }
+                if (h.Success)
+                {
+                    int lv = h.Groups[1].Value.Length;
+                    sp.Children.Add(new TextBlock { Text = h.Groups[2].Value.Trim('#', ' '), FontSize = lv <= 1 ? 19 : lv == 2 ? 16.5 : 14.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(lv <= 2 ? AccC : TxtC), Margin = new Thickness(0, lv <= 2 ? 16 : 10, 0, 6), TextWrapping = TextWrapping.Wrap });
+                    continue;
+                }
+                if (b.Success)
+                {
+                    var g = new Grid { Margin = new Thickness(b.Groups[1].Value.Length >= 2 ? 22 : 4, 2, 0, 2) };
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+                    g.Children.Add(new TextBlock { Text = "\u2022", Foreground = Brush(AccC), FontSize = 13.5 });
+                    var t = para(b.Groups[2].Value); Grid.SetColumn(t, 1); g.Children.Add(t); sp.Children.Add(g); continue;
+                }
+                var p = para(l.Trim()); p.Margin = new Thickness(0, 2, 0, 2); sp.Children.Add(p);
+            }
+            w.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
+            w.Show();
         }
         Button Tool(string text, string icon, Action click, string tip)
         {
@@ -264,39 +316,52 @@ namespace Ltl
             m.IsOpen = true;
         }
         // How far a warm-up is, from the last lines its program wrote: "N / M" or "N of M" (any build), or a larp fork's
-        // "unique shaders: M, processed: N" while it still finds shaders. Gives the text for the button and a percent (-1: none).
-        internal static (string, double) WarmProgress(string tail)
+        // "unique shaders: M, processed: N" (and "files scanned" while it still finds them). Gives the step it is on, its
+        // numbers (short) and a percent (-1: not known yet, the bar then only moves).
+        internal static (string, string, double) WarmProgress(string tail)
         {
+            tail = tail ?? "";
             double n(string s) => double.Parse(s.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture);
-            var a = Regex.Matches(tail ?? "", @"(\d[\d,]*)\s*(?:/|of)\s*(\d[\d,]*)(?!\s*(?:ms|s|MB|GB|fps)\b)");
-            var u = Regex.Matches(tail ?? "", @"unique shaders:\s*(\d+),\s*processed:\s*(\d+)");
-            var f = Regex.Matches(tail ?? "", @"files scanned:\s*(\d+)");
+            string K(double v) => v >= 10000 ? (v / 1000).ToString(v >= 100000 ? "0" : "0.#", U.Inv) + "k" : v.ToString("N0", U.Inv);
+            var a = Regex.Matches(tail, @"(\d[\d,]*)\s*(?:/|of)\s*(\d[\d,]*)(?!\s*(?:ms|s|MB|GB|fps)\b)");
+            var u = Regex.Matches(tail, @"unique shaders:\s*(\d+),\s*processed:\s*(\d+)");
+            var f = Regex.Matches(tail, @"files scanned:\s*(\d+)");
             int ia = a.Count == 0 ? -1 : a[a.Count - 1].Index, iu = u.Count == 0 ? -1 : u[u.Count - 1].Index;
             if (iu > ia)
             {
-                double tot = n(u[u.Count - 1].Groups[1].Value), done = n(u[u.Count - 1].Groups[2].Value); if (tot <= 0) return ("finding shaders" + (f.Count > 0 ? $", {n(f[f.Count - 1].Groups[1].Value):N0} files read" : ""), -1);
+                double tot = n(u[u.Count - 1].Groups[1].Value), done = n(u[u.Count - 1].Groups[2].Value);
+                double files = f.Count > 0 ? n(f[f.Count - 1].Groups[1].Value) : 0;
                 // (while it still reads files the total keeps growing: no percent until it is known)
-                if (f.Count > 0 && f[f.Count - 1].Index >= iu - 200) return ($"Finding shaders: {n(f[f.Count - 1].Groups[1].Value):N0} files read, {tot:N0} found, {done:N0} translated", -1);
-                return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0} shaders", done / tot * 100);
+                if (tot <= 0 || (f.Count > 0 && f[f.Count - 1].Index >= iu - 200)) return ("Finding shaders", (files > 0 ? $"{K(files)} files read · " : "") + $"{K(tot)} found", -1);
+                return ("Translating shaders", $"{K(done)} of {K(tot)}", done / tot * 100);
             }
-            if (ia >= 0) { double done = n(a[a.Count - 1].Groups[1].Value), tot = n(a[a.Count - 1].Groups[2].Value); if (tot > 0 && done <= tot) return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0}", done / tot * 100); }
-            return ("", -1);
+            if (ia >= 0)
+            {
+                var m = a[a.Count - 1]; double done = n(m.Groups[1].Value), tot = n(m.Groups[2].Value);
+                int ls = tail.LastIndexOf('\n', m.Index) + 1; var line = tail.Substring(ls, m.Index - ls);
+                if (tot > 0 && done <= tot) return (Regex.IsMatch(line, "pipeline", RegexOptions.IgnoreCase) ? "Making pipelines" : "Warming shaders", $"{K(done)} of {K(tot)}", done / tot * 100);
+            }
+            return ("Starting", "", -1);
         }
-        // A warm-up of this exe already going (started by an earlier window, or twice): its process, so it is followed, not started again
-        static System.Diagnostics.Process RunningWarm(string exe)
+        // Warm-ups of builds in Builds\ still going with no Test Lab following them (the Lab was closed, crashed or
+        // updated): stopped. A warm-up runs only while the Test Lab that started it is open.
+        static void StopLeftWarmups()
         {
             try
             {
-                foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                foreach (var p in System.Diagnostics.Process.GetProcesses())
                 {
-                    var cl = LabProcEnv.CommandLine(p.Id);
-                    if (cl.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0 && Regex.IsMatch(cl, @"\s(prepare-shaders|preload)\b")) return p;
+                    try
+                    {
+                        if (!Engine.ProcNames.Contains(p.ProcessName) || !U.GameProc(p)) continue;
+                        if (Regex.IsMatch(LabProcEnv.CommandLine(p.Id), @"\s(prepare-shaders|preload)\b")) p.Kill();
+                    }
+                    catch { }
                 }
             }
             catch { }
-            return null;
         }
-        readonly HashSet<string> warmLooked = new HashSet<string>(); int warmPid;
+        int warmPid; bool warmStopped; string warmPhase = "", warmNums = "";
         void WarmShaders(KnownBuild k)
         {
             string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
@@ -306,33 +371,33 @@ namespace Ltl
                 var t0 = DateTime.Now; bool ok = false;
                 try
                 {
-                    var already = RunningWarm(k.Exe); if (already != null) try { t0 = already.StartTime; } catch { }
                     var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
                     // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
                     var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
-                    int id = already?.Id ?? LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
+                    warmStopped = false; int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }   // (its handle held: the exit code is read at the end)
-                    while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120)
+                    while (LabProc.Alive(id))
                     {
                         System.Threading.Thread.Sleep(2000);
                         // the newest "N / M" or "processed: N" the build wrote, shown on the Shaders button
                         try
                         {
                             string last = ""; using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { if (fs.Length > 4096) fs.Seek(-4096, SeekOrigin.End); last = new StreamReader(fs).ReadToEnd(); }
-                            var (step, pct) = WarmProgress(last);
-                            step = (step != "" ? step + " · " : "") + $"{(DateTime.Now - t0).TotalMinutes:0} min";
-                            if (step != warmStep) { warmStep = step; warmPct = pct; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
+                            var (ph, nums, pct) = WarmProgress(last); var mins = (int)(DateTime.Now - t0).TotalMinutes;
+                            nums = (nums != "" ? nums + " · " : "") + (mins < 1 ? "under a minute" : $"{mins} min");
+                            var step = ph + " " + nums;
+                            if (step != warmStep) { warmStep = step; warmPhase = ph; warmNums = nums; warmPct = pct; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
                         }
                         catch { }
                     }
-                    warmStep = ""; warmPct = -1;
+                    warmStep = warmPhase = warmNums = ""; warmPct = -1;
                     // done only when it ended by itself without an error (stopped, crashed or over at once: not warmed)
                     int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch { }
                     ok = code == 0 && Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch { }
-                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));
+                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));
             });
         }
 
@@ -436,21 +501,10 @@ namespace Ltl
         void BuildHelpers(KnownBuild k)
         {
             var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
-            // warm-up mode (larp family, bandaid's warm_up): how many pipelines are made before play
-            if (ExeHas(exe, "LARP_WARM"))
-            {
-                ov.TryGetValue("LARP_WARM", out var w); w = string.IsNullOrEmpty(w) ? "off" : w;
-                var wb = Tool("Warm-up: " + (w == "all" ? "all" : w == "used" ? "used" : "off") + (w == "off" ? " (Default)" : ""), "\uE945", null, "Pipelines made before the game starts (LARP_WARM)\nused: the ones this game has used before. all: every one (longest wait, fewest stutters; bandaid's advice)\nThe game's default: off");
-                wb.Click += (s, e) => { var m = new ContextMenu { PlacementTarget = wb, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-                    foreach (var o in new[] { Tuple.Create("off", "Off (Default)"), Tuple.Create("used", "Used: the ones it has used before"), Tuple.Create("all", "All: every pipeline (fewest stutters)") })
-                    { var i = new MenuItem { Header = o.Item2, IsCheckable = true, IsChecked = o.Item1 == w }; var v = o.Item1; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_WARM", v == "off" ? null : v); m.Items.Add(i); }
-                    m.IsOpen = true; };
-                playTools.Children.Add(wb);
-            }
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash: the build's own nv-profile, as administrator, after asking
             bool nv = ExeHas(exe, "nv-profile") && (GpuIsNvidia());
             var keys = Controls(exe, fam);
-            var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers" + (keys != "" ? "\n\nKeys in game:\n" + keys : ""));
+            var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
             {
                 var m = new ContextMenu { PlacementTarget = hb, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
@@ -465,7 +519,31 @@ namespace Ltl
                 if (ExeHas(exe, dred)) { var on = PlayOverrides(k.Name).TryGetValue(dred, out var dv) && dv == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => SetOverride(k.Name, dred, on ? null : "1"); m.Items.Add(i); }
                 if (ExeHas(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = PlayOverrides(k.Name).TryGetValue("LARP_KEEP_GRAPHICS_PIPELINES", out var kv) && kv == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_KEEP_GRAPHICS_PIPELINES", on ? null : "1"); m.Items.Add(i); }
                 if (ExeHas(exe, "zip-logs")) add("Logs for a bug report (zip)", () => ZipLogs(k), Runner.Current == null, "The build's own zip-logs: its logs in one zip, for its makers");
-                if (keys != "") { m.Items.Add(new Separator()); foreach (var l in keys.Split('\n')) m.Items.Add(new MenuItem { Header = l, IsEnabled = false }); }
+                // what is made before the game starts (larp family: LARP_WARM), a choice of three
+                if (ExeHas(exe, "LARP_WARM"))
+                {
+                    if (m.Items.Count > 0) m.Items.Add(new Separator());
+                    var cur = PlayOverrides(k.Name).TryGetValue("LARP_WARM", out var w0) && !string.IsNullOrEmpty(w0) ? w0 : "off";
+                    m.Items.Add(new MenuItem { Header = new TextBlock { Text = "BEFORE THE GAME STARTS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(Txt3C) }, IsHitTestVisible = false, Cursor = Cursors.Arrow });
+                    foreach (var o in new[] { Tuple.Create("off", "Make nothing (default)", "The game makes pipelines as it needs them"), Tuple.Create("used", "Make the pipelines used before", "A short wait at start, fewer stutters"), Tuple.Create("all", "Make every pipeline", "The longest wait, the fewest stutters") })
+                    { var v = o.Item1; var i = new MenuItem { Header = o.Item2, ToolTip = o.Item3 + " (LARP_WARM=" + v + ")", IsCheckable = true, IsChecked = v == cur }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_WARM", v == "off" ? null : v); m.Items.Add(i); }
+                }
+                // the keys in game: a quiet list, not greyed-out menu items
+                if (keys != "")
+                {
+                    if (m.Items.Count > 0) m.Items.Add(new Separator());
+                    var kp = new StackPanel { Margin = new Thickness(8, 2, 8, 4) };
+                    kp.Children.Add(new TextBlock { Text = "KEYS IN GAME", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(Txt3C), Margin = new Thickness(0, 0, 0, 6) });
+                    foreach (var l in keys.Split('\n'))
+                    {
+                        var km = Regex.Match(l, @"^(\S+)\s+(.*)$"); if (!km.Success) continue;
+                        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+                        row.Children.Add(new Border { Background = Brush("#2E2839"), BorderBrush = Brush("#3A3346"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1), MinWidth = 34, Child = new TextBlock { Text = km.Groups[1].Value, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), HorizontalAlignment = HorizontalAlignment.Center } });
+                        row.Children.Add(new TextBlock { Text = km.Groups[2].Value, FontSize = 12.5, Foreground = Brush(Txt2C), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+                        kp.Children.Add(row);
+                    }
+                    m.Items.Add(new MenuItem { Header = kp, IsHitTestVisible = false, Cursor = Cursors.Arrow, Padding = new Thickness(0) });
+                }
                 if (m.Items.Count == 0) m.Items.Add(new MenuItem { Header = "Nothing extra found in this build's program", IsEnabled = false });
                 m.IsOpen = true;
             };

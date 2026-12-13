@@ -73,6 +73,7 @@ namespace Ltl
             win.ContentRendered += (s, e) => { SafeRefresh(); timer.Start(); win.Activate(); EnsureRunner(false); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
             // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.
             app.DispatcherUnhandledException += (s, e) => { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + e.Exception); e.Handled = true; };
             AppDomain.CurrentDomain.UnhandledException += (s, e) => U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " (fatal) " + e.ExceptionObject);
@@ -325,6 +326,7 @@ namespace Ltl
                 if (!Box("A test is running. Close the Test Lab and stop it?\n\nIt is not counted, and it stays in the queue for next time.", "Leonida Test Lab", "Close and stop it")) { e.Cancel = true; return; }
             }
             // a shader warm-up going on: closing stops it too, when the person says so (an update's restart leaves it running)
+            if (restarting) StopWarm();   // (an update's restart too: a warm-up never outlives its Test Lab)
             if (!restarting && warming != null && warmPid > 0)
             {
                 if (!Box($"{U.Pretty(warming)[0]}'s shaders are being warmed up. Close the Test Lab and stop the warm-up?\n\nThe shaders made so far are kept: the next warm-up goes on from there.", "Leonida Test Lab", "Close and stop it", true)) { e.Cancel = true; return; }
@@ -621,7 +623,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("FlipX").Click += (s, e) => E<RadioButton>("PlayS").IsChecked = true; E<Button>("FlipS").Click += (s, e) => E<RadioButton>("PlayX").IsChecked = true;
             E<ComboBox>("BuildBox").SelectionChanged += (s, e) => ShowBest();
             WireHome(); ShowSeries();
-            E<Button>("BtnSettings").Click += (s, e) => SettingsDialog();
+            E<Button>("BtnSettings").Click += (s, e) => SettingsDialog(); UpdateLater();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
             // the header's search filters the leaderboard (the board's own box shows the same text)
             var headTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };   // (filtered once typing pauses)
@@ -838,15 +840,27 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
         }
         // Does the game's program know this setting? (its name is in the file)
-        static readonly Dictionary<string, bool> exeHas = new Dictionary<string, bool>();
+        // Whether a build's program mentions a word (an option, a variable). Answers are kept in Results\Internal\exe-words.txt
+        // (path|time|word=0/1), so a start reads no program; a program not yet asked about is read once for all its words.
+        static Dictionary<string, bool> exeHas; static readonly object exeLock = new object(); static string exeBytesKey; static byte[] exeBytes;
         internal static bool ExeHas(string exe, string word)
         {
             try
             {
-                var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks + "|" + word; if (exeHas.TryGetValue(key, out var known)) return known;
-                var data = File.ReadAllBytes(exe); var w = Encoding.ASCII.GetBytes(word); bool found = false;
-                for (int i = 0; i <= data.Length - w.Length && !found; i++) { if (data[i] != w[0]) continue; int j = 1; while (j < w.Length && data[i + j] == w[j]) j++; found = j == w.Length; }
-                return exeHas[key] = found;
+                lock (exeLock)
+                {
+                    if (exeHas == null)
+                    {
+                        exeHas = new Dictionary<string, bool>();
+                        try { foreach (var l in File.ReadAllLines(Lab.R("exe-words.txt"))) { int e = l.LastIndexOf('='); if (e > 0) exeHas[l.Substring(0, e)] = l.EndsWith("1"); } } catch { }
+                    }
+                    var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks; var key = stamp + "|" + word; if (exeHas.TryGetValue(key, out var known)) return known;
+                    if (exeBytesKey != stamp) { exeBytes = File.ReadAllBytes(exe); exeBytesKey = stamp; }
+                    var data = exeBytes; var w = Encoding.ASCII.GetBytes(word); bool found = false;
+                    for (int i = 0; i <= data.Length - w.Length && !found; i++) { if (data[i] != w[0]) continue; int j = 1; while (j < w.Length && data[i + j] == w[j]) j++; found = j == w.Length; }
+                    exeHas[key] = found; try { File.AppendAllText(Lab.R("exe-words.txt"), key + "=" + (found ? "1" : "0") + "\r\n"); } catch { }
+                    return found;
+                }
             }
             catch { return false; }
         }
@@ -952,7 +966,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 var root = Application.Current.Windows.Cast<Window>().FirstOrDefault(x => x.IsVisible && x.Title == title)?.Content as FrameworkElement;
                                 var hit = root == null || cx == null || cy == null ? null : root.InputHitTest(new Point(cx.Value / 1.5, cy.Value / 1.5));
                                 if (hit == null) { note = "click: window (its title), x and y (numbers, as in its picture): nothing there"; break; }
-                                foreach (var ev in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent }) hit.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev });
+                                // (a button is pressed as a button: its own Click, the way a person's click ends)
+                            DependencyObject up = hit as DependencyObject; while (up != null && !(up is System.Windows.Controls.Primitives.ButtonBase)) up = up is Visual || up is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(up) : LogicalTreeHelper.GetParent(up);
+                            if (up is System.Windows.Controls.Primitives.ButtonBase bb) { typeof(System.Windows.Controls.Primitives.ButtonBase).GetMethod("OnClick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(bb, null); note = $"pressed {(bb as FrameworkElement)?.Name ?? bb.GetType().Name} in {title}"; break; }
+                            foreach (var ev in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent }) hit.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev });
                                 note = $"clicked {hit.GetType().Name} in {title}"; break;
                             }
                         case "picture":
@@ -986,7 +1003,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                             }
                     }
                 }
-                catch (Exception ex) { note = "failed: " + ex.Message; }
+                catch (Exception ex) { note = "failed: " + (ex.InnerException ?? ex).Message + " " + (ex.InnerException ?? ex).StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
                 U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
                 try { var d = System.IO.Path.Combine(done, System.IO.Path.GetFileName(f)); if (File.Exists(d)) File.Delete(d); File.Move(f, d); } catch { }
             }
