@@ -39,7 +39,7 @@ namespace Ltl
             {
                 try { Fetch(fetch, r.Tree, r); Event("downloaded: " + fetch); }
                 catch (StopRunner) { throw; }
-                catch (Exception e) { r.Done($"not run: download failed ({fetch}): {e.Message}"); Event($"download failed for {r.Label}: {e.Message}"); return null; }
+                catch (Exception e) { try { if (Directory.Exists(r.Tree) && !Directory.EnumerateFileSystemEntries(r.Tree).Any()) Directory.Delete(r.Tree); } catch { } r.Done($"not run: download failed ({fetch}): {e.Message}"); Event($"download failed for {r.Label}: {e.Message}"); return null; }
             }
             if (r.Has("AUTO=1"))
             {
@@ -160,8 +160,12 @@ namespace Ltl
                 var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
                 var lr = LauncherSetup(r, true, cacheDir);
                 if (lr == null) SaveLaunch(r.Tree, new Launch { From = "its own defaults (no launcher found)", Exe = exeP, Dir = Data.TreeOf(Path.GetDirectoryName(exeP)) + "\\" });
-                r.Done($"done (added {CurrentBuild}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
-                Event($"added: {CurrentBuild} (in the BUILD menu)"); Event("done: " + r.Label);
+                // (A launcher read from its text (launch.ps1) names no exe: the build's own is kept with it, or the BUILD menu,
+                // which lists a build outside Builds\ only by its exe, would never show it.)
+                else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
+                    SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + "\\" : lr.Dir, Lines = lr.Lines ?? new string[0] });
+                r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
+                Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)"); Event("done: " + r.Label);
                 return null;
             }
             Launch launch = null;
@@ -782,12 +786,12 @@ namespace Ltl
         {
             r.Progress("Downloading the build", 1);
             string u = url.Trim().Trim('"'), get = u, commit = "";
-            var m = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?/releases/(?:tag/([^/#?]+)|(latest))/?$");
+            var m = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?/releases(?:/tag/([^/#?]+)|/(latest))?/?$");   // (/releases alone: the newest release)
             var m2 = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?(?:/tree/(.+?))?/?$");
             if (m.Success)
             {
                 string o = m.Groups[1].Value, rp = m.Groups[2].Value;
-                var rel = Json.Parse(Net.Get(m.Groups[4].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
+                var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
                 var asset = Json.L(rel, "assets").FirstOrDefault(a => (Json.S(a, "name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
                 get = asset != null ? Json.S(asset, "browser_download_url") : Json.S(rel, "zipball_url");
             }
@@ -806,12 +810,15 @@ namespace Ltl
             var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
             var file = Path.Combine(tmp, "download.bin"); Net.Download(get, file);
             Check();
+            byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.Read(head, 0, 2);
+            bool isExe = head[0] == 0x4D && head[1] == 0x5A, isZip = head[0] == 0x50 && head[1] == 0x4B;
+            // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
+            if (!isExe && !isZip) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a web page, not a build (.zip or .exe). Use the GitHub page of the release, or the link of its .zip"); }
             string keep = null;
             if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
             if (Directory.Exists(dest)) Directory.Delete(dest, true);
             Directory.CreateDirectory(dest);
-            byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.Read(head, 0, 2);
-            if (head[0] == 0x4D && head[1] == 0x5A) File.Move(file, Path.Combine(dest, Engine.IsGameExe(file) ? Path.GetFileName(file) : "victory.exe"));
+            if (isExe) File.Move(file, Path.Combine(dest, Engine.IsGameExe(file) ? Path.GetFileName(file) : "victory.exe"));
             else
             {
                 r.Progress("Unpacking the build", 2);
@@ -1164,7 +1171,7 @@ namespace Ltl
             {
                 r.Progress($"Reading how its launcher ({Path.GetFileName(f)}) starts the game", 6);
                 WaitForThePlayer(r, 6); U.KillGame();
-                var env = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir });
+                var env = LabProc.EnvBlock(OwnSave(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir }));
                 var win = Environment.GetEnvironmentVariable("windir"); var dir = Path.GetDirectoryName(f);
                 // (A launcher written as a PowerShell script is not run: the Test Lab starts no PowerShell. Its text is read instead.)
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("a .ps1 launcher is read, not run");
@@ -1210,7 +1217,7 @@ namespace Ltl
             r.Progress("Preloading shaders and pipelines (victory preload)", 7);
             WaitForThePlayer(r, 7); U.KillGame();
             var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
-            if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
+            if (!userHome) e0["LOCALAPPDATA"] = cacheDir; OwnSave(e0);
             // PRELOAD_SETTINGS=1: the run's own VICTORY_* lines go to the preload too (a switch that changes what the
             // preload writes, such as VICTORY_PRECOMPILED's index, then takes effect in the same run). Off: as before.
             if (r.Has("PRELOAD_SETTINGS=1"))
@@ -1255,6 +1262,15 @@ namespace Ltl
         // HOME=user: the player's own %LOCALAPPDATA%\victory (its warmed shaders, its F1 settings); HOME=lab: the Test Lab's
         // own cache for the build. A launcher release (VIctoryLauncher.exe in the folder) uses the player's by default.
         static bool UserHome(Run r) => r.Has("HOME=user") || (!r.Has("HOME=lab") && File.Exists(Path.Combine(r.Tree, "VIctoryLauncher.exe")));
+        // A game started only to read its launcher or to preload gets a throwaway copy of the benchmark save as its save
+        // folder, under every settings prefix: never the player's own saves (HOME=user leaves LOCALAPPDATA as the player's).
+        static Dictionary<string, string> OwnSave(Dictionary<string, string> e)
+        {
+            var d = Path.Combine(Lab.Cache, "Save copy", "start-" + DateTime.Now.ToString("HHmmssfff"));
+            try { if (Directory.Exists(Lab.BenchSave)) MainUi.CopyDir(Lab.BenchSave, d); else Directory.CreateDirectory(d); } catch { }
+            foreach (var p in Engine.Prefixes.Concat(new[] { "VICTORY_" }).Distinct()) e[p + "DATA_DIR"] = d;
+            return e;
+        }
         static Launch CapturePlay(Run r, string cacheDir)
         {
             var exe = PlayExe(r.Tree); if (exe == null) return null;
@@ -1265,7 +1281,7 @@ namespace Ltl
                 r.Progress("Reading how `victory play` starts the game", 6);
                 WaitForThePlayer(r, 6); U.KillGame();
                 var e0 = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir };
-                if (!userHome) e0["LOCALAPPDATA"] = cacheDir;
+                if (!userHome) e0["LOCALAPPDATA"] = cacheDir; OwnSave(e0);
                 var env = LabProc.EnvBlock(e0);
                 // (In the player's own home its F1 settings decide, DLSS included, as its launcher starts it.)
                 var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\"" + (userHome ? "" : " --dlss off");

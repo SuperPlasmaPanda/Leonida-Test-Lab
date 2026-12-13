@@ -135,9 +135,23 @@ namespace Ltl
             var t = p.Replace('/', '\\').TrimEnd('\\');
             var m = System.Text.RegularExpressions.Regex.Match(t, @"\\Builds\\([^\\]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (m.Success) return m.Groups[1].Value;
-            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            // Folders that say nothing about the build are passed over: generic ones (bin, build, ...) and one named after the
+            // game program inside (many forks ship <release>\Larp\bin\larp.exe: every one of them would be "Larp").
+            var progs = ProgramsIn(t);
+            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || progs.Contains(Leaf(t) ?? ""))
             { string up; try { up = Path.GetDirectoryName(t); } catch { break; } if (string.IsNullOrEmpty(up) || up.Length <= 3) break; t = up; }
             return Leaf(t);
+        }
+        static readonly Dictionary<string, HashSet<string>> progsIn = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        static HashSet<string> ProgramsIn(string dir)
+        {
+            lock (progsIn)
+            {
+                if (progsIn.TryGetValue(dir, out var s)) return s;
+                s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try { if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.exe")) s.Add(Path.GetFileNameWithoutExtension(f)); } catch { }
+                return progsIn[dir] = s;
+            }
         }
 
         // A program started with no window; its output (stdout + stderr) returned.

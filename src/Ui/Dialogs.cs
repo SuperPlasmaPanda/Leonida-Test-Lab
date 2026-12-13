@@ -66,7 +66,7 @@ namespace Ltl
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x" });
                 if (!isExe) lines.Add(comp.IsChecked == true ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
-                selectWhenAdded = isExe ? U.Leaf(System.IO.Path.GetDirectoryName(p)) : isDir ? U.Leaf(p) : n;
+                selectWhenAdded = isExe ? U.BuildName(System.IO.Path.GetDirectoryName(p)) : isDir ? U.BuildName(p) : n;
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
             d.W.ShowDialog();
