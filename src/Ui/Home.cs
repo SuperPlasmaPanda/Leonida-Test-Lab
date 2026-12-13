@@ -166,7 +166,8 @@ namespace Ltl
             var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             var pretty = U.Pretty(playPick ?? "");
-            TB("PlayName").Text = playPick == null ? "No build yet" : pretty[0]; TB("PlayName").ToolTip = playPick;
+            bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read)
+            TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
             if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#B5ACC4") }); }
             // one line: its fps big, its 1% low, its place among the builds
@@ -178,7 +179,7 @@ namespace Ltl
                 stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
                 stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
-            var info = playPick == null ? "Add one from a link, a folder or an exe." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
+            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or an exe.") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
             if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
@@ -187,7 +188,7 @@ namespace Ltl
             ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
-            ui["PlayBig"].IsEnabled = k != null || playPick == null;   // (no build yet: the button adds one)
+            ui["PlayBig"].IsEnabled = k != null || (playPick == null && !loading);   // (no build yet: the button adds one)
             FillPlayMore(k, playPick);
             try { FillPlaySettings(playPick, k, mine); } catch { }
             return mine;
@@ -203,8 +204,8 @@ namespace Ltl
             // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
             var fresh = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).Where(b => b.New && !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir))).ToList();
             int shown = groups.Count + fresh.Count;
-            if (win.FindName("LibCount") is TextBlock lc) lc.Text = shown + (shown == 1 ? " build" : " builds");
-            var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N)) + ";" + string.Join(";", fresh.Select(b => b.Name));
+            if (win.FindName("LibCount") is TextBlock lc) lc.Text = E<ComboBox>("BuildBox").ItemsSource == null && shown == 0 ? "reading builds..." : shown + (shown == 1 ? " build" : " builds");
+            var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N)) + ";" + string.Join(";", fresh.Select(b => b.Name)) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null);
             if (sig == cardsSig) return; cardsSig = sig;
             int i = 0; var all = rows.Where(r => !r.Archived).ToList();
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
@@ -227,7 +228,7 @@ namespace Ltl
                     RankText = "new", RankBg = Brush("#B3120F18"), RankFg = Brush("#EEE8F2"), Fps = "", FpsUnit = "", LowText = "not benchmarked yet", FpsColor = Brush("#EEE8F2"),
                     MemLine = "", Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play",
                 };
-            })).Concat(shown == 0 ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
+            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
             LayoutCards();
         }
 
