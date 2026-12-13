@@ -1,206 +1,173 @@
 # Leonida Test Lab
 
-Benchmark, analyse, compare and launch GTA VI builds running through VIctory and its forks on Windows.
+Benchmark, analyse, compare and launch GTA VI builds (VIctory and its forks) on Windows.
 
-![The main window](docs/img/main.png)
+<p align="center"><img src="docs/img/share-pair.jpg" width="760" alt="A share card: two builds compared"></p>
 
-The forks move fast, and everybody measures fps a different way: a different save, a different
-spot, an overlay counter read off the screen. That makes "this build is 2 fps faster" hard to
-believe. The Test Lab runs every build from the same save, waits until the game is standing at the
-same spot, and times it with Intel's PresentMon. The numbers land on a leaderboard, and any two
-builds can be put side by side.
+<p align="center">
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest"><b>Download 2.0</b></a> ·
+  <a href="#first-benchmark">First benchmark</a> ·
+  <a href="#comparing-builds">Comparing builds</a> ·
+  <a href="#analysis">Analysis</a> ·
+  <a href="#ai-agents">AI agents</a> ·
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
-It also tells you why. Every run is broken down: where each frame's time goes, what the CPU and the
-graphics card were doing, what made it stutter, and whether the run can be trusted. Between builds it
-shows what another build does faster and which code it changed.
+Everybody measures fps a different way: a different save, a different spot, an overlay counter read
+off the screen. The Test Lab runs every build from the same save, waits until the game stands at the
+same spot, and times it with Intel's PresentMon. Then it tells you why one build is faster: where each
+frame's time goes, what the CPU and the graphics card were doing, and what made it stutter.
 
-It is also a launcher. Every build you add sits in one menu, and Play starts the one you picked
-with your own save and controller.
+It is also a launcher: every build you add sits in one menu, and Play starts it with your own save and
+controller.
+
+<p align="center"><img src="docs/img/main.png" width="760" alt="The main window"></p>
 
 ## Download
 
-Get the zip from the [latest release](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest),
-unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed. The first start asks
-where your game is.
+1. Get `Leonida-Test-Lab-2.0.zip` from the [latest release](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest).
+2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
+3. The first start asks where your game is (your own dump; no game files are in here).
 
-Updating from 1.2: unpack the new zip over the old folder, but keep your own `Settings.txt` (the new
-one is empty and would ask for the game folder again). Your builds and results carry over.
+Windows 10 or 11. **Updating from 1.2:** unpack over the old folder but keep your own `Settings.txt`.
+Your builds and results carry over.
 
-You need your own dump of the game. No game files are in here. Windows 10 or 11.
+## First benchmark
 
-## New in 2.0
+Add a build with **+** (a release link, a folder or a `victory.exe`), press **Benchmark**, and go do
+something else.
 
-Analysis by category (where each frame's time goes, stutters and their causes, loading, the card's time
-pass by pass), tools that compare builds (what another build does faster, which functions it changed,
-how much memory each uses), and a runner that gets every build past its start screens by itself and closes
-one stuck on a menu. The full list is in [CHANGELOG.md](CHANGELOG.md).
-
-## What it does
-
-### Benchmarks that mean something
-
-Add a build with the + button (a release link, a folder, or a `victory.exe`), press Benchmark, and
-go do something else. The Test Lab starts the build the way its own launcher would, loads the
-benchmark save, presses Enter through the start screens, and waits for the game to reach the deck.
-Then it times 44 seconds of frames (two full turns of the camera) and closes the game. A run that never got past the start
-screens is not counted. You get the median fps, the 1% low, and a
-folder with every frame time, charts, screenshots and the game's log.
-
-Each setup also shows how much its own runs differ from each other. If two builds are 0.4 fps
-apart and the runs wobble by 0.8, the Test Lab tells you there is no real difference instead of
-letting you celebrate noise.
-
-### How a benchmark runs
-
-1. Warm-up: the first start of a build makes its shaders. That can take a while, once per build, and this run is not counted.
-2. The game loads the benchmark save. The Test Lab presses through the start screens.
-3. On the deck of Jason's house, the camera turns by itself while Intel's PresentMon times every frame. 44 s is two full turns; Settings sets the length.
-4. The numbers go on the leaderboard and in Recent tests.
+1. **Warm-up.** The first start of a build makes its shaders. It takes a while, once, and is not counted.
+2. **Loading.** The game loads the benchmark save; the Test Lab presses through the start screens.
+3. **Timing.** On the deck of Jason's house the camera turns by itself while PresentMon times every
+   frame: 44 seconds, two full turns.
+4. **Result.** The median fps and the 1% low go on the leaderboard, with every frame time, charts,
+   screenshots and the game's log in a folder.
 
 Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.
 
-![How a benchmark runs, shown before the first one](docs/img/how-benchmark.png)
+<p align="center"><img src="docs/img/how-benchmark.png" width="480" alt="How a benchmark runs"></p>
 
-### Fair A/B test
+Each setup also shows how much its own runs differ. If two builds are 0.4 fps apart and the runs
+wobble by 0.8, it says there is no real difference.
 
-Pick two builds and press Fair A/B test. It runs them in turns (A, B, A, B) so heat and whatever
-else your PC is doing hits both the same. This is the button to use before you tell anyone a change
-made things faster.
+## Comparing builds
 
-### Compare pictures
+<table>
+  <tr>
+    <td width="60%"><img src="docs/img/compare-pictures.jpg" alt="Two builds' pictures with a divider to drag"></td>
+    <td width="40%"><img src="docs/img/head-to-head.png" alt="Head to head: every number of A against B"></td>
+  </tr>
+  <tr>
+    <td><b>Compare pictures.</b> A faster build that renders wrong is not better. Drag the divider.</td>
+    <td><b>Head to head.</b> Every number of A against B, and the settings that differ.</td>
+  </tr>
+</table>
 
-A faster build that renders wrong is not a better build. Both screenshots go on top of each other
-with a divider you can drag.
+- **Fair A/B test** runs two builds in turns (A, B, A, B), so heat and background work hit both the same.
+- **What differs** lists everything that is not the same between two setups: build, settings, every
+  result that moved by 2% or more, and warnings only one of them prints.
+- **Share** makes a card like the one at the top, ready to paste into Discord.
 
-![Two builds side by side, with a divider to drag](docs/img/compare-pictures.png)
+## Analysis
 
-### What differs
+Turn on Advanced mode (the first start asks; it downloads nothing) and every run gets a full breakdown:
+Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems and Setup.
+Hover any chart for the exact value.
 
-Everything that is not the same between two setups, in one list: the build, the settings, every
-result that moved by 2% or more, how the frame times spread, and any warning only one of them
-prints.
+<p align="center"><img src="docs/img/analysis.png" width="760" alt="The Analysis window"></p>
 
-![Head to head: every number of A against B, and the settings that differ](docs/img/head-to-head.png)
+It shows what every thread of the game was doing ten times a second, memory through the whole run
+(with a warning when Windows was close to running out), and how far the run got and why it closed.
+The same breakdown is saved next to the run as `analysis.md` and `analysis.json`.
 
-### Share picture
+<details>
+<summary><b>Tools and settings</b></summary>
+<br>
 
-One click makes a card with the result, your PC and the settings, ready to paste into Discord.
+PresentMon comes with the Test Lab. Windows Performance Recorder (part of Windows) and nvidia-smi (part
+of NVIDIA's driver) are already on the PC. [PIX on Windows](https://devblogs.microsoft.com/pix/download/)
+and [Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz) are optional: "Get it"
+downloads each one straight from Microsoft and checks its signature.
 
-![A share card](docs/img/share-pair.png)
+Runs recorded with WPR or PIX are slower, so they go on a leaderboard of their own and are never
+compared with plain runs.
 
-### Advanced mode and Analysis
+<p align="center">
+  <img src="docs/img/first-run.png" width="360" alt="The first-start question">
+  <img src="docs/img/tools.png" width="460" alt="The Tools window">
+</p>
+<p align="center"><img src="docs/img/settings.png" width="640" alt="Settings"></p>
 
-Simple mode is the window above. Turn on Advanced mode in Settings and every run also gets a full
-breakdown, opened with the Analysis button or by right-clicking a run:
+</details>
 
-- Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems,
-  and Setup, each with charts you can hover for the exact value.
-- What every thread of the game was doing ten times a second: running, waiting for a CPU, waiting
-  on a lock, idle, or stuck inside Windows.
-- Memory through the whole run, with a warning when Windows was close to running out, which is
-  the usual reason a build dies while loading.
-- How far the run got (window, first picture, in the world, on the deck, timed) and why it closed.
+<details>
+<summary><b>For people working on builds</b></summary>
+<br>
 
-![The Analysis window](docs/img/analysis.png)
-
-Advanced mode asks for administrator rights once, because Windows only shows that data to
-administrators. The same breakdown is written next to the run as `analysis.md` and
-`analysis.json`.
-
-The first time the Test Lab opens, it asks whether to turn on Advanced mode. It downloads nothing:
-[PresentMon](https://github.com/GameTechDev/PresentMon) comes with it, and Windows Performance Recorder
-(part of Windows) and nvidia-smi (part of NVIDIA's driver) are already on the PC. Say no and
-the same choice is in Settings later.
-
-![The first-run question](docs/img/first-run.png)
-
-Settings > All tools lists every tool the Test Lab uses or works beside, with where each comes from and
-whether it is on your PC. The ones that open what it records but are not open source, such as
-[PIX on Windows](https://devblogs.microsoft.com/pix/download/) and
-[Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz), are got from their
-maker: "Get it" finds PIX's newest installer on Microsoft's own download page, downloads it from
-Microsoft's servers, checks its digital signature (valid, and signed by Microsoft) and installs it
-(Windows asks for administrator rights). Windows Performance Analyzer comes from the Microsoft Store
-through Windows' own winget. Only if you want them.
-
-![All tools](docs/img/tools.png)
-
-Tools can be used in every run: tick "Use in every run" in the Tools window or in Settings > Tools in every
-run (after "Get it" installs one, you are asked). nvidia-smi is on by default; Windows Performance
-Recorder and PIX (a timing capture of the timed seconds) are off.
-Captures make runs slower, so runs with them go on a leaderboard of their own, one per set of tools
-("Series X · WPR + PIX"), picked with the switch on the leaderboard's header; plain runs keep the usual
-boards, and only like is compared with like. The Analysis window opens each capture in its own viewer.
-
-### For people working on builds
-
-- **Fair A/B tests** (`queue_ab`, `ab_summary` for agents): a change against its reference in turns,
-  with one table of fps, lows, memory and the picture, and flags for anything that makes a run
-  untrustworthy.
-- **Deep runs** (`DEEP=1`): the diagnostics build and nvidia-smi ten times a second.
-  `WPR=<profiles>` adds a Windows Performance Recorder trace.
+- **Fair A/B sets** (`queue_ab`, `ab_summary`): a change against its reference in turns, one table of
+  fps, lows, memory and the picture, and flags for anything that makes a run untrustworthy.
+- **Deep runs** (`DEEP=1`): the diagnostics build and nvidia-smi ten times a second. `WPR=<profiles>`
+  adds a Windows Performance Recorder trace.
 - **Presets** (`Data\Presets`): play a tested build with settings of your own.
-- **Shader preload** before a run (`PRELOAD=1`, `PRELOAD_SETTINGS=1` to pass the run's settings to it).
-- **Your game comes first**: while you play, queued tests wait, and the Test Lab only ever closes
-  games it started itself.
+- **Shader preload** before a run (`PRELOAD=1`).
+- Notes on a setup, a run log per build, a log of each Play session, search and archive on the
+  leaderboards, and a warning when something heavy runs in the background.
 
-### The rest
-
-- Notes on a setup, so you remember next week what `mopt3-early-wide6` was for.
-- A run log per build: every run with its settings, how far it got and its result.
-- Play keeps a log of each session, so a crash while playing can be looked up afterwards.
-- The panels can be resized by dragging the bars between them; the sizes are remembered.
-- Search and archive on the leaderboards.
-- A warning before a benchmark when something heavy is running in the background.
-
-![Settings](docs/img/settings.png)
+</details>
 
 ## Things worth knowing
 
-Windows asks for permission once. The window itself runs as a normal program, but when the first
-benchmark of a session starts you get one prompt. It starts a small helper whose only jobs are
-running PresentMon (Windows only lets administrators read frame events) and running WPR and PIX
-for runs that use them. Adding builds, Play, the leaderboards and Compare never ask.
+- **One permission prompt.** The first benchmark of a session asks once, for a small helper that runs
+  PresentMon (Windows only lets administrators read frame events) and WPR or PIX when a run uses them.
+  Adding builds, Play and Compare never ask.
+- **Everything stays in `Data`** next to the program. No services or system settings are changed.
+- **Compiling is optional.** A ready build is never compiled. For a build that comes as source code,
+  tick "Compile it from source code" when you add it: Rust and some of Microsoft's C++ files (about
+  1.2 GB) are downloaded once into `Data\Tools`.
+- **Your game comes first.** While you play, queued tests wait, and the Test Lab only closes games it
+  started itself.
+- **Compare numbers from the same PC only**, and close your browser first.
 
-Everything it downloads or makes goes into the `Data` folder next to the program: builds, results,
-caches, tools. No user groups, services or system settings are changed.
+## Known issues
 
-Compiling is optional. If a build comes as a ready game, nothing is compiled. If it only comes as
-source code, tick "Compile it from source code" when you add it. That downloads Rust and
-Microsoft's C++ libraries into `Data\Tools` once, about 1.2 GB. A build is compiled once, and
-again only when its code changes.
-
-Only compare numbers taken on the same PC. And close your browser first: a game using 25 GB of
-memory next to forty tabs does not benchmark well.
-
-So far it has only been run on one PC, a Ryzen 5 5600X3D with an RTX 5070 Ti. It should work on
-AMD and Intel graphics, since the frame timing and Windows' own counters do not care which card
-you have, but the extra NVIDIA numbers (power, temperature) will be missing. If the benchmark spot
-is not recognised on your setup, timing starts at a fixed time instead and the run still counts.
-If that happens, please open an issue with a screenshot.
+- It has only been run on one PC (Ryzen 5 5600X3D, RTX 5070 Ti). AMD and Intel cards should work, but
+  the NVIDIA-only numbers (power, temperature) will be missing. If the benchmark spot is not recognised,
+  timing starts at a fixed time instead; please open an issue with a screenshot.
+- The PIX graphics capture (`PIXGPU=1`) is experimental and often fails to save.
 
 ## AI agents
 
-The same program is an MCP server: `"Leonida Test Lab.exe" agent mcp`. An agent can read the
-leaderboards and every number of every run, queue benchmarks and A/B tests, wait for them, and see
-what differs, which makes it usable for the "change the code, test, read, repeat" loop. Claude
-Code, Cursor and VS Code should pick it up on their own when opened in the Test Lab's folder. The details
-are in [AGENTS.md](AGENTS.md).
+The same program is an MCP server: `"Leonida Test Lab.exe" agent mcp`. An agent can read every number of
+every run, queue benchmarks and A/B tests, wait for them and see what differs, for a "change the code,
+test, read, repeat" loop. Claude Code, Cursor and VS Code pick it up on their own in the Test Lab's
+folder. Details: [AGENTS.md](AGENTS.md).
 
-## Building
+<details>
+<summary><b>Other kinds of build</b></summary>
+<br>
+
+VIctory forks work out of the box. Other ways of running the game (XCL, ScarlettPort, Vilocity,
+AnyXboxX, Kelvaroq, PS5 emulators) are **build packs**: small text files in [`packs/`](packs). When you
+add one of those builds the Test Lab says what it will download and from where, and waits for a yes.
+The Test Lab does not unpack or decrypt console packages; PS5 builds need an unpacked copy you already have.
+
+</details>
+
+<details>
+<summary><b>Building from source</b></summary>
+<br>
 
 Windows 10 or 11 with the [.NET SDK](https://dotnet.microsoft.com/download). Run `build.cmd`, or:
 
     cd src
     dotnet build -c Release
 
-Check it with its self test (the exit code is the number of failures; details in
-`Data\Results\Internal\selftest.txt`):
+Self test (the exit code is the number of failures; details in `Data\Results\Internal\selftest.txt`):
 
     "src\bin\Release\net48\Leonida Test Lab.exe" --selftest
 
-It is one C# project (.NET Framework 4.8, WPF) with no packages. Next to the built exe it expects
-a `Data\App` folder:
+One C# project (.NET Framework 4.8, WPF). Next to the built exe it expects a `Data\App` folder:
 
 | In `Data\App\` | From |
 |---|---|
@@ -209,23 +176,12 @@ a `Data\App` folder:
 
 The user guide is [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
 
-## Thanks
+</details>
 
-To the people behind VIctory and its forks, to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon)
-(MIT).
+## Thanks and license
 
-## Other kinds of build
+To the people behind VIctory and its forks, and to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT).
 
-VIctory forks work out of the box. Other ways of running the game (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq,
-PS5 emulators) are **build packs**: small text files in [`packs/`](packs). When you add one of those builds the
-Test Lab tells you what it is about to download and from where, and waits for a yes. If you only run VIctory forks,
-none of it is ever downloaded. Tools such as Rust and Git come from their own official sites, not from this repo.
-
-The Test Lab does not unpack or decrypt console packages. PS5 builds need an unpacked copy you already have.
-
-## License
-
-GPL-3.0-or-later. Copyright (C) 2026 WaffleFrisbee. See [LICENSE](LICENSE).
-
-You can use, change and share the Test Lab; if you release a changed version, release its source code under the same license.
-Version 1.0 was released under the MIT license and stays available under it.
+GPL-3.0-or-later. Copyright (C) 2026 WaffleFrisbee. See [LICENSE](LICENSE). If you release a changed
+version, release its source code under the same license. Version 1.0 was released under the MIT
+license and stays available under it.
