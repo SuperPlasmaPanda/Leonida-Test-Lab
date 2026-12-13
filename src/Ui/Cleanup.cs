@@ -53,7 +53,7 @@ namespace Ltl
             // The build run last (by the newest result), and every other build's folder and shader cache.
             string lastBuild = ""; try { lastBuild = U.Csv(Lab.R("summary.csv")).Select(r => Data.Info(r.Get("label")).Build).LastOrDefault(b => b != "" && Directory.Exists(Path.Combine(Lab.Builds, b))) ?? ""; } catch { }
             Func<IEnumerable<string>> otherBuilds = () => lastBuild == "" ? new string[0] : SubDirs(Lab.Builds).Concat(SubDirs(Lab.Cache)).Where(dd => !string.Equals(Path.GetFileName(dd), lastBuild, StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFileName(dd), LastCache(lastBuild), StringComparison.OrdinalIgnoreCase)
-                && !new[] { "Save copy", "NVIDIA-DXCache", "symcache" }.Contains(Path.GetFileName(dd), StringComparer.OrdinalIgnoreCase)).ToList();   // (the card's own shader cache and the symbol files are no build's)
+                && !new[] { "Save copy", "NVIDIA-DXCache", "AMD-DxCache", "symcache" }.Contains(Path.GetFileName(dd), StringComparer.OrdinalIgnoreCase)).ToList();   // (the card's own shader cache and the symbol files are no build's)
             var items = new List<Junk> {
                 new Junk { Name = "Compiler leftovers of the builds", Note = "The built games stay and still run. The next time a build's code changes, building it takes a few minutes again.", Dirs = buildDirs },
                 new Junk { Name = "Shader caches", Note = "Each build makes its shaders again on its next run (run a warm-up first, or that run is slower).", Dirs = () => SubDirs(Lab.Cache) },

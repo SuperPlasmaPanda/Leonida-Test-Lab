@@ -83,7 +83,10 @@ namespace Ltl
                 foreach (var n in Instances("GPU Engine")) if (n.StartsWith(tag) && !gpuEng.ContainsKey(n)) { var c = Ctr("GPU Engine", "Utilization Percentage", n); if (c != null) gpuEng[n] = c; }
                 foreach (var n in Instances("GPU Process Memory")) if (n.StartsWith(tag) && !gpuMem.ContainsKey(n)) gpuMem[n] = new[] { Ctr("GPU Process Memory", "Dedicated Usage", n), Ctr("GPU Process Memory", "Shared Usage", n) };
             };
-            var adMem = Instances("GPU Adapter Memory").Select(n => Ctr("GPU Adapter Memory", "Dedicated Usage", n)).Where(c => c != null).ToList();
+            // (only the card the game draws on: on a PC with two cards, the other's engines and memory are not the game's)
+            List<string> luids = null; try { luids = Gpu.GameCard(gamePid)?.Luids; } catch { }
+            Func<string, bool> mine = n => luids == null || luids.Count == 0 || luids.Any(l => n.IndexOf(l, StringComparison.OrdinalIgnoreCase) >= 0);
+            var adMem = Instances("GPU Adapter Memory").Where(mine).Select(n => Ctr("GPU Adapter Memory", "Dedicated Usage", n)).Where(c => c != null).ToList();
             refreshGpu();
             Process game = null; try { game = Process.GetProcessById(gamePid); } catch { }
             var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb" };
@@ -98,7 +101,7 @@ namespace Ltl
                 if (i % 10 == 0) refreshGpu();
                 var now = DateTime.Now; var cpuNow = gameCpuS();
                 double? gameCpu = cpuNow != null && lastCpu != null ? 100 * (cpuNow - lastCpu) / Math.Max(0.001, (now - lastT).TotalSeconds) : null; lastCpu = cpuNow; lastT = now;
-                Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => k.Key.EndsWith("engtype_" + ty)).Sum(k => V(k.Value) ?? 0));
+                Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => k.Key.EndsWith("engtype_" + ty) && mine(k.Key)).Sum(k => V(k.Value) ?? 0));
                 double ded = 0, sh = 0; foreach (var k in gpuMem.Values) { ded += V(k[0]) ?? 0; sh += V(k[1]) ?? 0; }
                 var perf = V(cpuPerf); var freq = V(cpuFreq);
                 double? busiest = null; var each = new List<string>(); foreach (var c in perCpu) { var v = V(c); if (v != null && (busiest == null || v > busiest)) busiest = v; each.Add(v == null ? "" : Math.Round(Math.Min(100, v.Value)).ToString(U.Inv)); }

@@ -253,46 +253,37 @@ namespace Ltl
                 if (heavy.Count > 0) w.Add(Tuple.Create("heavy programs open", "Using more than 1.5 GB of RAM each: " + string.Join(", ", heavy)));
                 var nvf = k != null ? (Lab.Get("NvFix:" + k.Name, "") ?? "").Split('|')[0] : ""; if (nvf != "" && CurrentDriver() != null && nvf != CurrentDriver()) w.Add(Tuple.Create("re-apply NVIDIA fix", $"The NVIDIA crash fix was applied on driver {nvf}; the driver is {CurrentDriver()} now and may have reset it (Helpers menu)"));
                 var drv = CurrentDriver(); var last = LastTestedDriver();
-                if (drv != null && last != null && drv != last) w.Add(Tuple.Create("driver changed", $"The graphics driver is {drv} now; the newest test used {last}. Results may differ"));
+                if (drv != null && !string.IsNullOrEmpty(driverWin) && last != null && driverWin != last)
+                    w.Add(Tuple.Create("driver changed", $"The graphics driver is {drv} now; the newest test used {(driverMaker == "nvidia" ? NvVersion(last) ?? last : last)}. Results may differ"));
             }
             catch { }
             preFor = k?.Name; preAt = DateTime.UtcNow; return preWarn = w;
         }
-        // The NVIDIA driver as NVIDIA numbers it (560.94), from Windows' driver version (32.0.15.6094: its last five digits).
-        // Asked of Windows on a worker (WMI can take seconds): until the first answer, none is known.
-        static string driverNow; static DateTime driverAt; static int driverAsking;
-        internal static string NvVersion(string windows)
-        {
-            var d = new string((windows ?? "").Where(char.IsDigit).ToArray()); if (d.Length < 5 || !(windows ?? "").Contains(".")) return null;
-            d = d.Substring(d.Length - 5); return d.Substring(0, 3).TrimStart('0') + "." + d.Substring(3);
-        }
+        // The driver of the card games draw on (Gpu.Main: any maker), as its maker numbers it (NVIDIA 560.94, AMD 24.12.1),
+        // and as Windows does (which every run's run.json keeps). Asked on a worker (WMI can take seconds): until then none.
+        static string driverNow, driverWin, driverMaker; static DateTime driverAt; static int driverAsking;
+        internal static string NvVersion(string windows) => Gpu.NvVersion(windows);
         static string CurrentDriver()
         {
             if ((driverNow == null || (DateTime.UtcNow - driverAt).TotalMinutes >= 10) && System.Threading.Interlocked.Exchange(ref driverAsking, 1) == 0)
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    string found = "";
-                    try
-                    {
-                        using (var s = new System.Management.ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController"))
-                            foreach (System.Management.ManagementObject o in s.Get()) if (((o["Name"] as string) ?? "").IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) found = NvVersion(o["DriverVersion"] as string) ?? "";
-                    }
-                    catch { }
-                    driverNow = found; driverAt = DateTime.UtcNow; driverAsking = 0;
+                    Card c = null; try { c = Gpu.Main(); } catch { }
+                    driverWin = c?.Driver ?? ""; driverMaker = c?.Vendor ?? ""; driverNow = c?.DriverShown ?? ""; driverAt = DateTime.UtcNow; driverAsking = 0;
                 });
             return string.IsNullOrEmpty(driverNow) ? null : driverNow;
         }
+        // The newest run's driver, as Windows numbers it (compared with driverWin: the same numbering for every maker).
         string LastTestedDriver()
         {
             try
             {
                 var l = runInfo.Keys.Where(x => !x.EndsWith("-warm")).OrderByDescending(FileTime).FirstOrDefault(); var dir = l != null ? RunDir(l) : null;
                 var rj = dir != null ? Path.Combine(dir, "run.json") : null; if (rj == null || !File.Exists(rj)) return null;
-                return NvVersion(Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_driver") as string);   // (run.json keeps Windows' number)
+                return Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_driver") as string;
             }
             catch { return null; }
         }
-
         // ---------------- shader cache: size, warm up (the benchmark's preload step), clear (asks first) ----------------
         readonly Dictionary<string, long> shaderSize = new Dictionary<string, long>(); readonly Dictionary<string, DateTime> shaderAt = new Dictionary<string, DateTime>(); string warming, warmStep = ""; double warmPct = -1;   // (warmStep: how far the warm-up is, from its log)
         string CacheOf(KnownBuild k) { var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; return eng.CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir)); }   // (a preset keeps its own; a build the same cache as its tests)
@@ -629,7 +620,7 @@ namespace Ltl
             };
             playTools.Children.Add(hb);
         }
-        static bool GpuIsNvidia() => CurrentDriver() != null;
+        static bool GpuIsNvidia() { CurrentDriver(); return driverMaker == "nvidia"; }   // (the card games draw on, not any card of the PC)
         static string Controls(string exe, string fam)
         {
             var l = new List<string>();

@@ -256,10 +256,10 @@ namespace Ltl
                 {
                     var raw = tel.N.Select(r => r.Get(c)).ToList();
                     var v = raw.Select(x => U.TryD(x, out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
-                    if (v.Length > 0) md.Add($"| NVIDIA {c} | {F1(Pct(v, 0.5))} | {F1(v[v.Length - 1])} |");
-                    else md.Add($"| NVIDIA {c} | {string.Join(", ", raw.GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key))} | |");
+                    if (v.Length > 0) md.Add($"| Card {c} | {F1(Pct(v, 0.5))} | {F1(v[v.Length - 1])} |");
+                    else md.Add($"| Card {c} | {string.Join(", ", raw.GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key))} | |");
                 }
-                if (!hasN) { md.Add(""); md.Add("Graphics card power, temperature and clocks: shown for NVIDIA cards (from the driver's nvidia-smi); other cards don't offer them without extra software."); }
+                if (!hasN) { md.Add(""); md.Add("Graphics card power, temperature and clocks: none were recorded for this run (runs made before every maker's card was read, or with the card readings turned off)."); }
             }
             U.Write(Path.Combine(dir, "frames.md"), string.Join("\r\n", md) + "\r\n");
             FrameChart(times, ft, Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsCPUBusy")).ToArray(), Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsGPUBusy")).ToArray(), med, Path.Combine(dir, "frametimes.png"));
@@ -322,7 +322,7 @@ namespace Ltl
                     double pl = U.D(tel.N[0].Get("power.limit")); if (pl <= 0) pl = 400;
                     Lines(g, nx, tel.N.Select(r => U.TryD(r.Get("power.draw"), out var d) ? 100 * d / pl : (double?)null).ToArray(), x0, y0, w, h, nmax, 100, "#FFB36B", 1.4f);
                     Lines(g, nx, tel.N.Select(r => U.TryD(r.Get("temperature.gpu"), out var d) ? d : (double?)null).ToArray(), x0, y0, w, h, nmax, 100, "#F2709C", 1.4f);
-                    legend += ", NVIDIA power % of its limit (orange), temperature in °C (pink)";
+                    legend += ", the card's power % of its limit (orange), temperature in °C (pink)";
                 }
                 Txt(g, legend, x0, 8, "#EEE8F2", 11);
                 b.Save(path, ImageFormat.Png);

@@ -32,6 +32,14 @@ namespace Ltl
             return r;
         }
 
+        // A run's graphics card readings (nvidia-smi's columns, any maker: Gpu.cs): <run>-gpu.csv, or nvidia.csv in runs made before.
+        public static string CardCsv(string label, string dir = null)
+        {
+            foreach (var p in new[] { Lab.R(label + "-gpu.csv"), dir == null ? null : Path.Combine(dir, "gpu.csv"), Lab.R(label + "-nvidia.csv"), dir == null ? null : Path.Combine(dir, "nvidia.csv") })
+                if (p != null && File.Exists(p)) return p;
+            return Lab.R(label + "-gpu.csv");
+        }
+        public static string CardCsvIn(string dir) { var g = Path.Combine(dir, "gpu.csv"); return File.Exists(g) ? g : Path.Combine(dir, "nvidia.csv"); }
         public static bool Done(string label) => Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "done|stopped|not run");
 
         // Pictures by run name (rebuilt on every refresh).
@@ -176,7 +184,7 @@ namespace Ltl
                 var sec = new SortedDictionary<int, int>();
                 if (new[] { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" }.Any(t.Has))
                     foreach (var x in times) { int k = (int)Math.Floor(x); sec[k] = (sec.TryGetValue(k, out var n) ? n : 0) + 1; }
-                var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), Lab.R(label + "-nvidia.csv"));
+                var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), CardCsv(label));
                 var ram = tel.T.Select(x => U.TryD(x.Get("game_ram_mb"), out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
                 r = new RunFrames { Ms = ms, PerSec = sec.Values.ToArray(), Stats = Frames.Stats(t), Ram = Frames.Pct(ram, 0.5) };
             }

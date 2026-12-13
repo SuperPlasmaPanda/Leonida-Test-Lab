@@ -37,7 +37,7 @@ namespace Ltl
                 foreach (var c in new[] { "MsGPUWait", "DisplayLatency", "MsAnimationError", "MsUntilDisplayed" })
                     if (t.Has(c)) { var v = Col(Enumerable.Range(0, t.Count).Select(i => t.N(i, c))); if (v.Length > 0) rn.Extra[c] = Frames.Pct(v, 0.5).Value; }
                 if (t.Has("DisplayedTime")) rn.Extra["never_shown"] = Enumerable.Range(0, t.Count).Count(i => t.S(i, "DisplayedTime") == "NA");
-                var tel = Telemetry.Load(Lab.R(l + "-telemetry.csv"), Lab.R(l + "-nvidia.csv"));
+                var tel = Telemetry.Load(Lab.R(l + "-telemetry.csv"), Data.CardCsv(l));
                 foreach (var c in new[] { "cpu_use_pct", "cpu_busiest_logical_cpu_pct", "cpu_clock_mhz", "game_cpu_pct_of_one_core", "game_ram_mb", "ram_free_mb", "gpu_3d_pct", "game_vram_mb" })
                 { var v = Col(tel.T.Select(x => U.TryD(x.Get(c), out var d) ? d : (double?)null)); if (v.Length > 0) rn.Tele[c] = Frames.Pct(v, 0.5).Value; }
                 foreach (var c in new[] { "power.draw", "temperature.gpu", "clocks.current.graphics", "utilization.gpu" })
@@ -72,7 +72,7 @@ namespace Ltl
             T("GPU waiting for CPU ms", r => Ex(r, "MsGPUWait"), null), T("display latency ms", r => Ex(r, "DisplayLatency"), false), T("animation error ms", r => Ex(r, "MsAnimationError"), null), T("frames never shown", r => Ex(r, "never_shown"), false),
             T("CPU use %", r => Te(r, "cpu_use_pct"), null), T("busiest CPU thread %", r => Te(r, "cpu_busiest_logical_cpu_pct"), null), T("CPU clock MHz", r => Te(r, "cpu_clock_mhz"), null), T("game CPU (% of one core)", r => Te(r, "game_cpu_pct_of_one_core"), null),
             T("game memory MB", r => Te(r, "game_ram_mb"), false), T("free memory MB", r => Te(r, "ram_free_mb"), true), T("GPU 3D use %", r => Te(r, "gpu_3d_pct"), null), T("game video memory MB", r => Te(r, "game_vram_mb"), null),
-            T("NVIDIA power W", r => Te(r, "nvidia_power.draw"), null), T("NVIDIA temperature °C", r => Te(r, "nvidia_temperature.gpu"), null), T("NVIDIA clock MHz", r => Te(r, "nvidia_clocks.current.graphics"), null) };
+            T("Card power W", r => Te(r, "nvidia_power.draw"), null), T("Card temperature °C", r => Te(r, "nvidia_temperature.gpu"), null), T("Card clock MHz", r => Te(r, "nvidia_clocks.current.graphics"), null) };
         static Tuple<string, Func<RunNums, double?>, bool?> T(string n, Func<RunNums, double?> g, bool? hi) => Tuple.Create(n, g, hi);
         public static double? Mid(Side s, Func<RunNums, double?> g) => Frames.Pct(Col(s.Runs.Select(g)), 0.5);
         // One row: A, B, the difference in %, which is better ("" under 2% or when neither is good or bad).

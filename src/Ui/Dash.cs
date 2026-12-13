@@ -50,7 +50,7 @@ namespace Ltl
                     m.Ram = avg("game_ram_mb") / 1024; m.RamPeak = (max("game_peak_in_ram_mb") ?? max("game_ram_mb")) / 1024;
                     m.Shared = avg("game_shared_gpu_mb") / 1024; m.SharedPeak = max("game_shared_gpu_mb") / 1024; m.VramGame = avg("game_vram_mb") / 1024; m.VramUsed = avg("vram_used_mb") / 1024; m.RamFree = avg("ram_free_mb") / 1024;
                     var mem = U.Csv(Lab.R(label + "-memory.csv")); if (mem.Count > 0 && Dn(mem[mem.Count - 1], "game_committed_mb") is double cm) m.Commit = cm / 1024;
-                    var nv = dir != null ? System.IO.Path.Combine(dir, "nvidia.csv") : Lab.R(label + "-nvidia.csv"); if (!File.Exists(nv)) nv = Lab.R(label + "-nvidia.csv");
+                    var nv = Data.CardCsv(label, dir);
                     var nt = NvCol(nv, "memory.total"); if (nt.Count > 0) m.Card = nt[0] / 1024;
                     else { var rj = dir != null ? System.IO.Path.Combine(dir, "run.json") : null; if (rj != null && File.Exists(rj) && Json.At(Json.At(Json.Parse(U.Read(rj)), "pc"), "gpu_vram_gb") is object gv && U.TryD(Convert.ToString(gv, U.Inv), out var gvd) && gvd > 0) m.Card = gvd; }
                     if (m.Ram == null && m.Vram == null) m = null;
@@ -123,7 +123,7 @@ namespace Ltl
                     c = new Cond();
                     var rj = System.IO.Path.Combine(dir, "run.json"); string exe = "";
                     if (File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); c.Driver = Json.At(Json.At(j, "pc"), "gpu_driver") as string; c.Power = (Json.At(Json.At(j, "windows"), "power_plan") ?? Json.At(Json.At(j, "pc"), "power_plan")) as string; exe = System.IO.Path.GetFileNameWithoutExtension(Json.At(j, "exe") as string ?? ""); }
-                    var nv = System.IO.Path.Combine(dir, "nvidia.csv"); var t = NvCol(nv, "temperature.gpu"); var k = NvCol(nv, "clocks.current.graphics");
+                    var nv = Data.CardCsvIn(dir); var t = NvCol(nv, "temperature.gpu"); var k = NvCol(nv, "clocks.current.graphics");
                     if (t.Count > 0) { c.TempV = t.Average(); c.Temp = c.TempV.Value.ToString("0", U.Inv) + " °C"; }
                     if (k.Count > 0) { c.ClockV = k.Average(); c.Clock = c.ClockV.Value.ToString("0", U.Inv) + " MHz"; }
                     bool inSec = false; bool first = true;

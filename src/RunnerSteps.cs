@@ -267,7 +267,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             try { File.Delete(Lab.R(r.Label + "-timed.txt")); } catch { }   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-presentmon.csv", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-memory.csv", "-deck.jpg" }) { try { File.Delete(Lab.R(r.Label + old)); } catch { } }
+            foreach (var old in new[] { "-crash.txt", "-presentmon.csv", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-memory.csv", "-deck.jpg" }) { try { File.Delete(Lab.R(r.Label + old)); } catch { } }
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -332,7 +332,7 @@ namespace Ltl
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
             double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0; bool pixOn = false;
-            Thread tele = null; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
+            Thread tele = null, cardRec = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
@@ -343,6 +343,8 @@ namespace Ltl
             double memGamePeak = 0, memSysPeak = 0, memLimit = 0, memLastPct = 0; int memTick = -5; bool memWarned = false; var memRecent = new Queue<double>();
             // How far the game got: started -> window -> drawing -> in the world -> on the deck -> timed.
             int stage = 0; var draws = new List<double>(); double drawsMax = 0; var stageAt = new double[6]; Thread waitsT = null;
+            // (the driver's own shader cache too: a game that fills it while timed is still making shaders)
+            Card dcCard = null; long dc0 = 0; try { dcCard = Gpu.Main(); dc0 = Gpu.DriverCacheBytes(dcCard); } catch { }
             long cache0 = 0; int cacheN0 = 0; try { if (Directory.Exists(cacheDir)) { var fi = new DirectoryInfo(cacheDir).GetFiles("*", SearchOption.AllDirectories); cache0 = fi.Sum(x => x.Length); cacheN0 = fi.Length; } } catch { }
             if (ownKeys) Event($"{r.Label}: the Test Lab presses Enter in the game's window through the start screens (PRESS=0 turns this off)");
             // What the game is doing, from signals every build gives off (GameWatch): kept in <run>-state.csv and told when it
@@ -482,14 +484,24 @@ namespace Ltl
                     cpuA = CpuTimes();
                     tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                     waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
+                    // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
+                    // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
+                    var card = Gpu.GameCard(pid); cardStop = false;
+                    try { U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card?.Name}\r\nmaker={card?.Vendor}\r\ndriver={card?.DriverShown}\r\ndriver_windows={card?.Driver}\r\nluid={card?.Luid}\r\npci_bus={card?.Bus}\r\nvram_mb={Math.Round(card?.VramMb ?? 0)}\r\n"); } catch { }
                     var smi = Path.Combine(Environment.GetEnvironmentVariable("windir"), @"System32\nvidia-smi.exe");
-                    if (File.Exists(smi) && (plan.Smi || r.Has("DEEP=1")))
+                    bool readCard = plan.Smi || r.Has("DEEP=1");
+                    if (readCard && card != null && card.Vendor != "nvidia")
+                    {
+                        cardRec = Gpu.Record(card, timedSecs + 5, r.Has("DEEP=1") ? 100 : 1000, Lab.R(r.Label + "-gpu.csv"), () => stop || cardStop);
+                        Event($"{r.Label}: the game draws on {card.Name}: its readings from {(card.Vendor == "amd" ? "AMD's display library and Windows" : "Windows")}");
+                    }
+                    else if (File.Exists(smi) && readCard)
                     {
                         const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
                         bool deepSmi = r.Has("DEEP=1"); var extra = (deepSmi ? smiDeepFields : "") + string.Concat(smiLight.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Where(f => !(deepSmi ? smiDeepFields : "").Contains(f)).Select(f => "," + f));   // (DEEP=1: its extra fields, checked before the game started)
                         try
                         {
-                            smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
+                            smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}{(card != null && card.Vendor == "nvidia" && card.BusId != "" ? " --id=" + card.BusId : "")}", Lab.Results, Lab.R(r.Label + "-gpu.csv"), Lab.R(r.Label + "-gpu.err"));
                             AddTool(smiPid);
                         }
                         catch { }
@@ -498,6 +510,7 @@ namespace Ltl
                 if (timedFrom >= 0 && (File.Exists(doneFile) || secs > timingStart + timedSecs + 30))
                 {
                     try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
+                    cardStop = true; cardRec?.Join(3000);
                     tele?.Join(8000); waitsT?.Join(3000);
                     facts.Background = Background(cpuA, timedSecs);
                     var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
@@ -541,7 +554,7 @@ namespace Ltl
                             double vram = -1;
                             try
                             {
-                                var nv = Lab.R(r.Label + "-nvidia.csv");
+                                var nv = Data.CardCsv(r.Label);
                                 if (File.Exists(nv))
                                 {
                                     var rows = File.ReadAllLines(nv); var head = rows.Length > 0 ? rows[0].Split(',').Select(h => h.Trim()).ToList() : null;
@@ -641,6 +654,7 @@ namespace Ltl
                 catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
             }
             try { if (smiPid != 0) Process.GetProcessById(smiPid).Kill(); } catch { }
+            cardStop = true;
             // pixtool turns its recording into a .wpix after its seconds are over (waited for here up to 3 minutes while
             // the game still runs, then after the game is closed).
             var pixDone = Lab.R(r.Label + "-pix.done");
@@ -678,6 +692,7 @@ namespace Ltl
             facts.Stage = new[] { "started, no window", "window opened, nothing drawn", "start screens or loading", "in the world", "on the deck", "on the deck and timed" }[stage];
             facts.StageTimes = string.Join(", ", new[] { "", "window", "first picture", "in the world", "on the deck", "timing" }.Select((nm, i) => i > 0 && i <= stage ? $"{nm} at {stageAt[i]:0} s" : null).Where(x => x != null));
             try { string cd = env.TryGetValue("VICTORY_CACHE_DIR", out var cdx) && Directory.Exists(cdx) ? cdx : cacheDir; if (Directory.Exists(cd)) { var fi = new DirectoryInfo(cd).GetFiles("*", SearchOption.AllDirectories); long c1 = fi.Sum(x => x.Length); facts.Cache = $"{c1 / 1048576.0:0} MB in {fi.Length} files at the end" + (cd == cacheDir ? $"; this run added {(c1 - cache0) / 1048576.0:0.#} MB and {fi.Length - cacheN0} files" : "") + $" ({cd})"; } } catch { }
+            try { var dcd = Gpu.DriverCacheDirs(dcCard); if (dcd.Length > 0) { long dc1 = Gpu.DriverCacheBytes(dcCard); facts.Cache = (facts.Cache ?? "") + (string.IsNullOrEmpty(facts.Cache) ? "" : "; ") + $"{Gpu.MakerName(dcCard)} driver's own shader cache: {dc1 / 1048576.0:0} MB, this run added {(dc1 - dc0) / 1048576.0:0.#} MB ({string.Join(", ", dcd)})"; } } catch { }
             if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             // The game closed by itself before it was timed (often a crash while loading that does not come back on the
             // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
@@ -810,8 +825,8 @@ namespace Ltl
                 var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
                 // The build's .zip (or .exe): of several, the one for this PC's graphics card and Windows, never sources or symbols.
                 var assets = Json.L(rel, "assets").Select(a => new { N = Json.S(a, "name") ?? "", U = Json.S(a, "browser_download_url") }).ToList();
-                string gpu = ""; try { gpu = (Report.Hardware().Get("gpu") ?? "").ToLowerInvariant(); } catch { }
-                string vendor = gpu.Contains("nvidia") || gpu.Contains("geforce") || gpu.Contains("rtx") ? "nvidia" : gpu.Contains("amd") || gpu.Contains("radeon") ? "amd" : gpu.Contains("intel") || gpu.Contains("arc") ? "intel" : "";
+                // (the maker of the card games draw on, from its PCI id: on a PC with two cards, not the other one)
+                string vendor = ""; try { vendor = Gpu.Main()?.Vendor ?? ""; } catch { } if (vendor != "nvidia" && vendor != "amd" && vendor != "intel") vendor = "";
                 int score(string n)
                 {
                     n = n.ToLowerInvariant(); int s = 0;

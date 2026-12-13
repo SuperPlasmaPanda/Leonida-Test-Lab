@@ -152,7 +152,7 @@ namespace Ltl
             {
                 var pm = new DirectoryInfo(Lab.Results).GetFiles("*-presentmon.csv").OrderByDescending(f => f.LastWriteTime).FirstOrDefault(f => f.Length > 10000); if (pm == null) { log.Add("      (no PresentMon file)"); return; }
                 var l = pm.Name.Replace("-presentmon.csv", ""); var d = Path.Combine(Lab.Results, "selftest-frames"); Directory.CreateDirectory(d);
-                Frames.WriteDetail(pm.FullName, Lab.R(l + "-telemetry.csv"), Lab.R(l + "-nvidia.csv"), d);
+                Frames.WriteDetail(pm.FullName, Lab.R(l + "-telemetry.csv"), Data.CardCsv(l), d);
                 var st = Frames.Stats(pm.FullName); log.Add($"      {l}: {st?["fps_median"]} fps, frames.md {new FileInfo(Path.Combine(d, "frames.md")).Length} bytes, chart {File.Exists(Path.Combine(d, "frametimes.png"))}");
             });
             step("this PC", () => { foreach (var kv in Report.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
@@ -282,6 +282,16 @@ namespace Ltl
                 if (!Convert.ToString(card["held_back_by"]).StartsWith("The graphics card") || !Convert.ToString(card["verdict"]).StartsWith("REAL")) throw new Exception("card: " + card["held_back_by"] + " / " + card["verdict"]);
                 var noise = Agent.ExploreVerdict(new List<Tuple<string, double[]>> { Tuple.Create("on", new[] { 30.0, 31.0 }), Tuple.Create("off", new[] { 30.4, 30.8 }) });
                 if (!Convert.ToString(noise["verdict"]).StartsWith("NOISE") || noise.ContainsKey("held_back_by")) throw new Exception("noise: " + noise["verdict"]);
+            });
+            // the graphics cards (any maker): listed, and a reading's row has every column of the card file, with the right units
+            step("graphics cards", () =>
+            {
+                var cs = Gpu.Cards(); if (!cs.Any(c => !c.Software)) throw new Exception("no graphics card found");
+                var c0 = cs.First(c => !c.Software); var row = Gpu.Row(DateTime.Now, Gpu.Read(c0), c0);
+                if (row.Split(',').Length != Gpu.Columns.Split(',').Length) throw new Exception("a reading's row does not match the columns");
+                if (Gpu.NvVersion("32.0.15.6094") != "560.94") throw new Exception("NVIDIA driver numbering");
+                var tmp = Lab.R("selftest-gpu.csv"); File.WriteAllText(tmp, Gpu.Columns + "\r\n" + row + "\r\n"); var t = Telemetry.Load("", tmp); try { File.Delete(tmp); } catch { }
+                if (!t.NCols.Contains("clocks.current.graphics") || !t.NCols.Contains("power.kind")) throw new Exception("the card file's columns are not read as nvidia-smi's");
             });
             step("env block", () => { var b = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");

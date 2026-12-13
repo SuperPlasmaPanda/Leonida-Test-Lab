@@ -228,7 +228,7 @@ namespace Ltl
                     var v = Tx(val, 13, state == "bad" ? BadC : state == "warn" ? WarnC : TxtC); v.ToolTip = tip; Grid.SetRow(v, r); Grid.SetColumn(v, 2); g.Children.Add(v);
                     if (click != null) { v.Foreground = Brush(AccC); v.Cursor = Cursors.Hand; v.TextDecorations = TextDecorations.Underline; v.MouseLeftButtonUp += (s, e) => click(); }
                 };
-                var nv = U.Csv(Path.Combine(dir, "nvidia.csv")); var pa = U.Csv(Path.Combine(dir, "pc-activity.csv"));
+                var nv = U.Csv(Data.CardCsvIn(dir)); var pa = U.Csv(Path.Combine(dir, "pc-activity.csv"));
                 Func<List<Dictionary<string, string>>, string, List<double>> col2 = (rows, pre) => { if (rows.Count == 0) return new List<double>(); var k = rows[0].Keys.FirstOrDefault(x => x.Trim().StartsWith(pre)); return k == null ? new List<double>() : rows.Select(x => x.Get(k)).Where(x => U.TryD(x, out _)).Select(x => U.D(x)).ToList(); };
                 var used = col2(nv, "memory.used"); var tot = col2(nv, "memory.total"); var util = col2(nv, "utilization.gpu");
                 double card = (Json.N(Json.At(run, "pc"), "gpu_vram_gb") ?? 0) * 1024; if (tot.Count > 0) card = tot.Max(); if (used.Count == 0) used = col2(pa, "vram_used_mb");
@@ -236,7 +236,7 @@ namespace Ltl
                 var freeR = col2(pa, "ram_free_mb"); var pin = col2(pa, "pages_read_from_disk_per_s");
                 if (freeR.Count > 0) { double mbps = pin.Count > 0 ? pin.Average() * 4 / 1024 : 0; add("RAM free, lowest", $"{freeR.Min() / 1024:0.0} GB" + (mbps >= 1 ? $", {mbps:0} MB/s paged in" : ""), freeR.Min() < 1024 ? (mbps >= 5 ? "bad" : "warn") : "ok", "Under 1 GB free with paging from disk: the PC is short of RAM and frames wait on the disk", null); }
                 var commit = Regex.Match(Json.S(run, "memory") ?? "", @"Windows ([\d.]+) of ([\d.]+) GB committed at most \((\d+)%\)"); if (commit.Success) add("Windows memory, peak", $"{commit.Groups[1].Value} of {commit.Groups[2].Value} GB ({commit.Groups[3].Value}%)", U.D(commit.Groups[3].Value) >= 90 ? "bad" : "ok", "Committed memory against Windows' limit (RAM plus page file)", null);
-                if (util.Count > 0) { var su = util.OrderBy(x => x).ToList(); add("Graphics card busy", $"{su[su.Count / 2]:0}% median", "info", "nvidia-smi, once a second while timed", null); }
+                if (util.Count > 0) { var su = util.OrderBy(x => x).ToList(); add("Graphics card busy", $"{su[su.Count / 2]:0}% median", "info", "The card's own readings, once a second while timed", null); }
                 var bt = col2(pa, "game_busiest_thread_pct"); if (bt.Count > 0) add("Busiest game thread", $"{bt.Average():0}% of a core, {bt.Max():0}% at most", bt.Average() >= 90 ? "warn" : "info", "Near 100%: one thread holds the frame back, more cores will not help", null);
                 add("Shader builds while timed", shaders == 0 ? "None" : shaders + " log reports", shaders == 0 ? "ok" : "bad", "Pipelines made during the timed seconds cause stutters; warm the build up and run it again", null);
                 add("Hitches while timed", hitches == 0 ? "None" : hitches.ToString(), hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);

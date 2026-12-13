@@ -34,10 +34,12 @@ namespace Ltl
             if (d.DisplayedFps != null) item("On screen", F1(d.DisplayedFps) + " fps" + (d.Dropped > 0 ? $" · {d.Dropped} not shown" : ""), d.Dropped > d.Spikes.Count + 5, "What reached the display (PresentMon's time between display changes), and frames presented but never shown");
             if (d.GenPct != null) item("Frame gen", $"{d.GenPct:0}% generated · {F1(d.RealFps)} real fps", false, "PresentMon's frame types: frames made by frame generation vs drawn by the game. Real fps is what the game itself rendered");
             item("Throttled", d.ThrottlePct != null ? (d.ThrottlePct < 0.5 ? "never" : F1(d.ThrottlePct, "0") + "% of the time") : null, d.ThrottlePct >= 5 && (r?.ThrottlePct == null || d.ThrottlePct > r.ThrottlePct + 5),
-                d.ThrottlePct == null ? null : (d.ThrottleWhy != "" ? "Why: " + d.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power limit, heat, hardware slowdown), from nvidia-smi" + (r?.ThrottlePct != null ? $"\n#1: {r.ThrottlePct:0}%" : ""));
+                d.ThrottlePct == null ? null : (d.ThrottleWhy != "" ? "Why: " + d.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power limit, heat, hardware slowdown), from the card's own readings" + (r?.ThrottlePct != null ? $"\n#1: {r.ThrottlePct:0}%" : ""));
             item("Heat", d.TempStart != null ? $"{d.TempStart:0} → {d.TempEnd:0} °C" : null, d.TempEnd - d.TempStart >= 8, "The GPU's temperature at the start and at the end of the timed seconds: a big rise means it had not warmed up, and a hot card clocks lower");
-            item("Power", d.PowerW != null ? $"{d.PowerW:0} W · {d.FpsPerWatt:0.00} fps/W" : null, false, "The card's power draw (nvidia-smi, median) and frames per second for each watt");
-            item("PCIe", d.Pcie, d.PcieLow, d.PcieLow ? $"The link ran below the card's maximum (Gen {d.PcieMax}) while timed: a slot or power-saving problem" : "The card's link while timed (nvidia-smi)");
+            item("Power", d.PowerW != null ? $"{d.PowerW:0} W{(d.PowerKind == "chip" ? " (chip)" : "")} · {d.FpsPerWatt:0.00} fps/W" : null, false, d.PowerKind == "chip"
+                ? "The graphics chip's power (median). AMD gives this card's chip power, not the whole card's, so it reads lower than a whole card would. Frames per second for each watt"
+                : "The whole card's power draw (median) and frames per second for each watt");
+            item("PCIe", d.Pcie, d.PcieLow, d.PcieLow ? $"The link ran below the card's maximum (Gen {d.PcieMax}) while timed: a slot or power-saving problem" : "The card's link while timed");
             item("Driver time", d.DpcPct != null ? F1(d.DpcPct, "0.0") + "%" : null, d.DpcPct >= 2 && (r?.DpcPct == null || d.DpcPct > r.DpcPct * 2), "CPU time in drivers (DPC and interrupts) while timed: high means another device or driver took time from the game");
             item("Streaming", d.DiskMbS != null ? $"disk {F1(d.DiskMbS, "0")} MB/s · copy {F1(d.CopyPct, "0")}%" : null, false, $"The game's disk reads (median, peak {F1(d.DiskPeakMbS, "0")} MB/s) and the card's copy engine while timed: high means assets streamed in during the test");
             item("Warm-up", d.CompileEvents == 0 ? "no shader work" : d.CompileEvents + " shader lines", d.CompileEvents > 0,
@@ -98,7 +100,7 @@ namespace Ltl
         FrameworkElement ClockStrip(string label)
         {
             var d = DeepOf(label); if (d == null || d.ClockSec.Length < 3) return null;
-            var cv = new Canvas { Height = 34, ClipToBounds = true, Background = Brushes.Transparent, ToolTip = $"GPU clock (line) and use (bars) each second, from nvidia-smi. Median {U.Median(d.ClockSec):0} MHz" };
+            var cv = new Canvas { Height = 34, ClipToBounds = true, Background = Brushes.Transparent, ToolTip = $"GPU clock (line) and use (bars) each second, from the card's own readings. Median {U.Median(d.ClockSec):0} MHz" };
             Action draw = () =>
             {
                 cv.Children.Clear(); double w = cv.ActualWidth, h = cv.ActualHeight; if (w < 80) return;

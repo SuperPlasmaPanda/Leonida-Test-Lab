@@ -617,12 +617,12 @@ namespace Ltl
                 add("Memory counters", "", null, grp(new[] { "game_ram_mb", "game_peak_in_ram_mb", "ram_free_mb", "page_faults_per_s", "hard_page_faults_per_s", "game_page_faults_per_s", "page_file_use_pct", "standby_cache_mb", "modified_pages_mb" }), "mem_counters");
                 add("Disk counters", "A busy disk during play means the game is still loading things.", null, grp(new[] { "disk_busy_pct", "disk_queue", "game_disk_read_mb_s", "game_disk_write_mb_s" }), "disk_counters");
                 add("Graphics card counters", "", null, grp(new[] { "gpu_3d_pct", "gpu_copy_pct", "gpu_compute_pct", "game_vram_mb", "vram_used_mb", "game_shared_gpu_mb" }), "card_counters");
-                var nv = U.Csv(F("nvidia.csv"));
+                var nv = U.Csv(Data.CardCsvIn(dir));
                 if (nv.Count > 2)
                 {
                     Func<string, double?[]> nc = key => { var k = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith(key)); return k == null ? new double?[0] : nv.Select(r => U.TryD((r.Get(k) ?? "").Replace("MiB", "").Replace("W", "").Replace("%", "").Replace("MHz", "").Trim(), out var d) ? d : (double?)null).ToArray(); };
                     var nx = Enumerable.Range(0, nv.Count).Select(i => (double)i).ToArray();
-                    LineChart(F("analysis-nvidia.png"), "NVIDIA card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nc("power.draw")), Tuple.Create("Temperature °C", nc("temperature.gpu")), Tuple.Create("Use %", nc("utilization.gpu")), Tuple.Create("Memory controller %", nc("utilization.memory")), Tuple.Create("Fan %", nc("fan.speed")) }, "");
+                    LineChart(F("analysis-nvidia.png"), "Graphics card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nc("power.draw")), Tuple.Create("Temperature °C", nc("temperature.gpu")), Tuple.Create("Use %", nc("utilization.gpu")), Tuple.Create("Memory controller %", nc("utilization.memory")), Tuple.Create("Fan %", nc("fan.speed")) }, "");
                     Func<string, string> na = key => { var v = nc(key).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : $"{v.Average():0} ({v.Max():0})"; };
                     // Why the card held its clock back, from NVIDIA's own reason flags (a card of another make has no such file).
                     var rk = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_event_reasons")) ?? nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_throttle_reasons")); string held = "";
@@ -635,7 +635,7 @@ namespace Ltl
                         json["card_held_back_by"] = why.Select(x => (object)x.Item1).ToList();
                     }
                     { var used = nc("memory.used").Max() ?? 0; var total = nc("memory.total").Max() ?? 0; if (total > 0 && used >= 0.95 * total) held += $" Video memory was full ({used / 1024:0.0} of {total / 1024:0.0} GB): textures spill into slower shared memory."; }
-                    add("NVIDIA card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more." + held, "analysis-nvidia.png", new List<string> { "| | Average (highest) |", "|---|---|", "| Power (W) | " + na("power.draw") + " |", "| Power limit (W) | " + na("power.limit") + " |", "| Temperature (°C) | " + na("temperature.gpu") + " |", "| Core clock (MHz) | " + na("clocks.gr") + " |", "| Memory clock (MHz) | " + na("clocks.mem") + " |", "| Use (%) | " + na("utilization.gpu") + " |", "| Video memory used (MB) | " + na("memory.used") + " |", "| Fan (%) | " + na("fan.speed") + " |" }, "nvidia");
+                    add("Graphics card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more." + held, "analysis-nvidia.png", new List<string> { "| | Average (highest) |", "|---|---|", "| Power (W) | " + na("power.draw") + " |", "| Power limit (W) | " + na("power.limit") + " |", "| Temperature (°C) | " + na("temperature.gpu") + " |", "| Core clock (MHz) | " + na("clocks.gr") + " |", "| Memory clock (MHz) | " + na("clocks.mem") + " |", "| Use (%) | " + na("utilization.gpu") + " |", "| Video memory used (MB) | " + na("memory.used") + " |", "| Fan (%) | " + na("fan.speed") + " |" }, "nvidia");
                 }
                 json["pc"] = new Dictionary<string, object> { ["gpu_3d_pct_avg"] = Math.Round(g3, 1), ["game_vram_peak_mb"] = vr, ["hard_page_faults_per_s_avg"] = Math.Round(hf) };
             }

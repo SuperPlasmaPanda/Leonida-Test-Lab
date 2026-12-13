@@ -28,6 +28,7 @@ namespace Ltl
         public double? SmoothPct, AnimErrMs;                                                      // frames within ±10% of the median; animation error
         public double? DisplayedFps; public int Dropped; public double? GenPct, RealFps;   // frame generation: generated share, real (app) fps                                          // what reached the screen; frames never shown
         public double? TempStart, TempEnd, PowerW, FpsPerWatt;
+        public string PowerKind = "", Card = "";   // (board: the whole card; chip: the graphics chip alone, older AMD cards; Gpu.cs)
         public string Pcie; public bool PcieLow; public int PcieGen, PcieMax;
         public double? DiskMbS, DiskPeakMbS, CopyPct, DpcPct, HardFaults;
         public double[] ClockSec = new double[0], UseSec = new double[0];
@@ -99,13 +100,15 @@ namespace Ltl
             var ded = tc("game_vram_mb"); if (ded.Count > 0) d.DedicatedMb = U.Median(ded.ToArray());
             double diskMed = disk.Count > 0 ? U.Median(disk.ToArray()) : 0, hfMed = hf.Count > 0 ? U.Median(hf.ToArray()) : 0;
 
-            var nvPath = Lab.R(label + "-nvidia.csv"); if (!File.Exists(nvPath) && dir != null) nvPath = Path.Combine(dir, "nvidia.csv");
+            var nvPath = Data.CardCsv(label, dir);
             var nvRows = NvRows(nvPath);
             Func<string, List<double>> nc = c => nvRows.Select(r => NvNum(r, c)).Where(v => v != null).Select(v => v.Value).ToList();
             var clk = nc("clocks.current.graphics"); if (clk.Count == 0) clk = nc("clocks.gr");
             d.ClockSec = clk.ToArray(); d.UseSec = nc("utilization.gpu").ToArray();
             var temp = nc("temperature.gpu"); if (temp.Count >= 4) { d.TempStart = temp.Take(3).Average(); d.TempEnd = temp.Skip(temp.Count - 3).Average(); }
             var pw = nc("power.draw"); if (pw.Count > 0) { d.PowerW = U.Median(pw.ToArray()); if (d.PowerW > 1 && med > 0) d.FpsPerWatt = 1000 / med / d.PowerW; }
+            d.PowerKind = nvRows.Select(r => NvStr(r, "power.kind")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (pw.Count > 0 ? "board" : "");   // (nvidia-smi: the whole card)
+            d.Card = nvRows.Select(r => NvStr(r, "card")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (Regex.Match(U.Read(Lab.R(label + "-gpu-card.txt")), @"(?m)^name=(.*)$").Groups[1].Value.Trim());
             var thr = nvRows.Select(r => NvStr(r, "clocks_event_reasons.active") ?? NvStr(r, "clocks_throttle_reasons.active")).ToList();
             var whys = new List<string>();
             if (thr.Any(x => x != null))

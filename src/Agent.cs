@@ -387,7 +387,7 @@ namespace Ltl
                 {
                     case "game": p = File.Exists(Path.Combine(dir, "game-log.txt")) ? Path.Combine(dir, "game-log.txt") : Lab.R(l + "-ztrx.err"); break;
                     case "warnings": p = Path.Combine(dir, "game-warnings.txt"); break; case "build": p = Lab.R(l + "-build.txt"); break; case "status": p = Lab.R(l + "-status.txt"); break;
-                    case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": p = Lab.R(l + "-nvidia.csv"); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
+                    case "settings": p = Lab.R(l + "-switches.txt"); break; case "threads": p = Lab.R(l + "-threads.csv"); break; case "threads_by_second": p = Lab.R(l + "-threads-by-second.csv"); break; case "pc": p = Lab.R(l + "-telemetry.csv"); break; case "nvidia": case "gpu": p = Data.CardCsv(l); break; case "frames_csv": p = Lab.R(l + "-presentmon.csv"); break; case "runner_errors": p = Lab.R("runner-errors.txt"); break;
                     default: return "kind: game, warnings, build, status, settings, runner_errors, frames_csv, pc, nvidia, threads or threads_by_second";
                 }
                 if (!File.Exists(p)) return "Not there: " + p;
@@ -834,6 +834,7 @@ namespace Ltl
             {
                 var fl = S(a, "filter"); var l = U.Tail(Lab.R("runner-events.txt"), 5000).Where(x => fl == null || x.Contains(fl)).ToList(); return l.Skip(Math.Max(0, l.Count - I(a, "count", 100))).ToList();
             });
+            Add("gpu_cards", "Every graphics card of this PC as the Test Lab sees it: maker, name, driver, memory, the ids Windows names it by (LUID, PCI bus), and a reading now (power and what kind, temperature, clocks, how busy, memory, fan). Runs read the card the game draws on.", null, null, a => new D { ["cards"] = Gpu.Describe() });
             Add("get_pc_info", "This PC's hardware and settings as the reports record them, and the Test Lab's folders; the window's This PC tab.", null, null, a => new D { ["hardware"] = Report.Hardware(), ["folders"] = Folders() });
 
             Add("get_picture", "Screenshots of a run, as images: the deck (where the timing started), those taken while timed, the end. which: deck (default), end, all (up to 6), list (paths only), or a file name from list.", new[] { "label:string:The run's name", "which:string:deck, end, all, list, or a file name" }, new[] { "label" }, a =>

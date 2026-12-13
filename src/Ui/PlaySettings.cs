@@ -374,7 +374,7 @@ namespace Ltl
                 var names = new[] { "dlss-rr", "dlss", "dlaa", "fsr", "xess", "dittosr", "off" };
                 var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
                 var labels = up.Info.Choices.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
-                var main = Gpus().OrderByDescending(c => GpuMemGb(c) ?? 0).FirstOrDefault() ?? ""; bool nvidia = main == "" || main.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0;
+                string mk = ""; try { mk = Gpu.Main()?.Vendor ?? ""; } catch { } bool nvidia = mk == "" || mk == "nvidia";   // (the card games draw on, by its PCI id)
                 var opts = names.Where(n => have.Contains(n) || n == "off" || ExeHas(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
                 add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));

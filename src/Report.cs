@@ -71,7 +71,12 @@ namespace Ltl
             {
                 var cpu = WmiAll("Win32_Processor").FirstOrDefault();
                 if (cpu != null) { h["cpu"] = Convert.ToString(cpu["Name"]).Trim(); h["cpu_cores"] = cpu["NumberOfCores"]; h["cpu_threads"] = cpu["NumberOfLogicalProcessors"]; h["cpu_max_mhz"] = cpu["MaxClockSpeed"]; }
-                var gl = Gpus(); var g0 = gl.Count > 0 ? gl[0].Item4 : null;
+                // (the card games draw on first: the one the last run drew on, else the one with the most memory; Gpu.Main)
+                var gl = Gpus(); Card main = null; try { main = Gpu.Main(); } catch { }
+                var mi = main == null ? -1 : gl.FindIndex(x => string.Equals(Convert.ToString(x.Item4["PNPDeviceID"]), main.Pnp, StringComparison.OrdinalIgnoreCase));
+                if (mi > 0) { var x0 = gl[mi]; gl.RemoveAt(mi); gl.Insert(0, x0); }
+                var g0 = gl.Count > 0 ? gl[0].Item4 : null;
+                if (main != null) { h["gpu_maker"] = main.Vendor; h["gpu_driver_maker"] = main.DriverShown; }
                 if (g0 != null)
                 {
                     string gn = Convert.ToString(g0["Name"]);
@@ -165,13 +170,15 @@ namespace Ltl
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
                 ["background"] = x.Background ?? "", ["pc"] = Hardware(),
+                // (the card this game drew on, read while it ran: on a PC with two cards, the one its numbers are of)
+                ["gpu_card"] = U.Lines(Lab.R(label + "-gpu-card.txt")).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => (object)p[1]),
                 // (the capture tools it used decide its leaderboard: "" = none, the plain boards)
                 ["tool_set"] = x.ToolSet ?? "", ["leaderboard"] = RunTools.Shown(x.ToolSet), ["tools"] = ToolsOf(x.ToolLines), ["captures"] = Captures(label)
             };
             U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
             Action<string, string> cp = (s, n) => { try { if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true); } catch { } };
-            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
-            try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), In("-nvidia.csv"), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
+            cp("-presentmon.csv", "frametimes.csv"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-gpu.csv", "gpu.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
+            try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), Data.CardCsv(label), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
             if (File.Exists(In("-tracy.md")))
             {
@@ -324,7 +331,7 @@ namespace Ltl
                 "reaches the game; a run is done again if the player was moved (a picture taken during the timing is not one of the views of the idle game). fps = median;",
                 "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",
                 "Alongside PresentMon, Windows' own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
-                "graphics card 3D/copy/compute use, the game's video and system memory) and, on NVIDIA cards, the driver's nvidia-smi records",
+                "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; AMD's display library and Windows on others)",
                 "power, temperature and clocks. Nothing is loaded into the game.", "",
                 "## What the numbers mean", "",
                 "- fps: frames per second, the median over the timed seconds. 1% low and 0.1% low: the fps of the slowest 1% and 0.1% of frames (how bad the dips are).",

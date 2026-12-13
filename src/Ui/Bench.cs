@@ -512,7 +512,9 @@ namespace Ltl
                 foreach (var x in new[] {
                     Tuple.Create("latency ms", da?.LatencyMs, db?.LatencyMs, false, "0", da?.LatencyKind ?? db?.LatencyKind ?? ""),
                     Tuple.Create("smooth %", da?.SmoothPct, db?.SmoothPct, true, "0", "Frames within ±10% of the median frame time"),
-                    Tuple.Create("fps per watt", da?.FpsPerWatt, db?.FpsPerWatt, true, "0.00", "fps for each watt the card drew (nvidia-smi)"),
+                    // (only like with like: a chip's power (older AMD cards) is less than a whole card's, so those are not compared)
+                    Tuple.Create("fps per watt", da?.PowerKind == db?.PowerKind || da?.FpsPerWatt == null || db?.FpsPerWatt == null ? da?.FpsPerWatt : null, da?.PowerKind == db?.PowerKind || da?.FpsPerWatt == null || db?.FpsPerWatt == null ? db?.FpsPerWatt : null, true, "0.00",
+                        "fps for each watt the card drew" + (da?.PowerKind == "chip" || db?.PowerKind == "chip" ? " (the graphics chip's power, not the whole card's: AMD gives no more for this card)" : " (the whole card)") + (da?.PowerKind != db?.PowerKind && da?.FpsPerWatt != null && db?.FpsPerWatt != null ? ". Not shown: one card's power is the whole card's, the other's only its chip's" : "")),
                     Tuple.Create("shared GPU GB", da?.SharedMb / 1024, db?.SharedMb / 1024, false, "0.0", "The game's memory spilled out of the card into shared GPU memory (lower is better)") })
                 {
                     if (x.Item2 == null && x.Item3 == null) continue;
