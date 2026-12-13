@@ -76,7 +76,18 @@ namespace Ltl
 
         // The benchmark's spot: <label>-deck.jpg; for older runs, the last of the first stretch of
         // pictures recognised as the deck. None: no picture (rather than a wrong one).
-        static readonly Dictionary<string, string> picCache = new Dictionary<string, string>();
+        // (a finished run's choice is kept in Results\Internal\pic-cache.txt, label|path, so a start looks at no screenshots)
+        static Dictionary<string, string> picCacheD;
+        static Dictionary<string, string> picCache
+        {
+            get
+            {
+                if (picCacheD != null) return picCacheD;
+                var d = new Dictionary<string, string>();
+                try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { }
+                return picCacheD = d;
+            }
+        }
         public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label); }
         public static string Picture(string label)
         {
@@ -97,7 +108,7 @@ namespace Ltl
             // (a run timed in the world, not on the deck, has no deck picture: its last picture of the game is used, the end's first)
             // (a run never timed keeps none: its last picture would be a loading or menu screen)
             if (best == "" && File.Exists(Lab.R(label + "-timed.txt"))) best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
-            if (Done(label)) lock (picCache) picCache[label] = best;
+            if (Done(label)) lock (picCache) { picCache[label] = best; try { File.AppendAllText(Lab.R("pic-cache.txt"), label + "|" + best + "\r\n"); } catch { } }
             return best;
         }
 

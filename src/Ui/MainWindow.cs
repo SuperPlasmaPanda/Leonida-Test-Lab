@@ -70,7 +70,9 @@ namespace Ltl
             Build();
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
-            win.ContentRendered += (s, e) => { SafeRefresh(); timer.Start(); win.Activate(); EnsureRunner(false); FirstRunOffer(); };
+            // (the first refresh before the window is first drawn: it opens with its builds, never empty)
+            win.Loaded += (s, e) => SafeRefresh();
+            win.ContentRendered += (s, e) => { timer.Start(); win.Activate(); EnsureRunner(false); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
