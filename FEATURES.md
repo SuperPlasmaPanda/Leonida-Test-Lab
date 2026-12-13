@@ -94,7 +94,9 @@ doing two things at once, what fills the video memory by kind.
 | Fork family tree, port finder | `builds_inside` (`source`, with `about`) | BuildMap.SourceFiles, Alike |
 | Game hook comparison: which of the game's own imported functions each build answers itself (the game's import table against each build's program; the C runtime and the build's own imports left out; a name inside a longer one counts) | `builds_inside` (`hooks`, page `hooks-across-builds.md`) | GameHooks.cs |
 
-Not built yet in this group: port queue
+| Port queue: one ranked list of the parts of a frame another build does faster (newest versions, plain runs, hidden setups left out; pass-by-pass parts from each build's Card times run), with the faster build's switches and differing source files that speak of that part | `port_queue` (page `port-queue.md`) | Agent.cs |
+
+Not built yet in this group:
 (one ranked list from the above), guard on our own build (`update_changes` between two Popstar RR builds does the
 comparison; the automatic "against the last good one" is missing), RAM breakdown.
 

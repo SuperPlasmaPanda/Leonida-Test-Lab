@@ -539,6 +539,38 @@ namespace Ltl
                     ["reference_is_fastest_at"] = table.Where(r => r.Best == reference).Select(r => (object)r.Metric).ToList() };
             });
 
+            Add("port_queue", "One ranked list of what to port into a build: every part of a frame where another build (newest version of each, plain timed runs) is faster than it by 5% and 0.2 ms at least, the biggest saving first, each with the leads to the code: the other build's switches whose names speak of that part, its source files that differ and speak of it (when both builds ship source), and the game functions only it answers. A page port-queue.md in Results\\Comparisons.",
+                new[] { "build:string:The build to port into (a build's folder name; default: the one with the highest fps)", "top:integer:How many parts (default 15)" }, null, a =>
+            {
+                var every = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList(); var rows = every.Where(r => r.ToolSet == "").ToList();
+                var arch = Data.Archived(); rows = rows.Where(r => !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup)).ToList();   // (setups hidden from the leaderboard stay out)
+                rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();   // (only the newest version of each build)
+                var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
+                foreach (var g in rows.GroupBy(r => r.Build)) foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
+                // (the pass-by-pass times come from a run of the build's own pass timer, which is slower: only its "card: " parts are taken)
+                foreach (var b in data.Keys.ToList()) { var ct = every.LastOrDefault(r => r.Build == b && r.ToolSet == "Card times"); if (ct != null) foreach (var kv in BuildMap.Metrics(ExportDir(ct.Label)).Where(x => x.Key.StartsWith("card: "))) data[b][kv.Key] = kv.Value; }
+                if (data.Count < 2) return "Fewer than two builds have a plain timed run with an analysis.";
+                string me = S(a, "build") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(me)) return $"The build '{me}' has no plain timed run among these: {string.Join(", ", data.Keys)}.";
+                var table = BuildMap.Table(me, data).Where(r => r.Best != me && !double.IsNaN(r.RefMs) && r.BestMs > 0).Take(I(a, "top", 15)).ToList();
+                var stop = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "card", "frame", "between", "lists", "layer", "draws", "draw", "submission", "pixel", "vertex", "compute", "queue", "every", "their", "after", "before", "time", "list", "start", "work", "whole", "usual", "slowest", "longest", "shortest", "median", "percentile" };
+                Func<string, List<string>> words = m => Regex.Matches(m, "[A-Za-z]{4,}").Cast<Match>().Select(x => x.Value).Where(w => !stop.Contains(w)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var src = new Dictionary<string, Dictionary<string, string>>(); Func<string, Dictionary<string, string>> srcOf = n => src.TryGetValue(n, out var s0) ? s0 : (src[n] = BuildMap.SourceFiles(Path.Combine(Lab.Builds, n)));
+                var sws = new Dictionary<string, HashSet<string>>(); Func<string, HashSet<string>> swOf = n => sws.TryGetValue(n, out var s1) ? s1 : (sws[n] = BuildMap.Switches(Path.Combine(Lab.Builds, n), Engine.OfTree(Path.Combine(Lab.Builds, n))?.Env));
+                var list = new List<object>(); var page = new List<string> { "# Port queue for " + me, "", $"Parts of a frame where another build is faster (newest versions, plain timed runs: {string.Join(", ", used.Select(u => u.Key + " " + u.Value.Item1))}), the biggest saving first.", "" };
+                int k = 0;
+                foreach (var r in table)
+                {
+                    var ws = words(r.Metric); Func<string, bool> speaks = x => ws.Any(w => x.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
+                    var swOnly = swOf(r.Best).Where(x => !swOf(me).Contains(x) && speaks(x)).OrderBy(x => x).Take(10).ToList();
+                    var sb = srcOf(r.Best); var sm = srcOf(me);
+                    var files = sb.Count > 0 && sm.Count > 0 ? sb.Keys.Where(f => (!sm.ContainsKey(f) || sm[f] != sb[f]) && speaks(f)).OrderBy(f => f).Take(10).ToList() : null;
+                    list.Add(new D { ["rank"] = ++k, ["part"] = r.Metric, ["faster_build"] = r.Best, ["its_ms"] = Math.Round(r.BestMs, 2), ["yours_ms"] = Math.Round(r.RefMs, 2), ["saved_ms"] = Math.Round(r.RefMs - r.BestMs, 2), ["its_switches_about_it"] = swOnly, ["its_files_about_it"] = (object)files ?? "one of the two builds ships no source" });
+                    page.Add($"{k}. **{r.Metric}**: {r.Best} {r.BestMs:0.00} ms, {me} {r.RefMs:0.00} ms (saves {r.RefMs - r.BestMs:0.00} ms)" + (swOnly.Count > 0 ? "; its switches: " + string.Join(", ", swOnly) : "") + (files != null && files.Count > 0 ? "; its files: " + string.Join(", ", files) : ""));
+                }
+                if (list.Count == 0) page.Add(me + " is as fast as or faster than every other build at every part both measure.");
+                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "port-queue.md"); File.WriteAllLines(pf, page);
+                return new D { ["build"] = me, ["page"] = pf, ["runs_used"] = used.ToDictionary(u => u.Key, u => (object)u.Value.Item1), ["queue"] = list, ["hooks"] = "builds_inside with this build and the faster one lists the game functions each answers" };
+            });
             Add("update_changes", "Which update changed what: the parts of a frame that got faster or slower between an old and a new version of a build, each lined up with the lines of the release notes that speak of it. Give two builds (their newest timed runs are used) or two run names. The release notes come from notes, or from release-notes.txt in the new build's folder. Also written as a page in Results\\Comparisons.",
                 new[] { "old:string:The old version: a build's folder name or a run's name", "new:string:The new version: a build's folder name or a run's name", "notes:string:The release notes or changelog of the new version, as text" }, new[] { "old", "new" }, a =>
             {
