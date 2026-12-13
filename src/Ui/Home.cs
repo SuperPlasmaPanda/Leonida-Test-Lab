@@ -187,7 +187,7 @@ namespace Ltl
             ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
-            ui["PlayBig"].IsEnabled = k != null;
+            ui["PlayBig"].IsEnabled = k != null || playPick == null;   // (no build yet: the button adds one)
             FillPlayMore(k, playPick);
             try { FillPlaySettings(playPick, k, mine); } catch { }
             return mine;
