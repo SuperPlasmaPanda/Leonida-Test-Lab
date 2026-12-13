@@ -18,13 +18,14 @@ namespace Ltl
         //   seconds,<length looked at>
         //   thread,<id>,<name>,<running ms>,<waiting ms>,<ready but not running ms>
         //   wait,<thread id>,<thread name>,<woken by>,<ms waited in all>,<times>
+        //   timer,<thread id>,<thread name>,<times woken by a timer>,<ms waited in all>,<median wait ms>
         //   stolen,<program that took the core>,<times>,<ms the game's thread then stood still>
         //   file,<file>,<reads>,<MB>,<slowest read ms>,<all reads ms>
         public static List<string> Parse(IEnumerable<string> lines, string game)
         {
             var names = new Dictionary<int, string>(); var waker = new Dictionary<int, string>(); var steal = new Dictionary<int, string>(); var inAt = new Dictionary<int, long>();
             var run = new Dictionary<int, double>(); var wait = new Dictionary<int, double>(); var ready = new Dictionary<int, double>();
-            var waits = new Dictionary<string, double[]>(); var stolen = new Dictionary<string, double[]>(); var files = new Dictionary<string, double[]>(); long first = -1, last = 0;
+            var waits = new Dictionary<string, double[]>(); var timed = new Dictionary<int, List<double>>(); var stolen = new Dictionary<string, double[]>(); var files = new Dictionary<string, double[]>(); long first = -1, last = 0;
             Func<string, bool> isGame = p => p.Equals(game, StringComparison.OrdinalIgnoreCase);
             foreach (var raw in lines)
             {
@@ -54,6 +55,8 @@ namespace Ltl
                         {
                             double blocked = Math.Max(0, since - rdy); wait[nt] = (wait.TryGetValue(nt, out var wv) ? wv : 0) + blocked;
                             string key = nt + "|" + by; if (!waits.TryGetValue(key, out var w)) waits[key] = w = new double[2]; w[0] += blocked; w[1]++;
+                            // (woken by Windows itself: a timer ran out, or a device; a thread that waits for a signal and is woken by its time limit missed the signal)
+                            if (by == "Idle" || by == "System") { if (!timed.TryGetValue(nt, out var tl)) timed[nt] = tl = new List<double>(); tl.Add(blocked); }
                         }
                         waker.Remove(nt);
                     }
@@ -69,6 +72,7 @@ namespace Ltl
             Func<int, string> nm = t => names.TryGetValue(t, out var n) && n != "" ? n : "thread " + t; Func<double, string> ms = us => (us / 1000).ToString("0.0", U.Inv);
             foreach (var t in run.OrderByDescending(x => x.Value).Take(40)) res.Add($"thread,{t.Key},{nm(t.Key).Replace(',', ' ')},{ms(t.Value)},{ms(wait.TryGetValue(t.Key, out var w) ? w : 0)},{ms(ready.TryGetValue(t.Key, out var r) ? r : 0)}");
             foreach (var w in waits.OrderByDescending(x => x.Value[0]).Take(60)) { var p = w.Key.Split('|'); int t = int.Parse(p[0]); string by = p[1].StartsWith("t") && int.TryParse(p[1].Substring(1), out var bt) ? nm(bt) : p[1] == "Idle" || p[1] == "System" ? "a timer or a device (Windows)" : p[1]; res.Add($"wait,{t},{nm(t).Replace(',', ' ')},{by.Replace(',', ' ')},{ms(w.Value[0])},{w.Value[1]:0}"); }
+            foreach (var t in timed.OrderByDescending(x => x.Value.Count).Take(20)) { var o = t.Value.OrderBy(x => x).ToList(); res.Add($"timer,{t.Key},{nm(t.Key).Replace(',', ' ')},{o.Count},{ms(o.Sum())},{ms(o[o.Count / 2])}"); }
             foreach (var s in stolen.OrderByDescending(x => x.Value[1]).Take(20)) res.Add($"stolen,{s.Key.Replace(',', ' ')},{s.Value[0]:0},{ms(s.Value[1])}");
             foreach (var d in files.OrderByDescending(x => x.Value[3]).Take(40)) res.Add($"file,{d.Key.Replace(',', ' ')},{d.Value[0]:0},{(d.Value[1] / 1048576).ToString("0.00", U.Inv)},{ms(d.Value[2])},{ms(d.Value[3])}");
             return res;

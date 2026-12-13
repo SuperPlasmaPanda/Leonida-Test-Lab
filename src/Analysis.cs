@@ -177,7 +177,7 @@ namespace Ltl
             if (any(new[] { "Summary", "Top findings" })) return "Summary";
             if (any(new[] { "Tracy" })) return "Tracy";
             if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes (PresentMon)", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm" })) return "Frames";
-            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code" })) return "CPU";
+            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code", "Threads woken by a timer" })) return "CPU";
             if (any(new[] { "Memory", "Disk", "Shader cache" })) return "Memory and disk";
             if (any(new[] { "Graphics card", "NVIDIA" })) return "Graphics card";
             if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
@@ -508,6 +508,15 @@ namespace Ltl
                     var tq = new List<string> { "| The game's thread | waits for | ms a frame | Times a frame |", "|---|---|---|---|" }; foreach (var w in wl) tq.Add($"| {w.T} | {w.By} | {w.Ms / framesA:0.0} | {w.N / framesA:0.0} |");
                     add("Who the game's threads wait for", $"A thread can be slow because it waits, not because it works. Of the game's threads that do real work (running a tenth of the time or more), the longest wait: {wl[0].T} stands still {wl[0].Ms / framesA:0.0} ms of every frame until {wl[0].By} wakes it. Waits on another of the game's threads can often be shortened (work done earlier or side by side); waits on a timer are a pause the code asked for. From {secsA:0.0} s of the recording after the timed seconds, worked out per frame at the run's fps.", null, tq, "thread_waits");
                     json["waits_between_threads"] = wl.Select(w => (object)new Dictionary<string, object> { ["thread"] = w.T, ["waits_for"] = w.By, ["ms_per_frame"] = Math.Round(w.Ms / framesA, 1) }).ToArray();
+                }
+                // Lost wake-ups: a busy thread woken many times a second by a timer (not by another thread) sleeps or waits with a time limit
+                // where a signal would wake it at once; waits of about the same length each time are the time limit running out.
+                var tw2 = al.Where(c => c[0] == "timer" && c.Length >= 6 && busyT.Contains(c[1])).Select(c => new { T = nameT(c[2]), N = U.D(c[3]) / Math.Max(0.1, secsA), Ms = U.D(c[4]) / framesA, Med = U.D(c[5]) }).Where(x => x.N >= 20).ToList();
+                if (tw2.Count > 0 && secsA > 0)
+                {
+                    var tt2 = new List<string> { "| The game's thread | Woken by a timer (times a second) | Usual wait (ms) | ms a frame |", "|---|---|---|---|" }; foreach (var x in tw2) tt2.Add($"| {x.T} | {x.N:0} | {x.Med:0.00} | {x.Ms:0.0} |");
+                    add("Threads woken by a timer (lost wake-ups)", $"{tw2[0].T} is woken {tw2[0].N:0} times a second by a timer, not by the thread that has its work, after a usual wait of {tw2[0].Med:0.00} ms. A thread that sleeps or waits with a time limit instead of being told its work is ready loses up to that wait each time; when the waits are about the same length, the time limit is what wakes it (a missed signal or a polling loop). Worth a look in the build's code where this thread sleeps or waits with a timeout.", null, tt2, "timer_wakeups");
+                    json["timer_wakeups"] = tw2.Select(x => (object)new Dictionary<string, object> { ["thread"] = x.T, ["times_per_s"] = Math.Round(x.N), ["usual_wait_ms"] = Math.Round(x.Med, 2), ["ms_per_frame"] = Math.Round(x.Ms, 1) }).ToArray();
                 }
                 var sl = al.Where(c => c[0] == "stolen" && c.Length >= 4).Select(c => new { P = c[1], N = U.D(c[2]), Ms = U.D(c[3]) }).ToList();
                 if (secsA > 0)

@@ -49,6 +49,7 @@ reads to `after-threads.txt`). `read_recording` runs it again on a kept recordin
 | Whose code is it | Whose code is it | `whose_code` |
 | Slowest code by name | Slowest code by name | `slowest_code` (needs the build's .pdb; else `slowest_code_note`) |
 | Who's waiting on whom | Who the game's threads wait for | `waits_between_threads` |
+| Lost wake-ups | Threads woken by a timer (lost wake-ups) | `timer_wakeups` |
 | Who stole the CPU | Who took the CPU from the game | `cpu_taken` |
 | Files behind the stutters | Files the game read | `files_read` |
 
