@@ -148,7 +148,8 @@ namespace Ltl
         {
             var sel = DashPick(); var first = benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
             if (sel == null) return new Border();
-            var selRun = MiddleRun(sel); var refRun = first != null && first.Build != sel.Build ? MiddleRun(first) : null;
+            var selRun = MiddleRun(sel); if (selRun == null) return new Border();   // (a setup with no timed run yet)
+            var refRun = first != null && first.Build != sel.Build ? MiddleRun(first) : null;
             var who = U.Pretty(sel.Build)[0];
             var panels = new List<Tuple<FrameworkElement, bool>>();   // (panel, full width)
             panels.Add(Tuple.Create(Panel("Frame times · " + who + (refRun != null ? "  vs #1" : ""), FrameTimesTool(selRun, refRun, first)), true));
