@@ -55,12 +55,12 @@ wobble by 0.8, it says there is no real difference.
 
 <table>
   <tr>
-    <td width="60%"><img src="docs/img/compare-pictures.jpg" alt="Two builds' pictures with a divider to drag"></td>
-    <td width="40%"><img src="docs/img/head-to-head.png" alt="Head to head: every number of A against B"></td>
+    <td width="64%"><img src="docs/img/compare-pictures.jpg" alt="Two builds' pictures with a divider to drag"></td>
+    <td width="36%"><img src="docs/img/head-to-head.png" alt="Head to head: every number of A against B"></td>
   </tr>
   <tr>
     <td><b>Compare pictures.</b> A faster build that renders wrong is not better. Drag the divider.</td>
-    <td><b>Head to head.</b> Every number of A against B, and the settings that differ.</td>
+    <td><b>Head to head.</b> Every number of A against B, and whether the gap is real.</td>
   </tr>
 </table>
 
