@@ -1,6 +1,7 @@
-# Leonida Test Lab
+<h1 align="center"><img src="docs/img/banner.png" width="640" alt="Leonida Test Lab"></h1>
 
-Benchmark, analyse, compare and launch GTA VI builds (VIctory and its forks) on Windows.
+<p align="center">Benchmark, analyse, compare and launch GTA VI builds on Windows: VIctory and its forks, XCL, Kelvaroq,
+AnyXboxX and the PS5 emulators.</p>
 
 <p align="center"><img src="docs/img/share-pair.jpg" width="760" alt="A share card: two builds compared"></p>
 
@@ -21,6 +22,18 @@ frame's time goes, what the CPU and the graphics card were doing, and what made 
 It is also a launcher: every build you add sits in one menu, and Play starts it with your own save and
 controller.
 
+### What it runs
+
+| Builds | Files | Support |
+|---|---|---|
+| **VIctory and its forks** (Popstar, bandaid, CNF, VODKA and the rest) | Xbox Series | Built in: ready releases, folders or source code |
+| **ScarlettPort**, **Vilocity** | Xbox Series | VIctory forks with their own program name; a small build pack |
+| **XCL**, **AnyXboxX**, **Kelvaroq** | Xbox Series | Their own way of running the game; a small build pack each |
+| **Kyty**, **AnyPS5** | PS5 (an unpacked copy) | Build packs; not tested with a real PS5 copy yet |
+
+A build pack is a short text file from this repo. The Test Lab says what it needs and waits for a yes
+before downloading anything. [More below](#other-kinds-of-build).
+
 <p align="center"><img src="docs/img/main.png" width="760" alt="The main window"></p>
 
 ## Download
@@ -34,7 +47,7 @@ Your builds and results carry over.
 
 ## First benchmark
 
-Add a build with **+** (a release link, a folder or a `victory.exe`), press **Benchmark**, and go do
+Add a build with **+** (a release link, a folder or the build's program), press **Benchmark**, and go do
 something else.
 
 1. **Warm-up.** The first start of a build makes its shaders. It takes a while, once, and is not counted.
@@ -143,12 +156,14 @@ every run, queue benchmarks and A/B tests, wait for them and see what differs, f
 test, read, repeat" loop. Claude Code, Cursor and VS Code pick it up on their own in the Test Lab's
 folder. Details: [AGENTS.md](AGENTS.md).
 
+<a name="other-kinds-of-build"></a>
 <details>
 <summary><b>Other kinds of build</b></summary>
 <br>
 
-VIctory forks work out of the box. Other ways of running the game (XCL, ScarlettPort, Vilocity,
-AnyXboxX, Kelvaroq, PS5 emulators) are **build packs**: small text files in [`packs/`](packs). When you
+VIctory and its forks are built in. Every other kind (ScarlettPort, Vilocity, XCL, AnyXboxX, Kelvaroq,
+Kyty, AnyPS5) is a **build pack**: a small text file in [`packs/`](packs) that says how to recognise,
+build and start it. When you
 add one of those builds the Test Lab says what it will download and from where, and waits for a yes.
 The Test Lab does not unpack or decrypt console packages; PS5 builds need an unpacked copy you already have.
 
