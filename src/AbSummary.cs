@@ -200,7 +200,7 @@ namespace Ltl
             // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
             // set that mixes them is flagged ("set: ... different capture tools").
             r.ToolSet = RunTools.Of(label);
-            r.Usable = r.Fps != null && deckTimed;
+            r.Usable = r.Fps != null && deckTimed && !st.Contains("not counted");   // (frame generation on, a start screen: never in the means)
             if (r.Fps == null) return r;
 
             // PC activity (the timed seconds), commit.

@@ -102,9 +102,10 @@ namespace Ltl
                     { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
                 using (var p = System.Diagnostics.Process.Start(psi))
                 {
-                    var outText = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEnd(); p.WaitForExit(30 * 60 * 1000);
+                    var outText = p.StandardOutput.ReadToEndAsync(); var errText = p.StandardError.ReadToEndAsync();   // (both read alongside: the 30 minutes below really end the wait)
+                    if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch { } }
                     if (t.Here) return "Installed.";
-                    U.Append(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " winget exit " + (p.HasExited ? p.ExitCode : -1) + "\r\n" + outText.Result);
+                    U.Append(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " winget exit " + (p.HasExited ? p.ExitCode : -1) + "\r\n" + (outText.Wait(5000) ? outText.Result : "") + (errText.Wait(5000) ? errText.Result : ""));
                     page = true; return "The Microsoft Store did not install it (details in tools-install.txt): its page opens instead.";
                 }
             }

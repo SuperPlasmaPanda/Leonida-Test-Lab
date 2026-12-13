@@ -84,7 +84,7 @@ namespace Ltl
                     {
                         i++; char e = s[i];
                         switch (e) { case 'n': sb.Append('\n'); break; case 'r': sb.Append('\r'); break; case 't': sb.Append('\t'); break; case 'b': sb.Append('\b'); break; case 'f': sb.Append('\f'); break;
-                            case 'u': sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; break; default: sb.Append(e); break; }
+                            case 'u': if (i + 4 >= s.Length) throw new FormatException("a short \\u escape"); sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; break; default: sb.Append(e); break; }
                     }
                     else sb.Append(s[i]);
                     i++;

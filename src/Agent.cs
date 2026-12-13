@@ -1075,7 +1075,7 @@ namespace Ltl
             while ((line = stdin.ReadLine()) != null)
             {
                 if (line.Trim() == "") continue;
-                object msg; try { msg = Json.Parse(line); } catch { continue; }
+                object msg; try { msg = Json.Parse(line); } catch { stdout.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"); continue; }   // (answered: a client waits for every request)
                 var id = Json.At(msg, "id"); var method = Json.S(msg, "method"); var prm = Json.At(msg, "params");
                 if (id == null) continue;   // notifications need no answer
                 object result = null; D error = null;

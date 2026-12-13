@@ -270,7 +270,8 @@ namespace Ltl
                     {
                         lock (passOver) unreadTimes.Remove(item);
                         // (a refused file that could not be moved: a pause, and it is passed over for a while)
-                        if (!Admit(item, lines)) { wait = File.Exists(item); lines = null; }
+                        bool admitted; try { admitted = Admit(item, lines); } catch (Exception e) { Err("queue file " + Path.GetFileName(item) + " could not be checked: " + e.Message); admitted = false; PassOver(item, "could not be checked (" + e.Message + ")", unreadWait[1], "it is tried again in 10 min"); }   // (one bad file never ends the runner)
+                        if (!admitted) { wait = File.Exists(item); lines = null; }
                         else
                         {
                             // Taken by one rename (queue\<file> -> current-run.txt): the file is either still queued or taken, never

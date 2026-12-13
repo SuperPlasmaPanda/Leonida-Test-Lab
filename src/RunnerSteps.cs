@@ -266,6 +266,9 @@ namespace Ltl
             WaitForThePlayer(r, 10); U.KillGame();   // (only a game of the runner's own: one left from an earlier run)
             r.Progress("Starting the game", 10);
             try { File.Delete(Lab.R(r.Label + "-timed.txt")); } catch { }   // (a redo's earlier window)
+            // (and everything else an earlier try of this name left: never read or exported as this try's)
+            foreach (var old in new[] { "-crash.txt", "-presentmon.csv", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-memory.csv", "-deck.jpg" }) { try { File.Delete(Lab.R(r.Label + old)); } catch { } }
+            try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
             var gameArgs = eng.Args(r.Key("RUN"), extraArgs);
@@ -521,7 +524,7 @@ namespace Ltl
                     else if (ms.Length == 0) why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)";
                     // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                     // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
-                    if (ms != null && ms.Length > 0 && deckSeen == null)
+                    if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null)   // (a run the watch saw in the world is the game, whatever its frame rate)
                     {
                         double medMs = ms[ms.Length / 2]; double dmed = draws.Count > 0 ? draws.OrderBy(v => v).ElementAt(draws.Count / 2) : -1;
                         if (medMs >= 32.8 && medMs <= 33.9 && dmed < 500)
@@ -589,7 +592,7 @@ namespace Ltl
                     }
                     break;
                 }
-                if (secs >= limit)
+                if (secs >= limit && timedFrom < 0)   // (never in the middle of the timed seconds: that part ends by itself)
                 {
                     // Queued by an agent (FROM=agent): MAXSECONDS is not a wall while the game is still working. Past it, the run goes
                     // on as long as the game is compiling (GameWatch: "compiling", "in game and still compiling") and ends once it has
@@ -844,6 +847,8 @@ namespace Ltl
             if ((head[0] == 0x37 && head[1] == 0x7A) || (head[0] == 0x52 && head[1] == 0x61)) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a .7z or .rar file, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder"); }
             // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
             if (!isExe && !isZip) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a web page, not a build (.zip or .exe). Use the GitHub page of the release, or the link of its .zip"); }
+            // (unpacked first, beside it: a cut-off or broken zip fails here, while the build that was there is still whole)
+            string x = null; if (isZip) { r.Progress("Unpacking the build", 2); x = Path.Combine(tmp, "x"); try { ZipFile.ExtractToDirectory(file, x); } catch { try { Directory.Delete(tmp, true); } catch { } throw; } }
             string keep = null;
             if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
             try
@@ -859,8 +864,6 @@ namespace Ltl
                 }
                 else
                 {
-                    r.Progress("Unpacking the build", 2);
-                    var x = Path.Combine(tmp, "x"); ZipFile.ExtractToDirectory(file, x);
                     var root = x; var dirs = Directory.GetDirectories(root);
                     if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
                     foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(dest, Path.GetFileName(d)));

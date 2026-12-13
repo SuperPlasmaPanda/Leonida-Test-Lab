@@ -55,7 +55,8 @@ namespace Ltl
                 s.Warn[k] = (s.Warn.TryGetValue(k, out var n) ? n : 0) + 1;
             }
             var bdir = Path.Combine(Lab.Export, Report.BuildName(last));
-            var rj = Directory.Exists(bdir) ? Directory.GetFiles(bdir, "run.json", SearchOption.AllDirectories).LastOrDefault() : null;
+            var own = Path.Combine(bdir, Report.RunName(last), "run.json");   // (this setup's newest run itself, not whichever folder sorts last)
+            var rj = File.Exists(own) ? own : Directory.Exists(bdir) ? Directory.GetFiles(bdir, "run.json", SearchOption.AllDirectories).OrderBy(File.GetLastWriteTimeUtc).LastOrDefault() : null;
             if (rj != null) { try { var j = Json.Parse(U.Read(rj)); s.Source = Json.S(j, "source") ?? ""; s.Commit = Json.S(j, "commit") ?? ""; if (Json.At(j, "pc") is Dictionary<string, object> pc) foreach (var kv in pc) s.Pc[kv.Key] = Convert.ToString(kv.Value, U.Inv); } catch (Exception e) { s.Pc["(not read)"] = e.Message; } }
             return s;
         }

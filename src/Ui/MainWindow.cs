@@ -298,7 +298,13 @@ namespace Ltl
 
         void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
 
+        bool inTick;
         void Tick()
+        {
+            if (inTick) return;   // (a message box open inside a tick lets the timer fire again: never twice at once, or one agent request is done again every 3 s)
+            inTick = true; try { TickOnce(); } finally { inTick = false; }
+        }
+        void TickOnce()
         {
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
@@ -338,6 +344,8 @@ namespace Ltl
                 try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch { }
             }
             Runner.Stop();
+            // (tests Play set aside go back: the next start waits for the game itself, as for any game it did not start)
+            if (playPaused) { foreach (var f in playMoved) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, System.IO.Path.GetFileName(f))); } catch { } } playMoved.Clear(); playPaused = false; }
         }
 
         // ---------------- refresh ----------------
@@ -766,6 +774,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // save (My save). Benchmarks wait while it is open.
         void StartPlay(KnownBuild k, string mode)
         {
+            if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
             Runner.ClearInputStubs(k.Exe);
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))
@@ -821,7 +830,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             U.FastGpu(psi.FileName);
             try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             playName = k.Name;
-            if (!isPaused) { playMoved = MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
+            if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
@@ -1038,8 +1047,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     try { File.Move(exe, old); try { File.Copy(updateWith, exe); } catch { File.Move(old, exe); throw; } }
                     catch (Exception ex) { U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {ex.Message}"); }
                 }
-                Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root });
-                win.Close();
+                try { Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
+                catch (Exception ex) { restarting = false; U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
             }
         }
     }

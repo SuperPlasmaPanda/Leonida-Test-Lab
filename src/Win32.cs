@@ -247,7 +247,7 @@ namespace Ltl
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         // A window kept above the others without taking the keyboard (not moved, not resized, not activated). A game
         // whose window is covered has its frames thrown away by Windows: PresentMon then records gaps that never happened.
-        public static void KeepOnTop(IntPtr h) { if (h != IntPtr.Zero) SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
+        public static void KeepOnTop(IntPtr h) { if (h != IntPtr.Zero) SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); }   // (asynchronous: a game that stopped answering never holds the runner here)
         // A window back in front with the keyboard focus.
         public static void GiveFocus(IntPtr h)
         {

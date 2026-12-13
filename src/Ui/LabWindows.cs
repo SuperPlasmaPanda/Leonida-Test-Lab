@@ -149,6 +149,15 @@ namespace Ltl
             right.Children.Add(Flat("Open file", "\uE8E5", () => U.Open("notepad.exe", U.Quote(file)), file));
             int shown = 120; var open = new HashSet<EvRun>(); var openLabels = new HashSet<string>(); bool labOpen = false; List<EvRun> runs = new List<EvRun>(); var lab = new List<string>(); long len = -1;
             var fps = new Dictionary<string, string>();
+            // (a finished run's card facts are read once: the log grows every few seconds during a run, and each read made
+            //  new cards whose run.json files were all read again on the window's thread)
+            var filled = new Dictionary<string, EvRun>();
+            Action<EvRun> FillC = r =>
+            {
+                if (r.Name != null) return; var k = r.Label + "|" + r.Start;
+                if (r.End != null && filled.TryGetValue(k, out var o)) { r.Name = o.Name; r.Ver = o.Ver; r.Named = o.Named; r.Dir = o.Dir; r.Fps = o.Fps; r.Low = o.Low; return; }
+                Fill(r, fps); if (r.End != null) filled[k] = r;
+            };
             Action load = () =>
             {
                 var lines = U.Lines(file); lab.Clear(); runs = EventRuns(lines, lab); for (int i = 0; i < runs.Count; i++) Classify(runs[i], i == 0);
@@ -168,7 +177,7 @@ namespace Ltl
                 {
                     if (filter == "Problems" && !(r.Status == "Rejected" || r.Status == "Failed" || r.Status == "No end")) return false;
                     if (filter == "Timed" && r.Kind != "Timed") return false; if (filter == "Warm-ups" && r.Kind != "Warm-up") return false;
-                    if ((only != null && only != "All builds") || q != "") Fill(r, fps);
+                    if ((only != null && only != "All builds") || q != "") FillC(r);
                     if (only != null && only != "All builds" && r.Name != only) return false;
                     return q == "" || r.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || (r.Name ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || r.Lines.Any(l => l.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
                 }).ToList();
@@ -182,14 +191,14 @@ namespace Ltl
                     if (labOpen) list.Children.Add(new Border { Background = Brush(BgC), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12), Child = new TextBox { Text = string.Join("\n", lab.Skip(Math.Max(0, lab.Count - 80)).Reverse()), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
                 }
                 if (pick.Count == 0) list.Children.Add(Tx(runs.Count == 0 ? "No runs yet. Benchmarked runs show here as they go." : "No runs match.", 13, Txt2C));
-                foreach (var r in pick.Take(shown)) { Fill(r, fps); list.Children.Add(EventCard(r, openLabels, render)); }
+                foreach (var r in pick.Take(shown)) { FillC(r); list.Children.Add(EventCard(r, openLabels, render)); }
                 if (pick.Count > shown) { var more = Flat($"Show {Math.Min(120, pick.Count - shown)} older runs", null, () => { shown += 120; render(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 8, 0, 0); list.Children.Add(more); }
                 if (at > 0) w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToVerticalOffset(at)), DispatcherPriority.ContextIdle);
             };
             Action reload = () =>
             {
                 long now = File.Exists(file) ? new FileInfo(file).Length : 0; if (now == len) return; len = now; load();
-                var names = new[] { "All builds" }.Concat(runs.Take(400).Where(r => { Fill(r, fps); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n)).Select(n => new RunItem { Name = n }).ToList();
+                var names = new[] { "All builds" }.Concat(runs.Take(400).Where(r => { FillC(r); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n)).Select(n => new RunItem { Name = n }).ToList();
                 var keep = (buildBox.SelectedItem as RunItem)?.Name; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; render();
             };
             foreach (RadioButton rb in seg.Children) rb.Checked += (s, e) => { filter = (string)((RadioButton)s).Content; shown = 120; render(); };

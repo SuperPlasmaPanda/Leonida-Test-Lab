@@ -120,6 +120,7 @@ namespace Ltl
                 playTools.Children.Clear(); playTools.Visibility = Visibility.Visible;
                 bool pinned = Pins().Contains(build);
                 var note = (Lab.Get("Note:" + build, "") ?? "").Replace("\\n", "\n");
+                if (playNote.Tag is string was && was != build && playNote.IsKeyboardFocusWithin) { Lab.Set("Note:" + was, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); playNote.Text = note; }   // (the note being typed is the old build's: kept there, not carried to this one)
                 playNote.Tag = build; if (!playNote.IsKeyboardFocusWithin) playNote.Text = note; playNote.Visibility = note.Trim() != "" || playNote.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
                 if (k != null)
                 {
@@ -302,7 +303,7 @@ namespace Ltl
             var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
             bool canWarm = WarmCmd(k.Exe) != null && warming == null;
-            bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited);
+            bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited) || warming != null;
             add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
             add("Clear shader cache…", () =>
             {
@@ -540,7 +541,10 @@ namespace Ltl
         {
             try
             {
-                var f = PlaySetFile(build); var lines = U.Lines(f).Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+                var f = PlaySetFile(build);
+                // (no file of its own yet: it starts from what it inherits from its older version, which writing one would end)
+                var start = File.Exists(f) ? U.Lines(f).ToList() : MainUi.PlayOverrides(build).Select(kv => kv.Key + "=" + kv.Value).ToList();
+                var lines = start.Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (value != null) lines.Add(key + "=" + value);
                 if (!lines.Any(l => l.Trim() != "" && !l.Trim().StartsWith("#"))) { if (File.Exists(f)) File.Delete(f); }
                 else { if (!lines.Any(l => l.StartsWith("#"))) lines.Insert(0, "# Play settings for " + build + " (Test Lab, Play mode). KEY=value; empty value: not passed."); U.Write(f, string.Join("\r\n", lines) + "\r\n"); }
