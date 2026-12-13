@@ -120,6 +120,28 @@ namespace Ltl
             return rows;
         }
 
+        // A category page leads with its few key numbers (analysis.json); null when the category has none or the run has no data.
+        UIElement CategoryStrip(string dir, string cat)
+        {
+            object a = null; try { a = Json.Parse(U.Read(Path.Combine(dir, "analysis.json"))); } catch { }
+            if (a == null) return null;
+            var t = new List<Tuple<string, string, bool>>();
+            Action<object, string, string, string, Func<double, bool>> add = (o, k, fmt, lab, warn) => { var v = Json.N(o, k); if (v != null && !double.IsNaN(v.Value)) t.Add(Tuple.Create(string.Format(U.Inv, fmt, v.Value), lab, warn != null && warn(v.Value))); };
+            object fr = Json.At(a, "frames"), del = Json.At(a, "frame_delivery"), hun = Json.At(a, "card_hungry"), mem = Json.At(a, "memory"), vm = Json.At(a, "video_memory"), pc = Json.At(a, "pc"), pg = Json.At(a, "paging"), up = Json.At(a, "upload_traffic"), cw = Json.At(a, "compiled_while_timed");
+            switch (cat)
+            {
+                case "Frames": add(fr, "fps_median", "{0:0.0}", "fps, median", null); add(fr, "fps_1pct_low", "{0:0.0}", "1% low", null); add(fr, "fps_01pct_low", "{0:0.0}", "0.1% low", null); add(fr, "frametime_p99_ms", "{0:0.0} ms", "99% of frames under", null); add(fr, "frametime_max_ms", "{0:0} ms", "longest frame", v => v > 100); add(fr, "stutters", "{0:0}", "stutters", v => v > 0); add(del, "off_beat_pct", "{0:0.0}%", "shown off the beat", v => v > 10); break;
+                case "CPU": add(fr, "cpu_busy_ms_median", "{0:0.0} ms", "CPU busy a frame", null); add(fr, "frametime_median_ms", "{0:0.0} ms", "frame", null); add(fr, "gpu_wait_ms_median", "{0:0.0} ms", "card waited for the CPU", v => v > 2); add(hun, "frames_pct", "{0:0}%", "frames the card waited", v => v > 10); break;
+                case "Memory and disk": add(mem, "game_committed_peak_mb", "{0:0} MB", "game's memory, peak", null); add(mem, "ram_free_min_mb", "{0:0} MB", "free RAM, lowest", v => v < 1024); add(pg, "pages_read_per_s", "{0:0}", "pages read from disk a second", v => v > 1000); add(up, "disk_read_mb_s", "{0:0.0} MB/s", "disk read", null); add(mem, "game_growth_mb_per_min", "{0:0} MB/min", "game's memory growth", v => v > 50); break;
+                case "Graphics card": add(fr, "gpu_busy_ms_median", "{0:0.0} ms", "card busy a frame", null); add(pc, "gpu_3d_pct_avg", "{0:0}%", "card 3D use", null); add(vm, "peak_mb", "{0:0} MB", "video memory, peak", null); add(vm, "shared_peak_mb", "{0:0} MB", "shared memory, peak", v => v > 2048); break;
+                case "Inside the frame": add(fr, "frametime_median_ms", "{0:0.0} ms", "frame", null); add(fr, "cpu_busy_ms_median", "{0:0.0} ms", "CPU busy", null); add(fr, "gpu_busy_ms_median", "{0:0.0} ms", "card busy", null); add(fr, "gpu_latency_ms_median", "{0:0.0} ms", "start to card", null); break;
+                case "Problems": add(fr, "stutters", "{0:0}", "stutters", v => v > 0); add(del, "shown_late", "{0:0}", "frames shown late", v => v > 0); add(cw, "seconds", "{0:0} s", "shaders built while timed", v => v > 0); add(fr, "never_shown_pct", "{0:0.0}%", "frames never shown", v => v > 0); break;
+            }
+            if (t.Count == 0) return null;
+            var strip = new UniformGrid { Rows = 1 };
+            foreach (var x in t) { var s = Stat(x.Item1, x.Item2, 22, x.Item3 ? WarnC : TxtC); s.Margin = new Thickness(0, 0, 14, 0); strip.Children.Add(s); }
+            return new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 6, 0, 6), Child = strip };
+        }
         UIElement RunDashboard(object run, string dir, List<Analysis.Part> parts, Action toProblems)
         {
             var sp = new StackPanel(); var fr = Json.At(run, "frames"); string label = Json.S(run, "label") ?? "";

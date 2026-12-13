@@ -85,6 +85,7 @@ namespace Ltl
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
                 bodyP.Children.Add(RunHeader(run, dir));
                 if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle); return; }
+                var catStrip = CategoryStrip(dir, cat); if (catStrip != null) bodyP.Children.Add(catStrip);
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
                     var card = new Border { Background = Brush("#1A1623"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 6, 0, 6), BorderBrush = Brush("#2A2433"), BorderThickness = new Thickness(1) };
