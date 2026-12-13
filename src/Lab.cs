@@ -98,8 +98,15 @@ namespace Ltl
         // The Test Lab's own options, in Settings.txt beside the folders ("Name=value").
         public static string Get(string key, string fallback)
         {
-            if (!File.Exists(CfgFile)) return fallback;
-            foreach (var l in U.Lines(CfgFile)) { var t = l.Trim(); if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return t.Substring(key.Length + 1).Trim(); }
+            // (read for real: while it is being swapped in it can be missing or held for a moment, which is not "no option")
+            string[] lines = null;
+            for (int i = 0; lines == null && i < 10; i++)
+            {
+                try { if (File.Exists(CfgFile)) lines = File.ReadAllLines(CfgFile); else if (i >= 1) return fallback; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                if (lines == null) System.Threading.Thread.Sleep(30);
+            }
+            if (lines == null) return fallback;
+            foreach (var l in lines) { var t = l.Trim(); if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return t.Substring(key.Length + 1).Trim(); }
             return fallback;
         }
         public static int GetInt(string key, int fallback, int lo, int hi) { int v; return int.TryParse(Get(key, ""), out v) ? Math.Max(lo, Math.Min(hi, v)) : fallback; }

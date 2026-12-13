@@ -364,7 +364,7 @@ namespace Ltl
         // The warm-up a build's program offers, read from its own command list (its --help), once per program:
         //   prepare-shaders (larp forks), preload (VIctory), precompile (frontier, dilih: the game's shader archive and programs).
         //   null: none (the build makes its shaders while the game runs).
-        static readonly Dictionary<string, string> warmCmds = new Dictionary<string, string>();
+        static readonly Dictionary<string, string> warmCmds = new Dictionary<string, string>(); static readonly HashSet<string> warmAsking = new HashSet<string>();
         // later: not asked yet: asked on a worker (it can take seconds), later() called when known, null returned for now.
         internal static string WarmCmd(string exe, Action later = null)
         {
@@ -373,7 +373,12 @@ namespace Ltl
                 if (!File.Exists(exe)) return null;
                 var key = "WarmCmd:" + exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
                 string cmds; lock (warmCmds) if (!warmCmds.TryGetValue(key, out cmds)) { cmds = Lab.Get(key, null); if (cmds != null) warmCmds[key] = cmds; }
-                if (cmds == null && later != null) { System.Threading.ThreadPool.QueueUserWorkItem(_ => { WarmCmd(exe); lock (warmCmds) if (!warmCmds.ContainsKey(key)) warmCmds[key] = ""; later(); }); return null; }
+                if (cmds == null && later != null)
+                {
+                    lock (warmCmds) { if (!warmAsking.Add(key)) return null; }   // (one question per program at a time)
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { WarmCmd(exe); } catch { } lock (warmCmds) { if (!warmCmds.ContainsKey(key)) warmCmds[key] = ""; warmAsking.Remove(key); } try { later(); } catch { } });
+                    return null;
+                }
                 if (cmds == null)
                 {
                     var psi = new ProcessStartInfo(exe, "--help") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
@@ -399,21 +404,24 @@ namespace Ltl
             if (WarmCmd(k.Exe) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             if (warming != null) return;
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
-            string dir = CacheOf(k); warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
-            var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
+            var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log)); string dir = CacheOf(k);
+            warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 var t0 = DateTime.Now; bool ok = false;
                 try
                 {
-                    var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
-                    // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
-                    var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
+                    // The same settings Play passes (MainWindow.Play), so the shaders made are the ones Play reads: the build's saved
+                    // settings, then its Play settings (empty: not passed), the game folder, its cache, its own names, its defaults.
+                    var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; bool ours(string key) => key.StartsWith("VICTORY_") || (!string.IsNullOrEmpty(eng.Env) && key.StartsWith(eng.Env));
+                    var env = new Dictionary<string, string>();
+                    foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
+                    foreach (var kv in PlayOverrides(k.Name)) { if (!ours(kv.Key)) continue; if (kv.Value == "") env.Remove(kv.Key); else env[kv.Key] = kv.Value; }
+                    env["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
+                    if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
+                    if (eng.VictoryKin) foreach (var key in env.Keys.Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = env[key]; }
+                    foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !env.ContainsKey(dv[0])) env[dv[0]] = dv[1]; }
                     var how = WarmCmd(k.Exe);
-                    // (the build's Play settings too: the pipelines it makes depend on them, as in the game)
-                    foreach (var kv in PlayOverrides(k.Name)) if (!string.IsNullOrEmpty(kv.Value) && !env.ContainsKey(kv.Key)) env[kv.Key] = kv.Value;
-                    // (and the build's saved settings, as Play passes them: its own cache folder among them, so Play uses what this makes)
-                    foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !env.ContainsKey(kv[0]) && (kv[0].StartsWith("VICTORY_") || (!string.IsNullOrEmpty(eng?.Env) && kv[0].StartsWith(eng.Env)))) env[kv[0]] = kv[1]; }
                     int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
                     if (warmStopped) try { wp?.Kill(); } catch { }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
@@ -619,7 +627,9 @@ namespace Ltl
             var log = Lab.R("play\\" + k.Name + "-zip-logs.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                int id = LabProc.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); var t0 = DateTime.Now;
+                int id; try { id = LabProc.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); }
+                catch (Exception e) { win.Dispatcher.BeginInvoke(new Action(() => Toast("Logs not zipped", e.Message, WarnC, null))); return; }   // (a worker's error would close the Test Lab)
+                var t0 = DateTime.Now;
                 while (LabProc.Alive(id) && (DateTime.Now - t0).TotalSeconds < 120) System.Threading.Thread.Sleep(500);
                 win.Dispatcher.BeginInvoke(new Action(() => Toast("Logs zipped: " + U.Pretty(k.Name)[0], "Click to see where", GoodC, () => ShowLabText("zip-logs", () => U.Read(log) + "\r\n" + U.Read(log + ".err")))));
             });

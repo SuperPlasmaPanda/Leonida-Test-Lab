@@ -21,7 +21,8 @@ namespace Ltl
         public static volatile string Current, CurrentBuild = "", CurrentMode = "X", CurrentWhy = "";
         public static volatile bool NeedsAdmin;   // Windows' prompt was declined: tests wait until "Start tests"
         static volatile bool stop; static Thread thread; static long skipAsked;
-        static readonly List<int> tools = new List<int>();
+        static readonly List<KeyValuePair<int, long>> tools = new List<KeyValuePair<int, long>>();   // (process id, its start time: a reused id is never killed)
+        static void AddTool(int pid) { lock (tools) tools.Add(new KeyValuePair<int, long>(pid, OwnGames.StartTicks(pid))); }
         static string StubList => Lab.R("input-stubs-placed.txt");
 
         public static bool Running => thread != null && thread.IsAlive;
@@ -185,7 +186,7 @@ namespace Ltl
         {
             // Only a game this runner started is closed: one started with Play (no test going on) is the person's and is left alone.
             if (Current != null) U.KillGame();
-            lock (tools) { foreach (var id in tools) { try { Process.GetProcessById(id).Kill(); } catch { } } tools.Clear(); }
+            lock (tools) { foreach (var t in tools) { try { if (t.Value != 0 && OwnGames.StartTicks(t.Key) == t.Value) Process.GetProcessById(t.Key).Kill(); } catch { } } tools.Clear(); }
         }
         // The stand-in files put beside a game for its run are taken away again (a file the closing game
         // still holds is tried for a few seconds, and stays on the list if it could not be removed).
@@ -305,7 +306,8 @@ namespace Ltl
                 catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); Event($"done: {r.Label} (failed: {e.Message})"); }
                 finally { if (!stop) { StopChildren(); RemoveInputStubs(); } }
                 DropCur(cur);
-                if (facts != null) { r.Progress("Writing the results", 99); try { Report.ExportRun(facts); } catch (Exception e) { Err($"export of {r.Label}: {e.Message}"); } r.Done(facts.Result); }
+                // (a finished run's results are written even when the window is closing: it is not run again)
+                if (facts != null) { try { r.Progress("Writing the results", 99); } catch (StopRunner) { } try { Report.ExportRun(facts); } catch (Exception e) { Err($"export of {r.Label}: {e.Message}"); } r.Done(facts.Result); }
                 Current = null;
             }
         }

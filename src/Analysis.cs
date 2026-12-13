@@ -863,11 +863,11 @@ namespace Ltl
                     var bySh = new Dictionary<string, double[]>();
                     foreach (var m in mk) foreach (var sh in m.Groups[3].Value.Split(',').Select(x => x.Trim()).Where(x => x != ""))
                     { if (!bySh.TryGetValue(sh, out var v)) bySh[sh] = v = new double[4]; double msv = U.D(m.Groups[1].Value); v[0]++; v[1] += msv; v[2] = Math.Max(v[2], msv); if (m.Groups[2].Value == "true") v[3]++; }
-                    var top = bySh.OrderByDescending(x => x.Value[2]).Take(12).ToList(); int askedN = mk.Count(m => m.Groups[2].Value == "true");
+                    var top = bySh.OrderByDescending(x => x.Value[2]).Take(12).ToList(); if (top.Count > 0) { int askedN = mk.Count(m => m.Groups[2].Value == "true");
                     var st2 = new List<string> { "| Shader (stage and hash) | Slowest build (ms) | Builds that took long | All of them (ms) | The game waited for it |", "|---|---|---|---|---|" };
                     foreach (var x in top) st2.Add($"| {x.Key} | {x.Value[2]:0} | {x.Value[0]:0} | {x.Value[1]:0} | {x.Value[3]:0} |");
                     add("Slowest shaders to build", $"{mk.Count} pipeline builds took long in this run ({askedN} while the game waited for one, which is a hitch). The slowest: {top[0].Key}, {top[0].Value[2]:0} ms. Hashes are the game's own shaders, the same in every build, so the same slow shader can be compared between builds.", null, st2, "slowest_shaders");
-                    json["slowest_shaders"] = top.Select(x => (object)new Dictionary<string, object> { ["shader"] = x.Key, ["slowest_ms"] = Math.Round(x.Value[2]), ["times_long"] = (int)x.Value[0], ["game_waited"] = (int)x.Value[3] }).ToArray();
+                    json["slowest_shaders"] = top.Select(x => (object)new Dictionary<string, object> { ["shader"] = x.Key, ["slowest_ms"] = Math.Round(x.Value[2]), ["times_long"] = (int)x.Value[0], ["game_waited"] = (int)x.Value[3] }).ToArray(); }
                 }
             }
             // What the build complained about.

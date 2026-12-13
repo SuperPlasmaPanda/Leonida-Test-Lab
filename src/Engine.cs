@@ -131,38 +131,23 @@ namespace Ltl
         // treats the game's folder as read-only (XCL) cannot load its files from inside it: when the Test Lab itself sits
         // inside the game's folder, that engine's cache is kept beside the game's folder ("<the folder above the game>\
         // Leonida Test Lab cache\<build>"); one made inside before is moved there. `moved`: told when that happened.
-        // The name of a build's cache folder (Data\Cache\<name>): the build's own name. Before 2.0.1 it was the last folder of
-        // the build's path ("bin" for <release>\bin\game.exe); a build that already has its cache under that old name keeps
-        // using it until its own folder exists, so an update never makes it compile its shaders again.
+        // The name of a build's cache folder (Data\Cache\<name>): the build's own name, so every build has a folder of its own.
+        // Before 2.0.1 it was the last folder of the build's path ("bin" for <release>\bin\game.exe), which builds could
+        // share. A build with no folder of its own yet takes that old folder over (renamed to its own name), so an update
+        // never makes it compile its shaders again and the next build with the same old name starts its own. The old one is
+        // only used as it is when it cannot be renamed (a game still has it open), and never taken from a build of that name.
         public static string CacheName(string dir)
         {
             var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? ""; var old = U.Leaf(Data.TreeOf(dir ?? "")) ?? "";
-            // (only when that old name was this build's alone: a folder name many builds have, such as bin, gave them one
-            //  shared cache, so each of those gets its own now)
-            try { if (old != "" && !string.Equals(old, now, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(Path.Combine(Lab.Cache, now)) && Directory.Exists(Path.Combine(Lab.Cache, old)) && GameFoldersNamed(old) <= 1) return old; } catch { }
-            return now;
-        }
-        // How many builds in Builds\ have their game in a folder of this name (looked up once a minute).
-        static Dictionary<string, int> foldersNamed; static DateTime foldersAt;
-        static int GameFoldersNamed(string leaf)
-        {
-            lock (typeof(Engine))
+            try
             {
-                if (foldersNamed == null || DateTime.UtcNow - foldersAt > TimeSpan.FromMinutes(1))
-                {
-                    var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                    try
-                    {
-                        foreach (var b in Directory.GetDirectories(Lab.Builds))
-                            foreach (var n in new[] { b }.Concat(Directory.EnumerateDirectories(b, "*", SearchOption.AllDirectories).Where(x => x.Length - b.Length < 120 && x.Substring(b.Length).Count(c => c == '\\') <= 3))
-                                .Where(x => Directory.EnumerateFiles(x, "*.exe").Any()).Select(x => U.Leaf(x)).Distinct(StringComparer.OrdinalIgnoreCase))
-                                d[n] = (d.TryGetValue(n, out var c) ? c : 0) + 1;
-                    }
-                    catch { }
-                    foldersNamed = d; foldersAt = DateTime.UtcNow;
-                }
-                return foldersNamed.TryGetValue(leaf, out var k) ? k : 0;
+                if (old == "" || now == "" || string.Equals(old, now, StringComparison.OrdinalIgnoreCase)) return now;
+                string o = Path.Combine(Lab.Cache, old), n = Path.Combine(Lab.Cache, now);
+                if (Directory.Exists(n) || !Directory.Exists(o) || Directory.Exists(Path.Combine(Lab.Builds, old))) return now;
+                lock (typeof(Engine)) { if (Directory.Exists(o) && !Directory.Exists(n)) { try { Directory.Move(o, n); } catch { return old; } } }
             }
+            catch { }
+            return now;
         }
         public string CacheDir(string build, Action<string> moved = null)
         {

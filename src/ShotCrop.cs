@@ -12,7 +12,7 @@ namespace Ltl
         public static Rectangle GameIn(Bitmap b, Rectangle client)
         {
             var r = new Rectangle(0, 0, b.Width, b.Height);
-            if (client.Width > 320 && client.Height > 180) r.Intersect(client);
+            if (client.Width > 320 && client.Height > 180) { var keep = r; r.Intersect(client); if (r.Width < 320 || r.Height < 180) r = keep; }   // (a client area off the picture: the whole picture)
             Func<int, int, int> lum = (x, y) => { var c = b.GetPixel(x, y); return (c.R * 3 + c.G * 6 + c.B) / 10; };
             Func<int, bool> blackCol = x => { for (int y = r.Top; y < r.Bottom; y += Math.Max(1, r.Height / 120)) if (lum(x, y) > 22) return false; return true; };
             Func<int, bool> blackRow = y => { for (int x = r.Left; x < r.Right; x += Math.Max(1, r.Width / 160)) if (lum(x, y) > 22) return false; return true; };
@@ -34,7 +34,7 @@ namespace Ltl
         }
         public static Bitmap Cut(Bitmap b, Rectangle client)
         {
-            var g = GameIn(b, client); if (g.X == 0 && g.Y == 0 && g.Width == b.Width && g.Height == b.Height) return null;
+            var g = GameIn(b, client); if (g.Width < 16 || g.Height < 16) return null; if (g.X == 0 && g.Y == 0 && g.Width == b.Width && g.Height == b.Height) return null;
             return b.Clone(g, b.PixelFormat);
         }
     }

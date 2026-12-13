@@ -178,6 +178,7 @@ namespace Ltl
                     {
                         if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end("The new version is ready. A game is running: close it, then press Update again.", false); return; }
                         if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return; }
+                        if (Runner.Warming != null) { end("The new version is ready. Shaders are being warmed up: press Update again when that is done (or Stop it).", false); return; }
                         step(3, null);
                         var root = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
                         foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })

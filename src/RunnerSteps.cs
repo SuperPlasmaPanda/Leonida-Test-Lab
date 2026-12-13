@@ -20,7 +20,7 @@ namespace Ltl
         // Returns the run's facts when a game run happened (its results folder is then written).
         static RunFacts OneTest(Run r)
         {
-            bool prepare = r.Has("PREPARE=1");
+            bool prepare = r.Has("PREPARE=1"); long skipStart = Interlocked.Read(ref skipAsked);
             if (r.Lines.Any(l => l.StartsWith("ENGINE="))) { r.Done("not run: this kind of test is no longer supported"); return null; }
             // (GET=advanced, queued by versions before Tracy was taken out: nothing to get any more.)
             if (r.Key("GET") == "advanced") { r.Done("not run: nothing to get (Tracy was taken out of the Test Lab)"); return null; }
@@ -180,6 +180,8 @@ namespace Ltl
             // By the same victory.exe the run starts (the driver keeps pipelines by program path), in the same home.
             if (r.Has("PRELOAD=1")) Preload(r, launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : builtExe, cacheDir, userHome);
 
+            // (Skip pressed while it was being built, its launcher read or its shaders preloaded: the game is not started)
+            if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }
             // 4. The game, from a fresh copy of the benchmark save.
             var saveCopies = Path.Combine(Lab.Cache, "Save copy");
             try { if (Directory.Exists(saveCopies)) foreach (var d in Directory.GetDirectories(saveCopies)) Directory.Delete(d, true); } catch { }
@@ -296,7 +298,7 @@ namespace Ltl
             if (wprProfiles != "" && Captures.MakeRoom(150L * 300, r.Label, Event) is string noWpr) { Event($"{r.Label}: no WPR trace: {noWpr}"); wprProfiles = ""; }
             if (wprProfiles != "")
             {
-                var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 90000);
+                var a = Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 130000);
                 wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
             }
             int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1");
@@ -485,7 +487,7 @@ namespace Ltl
                         try
                         {
                             smiPid = LabProc.Start(smi, $"--query-gpu={basic}{extra} --format=csv,nounits -lms {(deepSmi ? 100 : 1000)}", Lab.Results, Lab.R(r.Label + "-nvidia.csv"), Lab.R(r.Label + "-nvidia.err"));
-                            lock (tools) tools.Add(smiPid);
+                            AddTool(smiPid);
                         }
                         catch { }
                     }
@@ -625,7 +627,7 @@ namespace Ltl
                 try
                 {
                     if (Captures.MakeRoom(185L * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
-                    var ws = Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO" }, 90000); bool wOn = ws.StartsWith("ok");
+                    var ws = Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO" }, 130000); bool wOn = ws.StartsWith("ok");
                     bool pOn = false; if (Tools.PixTool() != null) pOn = Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
                     for (int i = 0; i < afterSecs && LabProc.Alive(pid); i++) Sleep(1000);
                     string wsaved = "not started: " + ws; if (wOn) { var a = Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{r.Label}-after-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
@@ -739,7 +741,7 @@ namespace Ltl
             var sb = new StringBuilder(); string last = "";
             using (var p = Process.Start(psi))
             {
-                lock (tools) tools.Add(p.Id);
+                AddTool(p.Id);
                 int partsDone = 0;
                 DataReceivedEventHandler h = (s, e) => { if (e.Data == null) return; lock (sb) { sb.AppendLine(e.Data); last = e.Data.Trim(); if (last.StartsWith("Compiling ")) partsDone++; } };
                 p.OutputDataReceived += h; p.ErrorDataReceived += h; p.BeginOutputReadLine(); p.BeginErrorReadLine();
@@ -844,24 +846,29 @@ namespace Ltl
             if (!isExe && !isZip) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a web page, not a build (.zip or .exe). Use the GitHub page of the release, or the link of its .zip"); }
             string keep = null;
             if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
-            if (Directory.Exists(dest)) Directory.Delete(dest, true);
-            Directory.CreateDirectory(dest);
-            if (isExe)
+            try
             {
-                // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
-                string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
-                if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
-                File.Move(file, Path.Combine(dest, name));
+                if (Directory.Exists(dest)) Directory.Delete(dest, true);
+                Directory.CreateDirectory(dest);
+                if (isExe)
+                {
+                    // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
+                    string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
+                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
+                    File.Move(file, Path.Combine(dest, name));
+                }
+                else
+                {
+                    r.Progress("Unpacking the build", 2);
+                    var x = Path.Combine(tmp, "x"); ZipFile.ExtractToDirectory(file, x);
+                    var root = x; var dirs = Directory.GetDirectories(root);
+                    if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
+                    foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(dest, Path.GetFileName(d)));
+                    foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(dest, Path.GetFileName(f)));
+                }
             }
-            else
-            {
-                r.Progress("Unpacking the build", 2);
-                var x = Path.Combine(tmp, "x"); ZipFile.ExtractToDirectory(file, x);
-                var root = x; var dirs = Directory.GetDirectories(root);
-                if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
-                foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(dest, Path.GetFileName(d)));
-                foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(dest, Path.GetFileName(f)));
-            }
+            // (it failed while unpacking or was stopped: the kept build output goes back, never left behind in Tools\Downloads)
+            catch { if (keep != null) { try { Directory.CreateDirectory(dest); if (!Directory.Exists(Path.Combine(dest, "target"))) Directory.Move(keep, Path.Combine(dest, "target")); } catch { } } throw; }
             if (keep != null) Directory.Move(keep, Path.Combine(dest, "target"));
             try { Directory.Delete(tmp, true); } catch { }
             U.Write(Path.Combine(dest, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n");

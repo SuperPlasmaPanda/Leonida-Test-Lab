@@ -34,6 +34,7 @@ namespace Ltl
 
         class Junk { public string Name, Note; public Func<IEnumerable<string>> Files; public Func<IEnumerable<string>> Dirs; public long Bytes; public CheckBox Box; }
         static IEnumerable<string> AllFiles(string dir) { try { return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories) : new string[0]; } catch { return new string[0]; } }
+        static string LastCache(string build) { try { return build == "" ? "" : Engine.CacheName(Path.Combine(Lab.Builds, build)); } catch { return ""; } }
         static IEnumerable<string> SubDirs(string dir) { try { return Directory.Exists(dir) ? Directory.GetDirectories(dir) : new string[0]; } catch { return new string[0]; } }
         static string Size(long b) => b >= 1L << 30 ? (b / 1073741824.0).ToString("0.0", U.Inv) + " GB" : (b / 1048576.0).ToString("0", U.Inv) + " MB";
 
@@ -51,7 +52,8 @@ namespace Ltl
             };
             // The build run last (by the newest result), and every other build's folder and shader cache.
             string lastBuild = ""; try { lastBuild = U.Csv(Lab.R("summary.csv")).Select(r => Data.Info(r.Get("label")).Build).LastOrDefault(b => b != "" && Directory.Exists(Path.Combine(Lab.Builds, b))) ?? ""; } catch { }
-            Func<IEnumerable<string>> otherBuilds = () => lastBuild == "" ? new string[0] : SubDirs(Lab.Builds).Concat(SubDirs(Lab.Cache)).Where(dd => !string.Equals(Path.GetFileName(dd), lastBuild, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(dd) != "Save copy").ToList();
+            Func<IEnumerable<string>> otherBuilds = () => lastBuild == "" ? new string[0] : SubDirs(Lab.Builds).Concat(SubDirs(Lab.Cache)).Where(dd => !string.Equals(Path.GetFileName(dd), lastBuild, StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFileName(dd), LastCache(lastBuild), StringComparison.OrdinalIgnoreCase)
+                && !new[] { "Save copy", "NVIDIA-DXCache", "symcache" }.Contains(Path.GetFileName(dd), StringComparer.OrdinalIgnoreCase)).ToList();   // (the card's own shader cache and the symbol files are no build's)
             var items = new List<Junk> {
                 new Junk { Name = "Compiler leftovers of the builds", Note = "The built games stay and still run. The next time a build's code changes, building it takes a few minutes again.", Dirs = buildDirs },
                 new Junk { Name = "Shader caches", Note = "Each build makes its shaders again on its next run (run a warm-up first, or that run is slower).", Dirs = () => SubDirs(Lab.Cache) },

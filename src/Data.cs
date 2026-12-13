@@ -55,23 +55,27 @@ namespace Ltl
             return imgIndex = d;
         }
 
-        static bool deckLoaded, deckOk;
+        static volatile bool deckLoaded; static bool deckOk; static readonly object deckGate = new object();
         public static bool DeckOk()
         {
             if (deckLoaded) return deckOk;
-            deckLoaded = true;
-            try
+            lock (deckGate)   // (read once, and nobody gets an answer before it is read: the window, its workers and the runner all ask)
             {
-                var dir = Path.Combine(Lab.AppDir, "deck");
-                if (Directory.Exists(dir))
+                if (deckLoaded) return deckOk;
+                try
                 {
-                    foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) LabDeck.AddReference(f);
-                    foreach (var f in Directory.GetFiles(dir, "idle-*.jpg")) LabDeck.AddScene(f);
+                    var dir = Path.Combine(Lab.AppDir, "deck");
+                    if (Directory.Exists(dir))
+                    {
+                        foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) LabDeck.AddReference(f);
+                        foreach (var f in Directory.GetFiles(dir, "idle-*.jpg")) LabDeck.AddScene(f);
+                    }
+                    deckOk = LabDeck.References > 0;
                 }
-                deckOk = LabDeck.References > 0;
+                catch { }
+                deckLoaded = true;
+                return deckOk;
             }
-            catch { }
-            return deckOk;
         }
 
         // The benchmark's spot: <label>-deck.jpg; for older runs, the last of the first stretch of

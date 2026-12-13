@@ -45,7 +45,7 @@ namespace Ltl
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
         bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
-        string playName; Process playProc; bool playPaused;
+        string playName; Process playProc; bool playPaused; List<string> playMoved = new List<string>();   // (the queued tests Play set aside: only these go back)
         BoardRow[] cmp = new BoardRow[2];
         string selectWhenAdded;
         string sysText = "";
@@ -306,16 +306,17 @@ namespace Ltl
             if (playProc != null && playProc.HasExited)
             {
                 playProc = null; Runner.PlayEnded();
-                if (playPaused) { MoveAll(Lab.Paused, Lab.Queue); playPaused = false; }
+                if (playPaused) { foreach (var f in playMoved) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, System.IO.Path.GetFileName(f))); } catch { } } playMoved.Clear(); playPaused = false; }
             }
             SafeRefresh();
             EnsureRunner(false);
         }
 
-        static void MoveAll(string from, string to)
+        static List<string> MoveAll(string from, string to)
         {
-            if (!Directory.Exists(from)) return; Directory.CreateDirectory(to);
-            foreach (var f in Directory.GetFiles(from, "*.txt")) { try { File.Move(f, Data.FreePath(to, System.IO.Path.GetFileName(f))); } catch { } }
+            var moved = new List<string>(); if (!Directory.Exists(from)) return moved; Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from, "*.txt")) { try { var d = Data.FreePath(to, System.IO.Path.GetFileName(f)); File.Move(f, d); moved.Add(d); } catch { } }
+            return moved;
         }
 
         // ---------------- the runner ----------------
@@ -819,7 +820,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             U.FastGpu(psi.FileName);
             try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             playName = k.Name;
-            if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
+            if (!isPaused) { playMoved = MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
@@ -889,16 +890,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 {
                     switch (Json.S(r, "action"))
                     {
-                        case "skip": Skip(); note = "skipped the run going on"; break;
+                        case "skip": if (Runner.Current == null) { note = "nothing to skip: no test is running"; break; } Skip(); note = "skipped the run going on"; break;
                         case "restart":
                             // Never while a game started with Play is running: restarting must not end the person's game.
                             if ((playProc != null && !playProc.HasExited) || (Runner.Current == null && U.PlayingNow())) { note = "not restarted: a game is being played. Ask again when it is closed"; break; }
                             // "with": the full path of a newer Test Lab program. The window then puts it in its own place (its own exe
                             // is kept beside it as .old-<time>.exe) and starts that. Only between tests, and only a Test Lab program.
+                            // Never during a test (it would be cut off) or a shader warm-up (it would be stopped).
+                            if (Runner.Current != null) { note = "not restarted: a test is running. Ask again when it is over"; break; }
+                            if (Runner.Warming != null) { note = "not restarted: a shader warm-up is running. Ask again when it is over"; break; }
                             updateWith = Json.S(data, "with");
                             if (!string.IsNullOrEmpty(updateWith))
                             {
-                                if (Runner.Current != null) { note = "not updated: a test is running. Ask again when it is over"; updateWith = null; break; }
                                 string mine = System.Reflection.Assembly.GetExecutingAssembly().GetName().Name, theirs = null;
                                 try { theirs = System.Reflection.AssemblyName.GetAssemblyName(updateWith).Name; } catch { }
                                 if (theirs != mine) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
