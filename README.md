@@ -1,6 +1,6 @@
 # Leonida Test Lab
 
-Benchmark, compare and launch GTA VI builds running through VIctory and its forks on Windows.
+Benchmark, analyse, compare and launch GTA VI builds running through VIctory and its forks on Windows.
 
 ![The main window](docs/img/main.png)
 
@@ -9,6 +9,10 @@ spot, an overlay counter read off the screen. That makes "this build is 2 fps fa
 believe. The Test Lab runs every build from the same save, waits until the game is standing at the
 same spot, and times it with Intel's PresentMon. The numbers land on a leaderboard, and any two
 builds can be put side by side.
+
+It also tells you why. Every run is broken down: where each frame's time goes, what the CPU and the
+graphics card were doing, what made it stutter, and whether the run can be trusted. Between builds it
+shows what another build does faster and which code it changed.
 
 It is also a launcher. Every build you add sits in one menu, and Play starts the one you picked
 with your own save and controller.
@@ -51,6 +55,8 @@ letting you celebrate noise.
 4. The numbers go on the leaderboard and in Recent tests.
 
 Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.
+
+![How a benchmark runs, shown before the first one](docs/img/how-benchmark.png)
 
 ### Fair A/B test
 
