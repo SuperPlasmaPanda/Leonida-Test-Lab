@@ -204,6 +204,18 @@ namespace Ltl
                         return "ok " + id;
                     }
             }
+            if (kind == "pixlist")
+            {
+                // run name: a graphics capture's event list as a table, with the card's time for every call (PIX needs administrator rights to time them)
+                if (l.Length < 1 || !SafeName.IsMatch(l[0])) return "error: bad request";
+                var px = Tools.PixTool(); if (px == null) return "error: pixtool.exe was not found (PIX on Windows is not installed)";
+                if (!Signed.By(px, "Microsoft")) return "error: pixtool.exe is not signed by Microsoft: not run";
+                var wpix = Lab.R(l[0] + "-gpu.wpix"); var csv = Lab.R(l[0] + "-gpu-events.csv"); if (!File.Exists(wpix)) return "error: no capture " + wpix;
+                try { File.Delete(csv); } catch { }
+                int id = LabProc.Start(px, $"open-capture \"{wpix}\" save-event-list \"{csv}\" --counters=*", Path.GetDirectoryName(px), Lab.R(l[0] + "-gpu-list.log"), Lab.R(l[0] + "-gpu-list.err"));
+                try { using (var p = Process.GetProcessById(id)) if (!p.WaitForExit(1200000)) { p.Kill(); return "error: the event list took over 20 minutes"; } } catch { }
+                return File.Exists(csv) ? "ok " + new FileInfo(csv).Length : "error: no event list (see " + l[0] + "-gpu-list.log)";
+            }
             return "error: unknown request";
         }
         // The command lines, from the makers' own documentation (see the note in research and AGENTS.md):

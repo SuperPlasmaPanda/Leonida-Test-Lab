@@ -664,11 +664,13 @@ namespace Ltl
             watchSave(); watch.Close();
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
             // PIXGPU=1: one frame of everything the game asked of the card (every draw, pass and resource), after the timed seconds.
-            // PIX's capture key goes to the game's window, and as a real key press when that window is in front.
+            // PIX's capture key (F11) is pressed with the game's window in front for a moment.
             if (pixGpu && LabProc.Alive(pid))
             {
                 r.Progress("Taking the PIX graphics capture", 98);
-                var gh = ZWin.Largest((uint)pid); ZWin.PressKey(gh, 0x7A, 0x57); if (ZWin.GetForegroundWindow() == gh) ZWin.TapKey(0x7A);
+                // (tried 12 Dec 2026: PIX does not see a key posted to the window, only a real press with the game in front)
+                var gh = ZWin.Largest((uint)pid); var wasFront = ZWin.GetForegroundWindow(); if (wasFront != gh) { ZWin.SetForegroundWindow(gh); Sleep(500); }
+                ZWin.TapKey(0x7A); Sleep(1000); if (wasFront != gh && wasFront != IntPtr.Zero) ZWin.SetForegroundWindow(wasFront);
                 for (int i = 0; i < 45 && LabProc.Alive(pid); i++) Sleep(1000);
             }
             // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
@@ -1219,7 +1221,9 @@ namespace Ltl
             var dir = Lab.R(label + "-gpu"); var got = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.wpix").OrderByDescending(f => f.Length).FirstOrDefault() : null;
             if (got == null) return $"not saved (see {label}-gpu-pix.log)";
             var to = Lab.R(label + "-gpu.wpix"); try { File.Delete(to); File.Move(got.FullName, to); Directory.Delete(dir, true); } catch (Exception e) { return "taken, but not moved: " + e.Message; }
-            return $"saved: {label}-gpu.wpix ({new FileInfo(to).Length / 1048576} MB)";
+            // (the table of every call with the card's time for it: the helper runs pixtool, since PIX times calls only with administrator rights)
+            var list = Helper.Request("pixlist", new[] { label }, 1260000);
+            return $"saved: {label}-gpu.wpix ({new FileInfo(to).Length / 1048576} MB); its event list: {(list.StartsWith("ok") ? label + "-gpu-events.csv" : list)}";
         }
         static Launch LauncherSetup(Run r, bool fresh, string cacheDir)
         {
