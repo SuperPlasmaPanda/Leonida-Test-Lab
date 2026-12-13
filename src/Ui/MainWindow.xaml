@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Leonida Test Lab" Width="1200" Height="940" MinWidth="980" MinHeight="700"
         Background="#120F18" Foreground="#EEE8F2" FontFamily="Segoe UI" FontSize="12" WindowStartupLocation="Manual"
@@ -522,6 +522,11 @@
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#3A3346"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Button.Template>
                 <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="15" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+              <!-- the shader warm-up, right under Play: what it does, how far it is (a bar), a click starts it -->
+              <Border x:Name="PlayWarm" Margin="0,8,0,0" CornerRadius="10" Background="#1FFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="14,9" Cursor="Hand" Visibility="Collapsed">
+                <StackPanel><TextBlock x:Name="PlayWarmText" Foreground="#EEE8F2" FontSize="13" TextWrapping="Wrap"/>
+                  <ProgressBar x:Name="PlayWarmBar" Height="5" Margin="0,7,0,1" Maximum="100" Foreground="#7BD88F" Background="#33FFFFFF" BorderThickness="0" Visibility="Collapsed"/></StackPanel>
+              </Border>
             </StackPanel>
           </Grid>
           <Border Height="20"/>

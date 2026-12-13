@@ -127,7 +127,20 @@ namespace Ltl
                 {
                     ShaderSizeLater(k);
                     var sh = Tool(warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…") : shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "", null, ShaderTip(k));
-                    if (warming == build && warmPct >= 0)
+                    // the warm-up under Play: offered for every build that has one, louder when never done for this build
+            if (win.FindName("PlayWarm") is Border pw)
+            {
+                bool can = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders"));
+                var at = Lab.Get("ShaderWarm:" + build, "");
+                pw.Visibility = can ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build;
+                pw.BorderBrush = Brush(warming == null && at == "" ? "#FFA45C" : "#33FFFFFF");
+                ((TextBlock)win.FindName("PlayWarmText")).Text = warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…")
+                    : warming != null ? $"Warming {U.Pretty(warming)[0]}'s shaders… (one at a time)"
+                    : at == "" ? "Warm up shaders first: builds them all now on every core, so the game does not stop to compile them"
+                    : $"Warm up shaders again (last done {(DateTime.TryParse(at, out var wd) ? Ago(wd) : at)})";
+                var bar = (ProgressBar)win.FindName("PlayWarmBar"); bar.Visibility = warming == build && warmPct >= 0 ? Visibility.Visible : Visibility.Collapsed; bar.Value = Math.Max(0, warmPct);
+            }
+            if (warming == build && warmPct >= 0)
                 {
                     // (a bar under the count: how far the warm-up is)
                     var row = (UIElement)sh.Content; var v = new StackPanel(); sh.Content = null; v.Children.Add(row);
