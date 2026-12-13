@@ -127,7 +127,14 @@ namespace Ltl
                 {
                     ShaderSizeLater(k);
                     var sh = Tool(warming == build ? "Warming shaders" + (warmStep != "" ? ": " + warmStep : "…") : shaderSize.TryGetValue(build, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "", null, ShaderTip(k));
-                    sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
+                    if (warming == build && warmPct >= 0)
+                {
+                    // (a bar under the count: how far the warm-up is)
+                    var row = (UIElement)sh.Content; var v = new StackPanel(); sh.Content = null; v.Children.Add(row);
+                    v.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = warmPct, Height = 4, Margin = new Thickness(0, 4, 0, 0), Foreground = Brush(GoodC), Background = Brush("#33FFFFFF"), BorderThickness = new Thickness(0) });
+                    sh.Content = v; sh.Height = 40;
+                }
+            sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
                     playTools.Children.Add(Tool("Shortcut", "", () => DesktopShortcut(build), "Put a shortcut on the desktop that starts this build through the Test Lab (same settings and save as Play)"));
                     var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "", () => ShowLabText("What's new: " + U.Pretty(build)[0], () => U.Read(log)), Path.GetFileName(log)));
                     var upd = UpdateFor(k); if (upd != null) { var ub = Tool("Update: " + upd.Item1, "", () => AddBuildDialog(upd.Item2), $"A newer release is out: {upd.Item1}\nGet it as a new build (this one stays)\n{upd.Item2}"); ub.Foreground = Brush(GoodC); playTools.Children.Add(ub); }
@@ -204,7 +211,7 @@ namespace Ltl
         }
 
         // ---------------- shader cache: size, warm up (the benchmark's preload step), clear (asks first) ----------------
-        readonly Dictionary<string, long> shaderSize = new Dictionary<string, long>(); readonly Dictionary<string, DateTime> shaderAt = new Dictionary<string, DateTime>(); string warming, warmStep = "";   // (warmStep: how far the warm-up is, from its log)
+        readonly Dictionary<string, long> shaderSize = new Dictionary<string, long>(); readonly Dictionary<string, DateTime> shaderAt = new Dictionary<string, DateTime>(); string warming, warmStep = ""; double warmPct = -1;   // (warmStep: how far the warm-up is, from its log)
         string CacheOf(KnownBuild k) { var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; return eng.CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir)); }   // (a preset keeps its own; a build the same cache as its tests)
         void ShaderSizeLater(KnownBuild k)
         {
@@ -238,6 +245,23 @@ namespace Ltl
             add("Open its folder", () => { var d = CacheOf(k); Directory.CreateDirectory(d); U.Open("explorer.exe", U.Quote(d)); }, true, null);
             m.IsOpen = true;
         }
+        // How far a warm-up is, from the last lines its program wrote: "N / M" or "N of M" (any build), or a larp fork's
+        // "unique shaders: M, processed: N" while it still finds shaders. Gives the text for the button and a percent (-1: none).
+        internal static (string, double) WarmProgress(string tail)
+        {
+            double n(string s) => double.Parse(s.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture);
+            var a = Regex.Matches(tail ?? "", @"(\d[\d,]*)\s*(?:/|of)\s*(\d[\d,]*)(?!\s*(?:ms|s|MB|GB|fps)\b)");
+            var u = Regex.Matches(tail ?? "", @"unique shaders:\s*(\d+),\s*processed:\s*(\d+)");
+            var f = Regex.Matches(tail ?? "", @"files scanned:\s*(\d+)");
+            int ia = a.Count == 0 ? -1 : a[a.Count - 1].Index, iu = u.Count == 0 ? -1 : u[u.Count - 1].Index;
+            if (iu > ia)
+            {
+                double tot = n(u[u.Count - 1].Groups[1].Value), done = n(u[u.Count - 1].Groups[2].Value); if (tot <= 0) return ("finding shaders" + (f.Count > 0 ? $", {n(f[f.Count - 1].Groups[1].Value):N0} files read" : ""), -1);
+                return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0} shaders" + (f.Count > 0 ? $" (still finding more, {n(f[f.Count - 1].Groups[1].Value):N0} files read)" : ""), done / tot * 100);
+            }
+            if (ia >= 0) { double done = n(a[a.Count - 1].Groups[1].Value), tot = n(a[a.Count - 1].Groups[2].Value); if (tot > 0 && done <= tot) return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0}", done / tot * 100); }
+            return ("", -1);
+        }
         void WarmShaders(KnownBuild k)
         {
             string dir = CacheOf(k); warming = k.Name; playMoreSig = null; FillPlayMore(k, k.Name);
@@ -259,14 +283,13 @@ namespace Ltl
                         try
                         {
                             string last = ""; using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { if (fs.Length > 4096) fs.Seek(-4096, SeekOrigin.End); last = new StreamReader(fs).ReadToEnd(); }
-                            var ms = Regex.Matches(last, @"(\d[\d,]*)\s*/\s*(\d[\d,]*)|processed:\s*(\d+)|scanned:\s*(\d+)");
-                            string step = ms.Count == 0 ? "" : ms[ms.Count - 1].Groups[1].Success ? ms[ms.Count - 1].Groups[1].Value + " of " + ms[ms.Count - 1].Groups[2].Value : ms[ms.Count - 1].Groups[3].Success ? ms[ms.Count - 1].Groups[3].Value + " done" : "reading files " + ms[ms.Count - 1].Groups[4].Value;
-                            step = $"{(DateTime.Now - t0).TotalMinutes:0} min" + (step != "" ? ", " + step : "");
-                            if (step != warmStep) { warmStep = step; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
+                            var (step, pct) = WarmProgress(last);
+                            step = (step != "" ? step + " · " : "") + $"{(DateTime.Now - t0).TotalMinutes:0} min";
+                            if (step != warmStep) { warmStep = step; warmPct = pct; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
                         }
                         catch { }
                     }
-                    warmStep = "";
+                    warmStep = ""; warmPct = -1;
                     // shortcut: the exit code is not kept, so a warm-up over in under 20 s (no game, a build without preload) is taken as failed
                     ok = Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
