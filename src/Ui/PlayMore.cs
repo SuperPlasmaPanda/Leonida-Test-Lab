@@ -257,7 +257,9 @@ namespace Ltl
             if (iu > ia)
             {
                 double tot = n(u[u.Count - 1].Groups[1].Value), done = n(u[u.Count - 1].Groups[2].Value); if (tot <= 0) return ("finding shaders" + (f.Count > 0 ? $", {n(f[f.Count - 1].Groups[1].Value):N0} files read" : ""), -1);
-                return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0} shaders" + (f.Count > 0 ? $" (still finding more, {n(f[f.Count - 1].Groups[1].Value):N0} files read)" : ""), done / tot * 100);
+                // (while it still reads files the total keeps growing: no percent until it is known)
+                if (f.Count > 0 && f[f.Count - 1].Index >= iu - 200) return ($"Finding shaders: {n(f[f.Count - 1].Groups[1].Value):N0} files read, {tot:N0} found, {done:N0} translated", -1);
+                return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0} shaders", done / tot * 100);
             }
             if (ia >= 0) { double done = n(a[a.Count - 1].Groups[1].Value), tot = n(a[a.Count - 1].Groups[2].Value); if (tot > 0 && done <= tot) return ($"{done / tot * 100:0}%: {done:N0} of {tot:N0}", done / tot * 100); }
             return ("", -1);
