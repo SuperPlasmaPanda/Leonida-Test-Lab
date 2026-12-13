@@ -6,6 +6,7 @@
 - Builds added from their own folder now show in the build menu. A build that starts through a PowerShell launcher (funk-larp, vcrr and others) was saved without its game program, so it never appeared.
 - Builds that ship as `<release>\Larp\bin\larp.exe` (LarpCity, Popstar and others) each get their own name instead of all becoming "Larp".
 - An added build is named after its release folder, not "bin".
+- Each build keeps its own shader cache. Builds that ship as `<release>\Larp\bin\larp.exe` used to share one cache folder (`Data\Cache\Larp` or `Data\Cache\bin`), which mixed their shaders. Such a build warms up once more after the update; the old shared folder can be deleted.
 - A link to a GitHub `/releases` page now gets the newest release. A link to a web page that is not a build says so and leaves nothing behind.
 
 ### Safer

@@ -205,7 +205,7 @@ namespace Ltl
 
         // ---------------- shader cache: size, warm up (the benchmark's preload step), clear (asks first) ----------------
         readonly Dictionary<string, long> shaderSize = new Dictionary<string, long>(); readonly Dictionary<string, DateTime> shaderAt = new Dictionary<string, DateTime>(); string warming;
-        string CacheOf(KnownBuild k) { var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; return eng.CacheDir(k.Folder ?? k.Name); }
+        string CacheOf(KnownBuild k) { var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; return eng.CacheDir(k.Folder == null ? k.Name : U.BuildName(k.Dir)); }   // (a preset keeps its own; a build the same cache as its tests)
         void ShaderSizeLater(KnownBuild k)
         {
             if (shaderAt.TryGetValue(k.Name, out var at) && (DateTime.UtcNow - at).TotalSeconds < 60) return; shaderAt[k.Name] = DateTime.UtcNow;

@@ -51,7 +51,7 @@ namespace Ltl
                     if (found != null) { r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + found); r.Tree = Path.GetDirectoryName(found); }   // (once: a redo of a redo carries them already)
                 }
             }
-            CurrentBuild = U.Leaf(Data.TreeOf(r.Tree));
+            CurrentBuild = U.BuildName(Data.TreeOf(r.Tree));   // (also its shader cache's name: Larp\bin of two releases is two builds)
             bool prebuilt = r.Has("PREBUILT=1");
             bool hasSource = File.Exists(Path.Combine(r.Tree, "Cargo.toml"));
             var exeLine = (r.Key("EXE") ?? "").Trim('"');

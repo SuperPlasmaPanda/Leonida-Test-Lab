@@ -289,7 +289,7 @@ namespace Ltl
                 if (lines == null) { if (wait) Sleep(2000); continue; }
                 if (lines.Count == 0) { DropCur(cur); continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
-                CurrentBuild = U.Leaf(r.Key("REPO") ?? ""); CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
+                CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
                 RunFacts facts = null;
                 try { facts = OneTest(r); }
                 catch (StopRunner) { throw; }   // the run stays in current-run.txt: queued again next time
