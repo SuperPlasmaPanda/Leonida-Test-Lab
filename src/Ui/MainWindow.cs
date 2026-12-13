@@ -73,7 +73,9 @@ namespace Ltl
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
-            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); };
+            // (and a backup: the window's own timers were seen to stop for good on one PC while the window still drew and
+            //  answered, 13 Dec 2026; then a plain thread asks for the tick, so requests, tests and the heartbeat go on)
+            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); watchdog = new System.Threading.Timer(_ => { if ((DateTime.UtcNow - lastTick).TotalSeconds > 5) try { win.Dispatcher.BeginInvoke(new Action(() => { timer.Stop(); timer.Start(); Tick(); })); } catch { }   /* (started again: that sets the window's timer anew, which wakes the others too) */ }, null, 4000, 3000); };
             win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
@@ -298,14 +300,10 @@ namespace Ltl
 
         void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
 
-        bool inTick;
+        System.Threading.Timer watchdog; DateTime lastTick = DateTime.UtcNow;
         void Tick()
         {
-            if (inTick) return;   // (a message box open inside a tick lets the timer fire again: never twice at once, or one agent request is done again every 3 s)
-            inTick = true; try { TickOnce(); } finally { inTick = false; }
-        }
-        void TickOnce()
-        {
+            lastTick = DateTime.UtcNow;
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
             PlayRequests(); ContinueToast();
@@ -887,9 +885,17 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         }
 
         // ---------------- AI agents' requests ----------------
+        bool inAgent;
         void DoAgentRequests()
         {
             try { U.Ascii(Lab.R("window-heartbeat.txt"), DateTime.Now.ToString("s")); } catch { }
+            // (a message box open inside a request lets the timer fire again: the requests are never read twice at once,
+            //  or that same request is done again every 3 s; the heartbeat and the rest of the tick go on as always)
+            if (inAgent) return;
+            inAgent = true; try { AgentRequestsOnce(); } finally { inAgent = false; }
+        }
+        void AgentRequestsOnce()
+        {
             var rq = Lab.R("agent-requests"); if (!Directory.Exists(rq)) return;
             foreach (var f in Directory.GetFiles(rq, "*.json").OrderBy(x => x, StringComparer.Ordinal))
             {
