@@ -236,6 +236,7 @@ namespace Ltl
                     using (var sb = new System.Drawing.Bitmap(1000, 600)) { using (var sg = System.Drawing.Graphics.FromImage(sb)) { sg.Clear(System.Drawing.Color.Black); sg.FillRectangle(System.Drawing.Brushes.DimGray, 0, 0, 1000, 30); sg.FillRectangle(System.Drawing.Brushes.SkyBlue, 100, 30, 800, 570); sg.FillRectangle(System.Drawing.Brushes.Red, 300, 200, 50, 50); }
                         var gr = ShotCrop.GameIn(sb, new System.Drawing.Rectangle(0, 30, 1000, 570)); if (gr != new System.Drawing.Rectangle(100, 30, 800, 570)) throw new Exception("screenshot cut: " + gr); }
                 }
+                if (!BuildVersion.Newer("vodka-0.7.0", "vodka-0.6.3") || BuildVersion.Newer("vodka-0.6.3", "vodka-0.7.0") || !BuildVersion.Newer("dilih-1.4", "dilih-1.3.2") || !BuildVersion.Newer("frontier-rc12.1", "frontier-rc11.2") || BuildVersion.Newer("popstar-rr-plus", "popstar-rr") || BuildVersion.Newer("legend-0.2.1", "vodka-0.2.0")) throw new Exception("build versions: a wrong order");
                 {   // the guard on our own build: a drop past the allowance is worse, a gap inside it is ok
                     var gw = Guard.Higher("fps", 36.0, 37.5, 0.75); var go = Guard.Higher("fps", 37.2, 37.5, 0.75); var gs = Guard.Lower("stutters", 4, 0, 1);
                     if (gw.Verdict != "worse" || go.Verdict != "ok" || gs.Verdict != "worse" || !Guard.Overall(new[] { go, Guard.Lower("stutters", 0, 0, 1) }).StartsWith("ok") || !Guard.Overall(new[] { gw }).StartsWith("worse")) throw new Exception("guard: a wrong verdict");
@@ -436,10 +437,12 @@ namespace Ltl
             foreach (var m in new[] { "S", "X" })
             {
                 var every = board.Where(b => b.Mode == m).OrderByDescending(b => b.Med).ToList();
-                int nArch = every.Count(b => arch.Contains(m + "|" + b.Key));
+                // (only the newest version of each build is shown: an older one goes with the archived, kept, not deleted)
+                var older = new HashSet<string>(every.Where(b => every.Any(o => BuildVersion.Newer(o.Build, b.Build))).Select(b => b.Key));
+                int nArch = every.Count(b => arch.Contains(m + "|" + b.Key) || older.Contains(b.Key));
                 var ab = E<Button>("Arch" + m); ab.Visibility = nArch > 0 ? Visibility.Visible : Visibility.Collapsed; ab.Content = showArchived ? "hide archived" : $"archived ({nArch})";
                 var filter = filters[m];
-                var list = every.Where(b => showArchived || !arch.Contains(m + "|" + b.Key))
+                var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key)))
                     .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).Take(filter == "" ? 40 : 200).ToList();
                 double top = list.Count > 0 ? list[0].Med : 1, bl = list.Count > 0 ? list[list.Count - 1].Med : 0;
                 int i = 0; var items = new List<BoardRow>();

@@ -573,7 +573,7 @@ namespace Ltl
             Add("guard", "The guard on a build of our own: is its newest result worse than a reference's? Compares up to three newest timed runs of each (plain runs, same number of timed seconds): fps, 1% low, stutters, frames shown off the beat, and every part of the frame both measure. Answers ok, worse or better, with each reason; a gap inside what runs differ by is ok. Run it after every change to a build before keeping the change.",
                 new[] { "build:string:The build to check (its folder name, or the start of its runs' names)", "reference:string:What it must not be worse than (a build's folder name, or the start of its runs' names)" }, new[] { "build", "reference" }, a =>
             {
-                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !r.Profiled).ToList();
+                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && (r.ToolSet == "" || r.ToolSet == RunTools.Experiments)).ToList();
                 Func<string, List<RunRow>> pick = n => { var m = all.Where(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)).ToList(); if (m.Count == 0) m = all.Where(r => r.Label.StartsWith(n, StringComparison.OrdinalIgnoreCase)).ToList(); return m.Skip(Math.Max(0, m.Count - 3)).ToList(); };
                 var mine = pick(S(a, "build")); var refs = pick(S(a, "reference"));
                 if (mine.Count == 0 || refs.Count == 0) return $"No plain timed run found for '{(mine.Count == 0 ? S(a, "build") : S(a, "reference"))}' (a build's folder name or the start of its runs' names; list_runs shows them).";

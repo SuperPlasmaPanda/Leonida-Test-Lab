@@ -242,7 +242,7 @@ namespace Ltl
                 var idx = Data.Index();
                 foreach (var r in rows) foreach (var l in (r.Picture ?? "").Split('|'))
                 {
-                    if (l == "" || !idx.TryGetValue(l, out var files)) continue; var f = files.FirstOrDefault(x => x.Name == l + "-deck.jpg");
+                    if (l == "" || !idx.TryGetValue(l, out var files)) continue; var p = Data.Picture(l); var f = p == "" ? null : new FileInfo(p);
                     if (f != null && f.Exists && f.LastWriteTimeUtc > when) { when = f.LastWriteTimeUtc; best = f.FullName; }
                 }
             }

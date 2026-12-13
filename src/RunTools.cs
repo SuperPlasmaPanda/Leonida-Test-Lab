@@ -47,7 +47,7 @@ namespace Ltl
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Card times", "Nsight Systems", GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -56,6 +56,20 @@ namespace Ltl
         }
         // Not a tool: a run whose frames were partly generated (FrameGen). It goes on a list of its own, never among real results.
         public const string GenFrames = "Frame generation on (not real frames)";
+        public const string Experiments = "Experiments (A/B)";
+        // A run of an A/B set: named in Results\Internal\ab-sets (queue_ab), or its purpose starts "A/B" (a set written by hand).
+        static HashSet<string> abLabels; static DateTime abAt;
+        public static bool Experiment(string label)
+        {
+            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => Regex.IsMatch(x, @"^WHY=\s*A/B\b"))) return true;
+            if (abLabels == null || (DateTime.Now - abAt).TotalSeconds > 60)
+            {
+                var s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try { foreach (var f in Directory.GetFiles(Lab.R("ab-sets"), "*.json")) foreach (Match m in Regex.Matches(U.Read(f), "\"([A-Za-z0-9][\\w.-]*)\"")) s.Add(m.Groups[1].Value); } catch { }
+                abLabels = s; abAt = DateTime.Now;
+            }
+            return abLabels.Contains(label);
+        }
         // How a set is shown: "No capture tools" for plain runs.
         public static string Shown(string set) => string.IsNullOrEmpty(set) ? "No capture tools" : set;
         // The name of Tracy's part: its variants are not like each other (a deep run costs much more than plain Tracy).
@@ -101,6 +115,8 @@ namespace Ltl
             }
             // (the pass timer costs the card a little: such runs go on a list of their own)
             if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1")) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { "Card times" }));
+            // (a test of a change against its reference is an experiment, not a build's result: a list of its own)
+            if (Experiment(label)) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { Experiments }));
             if (File.Exists(FrameGen.Marker(label))) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { GenFrames }));
             if (final) lock (cache) { if (cache.Count > 5000) cache.Clear(); cache[label] = set; }
             return set;

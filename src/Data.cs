@@ -93,6 +93,8 @@ namespace Ltl
                     if (isDeck) { best = f.FullName; inRun = true; } else if (inRun) break;
                 }
             }
+            // (a run timed in the world, not on the deck, has no deck picture: its last picture of the game is used, the end's first)
+            if (best == "") best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
             if (Done(label)) lock (picCache) picCache[label] = best;
             return best;
         }
