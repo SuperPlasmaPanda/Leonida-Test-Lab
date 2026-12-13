@@ -333,8 +333,12 @@ namespace Ltl
         static string BoardSet => Lab.Get("BoardTools", "");
         List<string> boardSets = new List<string>();
 
+        // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
+        int refreshes; System.Diagnostics.Stopwatch rsw;
+        void Mark(string what) { if (refreshes <= 2 && rsw != null) try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} refresh {refreshes} {what}: {rsw.ElapsedMilliseconds} ms\r\n"); } catch { } }
         void Refresh()
         {
+            refreshes++; rsw = System.Diagnostics.Stopwatch.StartNew(); if (refreshes == 1) try { File.WriteAllText(Lab.R("startup-timing.txt"), $"first refresh {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms after the start\r\n"); } catch { }
             var qFiles = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToArray();
             var pFiles = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt") : new string[0];
             isPaused = pFiles.Length > 0 && qFiles.Length == 0;
@@ -391,7 +395,7 @@ namespace Ltl
             var next = (qFiles.Length > 0 ? qFiles : pFiles).Select(f => { var l = U.Lines(f); var o = new NextRow { Name = l.Length > 0 ? l[0].Trim('﻿') : "", Why = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; if (o.Name.StartsWith("a-")) o.Name = "Maintenance"; return o; }).ToList();
             E<ItemsControl>("NextList").ItemsSource = next; ui["NextEmpty"].Visibility = next.Count == 0 ? Visibility.Visible : Visibility.Collapsed; TB("NextTitle").Text = isPaused ? $"PAUSED · {pFiles.Length} waiting" : qFiles.Length == 0 ? "UP NEXT" : $"UP NEXT · {qFiles.Length} queued (about {Math.Round(qFiles.Length * 3.0)} min)";
 
-            FillBuildBox();
+            Mark("queue and events"); FillBuildBox(); Mark("build list");
             // The results (leaderboards, recent): only read again when a file in Results\Internal changed.
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
             foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
@@ -544,7 +548,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 });
             }
             else if (current != null) storageFor = current;
-            ShowBest();
+            Mark("results"); ShowBest(); Mark("Play view and cards");
             var hi = TB("HeaderInfo");
             { var ba = E<Button>("BtnAnalysis"); var want = Visibility.Visible; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
             if (playProc != null && !playProc.HasExited) { hi.Text = $"playing {playName}"; }
