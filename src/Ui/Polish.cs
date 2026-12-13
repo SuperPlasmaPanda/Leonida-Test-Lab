@@ -103,6 +103,7 @@ namespace Ltl
         {
             var builds = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).Select(k => k.Name).ToList();
             var cur = Runner.Current;
+            if (toastRuns == null && (!runsRead || E<ComboBox>("BuildBox").ItemsSource == null)) return;
             if (toastRuns == null) { toastRuns = new HashSet<string>(runInfo.Keys); toastBuilds = new HashSet<string>(builds); toastCur = cur; return; }
             foreach (var l in runInfo.Keys.Where(l => !toastRuns.Contains(l)).ToList())
             {

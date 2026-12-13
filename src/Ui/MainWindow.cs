@@ -419,7 +419,7 @@ namespace Ltl
                 return Regex.Replace(w, @"\bclaude-", "").Trim();
             };
             foreach (var r0 in rows) r0.Why = purpose(r0.Why);
-            runInfo = rows.GroupBy(r0 => r0.Label).ToDictionary(gr => gr.Key, gr => gr.Last());
+            runInfo = rows.GroupBy(r0 => r0.Label).ToDictionary(gr => gr.Key, gr => gr.Last()); runsRead = true;
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             var idx = Data.Index();
@@ -755,7 +755,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             // One --console only, as in the runner: VIctory stops at once when given two, and a `victory play` build's saved
             // launch already has one (--console series-x). Play's own (the X/S picked in the window) wins.
             var savedArgs = string.Join(" ", Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)));
-            var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {savedArgs}".Trim() : eng.Args(null, k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)))
+            var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {savedArgs}".Trim() : eng.Args(null, Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Concat(eng.Console ? new[] { "--console", mode } : new string[0]).ToList()))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
             foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
@@ -777,8 +777,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
             if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = eng.CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir)); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
+            // (a fork that renamed its settings, LARP_ or VCRR_: every VICTORY_ setting is passed under its own name too, as
+            //  the runner does: the key presses through the intro videos, the intro skip)
+            if (eng.VictoryKin) foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!psi.EnvironmentVariables.ContainsKey(k2)) psi.EnvironmentVariables[k2] = psi.EnvironmentVariables[key]; }
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
-            if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
             string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object();
@@ -792,7 +794,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
-            U.FastGpu(psi.FileName); playProc = Process.Start(psi); playName = k.Name;
+            U.FastGpu(psi.FileName);
+            try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
+            playName = k.Name;
+            if (!isPaused) { MoveAll(Lab.Queue, Lab.Paused); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)

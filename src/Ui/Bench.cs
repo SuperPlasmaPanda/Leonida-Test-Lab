@@ -20,7 +20,7 @@ namespace Ltl
     public partial class MainUi
     {
         const string BgC = "#0F0D14", SurfC = "#17141E", RaisedC = "#1F1B28", LineC = "#2A2533", TxtC = "#EEE8F2", Txt2C = "#B5ACC4", Txt3C = "#7E7590", AccC = "#FFA45C", GoodC = "#4FD1A5", WarnC = "#FFB36B", BadC = "#FF7A7A", ColC = "#C9A2FF";
-        Dictionary<string, Row> runInfo = new Dictionary<string, Row>();
+        Dictionary<string, Row> runInfo = new Dictionary<string, Row>(); bool runsRead;   // (toasts start once the runs and builds were read: the ones there at start are not new)
         BoardRow cmpC;   // (a third line on the frame-time chart: ctrl-click a row)
         string benchSort = "fps"; bool benchDesc = true; readonly HashSet<string> benchOpen = new HashSet<string>();
         string benchDetail; string benchSig; int benchReady;

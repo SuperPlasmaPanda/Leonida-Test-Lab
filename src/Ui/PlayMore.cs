@@ -250,7 +250,8 @@ namespace Ltl
                     var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
                     int id = LabProc.Start(k.Exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
                     while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120) System.Threading.Thread.Sleep(2000);
-                    ok = true; Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
+                    // shortcut: the exit code is not kept, so a warm-up over in under 20 s (no game, a build without preload) is taken as failed
+                    ok = Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch { }
                 win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));

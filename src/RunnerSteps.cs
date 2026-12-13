@@ -1,4 +1,4 @@
-// The steps of one test (see Runner.cs).
+﻿// The steps of one test (see Runner.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -792,8 +792,24 @@ namespace Ltl
             {
                 string o = m.Groups[1].Value, rp = m.Groups[2].Value;
                 var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
-                var asset = Json.L(rel, "assets").FirstOrDefault(a => (Json.S(a, "name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
-                get = asset != null ? Json.S(asset, "browser_download_url") : Json.S(rel, "zipball_url");
+                // The build's .zip (or .exe): of several, the one for this PC's graphics card and Windows, never sources or symbols.
+                var assets = Json.L(rel, "assets").Select(a => new { N = Json.S(a, "name") ?? "", U = Json.S(a, "browser_download_url") }).ToList();
+                string gpu = ""; try { gpu = (Report.Hardware().Get("gpu") ?? "").ToLowerInvariant(); } catch { }
+                string vendor = gpu.Contains("nvidia") || gpu.Contains("geforce") || gpu.Contains("rtx") ? "nvidia" : gpu.Contains("amd") || gpu.Contains("radeon") ? "amd" : gpu.Contains("intel") || gpu.Contains("arc") ? "intel" : "";
+                int score(string n)
+                {
+                    n = n.ToLowerInvariant(); int s = 0;
+                    if (Regex.IsMatch(n, @"source|\bsrc\b|symbol|pdb|debug")) s -= 100;
+                    if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
+                    foreach (var v in new[] { "nvidia", "amd", "intel" }) if (n.Contains(v)) s += v == vendor ? 20 : -20;
+                    if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
+                    return s;
+                }
+                var asset = assets.Where(a => Regex.IsMatch(a.N, @"\.(zip|exe)$", RegexOptions.IgnoreCase)).OrderByDescending(a => score(a.N)).FirstOrDefault();
+                if (asset == null && assets.Any(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)))
+                    throw new Exception($"this release has its build as {assets.First(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)).N}, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder");
+                get = asset != null ? asset.U : Json.S(rel, "zipball_url");
+                if (asset != null) r.Progress("Downloading " + asset.N, 1);
             }
             else if (m2.Success)
             {
@@ -812,13 +828,20 @@ namespace Ltl
             Check();
             byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.Read(head, 0, 2);
             bool isExe = head[0] == 0x4D && head[1] == 0x5A, isZip = head[0] == 0x50 && head[1] == 0x4B;
+            if ((head[0] == 0x37 && head[1] == 0x7A) || (head[0] == 0x52 && head[1] == 0x61)) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a .7z or .rar file, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder"); }
             // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
             if (!isExe && !isZip) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a web page, not a build (.zip or .exe). Use the GitHub page of the release, or the link of its .zip"); }
             string keep = null;
             if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
             if (Directory.Exists(dest)) Directory.Delete(dest, true);
             Directory.CreateDirectory(dest);
-            if (isExe) File.Move(file, Path.Combine(dest, Engine.IsGameExe(file) ? Path.GetFileName(file) : "victory.exe"));
+            if (isExe)
+            {
+                // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
+                string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
+                if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
+                File.Move(file, Path.Combine(dest, name));
+            }
             else
             {
                 r.Progress("Unpacking the build", 2);
@@ -1032,6 +1055,8 @@ namespace Ltl
         // The file that starts the game, among what the README names, the top folder and scripts\. Files that fetch, build
         // or warm things (Get-NVIDIA-DLSS.cmd, setup, install, build, warm, update...) are never it. A "play" file wins over
         // "launch / start / run", a plain one over a frame-generation or debug variant, then the README's order.
+        // The settings names a launcher may set: VICTORY_ and every known fork's or pack's own (LARP_, VCRR_, XCL_...).
+        static string Pfx => "(?:" + string.Join("|", Engine.Prefixes.Concat(new[] { "VICTORY_", "XCL_", "KYTY_", "ANYPS5_" }).Distinct().Select(Regex.Escape)) + ")";
         static string PickLauncher(string tree)
         {
             if (!Directory.Exists(tree)) return null;
@@ -1053,7 +1078,7 @@ namespace Ltl
                 int r = n.Contains("play") ? 0 : Regex.IsMatch(n, "launch|start|run") ? 10 : 100;
                 if (Regex.IsMatch(n, "framegen|frame-gen|fg|debug|diag|trace|profile|safe")) r += 5;
                 var txt = U.Read(p);   // a file that only opens another program (a launcher window) sets nothing itself: the one that sets the game's settings or starts it wins
-                if (txt.IndexOf("--execute", StringComparison.OrdinalIgnoreCase) < 0 && Regex.Matches(txt, "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count < 2) r += 4;
+                if (txt.IndexOf("--execute", StringComparison.OrdinalIgnoreCase) < 0 && Regex.Matches(txt, "(?i)" + Pfx + "[A-Z0-9_]+\\s*=").Count < 2) r += 4;
                 if (!string.Equals(Path.GetDirectoryName(p).TrimEnd('\\'), Path.GetFullPath(tree).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) r += 2;   // the file in the top folder is the one people click
                 return r;
             };
@@ -1062,10 +1087,10 @@ namespace Ltl
             // fork's own start file sets more than the one it inherited).
             Func<string, string> behind = p =>
             {
-                if (!Regex.IsMatch(p, @"(?i)\.(cmd|bat)$")) return p; var t = U.Read(p); if (Regex.Matches(t, "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count >= 2) return p;
+                if (!Regex.IsMatch(p, @"(?i)\.(cmd|bat)$")) return p; var t = U.Read(p); if (Regex.Matches(t, "(?i)" + Pfx + "[A-Z0-9_]+\\s*=").Count >= 2) return p;
                 var m = Regex.Match(t, @"(?i)-File\s+""?(?:%~dp0)?([\w\\./-]+\.ps1)"); if (!m.Success) return p; var q = Path.Combine(Path.GetDirectoryName(p), m.Groups[1].Value.Replace('/', '\\')); return File.Exists(q) ? q : p;
             };
-            Func<string, int> settings = p => Regex.Matches(U.Read(p), "(?i)VICTORY_[A-Z0-9_]+\\s*=").Count;
+            Func<string, int> settings = p => Regex.Matches(U.Read(p), "(?i)" + Pfx + "[A-Z0-9_]+\\s*=").Count;
             var ranked = c.Select((p, k) => new { p, k, r = rank(p) }).Where(x => x.r < 100).Select(x => { var q = behind(x.p); return new { p = q, x.k, r = q == x.p ? x.r : x.r - (x.r % 10 >= 4 ? 4 : 0) }; }).ToList();
             return ranked.OrderBy(x => x.r).ThenByDescending(x => settings(x.p)).ThenBy(x => x.k).Select(x => x.p).FirstOrDefault();
         }
@@ -1100,12 +1125,12 @@ namespace Ltl
                     if (mi.Success && offByDefault(mi.Groups[1].Value) == true) { int d = 1 + mi.Groups[2].Value.Count(ch => ch == '{') - mi.Groups[2].Value.Count(ch => ch == '}'); skipDepth = Math.Max(0, d); continue; }
                 }
                 if (Regex.IsMatch(l, @"(?i)\bfindstr\b|/c:""VICTORY_")) continue;   // a line that searches a settings file for names sets nothing
-                var m = Regex.Match(l, "(?i)\\bset\\s+\"?(VICTORY_[A-Z0-9_]+)=([^\"\\r\\n]*)\"?");
+                var m = Regex.Match(l, "(?i)\\bset\\s+\"?(" + Pfx + "[A-Z0-9_]+)=([^\"\\r\\n]*)\"?");
                 if (m.Success) { put(m.Groups[1].Value, m.Groups[2].Value.Trim()); continue; }
-                m = Regex.Match(l, "(?i)\\$env:(VICTORY_[A-Z0-9_]+)\\s*=\\s*[\"']?([^\"'\\r\\n]*)");
+                m = Regex.Match(l, "(?i)\\$env:(" + Pfx + "[A-Z0-9_]+)\\s*=\\s*[\"']?([^\"'\\r\\n]*)");
                 if (m.Success) { put(m.Groups[1].Value, m.Groups[2].Value.Trim()); continue; }
-                foreach (Match x in Regex.Matches(l, "(?i)\\b(VICTORY_[A-Z0-9_]+)\\s*=\\s*['\"]([^'\"]*)['\"]")) put(x.Groups[1].Value, x.Groups[2].Value);
-                foreach (Match x in Regex.Matches(l, @"(?i)\b(VICTORY_[A-Z0-9_]+)\s*=\s*(?:\[\w+\])?\$(\w+)\b(?!\s*[\.\[])")) put(x.Groups[1].Value, "$" + x.Groups[2].Value);   // = [string]$BackMaxKB: the variable's own value, found below
+                foreach (Match x in Regex.Matches(l, "(?i)\\b(" + Pfx + "[A-Z0-9_]+)\\s*=\\s*['\"]([^'\"]*)['\"]")) put(x.Groups[1].Value, x.Groups[2].Value);
+                foreach (Match x in Regex.Matches(l, @"(?i)\b(" + Pfx + @"[A-Z0-9_]+)\s*=\s*(?:\[\w+\])?\$(\w+)\b(?!\s*[\.\[])")) put(x.Groups[1].Value, "$" + x.Groups[2].Value);   // = [string]$BackMaxKB: the variable's own value, found below
             }
             var dir = Path.GetDirectoryName(f).TrimEnd('\\') + "\\";
             // A PowerShell launcher's own variables in a value ($CardBuffersMB): their plain number or text, when the script
@@ -1165,7 +1190,11 @@ namespace Ltl
             // A fork whose launcher is built into victory.exe (`victory play`, VIctory-NVIDIA and its launchers): that is what
             // its players start, so it is started the same way once, and the settings it puts into its own environment are read.
             if (PlayExe(r.Tree) != null) { var p = CapturePlay(r, cacheDir); if (p != null) { SaveLaunch(r.Tree, p); return p; } }
-            var f = PickLauncher(r.Tree); if (f == null) return null;
+            var f = PickLauncher(r.Tree);
+            // (none beside the exe: the folders above it, up to the one added; a release keeps play-x.cmd at its top, larp.exe in bin\)
+            var top = (r.Key("REPO") ?? "").Trim('"').TrimEnd('\\');
+            for (var up = Path.GetDirectoryName(r.Tree.TrimEnd('\\')); f == null && top != "" && up != null && up.StartsWith(top, StringComparison.OrdinalIgnoreCase); up = Path.GetDirectoryName(up)) f = PickLauncher(up);
+            if (f == null) return null;
             Launch res = null; int lid = 0;
             try
             {
@@ -1192,7 +1221,7 @@ namespace Ltl
                     var rest = mm.Success ? Regex.Replace(Regex.Replace(mm.Groups[1].Value, @"(?i)--console\s+\S+", ""), "(?i)--execute", "").Trim() : "";
                     if (envs != null)
                         res = new Launch { From = Path.GetFileName(f) + " (as it ran)", Exe = cl.Length > 1 ? cl[1].Trim() : "", Args = rest, Dir = envs[0],
-                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^(VICTORY|XCL|KYTY|ANYPS5)_[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^VICTORY_(GAME_DIR|DATA_DIR)=")).ToArray() };
+                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^" + Pfx + "[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^" + Pfx + "(GAME_DIR|DATA_DIR)=")).ToArray() };
                 }
             }
             catch (StopRunner) { throw; }

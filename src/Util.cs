@@ -133,7 +133,10 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(p)) return p;
             var t = p.Replace('/', '\\').TrimEnd('\\');
-            var m = System.Text.RegularExpressions.Regex.Match(t, @"\\Builds\\([^\\]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            // (the Lab's own Builds folder only: a "builds" folder of the player's holding several releases is not one build)
+            var own = (Lab.Builds ?? "").TrimEnd('\\');
+            if (own != "" && t.StartsWith(own + "\\", StringComparison.OrdinalIgnoreCase)) return t.Substring(own.Length + 1).Split('\\')[0];
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"\\Data\\Builds\\([^\\]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (m.Success) return m.Groups[1].Value;
             // Folders that say nothing about the build are passed over: generic ones (bin, build, ...) and one named after the
             // game program inside (many forks ship <release>\Larp\bin\larp.exe: every one of them would be "Larp").

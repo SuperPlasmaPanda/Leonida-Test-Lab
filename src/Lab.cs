@@ -1,5 +1,6 @@
 // The Test Lab's folders, read from Settings.txt next to the program.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -87,16 +88,12 @@ namespace Ltl
         public static void SetPs5Dir(string dir)
         {
             Ps5Dir = dir ?? "";
-            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*Ps5Dir\s*=")).ToList();
-            if (Ps5Dir != "") lines.Add("Ps5Dir=" + Ps5Dir);
-            File.WriteAllLines(CfgFile, lines);
+            EditCfg(l => { l.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*Ps5Dir\s*=")); if (Ps5Dir != "") l.Add("Ps5Dir=" + Ps5Dir); });
         }
         public static void SetGameDir(string dir)
         {
             GameDir = dir;
-            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*GameDir\s*=")).ToList();
-            lines.Add("GameDir=" + dir);
-            File.WriteAllLines(CfgFile, lines);
+            EditCfg(l => { l.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*GameDir\s*=")); l.Add("GameDir=" + dir); });
         }
         // The Test Lab's own options, in Settings.txt beside the folders ("Name=value").
         public static string Get(string key, string fallback)
@@ -108,8 +105,30 @@ namespace Ltl
         public static int GetInt(string key, int fallback, int lo, int hi) { int v; return int.TryParse(Get(key, ""), out v) ? Math.Max(lo, Math.Min(hi, v)) : fallback; }
         public static void Set(string key, string value)
         {
-            var lines = (File.Exists(CfgFile) ? U.Lines(CfgFile) : new string[0]).Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
-            lines.Add(key + "=" + value); File.WriteAllLines(CfgFile, lines);
+            EditCfg(l => { l.RemoveAll(x => x.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)); l.Add(key + "=" + value); });
+        }
+        // Settings.txt is changed by the window, the runner and agents, maybe at the same moment: one at a time (a mutex
+        // every Test Lab process shares), read for real (a file that cannot be read is never taken as empty, which would
+        // write it back with one line), and written beside it, then swapped in, so a reader never sees half a file.
+        static readonly System.Threading.Mutex cfgLock = new System.Threading.Mutex(false, "Local\\LeonidaTestLab.Settings");
+        static void EditCfg(Action<List<string>> change)
+        {
+            bool held = false;
+            try
+            {
+                try { held = cfgLock.WaitOne(5000); } catch (System.Threading.AbandonedMutexException) { held = true; }
+                List<string> lines = null;
+                for (int i = 0; lines == null; i++)
+                {
+                    try { lines = File.Exists(CfgFile) ? File.ReadAllLines(CfgFile).ToList() : new List<string>(); }
+                    catch (IOException) { if (i >= 20) return; System.Threading.Thread.Sleep(50); }
+                }
+                change(lines);
+                var tmp = CfgFile + ".tmp"; File.WriteAllLines(tmp, lines);
+                if (File.Exists(CfgFile)) File.Replace(tmp, CfgFile, null); else File.Move(tmp, CfgFile);
+            }
+            catch { }   // (an option that could not be saved is not worth a crash)
+            finally { if (held) try { cfgLock.ReleaseMutex(); } catch { } }
         }
         public static string R(string name) => Path.Combine(Results, name);
     }

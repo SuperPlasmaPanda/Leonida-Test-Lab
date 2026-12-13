@@ -55,9 +55,13 @@ namespace Ltl
                 var n = Data.Clean(name.Text);
                 bool isUrl = Regex.IsMatch(p, @"^https?://\S+$");
                 bool isExe = !isUrl && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p);
+                // (a launcher picked instead of the game, vodka-launcher.exe: its folder is added, and the game found in it)
+                if (isExe && !Engine.IsGameExe(p) && Engine.FindExe(System.IO.Path.GetDirectoryName(p)) != null) { p = System.IO.Path.GetDirectoryName(p); isExe = false; }
                 bool isDir = !isUrl && Directory.Exists(p);
                 if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or the build's exe."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
+                string target = isUrl ? System.IO.Path.Combine(Lab.Builds, n) : null;
+                if (isUrl && Lab.QueueFiles(Lab.Queue).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
@@ -80,7 +84,7 @@ namespace Ltl
         void BenchmarkDialog()
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
-            if (k == null) { Msg("Add a build first with the + next to the BUILD menu.", "Benchmark"); return; }
+            if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
             var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err" });
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
             // which build: every build on this PC by its clean name, one line each; the current pick chosen

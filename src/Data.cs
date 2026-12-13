@@ -210,7 +210,7 @@ namespace Ltl
                 {
                     var c = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.StartsWith("#")).ToArray(); if (c.Length < 1) continue;
                     // The build's folder and its saved launcher (exe line empty: `victory play` builds run their own victory.exe).
-                    var tree = Path.Combine(Lab.Data, "Builds", c[0]);
+                    var tree = Path.Combine(Lab.Builds, c[0]);
                     var lf = Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
                     if (!File.Exists(lf)) continue;
                     var lc = U.Lines(lf); if (lc.Length < 4) continue;
@@ -224,12 +224,12 @@ namespace Ltl
             // Builds\<name> folders never benchmarked: listed too, with the game exe found inside (no launcher settings yet)
             try
             {
-                var bdir = Path.Combine(Lab.Data, "Builds");
+                var bdir = Lab.Builds;
                 if (Directory.Exists(bdir))
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
-                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) exeIn[tree] = exe = Engine.FindExe(tree); } if (exe == null || !File.Exists(exe)) continue;
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there) if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
                         if (lc.Length >= 4)
@@ -257,11 +257,12 @@ namespace Ltl
         public static string NameFrom(string p)
         {
             string n;
-            var m = Regex.Match(p, @"^https?://github\.com/[^/]+/([^/#?]+)(?:/tree/([^/#?]+))?");
+            // (a release's tag goes in the name too: v1.5.2 and v1.5.3 of one fork are two builds, not one written over the other)
+            var m = Regex.Match(p, @"^https?://github\.com/[^/]+/([^/#?]+)(?:/(?:tree|releases/tag|releases/download)/([^/#?]+))?");
             if (m.Success) n = m.Groups[1].Value + (m.Groups[2].Success && m.Groups[2].Value != "" ? "-" + m.Groups[2].Value : "");
             else if (Regex.IsMatch(p, "^https?://")) { try { n = Path.GetFileNameWithoutExtension(new Uri(p).AbsolutePath); } catch { n = "build"; } }
-            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = U.Leaf(Path.GetDirectoryName(p));
-            else n = U.Leaf(p);
+            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = U.BuildName(Path.GetDirectoryName(p));
+            else n = U.BuildName(p);
             return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
         }
         public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");

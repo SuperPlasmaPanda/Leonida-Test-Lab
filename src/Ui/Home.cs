@@ -124,7 +124,7 @@ namespace Ltl
         void PlayBuild(string build)
         {
             var box = E<ComboBox>("BuildBox"); var k = FindBuild(build);
-            if (k == null) { Msg($"{build} is not in the BUILD menu, so the Test Lab does not know how to start it.", "Play"); return; }
+            if (k == null) { Msg($"{build} is not among the builds on this PC (its folder may be gone), so the Test Lab does not know how to start it.", "Play"); return; }
             box.SelectedItem = k; E<Button>("BtnPlay").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         }
 
@@ -179,7 +179,7 @@ namespace Ltl
                 stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
             var info = playPick == null ? "Add one from a link, a folder or an exe." : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
-            if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't in the BUILD menu on this PC, so Play can't start it.";
+            if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
             // the picture: the newest deck picture of any of its runs, else its own colours with its name
@@ -200,8 +200,11 @@ namespace Ltl
             var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
             var pins = Pins(); if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
             groups = groups.Where(g => pins.Contains(g.Build)).Concat(groups.Where(g => !pins.Contains(g.Build))).ToList();
-            if (win.FindName("LibCount") is TextBlock lc) lc.Text = groups.Count + (groups.Count == 1 ? " build" : " builds");
-            var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N));
+            // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
+            var fresh = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).Where(b => b.New && !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir))).ToList();
+            int shown = groups.Count + fresh.Count;
+            if (win.FindName("LibCount") is TextBlock lc) lc.Text = shown + (shown == 1 ? " build" : " builds");
+            var sig = libSort + ";" + string.Join(",", pins) + ";" + playPick + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N)) + ";" + string.Join(";", fresh.Select(b => b.Name));
             if (sig == cardsSig) return; cardsSig = sig;
             int i = 0; var all = rows.Where(r => !r.Archived).ToList();
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
@@ -215,7 +218,16 @@ namespace Ltl
                     Fps = g.Best.Fps, FpsUnit = " fps", LowText = "   1% low " + g.Best.Low, FpsColor = Brush(i == 1 ? "#FFA45C" : "#EEE8F2"),
                     MemLine = MemLineOf(g.Best), Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play",
                 };
-            }).Concat(groups.Count == 0 ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
+            }).Concat(fresh.Select(b =>
+            {
+                var p = U.Pretty(b.Name);
+                return new BuildCard
+                {
+                    Build = b.Name, Picked = b.Name == playPick, Title = p[0], Version = p[1], Placeholder = Placeholder(b.Name),
+                    RankText = "new", RankBg = Brush("#B3120F18"), RankFg = Brush("#EEE8F2"), Fps = "", FpsUnit = "", LowText = "not benchmarked yet", FpsColor = Brush("#EEE8F2"),
+                    MemLine = "", Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play",
+                };
+            })).Concat(shown == 0 ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
             LayoutCards();
         }
 
