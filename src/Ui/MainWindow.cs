@@ -63,8 +63,14 @@ namespace Ltl
         }
         void Msg(string text, string title) => Box(text, title);
 
+        static bool tipTimeSet;
         public void Run()
         {
+            // Tooltips close after 60 s. WPF's own default (int.MaxValue ms, "stays until dismissed") makes the tooltip's timer
+            // due 24.8 days ahead, past the int tick counter: next to any timer already due, the window's timer list then takes
+            // it for the soonest and sets the Windows timer 24 days out, so every DispatcherTimer (refresh, requests, toasts,
+            // controller) stops until some other message comes. Seen 13 Dec 2026 with the pointer resting on a build card.
+            if (!tipTimeSet) { tipTimeSet = true; foreach (var t in new[] { typeof(FrameworkElement), typeof(FrameworkContentElement) }) ToolTipService.ShowDurationProperty.OverrideMetadata(t, new FrameworkPropertyMetadata(60000)); }
             Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
@@ -73,9 +79,7 @@ namespace Ltl
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
-            // (and a backup: the window's own timers were seen to stop for good on one PC while the window still drew and
-            //  answered, 13 Dec 2026; then a plain thread asks for the tick, so requests, tests and the heartbeat go on)
-            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); watchdog = new System.Threading.Timer(_ => { if ((DateTime.UtcNow - lastTick).TotalSeconds > 5) try { win.Dispatcher.BeginInvoke(new Action(() => { timer.Stop(); timer.Start(); Tick(); })); } catch { }   /* (started again: that sets the window's timer anew, which wakes the others too) */ }, null, 4000, 3000); };
+            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); };
             win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
@@ -300,10 +304,8 @@ namespace Ltl
 
         void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
 
-        System.Threading.Timer watchdog; DateTime lastTick = DateTime.UtcNow;
         void Tick()
         {
-            lastTick = DateTime.UtcNow;
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
             PlayRequests(); ContinueToast();
