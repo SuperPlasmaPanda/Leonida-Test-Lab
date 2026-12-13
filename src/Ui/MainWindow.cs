@@ -902,6 +902,16 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 if (theirs != mine) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
                             }
                             restarting = true; note = string.IsNullOrEmpty(updateWith) ? "restarting the window" : "updating to " + updateWith + " and restarting"; break;
+                        case "warm":
+                            {
+                                // the Warm up button for a build (Builds\ folder name): one warm-up at a time, stopped with the Test Lab
+                                var wb = Json.S(data, "build"); var wk = Data.KnownBuilds().FirstOrDefault(x => x.Name == wb);
+                                if (wk == null) note = $"no build '{wb}'";
+                                else if (Runner.Current != null) note = "not warmed: a test is running";
+                                else if (warming != null) note = $"not warmed: {warming} is being warmed";
+                                else { WarmShaders(wk); note = warming == wk.Name ? "warming " + wk.Name : "not warmed: this build has no warm-up"; }
+                                break;
+                            }
                         case "agent_test":
                             {
                                 // (Maintenance) The agent interface tried as an AI tool uses it: through pipes.
