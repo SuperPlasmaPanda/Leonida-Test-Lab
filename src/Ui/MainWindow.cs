@@ -976,6 +976,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 if (!string.IsNullOrEmpty(updateWith))
                 {
                     // (a running program's file can be renamed, not overwritten: it steps aside and the new one takes its name)
+                    // (only the version before this one is kept: older ones go)
+                    foreach (var o in Directory.GetFiles(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".old-*.exe")) try { File.Delete(o); } catch { }
                     var old = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + $".old-{DateTime.Now:HHmmss}.exe");
                     try { File.Move(exe, old); try { File.Copy(updateWith, exe); } catch { File.Move(old, exe); throw; } }
                     catch (Exception ex) { U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {ex.Message}"); }
