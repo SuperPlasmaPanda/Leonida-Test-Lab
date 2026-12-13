@@ -9,6 +9,7 @@
   <a href="#first-benchmark">First benchmark</a> ·
   <a href="#comparing-builds">Comparing builds</a> ·
   <a href="#analysis">Analysis</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#ai-agents">AI agents</a> ·
   <a href="CHANGELOG.md">What's new</a>
 </p>
@@ -122,8 +123,19 @@ compared with plain runs.
 
 </details>
 
+## Requirements
+
+- Windows 10 or 11 (64-bit). Nothing else to install.
+- Your own copy of the game's Xbox Series files.
+- Any graphics card. NVIDIA cards also get power, clocks and temperature in every run.
+- Disk space on the drive the Test Lab is on: about 1.5 GB per build, up to 5 GB or more of shader
+  cache per build, and up to 10 GB for recordings (WPR and PIX). The Test Lab keeps 15 GB of that drive
+  free and deletes its oldest recordings first.
+
 ## Things worth knowing
 
+- **Nothing leaves your PC.** No account, no telemetry. The Test Lab only goes online when you add a
+  build from a link, compile one, press "Get it" or "Check for updates", and it says where from.
 - **One permission prompt.** The first benchmark of a session asks once, for a small helper that runs
   PresentMon (Windows only lets administrators read frame events) and WPR or PIX when a run uses them.
   Adding builds, Play and Compare never ask.
@@ -135,11 +147,23 @@ compared with plain runs.
   started itself.
 - **Compare numbers from the same PC only**, and close your browser first.
 
+## Troubleshooting
+
+- **The first start of a build takes very long.** It is building its shaders, which can take from a few
+  minutes to over half an hour, once per build. That is what the warm-up run is for; it is not counted.
+- **A run says "not counted".** It never reached the deck (stuck on a start screen or menu) or the game
+  closed before it was timed. A game that closes by itself is run once more on its own, and a run whose
+  view moved while timed is done again. The run's folder says how far it got and why it ended.
+- **The game closed with "device removed".** The graphics card's driver dropped the game, most often
+  because its video memory ran out. The run's crash record says which. Lower the build's settings or
+  resolution, or close other programs that use the card.
+- **A build will not start or compile.** The run's folder has the game's log and the build log, and
+  Analysis > Problems lists the errors it found.
+
 ## Known issues
 
-- It has only been run on one PC (Ryzen 5 5600X3D, RTX 5070 Ti). AMD and Intel cards should work, but
-  the NVIDIA-only numbers (power, temperature) will be missing. If the benchmark spot is not recognised,
-  timing starts at a fixed time instead; please open an issue with a screenshot.
+- It has only been run on one PC (Ryzen 5 5600X3D, RTX 5070 Ti). If the benchmark spot is not
+  recognised on your setup, timing starts at a fixed time instead; please open an issue with a screenshot.
 - The PIX graphics capture (`PIXGPU=1`) is experimental and often fails to save.
 
 ## AI agents
@@ -217,8 +241,12 @@ The user guide is [docs/USER-GUIDE.txt](docs/USER-GUIDE.txt).
 
 ## Thanks and license
 
-To the people behind VIctory and its forks, and to Intel for [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT).
+To the people behind VIctory and its forks, whose builds this was made to test, and to Intel for
+[PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), which times every run.
 
 GPL-3.0-or-later. Copyright (C) 2026 WaffleFrisbee. See [LICENSE](LICENSE). If you release a changed
 version, release its source code under the same license. Version 1.0 was released under the MIT
 license and stays available under it.
+
+The Leonida Test Lab is a fan-made tool. It is not affiliated with or endorsed by Rockstar Games or
+Take-Two Interactive. It contains no game files: you need your own legally owned copy of the game.
