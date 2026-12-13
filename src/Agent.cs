@@ -554,6 +554,15 @@ namespace Ltl
                     ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
             });
 
+            Add("check_frame_generation", "Finds runs whose frames were partly made up by a frame generator (PresentMon: the game started a new frame only every second or third frame shown; or the build's log says it was on). Such a run goes on a list of its own, never among real results. New runs are checked when they end; this checks the runs already there.",
+                new[] { "runs:strings:Only these runs (default: every timed run)" }, null, a =>
+            {
+                var only = Json.L(a, "runs").Select(Convert.ToString).ToList();
+                var found = new D(); int n = 0;
+                foreach (var r in RunsTable().Where(r => !r.Warm && (only.Count == 0 || only.Contains(r.Label))).Select(r => r.Label).Distinct()) { n++; var g = FrameGen.Check(r); if (g != null) found[r] = g; }
+                RunTools.ResetCache();
+                return new D { ["checked"] = n, ["frame_generation_on"] = found };
+            });
             Add("gpu_capture", "Reads a PIX graphics capture of one frame (a run queued with PIXGPU=1, or a capture file put in Results\\Internal as <label>-gpu.wpix): the card's time for every pass and the most expensive calls. The list of calls is made once (PIX times them, about a minute) and kept as <label>-gpu-events.csv.",
                 new[] { "label:string:The run's name", "top:int:How many of the most expensive calls to list (default 15)" }, new[] { "label" }, a =>
             {

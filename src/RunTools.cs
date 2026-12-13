@@ -47,13 +47,15 @@ namespace Ltl
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems" };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "Nsight Systems", GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
             var l = parts.Where(p => !string.IsNullOrEmpty(p)).Distinct().ToList();
             return string.Join(" + ", l.OrderBy(p => { int i = Array.FindIndex(Order, o => p.StartsWith(o)); return i < 0 ? 99 : i; }).ThenBy(p => p));
         }
+        // Not a tool: a run whose frames were partly generated (FrameGen). It goes on a list of its own, never among real results.
+        public const string GenFrames = "Frame generation on (not real frames)";
         // How a set is shown: "No capture tools" for plain runs.
         public static string Shown(string set) => string.IsNullOrEmpty(set) ? "No capture tools" : set;
         // The name of Tracy's part: its variants are not like each other (a deep run costs much more than plain Tracy).
@@ -97,6 +99,7 @@ namespace Ltl
                 if (has("WPR")) p.Add("WPR");
                 set = SetName(p); final = st != "" && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$");
             }
+            if (File.Exists(FrameGen.Marker(label))) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { GenFrames }));
             if (final) lock (cache) { if (cache.Count > 5000) cache.Clear(); cache[label] = set; }
             return set;
         }

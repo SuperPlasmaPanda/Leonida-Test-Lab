@@ -721,6 +721,8 @@ namespace Ltl
             if (ms != null && ms.Length > 0)
             {
                 double med = ms[ms.Length / 2];
+                // (generated frames are not a result: the run is kept, on a list of its own, and says why)
+                var gen = FrameGen.Check(r.Label); if (gen != null) { why += "; frame generation was on: not counted"; Event($"{r.Label}: frame generation was on ({gen}). The run is not counted among real results. Set the build's frame generation switch to off in the queue file"); RunTools.ResetCache(); }
                 U.Append(Lab.R("summary.csv"), $"{r.Label},{DateTime.Now:HH:mm},0,{U.F(Math.Round(1000 / med, 1), "0.#")},{U.F(Math.Round(med, 1), "0.#")},{U.F(Math.Round(ms[ms.Length - 1], 1), "0.#")},,,,,,{why.Replace(',', ';')}");
             }
             // The loading pictures of a timed run go (the deck, the timed ones and the end are kept).
