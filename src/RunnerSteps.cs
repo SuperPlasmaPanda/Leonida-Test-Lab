@@ -243,6 +243,9 @@ namespace Ltl
             if (Directory.Exists(bench)) MainUi.CopyDir(bench, data);
             var saveCheck = Path.Combine(data, @"7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a");
             if (!File.Exists(saveCheck) && !Directory.Exists(saveCheck)) { r.Done("not run: the benchmark save is missing (Benchmark save folder)"); return null; }
+            // INI=key = value; key = value: options for builds that read them only from their settings file (settings.ini beside
+            // the title's saves, e.g. CNF 1.0.9 dropped its LARP_ switches). Written into this run's own save copy, never the benchmark save.
+            if (!string.IsNullOrWhiteSpace(r.Key("INI"))) Ini.Set(Path.Combine(data, "7952987A", "settings.ini"), r.Key("INI"), Event);
             var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             // The launcher's settings, then the test's own; the benchmark's (save, skipped intro, Enter and
             // the pad's A through the start screens) are kept over a launcher's.

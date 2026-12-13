@@ -24,7 +24,7 @@ namespace Ltl
             "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "PIX", "PIXGPU", "CARDTIMES", "NVSMI", "TOOLS", "AFTER", "ONTOP",
+            "PIX", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
             // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below)
             "NSYS", "NSYS_METRICS", "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
