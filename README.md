@@ -23,6 +23,9 @@ Get the zip from the [latest release](https://github.com/SuperPlasmaPanda/Leonid
 unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed. The first start asks
 where your game is.
 
+Updating from 1.2: unpack the new zip over the old folder, but keep your own `Settings.txt` (the new
+one is empty and would ask for the game folder again). Your builds and results carry over.
+
 You need your own dump of the game. No game files are in here. Windows 10 or 11.
 
 ## New in 2.0
@@ -39,7 +42,7 @@ one stuck on a menu. The full list is in [CHANGELOG.md](CHANGELOG.md).
 Add a build with the + button (a release link, a folder, or a `victory.exe`), press Benchmark, and
 go do something else. The Test Lab starts the build the way its own launcher would, loads the
 benchmark save, presses Enter through the start screens, and waits for the game to reach the deck.
-Then it times 20 seconds of frames and closes the game. A run that never got past the start
+Then it times 44 seconds of frames (two full turns of the camera) and closes the game. A run that never got past the start
 screens is not counted. You get the median fps, the 1% low, and a
 folder with every frame time, charts, screenshots and the game's log.
 
