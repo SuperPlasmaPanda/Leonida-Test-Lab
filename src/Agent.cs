@@ -468,7 +468,7 @@ namespace Ltl
                 foreach (var v in vals)
                 {
                     var set = new D(); if (Json.At(a, "settings") is D more) foreach (var kv in more) set[kv.Key] = kv.Value; set[key] = v;
-                    var res = qb.Run(new D { ["build"] = S(a, "build"), ["name"] = $"{bas}-{Safe(v)}", ["runs"] = (double)I(a, "runs", 2), ["settings"] = set, ["why"] = $"Settings explorer: {key}={v}" });
+                    var res = qb.Run(new D { ["build"] = S(a, "build"), ["name"] = $"{bas}-{Safe(v.StartsWith("-") ? "minus" + v.Substring(1) : v)}", ["runs"] = (double)I(a, "runs", 2), ["settings"] = set, ["why"] = $"Settings explorer: {key}={v}" });
                     if (res is string err) return new D { ["refused"] = $"{key}={v}", ["problem"] = err, ["queued_before_it"] = queued };
                     queued.Add(res);
                 }
@@ -793,8 +793,9 @@ namespace Ltl
             Add("pause_queue", "Pauses the queue (the run going on finishes; nothing new starts) or resumes it.", new[] { "resume:boolean:true to resume" }, null, a =>
             {
                 string from = B(a, "resume") ? Lab.Paused : Lab.Queue, to = B(a, "resume") ? Lab.Queue : Lab.Paused; Directory.CreateDirectory(to);
-                if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.txt")) File.Move(f, Data.FreePath(to, Path.GetFileName(f)));
-                return B(a, "resume") ? "resumed" : "paused";
+                int n = 0; if (Directory.Exists(from)) foreach (var f in Directory.GetFiles(from, "*.txt")) { try { File.Move(f, Data.FreePath(to, Path.GetFileName(f))); n++; } catch { } }
+                if (n == 0) return B(a, "resume") ? "nothing paused: nothing to resume" : "nothing queued: nothing to pause (tests queued from now on start as usual)";
+                return (B(a, "resume") ? "resumed: " : "paused: ") + n + " tests";
             });
 
             Add("skip_run", "Ends the run going on (its game is closed; the runner records it and moves on). Done by the Test Lab window, which must be open.", null, null,
@@ -875,7 +876,7 @@ namespace Ltl
                 var f = Lab.R(S(a, "label") + "-switches.txt"); if (!File.Exists(f)) return $"No settings kept for {S(a, "label")}.";
                 // (RETRY= and REDO= are the runner's own marks: kept, they would let the copy past the finished-name check
                 //  and write over that run's results, and a RETRY=1 copy gets no crash retry of its own)
-                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM)=") && l != "LAUNCHER=capture").ToList();
+                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).ToList();   // (its launcher as read then, not read again)
                 // (the same capture tools as that run really had, whatever Settings has on now: TOOLS=0 and its own keys)
                 RunTools.SameTools(lines, S(a, "label"), RunTools.Of(S(a, "label")));
                 // (seconds in the default name: two requeues of one run within a minute are two names)
@@ -889,7 +890,8 @@ namespace Ltl
             Add("prioritize", "Moves queued tests to the front of the queue (by run name or setup name).", new[] { "label:string:A run name, or a setup name (all its runs, in their order)" }, new[] { "label" }, a =>
             {
                 var moved = new List<string>(); int i = 0; var lb = S(a, "label");
-                foreach (var f in QueueFiles()) { var l = U.First(f); if (l == lb || l.StartsWith(lb + "-")) { i++; File.Move(f, Path.Combine(Lab.Queue, $"0-{i:D2}-{Path.GetFileName(f)}")); moved.Add(l); } }
+                var front = "0-" + (long.MaxValue - DateTime.UtcNow.Ticks).ToString("D19");   // (lower than any earlier move to the front: the newest ask goes first)
+                foreach (var f in QueueFiles()) { var l = U.First(f); if (l == lb || l.StartsWith(lb + "-")) { i++; try { File.Move(f, Path.Combine(Lab.Queue, $"{front}-{i:D2}-{Path.GetFileName(f)}")); moved.Add(l); } catch { } } }
                 return new D { ["moved_to_front"] = moved, ["queue"] = QueueFiles().Select(U.First).ToList() };
             });
             Add("what_differs", "Everything that is not the same between two setups, as the window's WHAT DIFFERS tab shows it: the verdict (is the fps gap real or inside the noise), then sections with a line on what each means: the builds and how they were tested, the settings that differ, every result that differs by 2% or more, how the frame times spread, and the game warnings only one of them shows.", new[] { "a:string:First setup or run (as on the leaderboard)", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>

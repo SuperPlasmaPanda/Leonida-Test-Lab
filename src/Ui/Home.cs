@@ -202,7 +202,7 @@ namespace Ltl
         string cardsSig; string libSort = "fps";
         void FillBuildCards(List<BoardRow> rows)
         {
-            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => FileTime(r.Key)) }).OrderByDescending(x => x.Best.Med).ToList();
+            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => (r.Labels ?? "").Split('|').Where(l => l != "").Select(FileTime).DefaultIfEmpty(DateTime.MinValue).Max()) }).OrderByDescending(x => x.Best.Med).ToList();
             Mark("   card groups"); var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
             var pins = Pins(); if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
             groups = groups.Where(g => pins.Contains(g.Build)).Concat(groups.Where(g => !pins.Contains(g.Build))).ToList();
@@ -418,7 +418,8 @@ namespace Ltl
             if (row == null) { note.Text = "Mark a build A on the leaderboard (or run a test) to check its settings."; table.ItemsSource = null; E<ItemsControl>("PlayCheck").ItemsSource = null; TB("PlayCheckNote").Text = "Not tested yet: a benchmark of this build makes the check."; checkFor = null; return; }
             var label = (row.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
             var dir = Path.Combine(Lab.Export, label == "" ? row.Key : Report.BuildName(label));   // (the results folder is named after the run, not the row: they differ for -roundN runs)
-            var runDir = Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
+            // (this run's own log first: the newest log of the build can belong to another setup of it)
+            var own = label == "" ? null : RunDir(label); var runDir = own != null && File.Exists(Path.Combine(own, "game-log.txt")) ? own : Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
             var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
             if (key == checkFor) return; checkFor = key;
             var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();

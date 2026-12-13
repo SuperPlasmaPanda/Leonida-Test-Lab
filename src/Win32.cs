@@ -293,7 +293,8 @@ namespace Ltl
                 Marshal.FreeHGlobal(pFi);
                 if (r != 0) return false;
                 var c = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
-                return c.Subject.IndexOf(maker, StringComparison.OrdinalIgnoreCase) >= 0;
+                // (the organisation itself, "O=Intel Corporation": not any signer whose name has "Intel" in it)
+                return System.Text.RegularExpressions.Regex.IsMatch(c.Subject, @"(^|,\s*)O=""?" + System.Text.RegularExpressions.Regex.Escape(maker) + @" Corporation""?\s*(,|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             }
             catch { return false; }
         }

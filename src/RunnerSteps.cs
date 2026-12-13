@@ -508,7 +508,7 @@ namespace Ltl
                     if (touched)
                     {
                         int redo = int.TryParse(r.Key("REDO"), out var rd) ? rd : 0;
-                        if (redo < 2) Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "REDO=" + (redo + 1) }));
+                        if (redo < 2) Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) }));
                         why = "not counted: the player was moved during the timing" + (redo < 2 ? ", run again" : ""); ms = null;
                     }
                     else if (ms.Length == 0 && captionMs.Count >= Math.Max(8, timedSecs / 2))
@@ -567,7 +567,7 @@ namespace Ltl
                 else if (wr >= GameWatch.CompileWrite)
                 {
                     int redo = int.TryParse(r.Key("REDO"), out var rd2) ? rd2 : 0;
-                    if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr:0.0} MB/s written to disk), run again"; Event($"{r.Label}: {why}"); ms = null; }
+                    if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr:0.0} MB/s written to disk), run again"; Event($"{r.Label}: {why}"); ms = null; }
                     else why += $" (wrote {wr:0.0} MB/s to disk while timed, a second time: kept)";
                 }
             }
@@ -682,7 +682,7 @@ namespace Ltl
             if (failedEarly && r.Has("RETRY=1")) SetAside(r, exe, why);
             if (failedEarly && !r.Has("RETRY=1"))
             {
-                Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=") && l != "LAUNCHER=capture").Concat(new[] { "RETRY=1" }));
+                Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "RETRY=1" }));
                 why += "; run once more"; Event($"{r.Label}: the game did not get as far as being timed: it is run once more");
             }
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";

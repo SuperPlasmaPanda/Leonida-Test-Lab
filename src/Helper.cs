@@ -57,9 +57,11 @@ namespace Ltl
                 var tmp = Path.Combine(Dir, id + ".tmp"); var req = Path.Combine(Dir, id + ".req"); var res = Path.Combine(Dir, id + ".res");
                 File.WriteAllLines(tmp, new[] { kind }.Concat(lines).ToArray()); File.Move(tmp, req);
                 var end = DateTime.Now.AddMilliseconds(timeoutMs);
-                while (DateTime.Now < end)
+                for (int i = 0; DateTime.Now < end; i++)
                 {
                     if (File.Exists(res)) { Thread.Sleep(30); var a = U.Read(res).Trim(); try { File.Delete(res); } catch { } return a; }
+                    // (a helper that is gone answers nothing: said within seconds, not after the whole wait)
+                    if (i % 40 == 39 && !Running()) { try { File.Delete(req); } catch { } return "error: the helper is not running any more"; }
                     Thread.Sleep(50);
                 }
                 try { File.Delete(req); } catch { }
@@ -99,7 +101,9 @@ namespace Ltl
                 foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
                 try
                 {
-                    while (windowPid == 0 || LabProc.Alive(windowPid) || (windowPid = NextWindow()) != 0)
+                    // (the window held by its process, not its number: a number Windows gives to another program later keeps nothing alive)
+                    Process wp = null; Func<bool> alive = () => { try { if (wp == null) wp = Process.GetProcessById(windowPid); return !wp.HasExited; } catch { return false; } };
+                    while (windowPid == 0 || alive() || ((windowPid = NextWindow()) != 0 && (wp = null) == null))
                     {
                         foreach (var k in kids.ToArray()) if (k.Item1.HasExited) { try { File.WriteAllText(k.Item2, "done"); } catch { } kids.Remove(k); }
                         foreach (var req in Directory.GetFiles(Dir, "*.req").OrderBy(f => File.GetCreationTimeUtc(f)))
@@ -140,15 +144,7 @@ namespace Ltl
                         kids.Add(Tuple.Create(Process.GetProcessById(id), done));
                         return "ok";
                     }
-                case "game":
-                    {
-                        // exe, folder, run name, arguments, then NAME=value settings
-                        if (l.Length < 4 || !SafeName.IsMatch(l[2])) return "error: bad request";
-                        if (!Engine.IsGameExe(l[0]) || !File.Exists(l[0])) return "error: not a game exe the Test Lab knows";
-                        var env = l.Skip(4).Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2).Select(x => new KeyValuePair<string, string>(x[0], x[1]));
-                        int id = LabProc.Start(l[0], l[3], l[1], Lab.R(l[2] + "-ztrx.log"), Lab.R(l[2] + "-ztrx.err"), LabProc.EnvBlock(env), own: true);
-                        return "ok " + id;
-                    }
+                // (no "game" request any more: games are started by the window, never as administrator for whoever asks)
                 case "kill":
                     // Only the games named ("<id> <start>" lines from the window's own list, both checked) and those this
                     // helper started: never another game, such as the person's.

@@ -42,7 +42,7 @@ namespace Ltl
 
         readonly Dictionary<string, System.Diagnostics.PerformanceCounter> gpu = new Dictionary<string, System.Diagnostics.PerformanceCounter>();
         readonly List<GameSample> seen = new List<GameSample>(); readonly List<double> changes = new List<double>();
-        long cpu0 = -1; ulong write0, read0; DateTime at0; double[] picture; double change = -1, flat = -1;
+        long cpu0 = -1; int pid0; ulong write0, read0; DateTime at0; double[] picture; double change = -1, flat = -1;
         public string State = "starting";
         public double? WorldAt; public string WorldWhy = ""; int worldHits;
         public GameSample Last => seen.Count > 0 ? seen[seen.Count - 1] : null;
@@ -125,6 +125,7 @@ namespace Ltl
                 {
                     try
                     {
+                        if (pid != pid0) { cpu0 = -1; pid0 = pid; }   // (another process now, the game after its launcher: no deltas across the two)
                         var now = DateTime.UtcNow; double dt = (now - at0).TotalSeconds;
                         if (GetProcessTimes(h, out _, out _, out var k, out var u) && GetProcessIoCounters(h, out var io))
                         {

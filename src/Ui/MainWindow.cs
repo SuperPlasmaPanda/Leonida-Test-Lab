@@ -531,6 +531,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     if (cmp[ci] == null) continue; var nw = AllRows().FirstOrDefault(x => Same(x, cmp[ci]));
                     if (nw != null && !ReferenceEquals(nw, cmp[ci])) { moved |= nw.Labels != cmp[ci].Labels || nw.Fps != cmp[ci].Fps || nw.Note != cmp[ci].Note; cmp[ci] = nw; }
                 }
+                if (cmpC != null) { var nc = AllRows().FirstOrDefault(x => Same(x, cmpC)); if (nc != null && !ReferenceEquals(nc, cmpC)) { cmpC = nc; benchSig = null; } }   // (C follows its setup too)
                 MarkSlots(); if (moved) ShowCompare();
             }
 

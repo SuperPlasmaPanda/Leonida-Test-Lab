@@ -109,7 +109,7 @@ namespace Ltl
         public static string Git(Action<string> progress)
         {
             var c = new List<string>();
-            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) if (d.Trim() != "") c.Add(Path.Combine(d.Trim(), "git.exe"));
+            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) try { var t = d.Trim().Trim('"'); if (t != "") c.Add(Path.Combine(t, "git.exe")); } catch { }
             foreach (var v in new[] { "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)" }) { var p = Environment.GetEnvironmentVariable(v); if (!string.IsNullOrEmpty(p)) c.Add(Path.Combine(p, @"Git\cmd\git.exe")); }
             var mine = Path.Combine(Lab.Tools, @"MinGit\cmd\git.exe"); c.Add(mine);
             foreach (var f in c) { try { if (File.Exists(f)) return f; } catch { } }

@@ -179,7 +179,7 @@ namespace Ltl
                 foreach (var t in new[] { "zones", "self", "gpu", "plots", "messages" }) cp($"-tracy-{t}.csv", $"tracy-{t}.csv");
                 U.Write(Path.Combine(dir, "tracy-capture-location.txt"), "Tracy capture: " + In(".tracy"));
             }
-            foreach (var sh in Directory.GetFiles(Lab.Results, label + "-*.jpg"))
+            foreach (var sh in Directory.GetFiles(Lab.Results, label + "-*.jpg").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), "^" + System.Text.RegularExpressions.Regex.Escape(label) + @"-(deck|shot-|burst-)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))   // (not another run whose name starts with this one)
             {
                 var name = Path.GetFileName(sh);
                 var m = Regex.Match(name, @"-shot-t(\d+)\.jpg$");

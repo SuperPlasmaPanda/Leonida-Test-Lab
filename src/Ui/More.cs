@@ -122,7 +122,7 @@ namespace Ltl
             return n + 1;
         }
 
-        public static bool CanAgain(BoardRow r) { string p; return r != null && AgainLines(r, 1, "", out p) != null; }
+        public static bool CanAgain(BoardRow r) { string p; return r != null && AgainLines(r, NextRun(r), "", out p) != null; }
         void BenchAgain(BoardRow r)
         {
             var lines = AgainLines(r, NextRun(r), $"Benchmark of {r.Build} again ({r.Key})", out var problem);

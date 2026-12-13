@@ -143,7 +143,7 @@ namespace Ltl
             var pls = new Dictionary<string, string>();
             var shas = new Dictionary<string, string>();
             foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
-            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl);
+            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl); int sdkBad = 0;
             foreach (var m in want)
             {
                 if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
@@ -152,11 +152,11 @@ namespace Ltl
                 foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
                 // An administrative install only unpacks the files: nothing is registered on the PC.
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
-                { p.WaitForExit(); File.AppendAllText(Log, $"SDK {m} : {p.ExitCode}\r\n"); }
+                { p.WaitForExit(); File.AppendAllText(Log, $"SDK {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
             }
             try { Directory.Delete(dl, true); } catch { }
             foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch { }
-            U.Write(Path.Combine(dest, @"parts\sdk.done"), "");
+            if (sdkBad == 0) U.Write(Path.Combine(dest, @"parts\sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
         }
         // The small set: only the libraries a build is linked with (Microsoft's C runtime and Windows' own),
         // for the linker that comes with Rust. No compiler, no headers.
@@ -172,7 +172,7 @@ namespace Ltl
             var pls = new Dictionary<string, string>();
             var shas = new Dictionary<string, string>();
             foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
-            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl);
+            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl); int sdkBad = 0;
             foreach (var m in new[] { "Universal CRT Headers Libraries and Sources-x86_en-us.msi", "Windows SDK for Windows Store Apps Libs-x86_en-us.msi", "Windows SDK Desktop Libs x64-x86_en-us.msi" })
             {
                 if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
@@ -180,7 +180,7 @@ namespace Ltl
                 var cabs = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(msi)), "[0-9a-f]{32}\\.cab").Cast<Match>().Select(x => x.Value).Distinct();
                 foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
-                { p.WaitForExit(); File.AppendAllText(Log, $"SDK libraries {m} : {p.ExitCode}\r\n"); }
+                { p.WaitForExit(); File.AppendAllText(Log, $"SDK libraries {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
             }
             try { Directory.Delete(dl, true); } catch { }
             // Only the 64-bit libraries are kept.
@@ -194,7 +194,7 @@ namespace Ltl
                 foreach (var vd in Directory.GetDirectories(vcRoot)) foreach (var sub in Directory.GetDirectories(Path.Combine(vd, @"lib\x64"))) Directory.Delete(sub, true);   // (store, uwp, onecore variants)
             }
             catch { }
-            U.Write(Path.Combine(dest, @"parts\sdk.done"), "");
+            if (sdkBad == 0) U.Write(Path.Combine(dest, @"parts\sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
         }
         static bool UseLibs(string dest)
         {

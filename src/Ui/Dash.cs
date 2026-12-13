@@ -414,7 +414,7 @@ namespace Ltl
                 row.DragLeave += (s, e) => row.Background = Brushes.Transparent;
                 row.Drop += (s, e) =>
                 {
-                    var from = e.Data.GetData(typeof(string)) as string; if (from == null || from == file) return;
+                    var from = e.Data.GetData(typeof(string)) as string; if (from == null || from == file || !files.Contains(from)) return;   // (only a row of this list: text dragged in from elsewhere is no file)
                     var order = files.ToList(); order.Remove(from); order.Insert(Math.Max(0, order.IndexOf(file)), from);
                     Reorder(order); benchSig = null; SafeRefresh();
                 };
@@ -432,7 +432,7 @@ namespace Ltl
             {
                 try
                 {
-                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^0-\d\d-", "");
+                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^0-\d+-", "");
                     var to = System.IO.Path.Combine(dir, $"0-{n:D2}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
                 }
                 catch { }

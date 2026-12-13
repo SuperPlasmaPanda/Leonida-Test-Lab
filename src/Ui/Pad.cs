@@ -204,7 +204,13 @@ namespace Ltl
         void Move(PadB dir)
         {
             var cards = Cards(); if (cards.Count == 0) return;
-            if (padCard == null || !cards.Contains(padCard)) { Ring(cards.FirstOrDefault(c => (string)c.Tag == playPick) ?? cards[0]); return; }
+            if (padCard == null || !cards.Contains(padCard))
+            {
+                // (the cards are made again after each pick: carry on from the picked card's new copy, not from the start)
+                var again = padCard == null ? null : cards.FirstOrDefault(c => (string)c.Tag == playPick);
+                if (again == null) { Ring(cards.FirstOrDefault(c => (string)c.Tag == playPick) ?? cards[0]); return; }
+                padCard = again; var layer = AdornerLayer.GetAdornerLayer(again); if (layer != null) { padRing = new RingAdorner(again); layer.Add(padRing); } else padRing = null;
+            }
             var root = (Visual)ui["BuildCards"];
             Func<Border, Point> mid = c => c.TransformToAncestor(root).Transform(new Point(c.ActualWidth / 2, c.ActualHeight / 2));
             var at = mid(padCard); Border best = null; double bestD = double.MaxValue;

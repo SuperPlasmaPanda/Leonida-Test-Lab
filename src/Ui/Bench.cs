@@ -123,7 +123,9 @@ namespace Ltl
                 int n = 0;
                 foreach (var l in want)
                 {
-                    try { Data.FramesOf(l); var f = FairOf(l); lock (fairs) fairs[l] = f; } catch { }
+                    try { Data.FramesOf(l); } catch { }
+                    Fair f; try { f = FairOf(l); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; }   // (an answer either way: never "Checking..." for good)
+                    lock (fairs) fairs[l] = f;
                     if (++n % 6 == 0 || n == want.Count) win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; ShowBench(); }));
                 }
             });
@@ -611,7 +613,7 @@ namespace Ltl
         // ---------- a test's page ----------
         UIElement DetailPage(string label)
         {
-            runInfo.TryGetValue(label, out var ri); var f = Data.FramesOf(label); var fair = FairCached(label) ?? FairOf(label);
+            runInfo.TryGetValue(label, out var ri); var f = Data.FramesOf(label); var fair = FairCached(label); if (fair == null) { try { fair = FairOf(label); } catch { fair = new Fair(); } lock (fairs) fairs[label] = fair; }   // (read once, not on every redraw)
             var outer = new DockPanel();
             var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) }; DockPanel.SetDock(bar, Dock.Top);
             var back = Flat("Back", "\uE72B", () => { benchDetail = null; benchSig = null; ShowBench(); }); DockPanel.SetDock(back, Dock.Left); bar.Children.Add(back);
