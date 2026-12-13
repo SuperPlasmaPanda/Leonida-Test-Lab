@@ -137,8 +137,32 @@ namespace Ltl
         public static string CacheName(string dir)
         {
             var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? ""; var old = U.Leaf(Data.TreeOf(dir ?? "")) ?? "";
-            try { if (old != "" && !string.Equals(old, now, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(Path.Combine(Lab.Cache, now)) && Directory.Exists(Path.Combine(Lab.Cache, old))) return old; } catch { }
+            // (only when that old name was this build's alone: a folder name many builds have, such as bin, gave them one
+            //  shared cache, so each of those gets its own now)
+            try { if (old != "" && !string.Equals(old, now, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(Path.Combine(Lab.Cache, now)) && Directory.Exists(Path.Combine(Lab.Cache, old)) && GameFoldersNamed(old) <= 1) return old; } catch { }
             return now;
+        }
+        // How many builds in Builds\ have their game in a folder of this name (looked up once a minute).
+        static Dictionary<string, int> foldersNamed; static DateTime foldersAt;
+        static int GameFoldersNamed(string leaf)
+        {
+            lock (typeof(Engine))
+            {
+                if (foldersNamed == null || DateTime.UtcNow - foldersAt > TimeSpan.FromMinutes(1))
+                {
+                    var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        foreach (var b in Directory.GetDirectories(Lab.Builds))
+                            foreach (var n in new[] { b }.Concat(Directory.EnumerateDirectories(b, "*", SearchOption.AllDirectories).Where(x => x.Length - b.Length < 120 && x.Substring(b.Length).Count(c => c == '\\') <= 3))
+                                .Where(x => Directory.EnumerateFiles(x, "*.exe").Any()).Select(x => U.Leaf(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+                                d[n] = (d.TryGetValue(n, out var c) ? c : 0) + 1;
+                    }
+                    catch { }
+                    foldersNamed = d; foldersAt = DateTime.UtcNow;
+                }
+                return foldersNamed.TryGetValue(leaf, out var k) ? k : 0;
+            }
         }
         public string CacheDir(string build, Action<string> moved = null)
         {
