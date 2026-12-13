@@ -74,6 +74,7 @@ namespace Ltl
             Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
+            Data.Defer = ReadLater;
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
@@ -424,6 +425,7 @@ namespace Ltl
             if (stamp != resultsStamp || current != null || refChanged)
             {
             resultsStamp = stamp; refChanged = false; Data.ResetIndex();
+            lock (readAsked) readAsked.Clear();   // (new results: runs not read in full before may be now)
             refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
             var vis = new Dictionary<string, string>(); foreach (var v in U.Csv(Lab.R("visual.csv"))) vis[v.Get("label")] = v.Get("verdict");
             var rows = new List<Row>();
@@ -969,9 +971,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                     var row = ((E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).FirstOrDefault(x => string.Equals(x.Key, b, StringComparison.OrdinalIgnoreCase) || string.Equals(U.Pretty(x.Build)[0], b, StringComparison.OrdinalIgnoreCase));
                                     if (row != null) b = Report.BuildName(row.Labels.Split('|').Last());
                                 }
-                                foreach (var bd in Directory.GetDirectories(Lab.Export)) { if (b != "" && System.IO.Path.GetFileName(bd) != b) continue; foreach (var rd in Directory.GetDirectories(bd)) if (File.Exists(System.IO.Path.Combine(rd, "run.json"))) { try { Analysis.Write(rd); n++; } catch (Exception ex) { errs.Add(rd + ": " + ex.Message); } } }
-                                string showErr = null; if (Json.B(data, "show") && b != "") ShowAnalysis(b, Json.S(data, "run"), Json.S(data, "category"), m => showErr = m);   // (never a box that waits for a click)
-                                note = $"analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""); break;
+                                // (in the background: every run's files are read and charts drawn, which held the window half a minute)
+                                var reqName = System.IO.Path.GetFileName(f); bool show = Json.B(data, "show"); string run0 = Json.S(data, "run"), cat0 = Json.S(data, "category");
+                                System.Threading.Tasks.Task.Run(() =>
+                                {
+                                    try { foreach (var bd in Directory.GetDirectories(Lab.Export)) { if (b != "" && System.IO.Path.GetFileName(bd) != b) continue; foreach (var rd in Directory.GetDirectories(bd)) if (File.Exists(System.IO.Path.Combine(rd, "run.json"))) { try { Analysis.Write(rd); n++; } catch (Exception ex) { errs.Add(rd + ": " + ex.Message); } } } } catch (Exception ex) { errs.Add(ex.Message); }
+                                    win.Dispatcher.BeginInvoke(new Action(() =>
+                                    {
+                                        string showErr = null; if (show && b != "") ShowAnalysis(b, run0, cat0, m => showErr = m);   // (never a box that waits for a click)
+                                        U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {reqName}: analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""));
+                                    }));
+                                });
+                                note = "analysing in the background: a line saying how many runs follows when done"; break;
                             }
                         case "set": { var k = Json.S(data, "key"); if (k == "Advanced") { Lab.Set(k, Json.S(data, "value") == "1" ? "1" : "0"); note = "set " + k; } else note = "only Advanced can be set this way"; break; }
                         case "selftest": Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--selftest") { UseShellExecute = false, WorkingDirectory = Lab.Root }); note = "self-check started (selftest.txt)"; break;

@@ -19,7 +19,7 @@ namespace Ltl
         // ---------- memory: the timed seconds of pc-activity.csv (as ab_summary), GB ----------
         class MemInfo
         {
-            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree, Card, Shared, SharedPeak; public List<double> SharedS = new List<double>();   // (Card: the card's own memory, from the run's nvidia-smi or its PC record)
+            public double? Ram, RamPeak, Commit, VramGame, VramUsed, RamFree, Card, Shared, SharedPeak, CpuAll, CpuBusiest; public List<double> SharedS = new List<double>();   // (Card: the card's own memory, from the run's nvidia-smi or its PC record)
             public List<double> T = new List<double>(), RamS = new List<double>(), VramS = new List<double>(), FreeS = new List<double>(), UsedS = new List<double>();
             public double? Vram => VramGame ?? VramUsed;
             public bool Spill => VramUsed != null && Card != null && VramUsed.Value >= Card.Value - 0.5;
@@ -31,7 +31,7 @@ namespace Ltl
         MemInfo MemOf(string label)
         {
             if (string.IsNullOrEmpty(label)) return null;
-            lock (memCache) if (memCache.TryGetValue(label, out var c)) return c;
+            lock (memCache) if (memCache.TryGetValue(label, out var c)) return c; if (Data.Defer?.Invoke(label) == true) return null;
             MemInfo m = null;
             try
             {
@@ -46,6 +46,7 @@ namespace Ltl
                         m.UsedS.Add((Dn(r, "vram_used_mb") ?? double.NaN) / 1024); m.SharedS.Add((Dn(r, "game_shared_gpu_mb") ?? double.NaN) / 1024); m.FreeS.Add((Dn(r, "ram_free_mb") ?? double.NaN) / 1024);
                     }
                     Func<string, double?> avg = col => Avg(tel.Select(x => Dn(x, col))); Func<string, double?> max = col => tel.Select(x => Dn(x, col)).Where(x => x != null).Select(x => x.Value).DefaultIfEmpty(-1).Max() is double v && v >= 0 ? v : (double?)null;
+                    m.CpuAll = avg("cpu_use_pct"); m.CpuBusiest = avg("cpu_busiest_logical_cpu_pct");   // (read with the rest: the bottleneck card shows them)
                     m.Ram = avg("game_ram_mb") / 1024; m.RamPeak = (max("game_peak_in_ram_mb") ?? max("game_ram_mb")) / 1024;
                     m.Shared = avg("game_shared_gpu_mb") / 1024; m.SharedPeak = max("game_shared_gpu_mb") / 1024; m.VramGame = avg("game_vram_mb") / 1024; m.VramUsed = avg("vram_used_mb") / 1024; m.RamFree = avg("ram_free_mb") / 1024;
                     var mem = U.Csv(Lab.R(label + "-memory.csv")); if (mem.Count > 0 && Dn(mem[mem.Count - 1], "game_committed_mb") is double cm) m.Commit = cm / 1024;
@@ -113,7 +114,7 @@ namespace Ltl
         Cond CondOf(string label)
         {
             if (string.IsNullOrEmpty(label)) return null;
-            lock (condCache) if (condCache.TryGetValue(label, out var c0)) return c0;
+            lock (condCache) if (condCache.TryGetValue(label, out var c0)) return c0; if (Data.Defer?.Invoke(label) == true) return null;
             Cond c = null;
             try
             {
@@ -311,10 +312,9 @@ namespace Ltl
             var dk = DeepOf(sel);
             if (dk?.GpuWaitMs != null || dk?.CpuWaitMs != null) { var wl = Tx($"Each frame: the card waited {F1(dk.GpuWaitMs)} ms for the CPU · the CPU waited {F1(dk.CpuWaitMs)} ms for the card", 11, Txt3C); wl.Margin = new Thickness(0, 6, 0, 0); wl.ToolTip = "PresentMon's GPU wait and CPU wait (medians): the side that waits is not the limit"; sp.Children.Add(wl); }
             var m = MemOf(sel); var dir = RunDir(sel);
-            if (dir != null)
+            if (m != null)
             {
-                var tel = U.Csv(System.IO.Path.Combine(dir, "pc-activity.csv"));
-                var busiest = Avg(tel.Select(x => Dn(x, "cpu_busiest_logical_cpu_pct"))); var cpu = Avg(tel.Select(x => Dn(x, "cpu_use_pct")));
+                var busiest = m.CpuBusiest; var cpu = m.CpuAll;
                 if (busiest != null || cpu != null) { var c = Tx($"CPU {G(cpu)}% in all · busiest thread {G(busiest)}%", 11, Txt3C); c.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(c); }
             }
             return sp;

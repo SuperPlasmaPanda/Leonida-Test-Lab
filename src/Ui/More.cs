@@ -74,12 +74,17 @@ namespace Ltl
             return busy;
         }
         // Before a benchmark is queued: programs busy in the background spoil the numbers. True: go on.
-        bool BusyOk()
+        // (the half-second processor sample is taken in the background; the window stays free meanwhile)
+        bool busyChecking;
+        void BusyThen(Action go)
         {
-            if (Runner.Current != null || U.GameRunning() || Lab.Get("BusyCheck", "1") == "0") return true;
-            var busy = BusyList();
-            if (busy.Count == 0) return true;
-            return Box("Busy in the background right now:\n\n" + string.Join("\n", busy.Take(6)) + "\n\nThe numbers can come out lower or jumpier than they should. Close these first, or queue anyway.", "Before the benchmark", "Queue anyway");
+            if (Runner.Current != null || U.GameRunning() || Lab.Get("BusyCheck", "1") == "0") { go(); return; }
+            if (busyChecking) return; busyChecking = true;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                List<string> busy; try { busy = BusyList(); } catch { busy = new List<string>(); }
+                win.Dispatcher.BeginInvoke(new Action(() => { busyChecking = false; if (busy.Count == 0 || Box("Busy in the background right now:\n\n" + string.Join("\n", busy.Take(6)) + "\n\nThe numbers can come out lower or jumpier than they should. Close these first, or queue anyway.", "Before the benchmark", "Queue anyway")) go(); }));
+            });
         }
 
         // The lines to test a setup once more: its last run's settings under the next run number.
@@ -127,9 +132,7 @@ namespace Ltl
         {
             var lines = AgainLines(r, NextRun(r), $"Benchmark of {r.Build} again ({r.Key})", out var problem);
             if (lines == null) { Box(problem, "Benchmark again"); return; }
-            if (!BusyOk()) return;
-            Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmssfff}-01.txt", lines);
-            SafeRefresh(); EnsureRunner(false);
+            BusyThen(() => { Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmssfff}-01.txt", lines); SafeRefresh(); EnsureRunner(false); });
         }
 
         // The fair A/B test: A and B again in turns, so heat, caches and background work hit both the same.
@@ -152,9 +155,7 @@ namespace Ltl
             int rounds = Lab.GetInt("AbRounds", 3, 2, 5);
             var unlike = RunTools.Mismatch(a.Tools, b.Tools);
             if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
-            if (!BusyOk()) return;
-            if (QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; }
-            SafeRefresh(); EnsureRunner(false);
+            BusyThen(() => { if (QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; } SafeRefresh(); EnsureRunner(false); });
         }
 
         // The numbers as text, for Discord or a GitHub post.

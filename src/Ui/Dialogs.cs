@@ -71,6 +71,9 @@ namespace Ltl
                 if (!isExe) lines.Add(comp.IsChecked == true ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
                 selectWhenAdded = isExe ? U.BuildName(System.IO.Path.GetDirectoryName(p)) : isDir ? U.BuildName(p) : n;
+                // A folder or exe stays where it is, known by its folder's name; the name typed, when it is another, is the
+                // name shown for it (the same as right-click > Rename). A link's build is put in a folder of the typed name.
+                var typed = name.Text.Trim(); if (!isUrl && typed != "" && !typed.Equals(selectWhenAdded, StringComparison.OrdinalIgnoreCase) && !typed.Equals(Data.NameFrom(p), StringComparison.OrdinalIgnoreCase)) U.SetName(selectWhenAdded, typed);
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
             d.W.ShowDialog();
@@ -115,9 +118,8 @@ namespace Ltl
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
                 var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[A-Z][A-Z0-9_]*=") && QueueCheck.GameSetting(x)).ToList();   // (VICTORY_, or a fork's own prefix: LARP_, DARNER_)
-                if (!BusyOk()) return;
-                QueueBenchmark(n, k.Name, tree, d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x", SegIndex(d.Get<Panel>("Runs")) + 1, d.Get<CheckBox>("Warm").IsChecked == true, settings);
-                d.W.Close(); SafeRefresh(); EnsureRunner(false);
+                string mode = d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x"; int runs = SegIndex(d.Get<Panel>("Runs")) + 1; bool warm = d.Get<CheckBox>("Warm").IsChecked == true;
+                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); SafeRefresh(); EnsureRunner(false); });
             };
             d.W.ShowDialog();
         }

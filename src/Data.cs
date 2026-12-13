@@ -154,11 +154,14 @@ namespace Ltl
             return r;
         }
 
+        // Set by the window: true when a run's files would be read on its own thread, which the window then reads in the
+        // background instead (a whole PresentMon file or game log per run would hold the window for seconds).
+        public static Func<string, bool> Defer;
         static readonly Dictionary<string, RunFrames> frameCache = new Dictionary<string, RunFrames>();
         public static RunFrames FramesOf(string label)
         {
             if (string.IsNullOrEmpty(label)) return null;   // (no run picked yet: a Lab with no results)
-            lock (frameCache) if (frameCache.TryGetValue(label, out var c)) return c;
+            lock (frameCache) if (frameCache.TryGetValue(label, out var c)) return c; if (Data.Defer?.Invoke(label) == true) return null;
             RunFrames r = null; var pm = Lab.R(label + "-presentmon.csv");
             var t = PmTable.Load(pm);
             if (t != null && t.Count >= 30)

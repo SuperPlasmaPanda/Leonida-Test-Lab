@@ -293,27 +293,11 @@ namespace Ltl
             catch { }
             return best;
         }
-        // A card's memory line reads each timed run's pc-activity.csv (big): on a worker, the cards filled again when read
-        readonly HashSet<string> memAsked = new HashSet<string>(); int memPending;
+        // A card's memory line: each timed run's pc-activity.csv, read in the background (ReadLater); blank until all are in
         string MemLineOf(BoardRow r)
         {
-            var want = Timed(r).Where(l => !string.IsNullOrEmpty(l)).ToList(); bool have; lock (memCache) have = want.All(memCache.ContainsKey);
-            if (!have)
-            {
-                var ask = want.Where(memAsked.Add).ToList();
-                if (ask.Count > 0)
-                {
-                    System.Threading.Interlocked.Increment(ref memPending);
-                    System.Threading.Tasks.Task.Run(() =>
-                    {
-                        foreach (var l in ask) try { MemOf(l); } catch { }
-                        // (the cards filled again once, when every card's memory is read)
-                        if (System.Threading.Interlocked.Decrement(ref memPending) == 0) win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; ShowBest(); }), System.Windows.Threading.DispatcherPriority.Background);
-                    });
-                }
-                return "";
-            }
-            var m = SetupMem(r); return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
+            bool all; lock (memCache) all = Timed(r).Where(l => !string.IsNullOrEmpty(l)).All(memCache.ContainsKey);
+            var m = SetupMem(r); if (!all) return ""; return m.Item1 == null && m.Item2 == null ? "" : (m.Item1 != null ? G(m.Item1) + " GB RAM" : "") + (m.Item1 != null && m.Item2 != null ? " · " : "") + (m.Item2 != null ? G(m.Item2) + " GB VRAM" : ""); }
         static readonly Dictionary<string, ImageSource> bigPics = new Dictionary<string, ImageSource>();
         // A picture not read yet is read on a worker (none for now: the card shows its colours), and the cards are
         // filled again once every asked-for picture is in; wait: read it here (one picture, a run's own page)

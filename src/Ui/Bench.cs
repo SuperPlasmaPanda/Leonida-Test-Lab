@@ -25,7 +25,6 @@ namespace Ltl
         string benchSort = "fps"; bool benchDesc = true; readonly HashSet<string> benchOpen = new HashSet<string>();
         string benchDetail; string benchSig; int benchReady;
         readonly Dictionary<string, Fair> fairs = new Dictionary<string, Fair>();
-        readonly HashSet<string> benchAsked = new HashSet<string>();
 
         class Fair { public bool? Ok; public string Why = ""; public Dictionary<string, bool?> State = new Dictionary<string, bool?>(); public Dictionary<string, string> Said = new Dictionary<string, string>(); public List<CmpRow> Rows = new List<CmpRow>(); public string RunDir; }
         class BuildLine { public string Build; public BoardRow Best; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; public double? Ram, Vram; public bool Spill; public string Bound; public double BoundPct; public string Tie; public double? Lat, Smooth; }
@@ -113,26 +112,28 @@ namespace Ltl
             return f;
         }
         Fair FairCached(string label) { lock (fairs) return fairs.TryGetValue(label, out var f) ? f : null; }
-        // Frame statistics and fair checks are read in the background (each run's whole PresentMon file); the view fills in as they come.
-        void AskStats(IEnumerable<string> labels)
+        // A run's files (PresentMon, telemetry, memory, conditions, the game's log) are never read on the window's thread: asked
+        // there, a run not read yet answers "not yet", is read in the background (all of it at once), and the view is drawn
+        // again when every run asked for is in. Data.Defer is this; asked on another thread, the reads happen as before.
+        readonly HashSet<string> readAsked = new HashSet<string>(); int readPending;
+        string Pending() => readPending > 0 ? "…" : "–";   // (still being read, or read and not there: older runs have no PresentMon file)
+        bool ReadLater(string label)
         {
-            var want = labels.Where(l => !benchAsked.Contains(l)).ToList(); if (want.Count == 0) return;
-            foreach (var l in want) benchAsked.Add(l);
+            if (string.IsNullOrEmpty(label) || !win.Dispatcher.CheckAccess()) return false;
+            lock (readAsked) if (!readAsked.Add(label)) return true;   // (asked already: in the background, or read and not kept as the run is not finished)
+            System.Threading.Interlocked.Increment(ref readPending);
             System.Threading.Tasks.Task.Run(() =>
             {
-                int n = 0;
-                foreach (var l in want)
-                {
-                    try { Data.FramesOf(l); } catch { }
-                    Fair f; try { f = FairOf(l); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; }   // (an answer either way: never "Checking..." for good)
-                    // (a run not finished yet, its results folder maybe not written, is asked again later, not kept as "no game log")
-                    if (!Data.Done(l)) { win.Dispatcher.BeginInvoke(new Action(() => benchAsked.Remove(l))); continue; }
-                    lock (fairs) fairs[l] = f;
-                    if (++n % 6 == 0 || n == want.Count) win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; ShowBench(); }));
-                }
+                try { Data.FramesOf(label); } catch { }
+                try { DeepOf(label); } catch { }
+                try { MemOf(label); } catch { }
+                try { CondOf(label); } catch { }
+                if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) fairs[label] = f; }
+                if (System.Threading.Interlocked.Decrement(ref readPending) == 0)
+                    win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), System.Windows.Threading.DispatcherPriority.Background);
             });
+            return true;
         }
-
         // ---------- the view ----------
         void ShowBench()
         {
@@ -143,7 +144,6 @@ namespace Ltl
             // (and the queue the right rail shows: what is queued, paused or running now)
             try { sig += "|" + string.Join(",", Lab.QueueFiles(Lab.Queue).Select(Path.GetFileName)) + "|" + (Directory.Exists(Lab.Paused) ? string.Join(",", Directory.GetFiles(Lab.Paused, "*.txt").Select(Path.GetFileName)) : "") + "|" + Runner.Current; } catch { }
             if (sig == benchSig) return; benchSig = sig;
-            AskStats(board.SelectMany(Timed).Concat(new[] { cmp[0], cmp[1], cmpC }.Where(r => r != null).SelectMany(Timed)));
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
             bool h2h = cmp[0] != null || cmp[1] != null;
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250) });
@@ -275,8 +275,8 @@ namespace Ltl
             fp.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = Brush(ln.Rank == 1 ? AccC : "#4A3F5E"), Width = Math.Max(4, 50 * ln.Fps / Math.Max(top, 0.1)), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 0, 0) });
             Put(g, fp, "fps");
             Func<string, TextBlock> cell = s => { var t = Num(s, 13, Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
-            Put(g, cell(b.Low), "low"); Put(g, cell(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : "…"), "low01");
-            var st = Num(ln.Stutters != null ? U.F(ln.Stutters.Value, "0") : "…", 13, ln.Stutters > 20 ? WarnC : Txt2C); st.Margin = new Thickness(0, 0, 8, 0); Put(g, st, "stut");
+            Put(g, cell(b.Low), "low"); Put(g, cell(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : Pending()), "low01");
+            var st = Num(ln.Stutters != null ? U.F(ln.Stutters.Value, "0") : Pending(), 13, ln.Stutters > 20 ? WarnC : Txt2C); st.Margin = new Thickness(0, 0, 8, 0); Put(g, st, "stut");
             var nz = Num(ln.NoiseKnown ? "±" + U.F(ln.Noise, "0.0") : "–", 13, Txt3C); nz.Margin = new Thickness(0, 0, 8, 0); nz.ToolTip = ln.NoiseKnown ? "Its runs differ by about this much" : "One run: how much it varies isn't known yet"; Put(g, nz, "noise");
             var mm = MemOf(MiddleRun(b));
             var rc = cell(ln.Ram != null ? U.F(ln.Ram.Value, "0.0") : "–"); rc.ToolTip = MemTip(mm, true); Put(g, rc, "ram");
@@ -298,7 +298,7 @@ namespace Ltl
                 if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { cmpC = Same(cmpC, b) ? null : b; benchSig = null; ShowBench(); return; }
                 ToggleRow(b); benchSig = null; ShowBench();
             };
-            row.ContextMenu = RowMenu(b);
+            row.ContextMenu = new ContextMenu(); row.ContextMenuOpening += (s0, e0) => row.ContextMenu = RowMenu(b);   // (made when opened: it looks through the results and the queue)
             return row;
         }
         ContextMenu RowMenu(BoardRow r) => BuildMenu(r.Build, r);
@@ -617,7 +617,8 @@ namespace Ltl
         // ---------- a test's page ----------
         UIElement DetailPage(string label)
         {
-            runInfo.TryGetValue(label, out var ri); var f = Data.FramesOf(label); var fair = FairCached(label); if (fair == null) { try { fair = FairOf(label); } catch { fair = new Fair(); } lock (fairs) fairs[label] = fair; }   // (read once, not on every redraw)
+            runInfo.TryGetValue(label, out var ri); var f = Data.FramesOf(label); var fair = FairCached(label); if (fair == null && Data.Defer?.Invoke(label) != true) { try { fair = FairOf(label); } catch { fair = new Fair(); } lock (fairs) fairs[label] = fair; }   // (read once, in the background)
+            if (fair == null) fair = new Fair { Why = "Checking…" };
             var outer = new DockPanel();
             var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) }; DockPanel.SetDock(bar, Dock.Top);
             var back = Flat("Back", "\uE72B", () => { benchDetail = null; benchSig = null; ShowBench(); }); DockPanel.SetDock(back, Dock.Left); bar.Children.Add(back);

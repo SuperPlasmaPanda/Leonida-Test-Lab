@@ -43,6 +43,7 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(label)) return null;
             lock (deepCache) if (deepCache.TryGetValue(label, out var c)) return c;
+            if (Data.Defer?.Invoke(label) == true) return null;
             RunDeep d = null;
             try { d = BuildDeep(label); } catch { }
             if (Data.Done(label)) lock (deepCache) deepCache[label] = d;   // (kept once the run is finished and its results folder written: before that it is read again)

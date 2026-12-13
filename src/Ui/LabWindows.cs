@@ -152,17 +152,14 @@ namespace Ltl
             // (a finished run's card facts are read once: the log grows every few seconds during a run, and each read made
             //  new cards whose run.json files were all read again on the window's thread)
             var filled = new Dictionary<string, EvRun>();
-            Action<EvRun> FillC = r =>
+            Action<EvRun, Dictionary<string, string>> FillWith = (r, fp) =>
             {
                 if (r.Name != null) return; var k = r.Label + "|" + r.Start;
-                if (r.End != null && filled.TryGetValue(k, out var o)) { r.Name = o.Name; r.Ver = o.Ver; r.Named = o.Named; r.Dir = o.Dir; r.Fps = o.Fps; r.Low = o.Low; return; }
-                Fill(r, fps); if (r.End != null) filled[k] = r;
+                lock (filled) if (r.End != null && filled.TryGetValue(k, out var o)) { r.Name = o.Name; r.Ver = o.Ver; r.Named = o.Named; r.Dir = o.Dir; r.Fps = o.Fps; r.Low = o.Low; return; }
+                Fill(r, fp); if (r.End != null) lock (filled) filled[k] = r;
             };
-            Action load = () =>
-            {
-                var lines = U.Lines(file); lab.Clear(); runs = EventRuns(lines, lab); for (int i = 0; i < runs.Count; i++) Classify(runs[i], i == 0);
-                fps.Clear(); foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1)) { var c = l.Split(','); if (c.Length > 3) fps[c[0]] = c[3]; }
-            };
+            Action<EvRun> FillC = r => FillWith(r, fps);
+            bool loading = false, swapping = false;
             Action render = null;
             render = () =>
             {
@@ -195,15 +192,32 @@ namespace Ltl
                 if (pick.Count > shown) { var more = Flat($"Show {Math.Min(120, pick.Count - shown)} older runs", null, () => { shown += 120; render(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 8, 0, 0); list.Children.Add(more); }
                 if (at > 0) w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToVerticalOffset(at)), DispatcherPriority.ContextIdle);
             };
+            // (the log is read and its runs' facts gathered in the background: it grows every few seconds during a run)
             Action reload = () =>
             {
-                long now = File.Exists(file) ? new FileInfo(file).Length : 0; if (now == len) return; len = now; load();
-                var names = new[] { "All builds" }.Concat(runs.Take(400).Where(r => { FillC(r); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n)).Select(n => new RunItem { Name = n }).ToList();
-                var keep = (buildBox.SelectedItem as RunItem)?.Name; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; render();
+                long now = File.Exists(file) ? new FileInfo(file).Length : 0; if (now == len || loading) return; len = now; loading = true;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    var labN = new List<string>(); List<EvRun> runsN = null; var fpsN = new Dictionary<string, string>(); List<string> namesN = null;
+                    try
+                    {
+                        runsN = EventRuns(U.Lines(file), labN); for (int i = 0; i < runsN.Count; i++) Classify(runsN[i], i == 0);
+                        foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1)) { var c = l.Split(','); if (c.Length > 3) fpsN[c[0]] = c[3]; }
+                        namesN = runsN.Take(400).Where(r => { FillWith(r, fpsN); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n).ToList();
+                    }
+                    catch { runsN = null; }
+                    w.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        loading = false; if (runsN == null) { len = -1; return; }
+                        runs = runsN; lab = labN; fps = fpsN;
+                        var names = new[] { "All builds" }.Concat(namesN).Select(n => new RunItem { Name = n }).ToList();
+                        var keep = (buildBox.SelectedItem as RunItem)?.Name; swapping = true; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; swapping = false; render();
+                    }));
+                });
             };
             foreach (RadioButton rb in seg.Children) rb.Checked += (s, e) => { filter = (string)((RadioButton)s).Content; shown = 120; render(); };
             search.TextChanged += (s, e) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; shown = 120; render(); };
-            buildBox.SelectionChanged += (s, e) => { if (len >= 0) render(); };
+            buildBox.SelectionChanged += (s, e) => { if (len >= 0 && !swapping) render(); };   // (not while the list itself is swapped: render() follows)
             raw.Checked += (s, e) => render(); raw.Unchecked += (s, e) => render();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; timer.Tick += (s, e) => reload(); w.Closed += (s, e) => timer.Stop();
             reload(); timer.Start(); w.Show();

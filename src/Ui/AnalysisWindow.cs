@@ -143,10 +143,23 @@ namespace Ltl
                 if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#ADA4BC"), Margin = new Thickness(0, 12, 0, 0) });
                 scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle);
             };
+            // (made in the background: every file of the run is read and its charts drawn; the window stays free meanwhile,
+            //  and only the newest pick is shown when the person picks again before the first is done)
+            int fillNo = 0; Action<List<Analysis.Part>> filled = null;
             Action fill = () =>
             {
-                var dir = dirNow();
-                try { parts = Analysis.Write(dir); } catch (Exception e) { parts = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = e.Message } }; }
+                var dir = dirNow(); int no = ++fillNo;
+                bodyP.Children.Clear(); bodyP.Children.Add(new TextBlock { Text = "Analysing…", Foreground = Brush("#ADA4BC"), Margin = new Thickness(0, 12, 0, 0) });
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    List<Analysis.Part> got;
+                    try { got = Analysis.Write(dir); } catch (Exception e) { got = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = e.Message } }; }
+                    w.Dispatcher.BeginInvoke(new Action(() => { if (no == fillNo) filled(got); }));
+                });
+            };
+            filled = got =>
+            {
+                parts = got;
                 nav.Children.Clear(); var have = Analysis.Categories.Where(c => parts.Any(p => p.Category == c)).ToList(); if (!have.Contains(cat)) cat = have.FirstOrDefault() ?? "Summary";
                 foreach (var c in have)
                 {
