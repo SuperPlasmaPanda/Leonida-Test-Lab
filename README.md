@@ -144,10 +144,41 @@ compared with plain runs.
 
 ## AI agents
 
-The same program is an MCP server: `"Leonida Test Lab.exe" agent mcp`. An agent can read every number of
-every run, queue benchmarks and A/B tests, wait for them and see what differs, for a "change the code,
-test, read, repeat" loop. Claude Code, Cursor and VS Code pick it up on their own in the Test Lab's
-folder. Details: [AGENTS.md](AGENTS.md).
+The Test Lab is also an MCP server, so an AI agent can read every number of every run, queue
+benchmarks and A/B tests, wait for them and see what differs: a "change the code, test, read, repeat" loop.
+
+**1. Connect it.** Claude Code, Cursor and VS Code find it on their own when opened in the Test Lab's
+folder. Anywhere else, Settings > **Copy the AI setup** puts the right lines for your folder on the
+clipboard. For Claude Code:
+
+```
+claude mcp add leonida-test-lab -- "C:\Games\Leonida Test Lab\Leonida Test Lab.exe" agent mcp
+```
+
+<details>
+<summary>Claude Desktop, Cursor and other MCP clients</summary>
+
+```json
+{
+  "mcpServers": {
+    "leonida-test-lab": {
+      "command": "C:\\Games\\Leonida Test Lab\\Leonida Test Lab.exe",
+      "args": ["agent", "mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+**2. Give it a first task.** For example:
+
+```
+Use the Leonida Test Lab. Read lab_guide first. Then benchmark my newest build three times against
+the best build on the leaderboard, and tell me which is faster, whether the gap is real, and why.
+```
+
+Everything an agent can do is in [AGENTS.md](AGENTS.md).
 
 <a name="other-kinds-of-build"></a>
 <details>
