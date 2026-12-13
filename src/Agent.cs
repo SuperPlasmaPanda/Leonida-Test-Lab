@@ -594,6 +594,31 @@ namespace Ltl
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "hot-spots-" + b + ".md"); File.WriteAllLines(pf, page);
                 return new D { ["build"] = b, ["run"] = used, ["page"] = pf, ["other_sources"] = others.Select(o => (object)o.Key).ToList(), ["functions"] = list };
             });
+            Add("ram_breakdown", "Where each build's memory is, side by side (newest version of each build, its newest plain timed run, setups hidden from the leaderboard left out): the game's memory in RAM, the part it has reserved that is not in RAM (in the page file, or never touched), its memory on the graphics card, and the card's data kept in the PC's RAM (shared). From what every run records (memory.csv at the end of the run; the timed seconds of pc-activity.csv). A page ram-breakdown.md in Results\\Comparisons.",
+                new[] { "builds:strings:Only these builds (default: all)" }, null, a =>
+            {
+                var arch = Data.Archived(); var only = Json.L(a, "builds").Select(Convert.ToString).ToList();
+                var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build) && r.ToolSet == "" && !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup) && (only.Count == 0 || only.Contains(r.Build, StringComparer.OrdinalIgnoreCase))).ToList();
+                rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();
+                var list = new List<D>();
+                foreach (var g in rows.GroupBy(r => r.Build))
+                    foreach (var r in g.Reverse())
+                    {
+                        var dir = ExportDir(r.Label); var mem = U.Csv(Path.Combine(dir, "memory.csv")); var pc = U.Csv(Path.Combine(dir, "pc-activity.csv"));
+                        if (mem.Count == 0 || pc.Count == 0) continue;
+                        Func<string, double> pcMean = k => { var v = pc.Where(x => x.ContainsKey(k) && x[k] != "").Select(x => U.D(x[k])).ToList(); return v.Count == 0 ? double.NaN : v.Average(); };
+                        var end = mem.Last(); double committed = U.D(end["game_committed_mb"]), inRam = U.D(end["game_in_ram_mb"]);
+                        list.Add(new D { ["build"] = g.Key, ["run"] = r.Label, ["fps"] = r.Fps, ["committed_mb"] = Math.Round(committed), ["in_ram_mb"] = Math.Round(inRam), ["reserved_not_in_ram_mb"] = Math.Round(Math.Max(0, committed - inRam)),
+                            ["on_card_mb"] = Math.Round(pcMean("game_vram_mb")), ["card_data_in_pc_ram_mb"] = Math.Round(pcMean("game_shared_gpu_mb")), ["free_ram_end_mb"] = Math.Round(U.D(end["ram_free_mb"])) });
+                        break;
+                    }
+                if (list.Count == 0) return "No plain timed run with memory records.";
+                list = list.OrderBy(x => (double)x["in_ram_mb"]).ToList();
+                var page = new List<string> { "# Where each build's memory is", "", "MB. In RAM, and reserved but not in RAM, at the end of the run; on the card and the card's data in PC RAM, means of the timed seconds.", "", "| Build | fps | In RAM | Reserved, not in RAM | On the card | Card data in PC RAM | Run |", "|---|---|---|---|---|---|---|" };
+                page.AddRange(list.Select(x => $"| {x["build"]} | {x["fps"]:0.0} | {x["in_ram_mb"]:0} | {x["reserved_not_in_ram_mb"]:0} | {x["on_card_mb"]:0} | {x["card_data_in_pc_ram_mb"]:0} | {x["run"]} |"));
+                var dirC = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dirC); var pf = Path.Combine(dirC, "ram-breakdown.md"); File.WriteAllLines(pf, page);
+                return new D { ["page"] = pf, ["builds"] = list.Cast<object>().ToList() };
+            });
             Add("update_changes", "Which update changed what: the parts of a frame that got faster or slower between an old and a new version of a build, each lined up with the lines of the release notes that speak of it. Give two builds (their newest timed runs are used) or two run names. The release notes come from notes, or from release-notes.txt in the new build's folder. Also written as a page in Results\\Comparisons.",
                 new[] { "old:string:The old version: a build's folder name or a run's name", "new:string:The new version: a build's folder name or a run's name", "notes:string:The release notes or changelog of the new version, as text" }, new[] { "old", "new" }, a =>
             {

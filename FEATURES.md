@@ -100,7 +100,9 @@ doing two things at once, what fills the video memory by kind.
 
 Not built yet in this group:
 (one ranked list from the above), guard on our own build (`update_changes` between two Popstar RR builds does the
-comparison; the automatic "against the last good one" is missing), RAM breakdown.
+comparison; the automatic "against the last good one" is missing).
+
+| RAM breakdown, side by side | `ram_breakdown`: in RAM, reserved but not in RAM, on the card, the card's data in PC RAM, per build (newest plain run); page `ram-breakdown.md`. How much is in RAM also depends on what else the PC held at the time | Agent.cs |
 
 ## Storage
 
