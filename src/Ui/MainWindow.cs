@@ -884,7 +884,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 // (a leaderboard name works too: its newest run's results folder)
                                 if (b != "" && !Directory.Exists(System.IO.Path.Combine(Lab.Export, b)))
                                 {
-                                    var row = ((E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).FirstOrDefault(x => string.Equals(x.Key, b, StringComparison.OrdinalIgnoreCase));
+                                    var row = ((E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).FirstOrDefault(x => string.Equals(x.Key, b, StringComparison.OrdinalIgnoreCase) || string.Equals(U.Pretty(x.Build)[0], b, StringComparison.OrdinalIgnoreCase));
                                     if (row != null) b = Report.BuildName(row.Labels.Split('|').Last());
                                 }
                                 foreach (var bd in Directory.GetDirectories(Lab.Export)) { if (b != "" && System.IO.Path.GetFileName(bd) != b) continue; foreach (var rd in Directory.GetDirectories(bd)) if (File.Exists(System.IO.Path.Combine(rd, "run.json"))) { try { Analysis.Write(rd); n++; } catch (Exception ex) { errs.Add(rd + ": " + ex.Message); } } }
