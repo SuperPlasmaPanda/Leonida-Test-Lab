@@ -80,7 +80,16 @@ namespace Ltl
         internal static Dictionary<string, string> PlayOverrides(string build)
         {
             var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var l in U.Lines(PlaySetFile(build))) { var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
+            // (a new version with no Play settings of its own starts from the newest earlier version's: vodka-0.7.0 from
+            //  vodka-0.5.5, so the frame cap and the rest picked once carry on; the save and tool folders stay its own)
+            var file = PlaySetFile(build); bool inherited = false;
+            if (!File.Exists(file))
+            {
+                var dir = Path.GetDirectoryName(file); var mine = U.Pretty(build ?? "")[0];
+                var older = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.txt").Where(f => string.Equals(U.Pretty(Path.GetFileNameWithoutExtension(f.Name))[0], mine, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
+                if (older != null) { file = older.FullName; inherited = true; }
+            }
+            foreach (var l in U.Lines(file)) { if (inherited && Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=")) continue; var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
             return d;
         }
         static string Friendly(string key)
