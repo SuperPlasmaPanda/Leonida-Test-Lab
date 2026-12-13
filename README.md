@@ -23,25 +23,9 @@ controller.
 
 ## What it runs
 
-VIctory and its forks, as ready releases, folders or source code. Tested so far:
+VIctory and its forks, as ready releases, folders or source code.
 
-<p align="center">
-<kbd>&nbsp;bandaid&nbsp;</kbd>
-<kbd>&nbsp;CNF&nbsp;</kbd>
-<kbd>&nbsp;Darner&nbsp;</kbd>
-<kbd>&nbsp;dilih&nbsp;</kbd>
-<kbd>&nbsp;Frontier&nbsp;</kbd>
-<kbd>&nbsp;Gimzzy&nbsp;</kbd>
-<kbd>&nbsp;Larpception&nbsp;</kbd>
-<kbd>&nbsp;LarpCity&nbsp;</kbd>
-<kbd>&nbsp;Legend&nbsp;</kbd>
-<kbd>&nbsp;Nerr&nbsp;</kbd>
-<kbd>&nbsp;Popstar RR&nbsp;</kbd>
-<kbd>&nbsp;Sunset&nbsp;</kbd>
-<kbd>&nbsp;VIbox&nbsp;</kbd>
-<kbd>&nbsp;VODKA&nbsp;</kbd>
-<kbd>&nbsp;Winner&nbsp;</kbd>
-</p>
+<p align="center"><img src="docs/img/tested.png" width="640" alt="Tested so far: Popstar RR, VODKA, bandaid, Legend, Larpception, Nerr, VIbox, Gimzzy, LarpCity, Frontier, dilih, Winner, Darner, Sunset, CNF"></p>
 
 ## Download
 
