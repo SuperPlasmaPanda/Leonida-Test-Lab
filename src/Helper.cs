@@ -99,11 +99,17 @@ namespace Ltl
                 var kids = new List<Tuple<Process, string>>();   // PresentMon runs and the file that says each is over
                 Directory.CreateDirectory(Dir);
                 foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
+                // The program this helper runs, as it is now. An update puts a new program in its place (the old one is kept as
+                // .old-<time>.exe while this runs from it): then this helper ends with the window instead of staying for the next
+                // one, so the new version's own helper starts with its first test (and the old program can be deleted).
+                var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Leonida Test Lab.exe");
+                Func<string> stamp = () => { try { var fi = new FileInfo(exe); return fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; } catch { return ""; } };
+                var mine0 = stamp();
                 try
                 {
                     // (the window held by its process, not its number: a number Windows gives to another program later keeps nothing alive)
                     Process wp = null; Func<bool> alive = () => { try { if (wp == null) wp = Process.GetProcessById(windowPid); return !wp.HasExited; } catch { return false; } };
-                    while (windowPid == 0 || alive() || ((windowPid = NextWindow()) != 0 && (wp = null) == null))
+                    while (windowPid == 0 || alive() || (stamp() == mine0 && (windowPid = NextWindow()) != 0 && (wp = null) == null))
                     {
                         foreach (var k in kids.ToArray()) if (k.Item1.HasExited) { try { File.WriteAllText(k.Item2, "done"); } catch { } kids.Remove(k); }
                         foreach (var req in Directory.GetFiles(Dir, "*.req").OrderBy(f => File.GetCreationTimeUtc(f)))
