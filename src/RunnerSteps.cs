@@ -299,7 +299,7 @@ namespace Ltl
             TracyTools tt = null;
             if (tracy) { try { r.Progress("Getting the Tracy profiler's tools", 9); tt = Tracy.Ensure(); } catch (Exception e) { Event($"{r.Label}: the Tracy tools could not be got: {e.Message}"); tracy = false; } }
             plan.Tracy = tracy;
-            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy, plan.Wpr != "", plan.Pix);
+            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"));
             RemoveInputStubs();
             if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
@@ -557,7 +557,7 @@ namespace Ltl
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0.04)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn ? "PIX" : null });
+                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn || r.Has("PIXGPU=1") ? "PIX" : null });
                     if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
@@ -715,7 +715,7 @@ namespace Ltl
 
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
-            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn);
+            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn || r.Has("PIXGPU=1"));
             facts.ToolSet = RunTools.Of(r.Label); facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (tracyPid != 0) SaveTracy(r, tracyPid, tracyFile, tt, timedFrom >= 0 ? new[] { timingStart, timingStart + timedSecs } : null);
             if (ms != null && ms.Length > 0)

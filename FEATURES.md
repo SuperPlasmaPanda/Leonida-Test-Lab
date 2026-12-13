@@ -54,17 +54,26 @@ reads to `after-threads.txt`). `read_recording` runs it again on a kept recordin
 
 Not built yet in this group: memory churn is not approved; "unclaimed hot spots" needs function names (symbols).
 
-## Group C: PIX graphics capture (not built: the game must be started under PIX)
+## Group C: PIX graphics capture (the capture is built; its readers are not yet)
 
 PIX refuses to attach a graphics capture to a game that is already running ("Process not launched for GPU Capture",
-tried 12 Dec on Popstar RR). So this group needs its own kind of run: the Lab starts the game through
-`pixtool launch`, takes one frame in the world, exports the event list (`save-event-list`), and reads that.
-It is slower than a normal run, so it is never a timed run, and it is a switch the user turns on.
+tried 12 Dec on Popstar RR). So this is its own kind of run: `PIXGPU=1` in a queue file. The Lab starts the game
+through `pixtool launch`, and after the timed seconds presses PIX's capture key (F11, a real key press with the
+game in front for a moment: PIX does not see a key posted to the window). One frame is saved as
+`<run>-gpu.wpix` and its list of calls as `<run>-gpu-events.csv` (the helper runs pixtool for that, since PIX times
+calls only with administrator rights). `agent gpu_capture` reads it. The run goes with the PIX runs, never on the
+plain leaderboard: the game is slower under PIX.
 
-Waiting on that reader: ray tracing breakdown, upscaler bill, most expensive draws, pass sizes, missing and extra
-passes (by PIX names), shader-by-shader comparison, wasted copies, biggest textures, the card doing two things at
-once, what fills the video memory by kind.
+Known from the first tries (12 Dec, Popstar RR):
+- A larp fork keeps the pipelines it compiles under PIX apart from its normal ones (a folder ending in `-pix`), so
+  the first run under PIX builds them all again. The first 50,000 took five minutes, the other 23,000 hours
+  (50 to 350 a minute, the workers mostly waiting). It is a one-time cost per build, and it resumes where it stopped.
+- A frame of the start screen is 194 MB. A frame in the world: not measured yet.
+- The game's own log is not captured in such a run.
 
+Waiting on a reader of the list of calls: ray tracing breakdown, upscaler bill, most expensive draws, pass sizes,
+missing and extra passes (by PIX names), shader-by-shader comparison, wasted copies, biggest textures, the card
+doing two things at once, what fills the video memory by kind.
 ## Group D: between builds (agent commands; no new recording)
 
 | Feature | Command | Code |

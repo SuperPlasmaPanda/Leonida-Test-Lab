@@ -554,6 +554,13 @@ namespace Ltl
                     ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
             });
 
+            Add("gpu_capture", "Reads a PIX graphics capture of one frame (a run queued with PIXGPU=1, or a capture file put in Results\\Internal as <label>-gpu.wpix): the card's time for every pass and the most expensive calls. The list of calls is made once (PIX times them, about a minute) and kept as <label>-gpu-events.csv.",
+                new[] { "label:string:The run's name", "top:int:How many of the most expensive calls to list (default 15)" }, new[] { "label" }, a =>
+            {
+                string l = S(a, "label"); var csv = Lab.R(l + "-gpu-events.csv");
+                if (!File.Exists(csv)) { if (!File.Exists(Lab.R(l + "-gpu.wpix"))) return $"The run '{l}' has no graphics capture ({l}-gpu.wpix). Queue a run with PIXGPU=1 to get one."; var res = Helper.Request("pixlist", new[] { l }, 1260000); if (!res.StartsWith("ok")) return "The list of calls could not be made: " + res; }
+                return GpuCapture.Summary(U.Lines(csv), (int)(U.D(S(a, "top")) > 0 ? U.D(S(a, "top")) : 15));
+            });
             Add("guard", "The guard on a build of our own: is its newest result worse than a reference's? Compares up to three newest timed runs of each (plain runs, same number of timed seconds): fps, 1% low, stutters, frames shown off the beat, and every part of the frame both measure. Answers ok, worse or better, with each reason; a gap inside what runs differ by is ok. Run it after every change to a build before keeping the change.",
                 new[] { "build:string:The build to check (its folder name, or the start of its runs' names)", "reference:string:What it must not be worse than (a build's folder name, or the start of its runs' names)" }, new[] { "build", "reference" }, a =>
             {
