@@ -33,6 +33,22 @@ namespace Ltl
         static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
         static readonly string[] NumberKeys = { "MAXSECONDS", "ENTERFROM", "TIMED", "PRELOAD_MINUTES", "REDO" };
 
+        // A key one or two letters away from a Test Lab key (PRELOAD_MINUTE, TRACY_GPUU) or with a misspelt prefix
+        // (VICTROY_X): a typo, not a new setting of a build. Null when it is close to nothing.
+        public static string NearMiss(string k)
+        {
+            if (k.Length >= 5) { var near = Known.FirstOrDefault(x => x != k && Math.Abs(x.Length - k.Length) <= 2 && Dist(x, k) <= 2); if (near != null) return near; }
+            int u = k.IndexOf('_'); if (u <= 0) return null; var pre = k.Substring(0, u + 1);
+            foreach (var p in new[] { "VICTORY_", "LARP_", "DARNER_" }.Concat(PackPrefixes)) if (pre != p && Dist(pre, p) <= (p.Length >= 6 ? 2 : 1)) return p + k.Substring(u + 1);   // (two swapped letters count 2)
+            return null;
+        }
+        static int Dist(string a, string b)
+        {
+            var d = new int[a.Length + 1, b.Length + 1]; for (int i = 0; i <= a.Length; i++) d[i, 0] = i; for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+            for (int i = 1; i <= a.Length; i++) for (int j = 1; j <= b.Length; j++) d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            return d[a.Length, b.Length];
+        }
+
         public static bool GameSetting(string key)   // (also true for a whole KEY=value line)
         {
             if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
@@ -65,7 +81,7 @@ namespace Ltl
                 var v = Value(l);
                 // A setting of a build the Test Lab does not know (NAME_SOMETHING=value): passed to the game as it is, with a note.
                 // A word on its own that is no key of the Test Lab's is a typo: refused.
-                if (!Known.Contains(k) && !GameSetting(k)) { if (PassedAsIs(k)) notes.Add($"{k} is not a setting the Test Lab knows: it is passed to the game as it is"); else bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")"); }
+                if (!Known.Contains(k) && !GameSetting(k)) { if (NearMiss(k) is string near) bad.Add($"unknown key {k}: did you mean {near}?"); else if (PassedAsIs(k)) notes.Add($"{k} is not a setting the Test Lab knows: it is passed to the game as it is"); else bad.Add($"unknown key {k} (a typo? the keys: lab_guide, \"Queue keys\")"); }
                 if (k != "WHY" && v.Contains("(from its launcher)")) bad.Add($"{k}: the value has \"(from its launcher)\" in it (copied from a run's settings file): {Cut(l)}");
                 // (a note after a value is given to the game as part of it: VICTORY_X=1  # note reads as "1  # note", likely off)
                 if (k != "WHY" && Regex.IsMatch(v, @"\s#")) notes.Add($"{k}: the value has a note after it ({Cut(v)}): it is all passed on as the value, note included (put notes on their own # line)");

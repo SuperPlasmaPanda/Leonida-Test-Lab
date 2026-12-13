@@ -402,7 +402,7 @@ namespace Ltl
             // How far the game got: started -> window -> drawing -> in the world -> on the deck -> timed.
             int stage = 0; var draws = new List<double>(); double drawsMax = 0; var stageAt = new double[6]; Thread waitsT = null;
             long cache0 = 0; int cacheN0 = 0; try { if (Directory.Exists(cacheDir)) { var fi = new DirectoryInfo(cacheDir).GetFiles("*", SearchOption.AllDirectories); cache0 = fi.Sum(x => x.Length); cacheN0 = fi.Length; } } catch { }
-            if (ownKeys) Event($"{r.Label}: this build has no scripted key presses, so Enter is sent to its window through the start screens");
+            if (ownKeys) Event($"{r.Label}: the Test Lab presses Enter in the game's window through the start screens (PRESS=0 turns this off)");
             // What the game is doing, from signals every build gives off (GameWatch): kept in <run>-state.csv and told when it
             // changes (after three readings in a row). It only watches for now: nothing is decided from it yet.
             var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
@@ -562,7 +562,7 @@ namespace Ltl
                     try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
                     why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                     // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn || r.Has("PIXGPU=1") ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
+                    var setNow = RunTools.SetName(new[] { RunTools.TracyPart(tracy, deep, tracyAlloc, tracyGpu), wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                     if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                     var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                     ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
@@ -674,9 +674,10 @@ namespace Ltl
             {
                 r.Progress("Taking the PIX graphics capture", 98);
                 // (tried 12 Dec 2026: PIX does not see a key posted to the window, only a real press with the game in front)
-                var gh = ZWin.Largest((uint)pid); var wasFront = ZWin.GetForegroundWindow(); if (wasFront != gh) { ZWin.SetForegroundWindow(gh); Sleep(500); }
-                ZWin.TapKey(0x7A); Sleep(1000); if (wasFront != gh && wasFront != IntPtr.Zero) ZWin.SetForegroundWindow(wasFront);
-                for (int i = 0; i < 45 && LabProc.Alive(pid); i++) Sleep(1000);
+                var gh = ZWin.Largest((uint)pid); var wasFront = ZWin.GetForegroundWindow(); if (wasFront != gh) { ZWin.GiveFocus(gh); Sleep(500); }
+                // (a real key press goes to whatever is in front: never to the person's own window)
+                if (ZWin.GetForegroundWindow() != gh) Event($"{r.Label}: no PIX graphics capture: Windows did not bring the game to the front, so F11 was not pressed");
+                else { ZWin.TapKey(0x7A); Sleep(1000); if (wasFront != gh && wasFront != IntPtr.Zero) ZWin.GiveFocus(wasFront); for (int i = 0; i < 45 && LabProc.Alive(pid); i++) Sleep(1000); }
             }
             // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
             // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card) and PIX when it is
@@ -720,7 +721,7 @@ namespace Ltl
 
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
-            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn || r.Has("PIXGPU=1"));
+            WriteTools(r, plan, deep, tracyAlloc, tracyGpu, tracy && tracyPid != 0, wprOn, pixOn || pixGpu);
             facts.ToolSet = RunTools.Of(r.Label); facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (tracyPid != 0) SaveTracy(r, tracyPid, tracyFile, tt, timedFrom >= 0 ? new[] { timingStart, timingStart + timedSecs } : null);
             if (ms != null && ms.Length > 0)

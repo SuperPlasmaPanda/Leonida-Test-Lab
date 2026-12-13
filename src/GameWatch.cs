@@ -92,7 +92,7 @@ namespace Ltl
         // Quiet: next to no CPU, nothing read or written, the picture not turning: a start screen waiting for a button.
         // Kept strict on purpose: LarpCity compiled for 25 min at 22% CPU, reading 1 MB/s, with a still picture. A game
         // that may be working is never closed for being quiet (its time limit still ends it).
-        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
+        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Gpu < WorldGpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
         // Dead: the window does not answer and the program uses no CPU (a game busy compiling can stop answering, but it works).
         public double DeadFor() => For(s => s.Alive && s.Hung && s.Cpu >= 0 && s.Cpu < 2);
 

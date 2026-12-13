@@ -115,7 +115,7 @@ namespace Ltl
             var n = name.Trim(); string tail = "";
             var pm = Regex.Match(n, @"\s*\(([^)]*)\)$"); if (pm.Success) { tail = pm.Groups[1].Value; n = n.Substring(0, pm.Index); }
             var toks = Regex.Split(n, @"[-_ ]+").Where(t => t != "").ToList();
-            int vi = toks.FindIndex(1, Math.Max(0, toks.Count - 1), IsVersionPart); if (vi < 0) vi = toks.Count;
+            int vi = (toks.Count < 2 ? -1 : toks.FindIndex(1, toks.Count - 1, IsVersionPart)); if (vi < 0) vi = toks.Count;
             string word(string t) => knownNames.TryGetValue(t, out var k) ? k : upperWords.Contains(t) || t.Length == 1 ? t.ToUpperInvariant() : char.ToUpperInvariant(t[0]) + t.Substring(1);
             var title = string.Join(" ", toks.Take(vi).Select(word));
             var rest = toks.Skip(vi).ToList(); int nv = 0; while (nv < rest.Count && IsVersionPart(rest[nv])) nv++;

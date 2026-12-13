@@ -94,7 +94,8 @@ namespace Ltl
                 }
             }
             // (a run timed in the world, not on the deck, has no deck picture: its last picture of the game is used, the end's first)
-            if (best == "") best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
+            // (a run never timed keeps none: its last picture would be a loading or menu screen)
+            if (best == "" && File.Exists(Lab.R(label + "-timed.txt"))) best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
             if (Done(label)) lock (picCache) picCache[label] = best;
             return best;
         }
@@ -232,9 +233,9 @@ namespace Ltl
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
                         if (lc.Length >= 4)
-                            list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = $"{bn}   ({Regex.Replace(lc[0], @" \(.*$", "")})", Info = "local build", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = lc[2], Settings = lc.Skip(4).ToArray() });
+                            list.Add(new KnownBuild { Name = bn, Folder = bn, Label = $"{bn}   ({Regex.Replace(lc[0], @" \(.*$", "")})", Info = "local build", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = lc[2], Settings = lc.Skip(4).ToArray() });
                         else
-                            list.Add(new KnownBuild { Name = bn, Folder = U.Leaf(Path.GetDirectoryName(exe)), Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
+                            list.Add(new KnownBuild { Name = bn, Folder = bn, Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
                     }
             }
             catch { }
