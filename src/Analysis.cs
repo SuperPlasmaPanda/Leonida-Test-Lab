@@ -177,12 +177,12 @@ namespace Ltl
             if (any(new[] { "Summary", "Top findings" })) return "Summary";
             if (any(new[] { "Tracy" })) return "Tracy";
             if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes (PresentMon)", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm" })) return "Frames";
-            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code", "Threads woken by a timer" })) return "CPU";
+            if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code", "Threads woken by a timer", "Busiest locks" })) return "CPU";
             if (any(new[] { "Memory", "Disk", "Shader cache" })) return "Memory and disk";
             if (any(new[] { "Graphics card", "NVIDIA" })) return "Graphics card";
-            if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
+            if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "Slowest shaders", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
             if (any(new[] { "The picture" })) return "Picture";
-            if (any(new[] { "Why it closed", "The build's warnings" })) return "Problems";
+            if (any(new[] { "Why it closed", "The build's warnings", "Shortcuts the build" })) return "Problems";
             return "Setup";
         }
 
@@ -518,6 +518,19 @@ namespace Ltl
                     add("Threads woken by a timer (lost wake-ups)", $"{tw2[0].T} is woken {tw2[0].N:0} times a second by a timer, not by the thread that has its work, after a usual wait of {tw2[0].Med:0.00} ms. A thread that sleeps or waits with a time limit instead of being told its work is ready loses up to that wait each time; when the waits are about the same length, the time limit is what wakes it (a missed signal or a polling loop). Worth a look in the build's code where this thread sleeps or waits with a timeout.", null, tt2, "timer_wakeups");
                     json["timer_wakeups"] = tw2.Select(x => (object)new Dictionary<string, object> { ["thread"] = x.T, ["times_per_s"] = Math.Round(x.N), ["usual_wait_ms"] = Math.Round(x.Med, 2), ["ms_per_frame"] = Math.Round(x.Ms, 1) }).ToArray();
                 }
+                // Busiest locks: where in the game's own code its working threads called into Windows to wait, and with which call
+                // (from the call stacks Windows records with each switch). One place many threads wait at is a lock they queue for.
+                var lk = al.Where(c => c[0] == "lock" && c.Length >= 6 && busyT.Contains(c[1])).GroupBy(c => c[2] + "|" + c[3])
+                    .Select(g => new { Site = g.First()[2], Api = g.First()[3], Ms = g.Sum(c => U.D(c[4])), N = g.Sum(c => U.D(c[5])), T = g.Select(c => c[1]).Distinct().Count() })
+                    .Where(x => x.Ms / framesA >= 0.2).OrderByDescending(x => x.Ms).Take(12).ToList();
+                if (lk.Count > 0 && secsA > 0)
+                {
+                    Func<string, string> kindOf = a => Regex.IsMatch(a, "(?i)WaitOnAddress") ? "a wait on a memory word (a lock or a job queue)" : Regex.IsMatch(a, "(?i)CriticalSection") ? "a critical section (lock)" : Regex.IsMatch(a, "(?i)SRWLock") ? "a reader/writer lock" : Regex.IsMatch(a, "(?i)ConditionVariable") ? "a condition variable"
+                        : Regex.IsMatch(a, "(?i)WaitFor(Single|Multiple)Object|NtWaitFor") ? "an event or handle" : Regex.IsMatch(a, "(?i)Sleep|DelayExecution") ? "a sleep" : Regex.IsMatch(a, "(?i)WorkerFactory|CompletionStatus|IoCompletion") ? "a thread pool waiting for work" : a;
+                    var lq = new List<string> { "| Place in the program | Waits in | Kind | Threads | ms a frame (all its threads) | Times a frame |", "|---|---|---|---|---|---|" }; foreach (var x in lk) lq.Add($"| {x.Site} | {x.Api} | {kindOf(x.Api)} | {x.T} | {x.Ms / framesA:0.0} | {x.N / framesA:0.0} |");
+                    add("Busiest locks", $"Where the game's working threads stand still, by the place in its code that asked Windows to wait. The longest: {lk[0].Site}, waiting in {lk[0].Api} ({kindOf(lk[0].Api)}), {lk[0].Ms / framesA:0.0} ms of every frame added up over its {lk[0].T} thread(s) (threads wait side by side, so this can be more than a frame). A place several threads wait at is a lock they queue for: shorter work while holding it, or splitting it, frees them. Places are module+offset (the same in every run of this build; another build's places differ).", null, lq, "busiest_locks");
+                    json["busiest_locks"] = lk.Select(x => (object)new Dictionary<string, object> { ["place"] = x.Site, ["call"] = x.Api, ["kind"] = kindOf(x.Api), ["threads"] = x.T, ["ms_per_frame"] = Math.Round(x.Ms / framesA, 1) }).ToArray();
+                }
                 var sl = al.Where(c => c[0] == "stolen" && c.Length >= 4).Select(c => new { P = c[1], N = U.D(c[2]), Ms = U.D(c[3]) }).ToList();
                 if (secsA > 0)
                 {
@@ -817,6 +830,46 @@ namespace Ltl
                 add("Why it closed", "Reason: " + kind + ".", null, errs.Count > 0 ? new[] { "```" }.Concat(errs.Skip(crashRec != null ? 0 : Math.Max(0, errs.Count - 6)).Select(e => e.Length > 300 ? e.Substring(0, 300) + " …" : e)).Concat(new[] { "```" }).ToList() : null, "crash");
                 json["closed_because"] = kind; json["last_errors"] = errs.Skip(Math.Max(0, errs.Count - 6)).ToArray();
             }
+            // Shortcuts and slowest shader builds, from the build's own log (every larp-family build writes the same wording).
+            if (File.Exists(F("game-log.txt")))
+            {
+                var gl = File.ReadAllLines(F("game-log.txt"));
+                // Fallback counter: a build that quietly takes a simpler or slower path. Hand-written replacement shaders are
+                // not counted (Max: fine when accurate); only what is dropped, skipped, not supported or replaced by a slower way.
+                var shortcuts = new[] {
+                    new { Re = @"(?i)does not translate.*draws are dropped|draws are dropped", Kind = "Picture", What = "A shader the build cannot translate: the draws that use it are left out" },
+                    new { Re = @"(?i)dropped per frame: [1-9]\d* without a host pipeline", Kind = "Picture", What = "Draws left out for a frame while their pipeline was still being made (pop-in)" },
+                    new { Re = @"(?i)prologue differs, skipped", Kind = "Speed", What = "A speed-up hook not applied (the game's code there differs): the slower original runs" },
+                    new { Re = @"(?i)\bfallbacks=[1-9]|\bfalls? back\b|\bfalling back\b|\bfell back\b", Kind = "Speed", What = "A faster way given up for a fallback" },
+                    new { Re = @"(?i)is not allowed.*\busing\b|not supported|unsupported", Kind = "Setting", What = "A setting or feature not supported here: something else is used" },
+                    new { Re = @"(?i)running without|\bwithout it\b", Kind = "Setting", What = "A part the build looked for is missing: it runs without it" },
+                    new { Re = @"(?i)\b(simplified|approximat\w+|lower quality|reduced quality)\b", Kind = "Picture", What = "A simplified or approximate way of drawing" },
+                };
+                var hits = new List<string[]>(); var counted = new HashSet<int>();   // (a line counts once, for the first kind it fits)
+                foreach (var s in shortcuts)
+                {
+                    var hi = Enumerable.Range(0, gl.Length).Where(i => !counted.Contains(i) && Regex.IsMatch(gl[i], s.Re) && !Regex.IsMatch(gl[i], @"(?i)\bmovies?\b")).ToList(); if (hi.Count == 0) continue;
+                    foreach (var i in hi) counted.Add(i); var hl = hi.Select(i => gl[i]).ToList();
+                    var ex = Regex.Replace(Regex.Replace(hl[0], @"^\S+\s+(INFO|WARN|ERROR|DEBUG)\s+", ""), @"\s+", " ").Trim(); if (ex.Length > 140) ex = ex.Substring(0, 140) + "...";
+                    hits.Add(new[] { s.Kind, s.What, hl.Count.ToString(), ex.Replace("|", "/") });
+                }
+                var ft = new List<string> { "| Kind | What the build did | Times in the log | Example line |", "|---|---|---|---|" }; foreach (var h in hits) ft.Add($"| {h[0]} | {h[1]} | {h[2]} | {h[3]} |");
+                add("Shortcuts the build took (fallback counter)", hits.Count == 0 ? "The build's log names no dropped draws, skipped speed-ups, fallbacks or unsupported settings in this run. Hand-written replacement shaders are not counted: they are fine when they draw the same picture." : $"The build's own log names {hits.Count} kind(s) of shortcut in this run. \"Picture\" ones can change what is drawn (compare the screenshots); \"Speed\" ones run a slower way; \"Setting\" ones mean something asked for was not used. Hand-written replacement shaders are not counted: they are fine when they draw the same picture.", null, hits.Count == 0 ? null : ft, "shortcuts");
+                json["shortcuts"] = hits.Select(h => (object)new Dictionary<string, object> { ["kind"] = h[0], ["what"] = h[1], ["times"] = int.Parse(h[2]), ["example"] = h[3] }).ToArray();
+                // Slowest shaders to build: "a making took long ms=N ... shaders=[stage HASH, ...]"; asked=true: the game was waiting for it (a hitch).
+                var mk = gl.Select(l => Regex.Match(l, @"took long\b.*?\bms=(\d+(?:\.\d+)?).*?\basked=(true|false).*?\bshaders=\[([^\]]*)\]")).Where(m => m.Success).ToList();
+                if (mk.Count > 0)
+                {
+                    var bySh = new Dictionary<string, double[]>();
+                    foreach (var m in mk) foreach (var sh in m.Groups[3].Value.Split(',').Select(x => x.Trim()).Where(x => x != ""))
+                    { if (!bySh.TryGetValue(sh, out var v)) bySh[sh] = v = new double[4]; double msv = U.D(m.Groups[1].Value); v[0]++; v[1] += msv; v[2] = Math.Max(v[2], msv); if (m.Groups[2].Value == "true") v[3]++; }
+                    var top = bySh.OrderByDescending(x => x.Value[2]).Take(12).ToList(); int askedN = mk.Count(m => m.Groups[2].Value == "true");
+                    var st2 = new List<string> { "| Shader (stage and hash) | Slowest build (ms) | Builds that took long | All of them (ms) | The game waited for it |", "|---|---|---|---|---|" };
+                    foreach (var x in top) st2.Add($"| {x.Key} | {x.Value[2]:0} | {x.Value[0]:0} | {x.Value[1]:0} | {x.Value[3]:0} |");
+                    add("Slowest shaders to build", $"{mk.Count} pipeline builds took long in this run ({askedN} while the game waited for one, which is a hitch). The slowest: {top[0].Key}, {top[0].Value[2]:0} ms. Hashes are the game's own shaders, the same in every build, so the same slow shader can be compared between builds.", null, st2, "slow_shaders");
+                    json["slowest_shaders"] = top.Select(x => (object)new Dictionary<string, object> { ["shader"] = x.Key, ["slowest_ms"] = Math.Round(x.Value[2]), ["times_long"] = (int)x.Value[0], ["game_waited"] = (int)x.Value[3] }).ToArray();
+                }
+            }
             // What the build complained about.
             // Warnings grouped by what they say (the build repeats one message with different numbers).
             {
@@ -824,7 +877,7 @@ namespace Ltl
                 foreach (var l in File.Exists(F("game-warnings.txt")) ? File.ReadAllLines(F("game-warnings.txt")) : new string[0])
                 {
                     var m = Regex.Match(l, @"^\s*(\d+)x\s+(.*)$"); if (!m.Success) continue; string msg = m.Groups[2].Value;
-                    msg = Regex.Replace(msg, @"^(WARN|ERROR)\s+[\w:]+:\s*", x => x.Groups[1].Value == "ERROR" ? "Error: " : ""); msg = Regex.Replace(msg, @"\s+\w+=.*$", ""); msg = Regex.Replace(msg, @"\s*[:;(]\s*$", "").Trim(); if (msg.Length > 150) msg = msg.Substring(0, 150) + "…"; msg = Cap(msg);
+                    msg = Regex.Replace(msg, @"^(WARN|ERROR)\s+[\w:]+:\s*", x => x.Groups[1].Value == "ERROR" ? "Error: " : ""); msg = Regex.Replace(msg, @"\s+\w+=.*$", ""); msg = Regex.Replace(msg, @"\s*[:;(]\s*$", "").Trim(); if (msg.Length > 150) msg = msg.Substring(0, 150) + "..."; msg = Cap(msg);
                     if (!groups.ContainsKey(msg)) { groups[msg] = 0; orderW.Add(msg); } groups[msg] += int.Parse(m.Groups[1].Value);
                 }
                 if (groups.Count > 0) add("The build's warnings and errors", "Grouped by message, most frequent first. Full log: game-log.txt.", null, new[] { "| Message | Times |", "|---|---|" }.Concat(groups.OrderByDescending(k => k.Value).Take(20).Select(k => $"| {k.Key.Replace("|", "/")} | {k.Value} |")).ToList(), "warnings");

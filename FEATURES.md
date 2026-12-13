@@ -50,6 +50,9 @@ reads to `after-threads.txt`). `read_recording` runs it again on a kept recordin
 | Slowest code by name | Slowest code by name | `slowest_code` (needs the build's .pdb; else `slowest_code_note`) |
 | Who's waiting on whom | Who the game's threads wait for | `waits_between_threads` |
 | Lost wake-ups | Threads woken by a timer (lost wake-ups) | `timer_wakeups` |
+| Busiest locks | Busiest locks (where in the code working threads wait, and the Windows call; from the AFTER=1 recording's stacks) | `busiest_locks` |
+| Fallback counter | Shortcuts the build took (dropped draws, skipped hooks, fallbacks, unsupported settings; from the build's log) | `shortcuts` |
+| Slowest shaders to build | Slowest shaders to build ("took long" lines in the build's log, by shader hash) | `slowest_shaders` |
 | Who stole the CPU | Who took the CPU from the game | `cpu_taken` |
 | Files behind the stutters | Files the game read | `files_read` |
 
