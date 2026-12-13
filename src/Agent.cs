@@ -554,6 +554,26 @@ namespace Ltl
                     ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
             });
 
+            Add("guard", "The guard on a build of our own: is its newest result worse than a reference's? Compares up to three newest timed runs of each (plain runs, same number of timed seconds): fps, 1% low, stutters, frames shown off the beat, and every part of the frame both measure. Answers ok, worse or better, with each reason; a gap inside what runs differ by is ok. Run it after every change to a build before keeping the change.",
+                new[] { "build:string:The build to check (its folder name, or the start of its runs' names)", "reference:string:What it must not be worse than (a build's folder name, or the start of its runs' names)" }, new[] { "build", "reference" }, a =>
+            {
+                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !r.Profiled).ToList();
+                Func<string, List<RunRow>> pick = n => { var m = all.Where(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)).ToList(); if (m.Count == 0) m = all.Where(r => r.Label.StartsWith(n, StringComparison.OrdinalIgnoreCase)).ToList(); return m.Skip(Math.Max(0, m.Count - 3)).ToList(); };
+                var mine = pick(S(a, "build")); var refs = pick(S(a, "reference"));
+                if (mine.Count == 0 || refs.Count == 0) return $"No plain timed run found for '{(mine.Count == 0 ? S(a, "build") : S(a, "reference"))}' (a build's folder name or the start of its runs' names; list_runs shows them).";
+                Func<string, object> an = l => { try { return Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); } catch { return null; } };
+                Func<List<RunRow>, string, double> fr = (rs, key) => { var v = rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => U.D(Json.S(Json.At(j, "frames"), key))).OrderBy(x => x).ToList(); return v.Count == 0 ? double.NaN : v[v.Count / 2]; };
+                Func<List<RunRow>, double> late = rs => { var v = rs.Select(r => an(r.Label)).Where(j => j != null && Json.At(j, "frame_delivery") != null).Where(j => Json.S(Json.At(j, "frame_delivery"), "off_beat_pct") != null).Select(j => U.D(Json.S(Json.At(j, "frame_delivery"), "off_beat_pct"))).OrderBy(x => x).ToList(); return v.Count == 0 ? double.NaN : v[v.Count / 2]; };
+                double fm = Guard.Mid(mine.Select(r => r.Fps)), fref = Guard.Mid(refs.Select(r => r.Fps)), spread = Math.Max(refs.Max(r => r.Fps) - refs.Min(r => r.Fps), mine.Max(r => r.Fps) - mine.Min(r => r.Fps));
+                var checks = new List<Guard.Check> { Guard.Higher("fps", fm, fref, Math.Max(0.02 * fref, spread)), Guard.Higher("1% low fps", fr(mine, "fps_1pct_low"), fr(refs, "fps_1pct_low"), 0.04 * fr(refs, "fps_1pct_low")),
+                    Guard.Lower("stutters", fr(mine, "stutters"), fr(refs, "stutters"), 1), Guard.Lower("frames shown off the beat (%)", late(mine), late(refs), 5) };
+                var ch = BuildMap.Changes(BuildMap.Metrics(ExportDir(refs.Last().Label)), BuildMap.Metrics(ExportDir(mine.Last().Label)), null);
+                foreach (var c in ch.Where(c => Math.Abs(c.ChangeMs) >= 0.3 && Math.Abs(c.ChangeMs) >= 0.05 * Math.Max(c.OldMs, 0.01)).Take(8)) checks.Add(new Guard.Check { What = c.Metric + " (ms)", Mine = c.NewMs, Ref = c.OldMs, Verdict = c.ChangeMs > 0 ? "worse" : "better" });
+                string verdict = Guard.Overall(checks); bool same = mine.Count > 0 && refs.Count > 0;
+                return new D { ["verdict"] = verdict, ["runs"] = mine.Select(r => (object)r.Label).ToList(), ["reference_runs"] = refs.Select(r => (object)r.Label).ToList(),
+                    ["checks"] = checks.Where(c => c.Verdict != null).Select(c => (object)new D { ["what"] = c.What, ["build"] = Math.Round(c.Mine, 2), ["reference"] = Math.Round(c.Ref, 2), ["verdict"] = c.Verdict }).ToList(),
+                    ["note"] = (mine.Count < 2 || refs.Count < 2 ? "Only one run on a side: a gap under 3% may be noise. Two or three runs each make the guard sure. " : "") + "The parts of the frame are from the newest run of each." };
+            });
             Add("why", "Answers a why-question in a few plain sentences with the numbers behind them, from everything the Test Lab recorded. One run (run): why it got the fps it did, why it stuttered, why it closed. Two (a and b; run names or builds' folder names): why one is slower than the other: the parts of the frame that differ, what each is held back by, the settings and the PC changes between them.",
                 new[] { "run:string:One run's name (or a build's folder name: its newest timed run)", "a:string:Or two to compare: the first", "b:string:The second" }, null, a =>
             {

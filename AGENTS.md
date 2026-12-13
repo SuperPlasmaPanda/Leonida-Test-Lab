@@ -75,6 +75,7 @@ Codex (`~/.codex/config.toml`):
 | `bottleneck_test` | measures the limit: the same build with few pixels against many (then `explore_result`) |
 | `best_of_builds` | which build is fastest at each part of a frame, against a reference build (page in `Results\Comparisons`) |
 | `update_changes` | what got faster or slower between an old and a new version, lined up with the release notes (`notes`, or `release-notes.txt` in the build's folder) |
+| `guard` | the guard on a build of our own: is its newest result worse than a reference's (fps, 1% low, stutters, frames off the beat, each part of the frame)? Answers ok, worse or better with the reasons |
 | `why` | why a run got its result, or why one of two is slower, in a few sentences with the numbers |
 | `builds_inside` | what builds do differently, read from the builds: switches, threads, bundled parts, how built, source likeness and differing files |
 | `read_recording` | reads a kept after-recording again (CPU by owner, thread waits, cores taken, files) |
