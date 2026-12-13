@@ -63,6 +63,25 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- Scroll bars: the main window's slim dark thumb, for every window (notes, logs, dialogs) -->
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Margin" Value="0,2,2,2"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ScrollBar">
+        <Track x:Name="PART_Track" IsDirectionReversed="True">
+          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+            <Border Background="#3A3048" CornerRadius="4" Margin="1,2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track>
+      </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers><Trigger Property="Orientation" Value="Horizontal">
+      <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="8"/><Setter Property="MinHeight" Value="8"/><Setter Property="Margin" Value="2,0,2,2"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+        <Track x:Name="PART_Track"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+          <Border Background="#3A3048" CornerRadius="4" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+      </ControlTemplate></Setter.Value></Setter>
+    </Trigger></Style.Triggers>
+  </Style>
   <!-- Progress bars: a slim rounded track; while the total is not known a short piece slides along it -->
   <Style TargetType="ProgressBar">
     <Setter Property="OverridesDefaultStyle" Value="True"/>
