@@ -69,7 +69,7 @@ made things faster.
 A faster build that renders wrong is not a better build. Both screenshots go on top of each other
 with a divider you can drag.
 
-![Dragging the divider between two builds](docs/img/slider.gif)
+![Two builds side by side, with a divider to drag](docs/img/compare-pictures.png)
 
 ### What differs
 
@@ -77,7 +77,7 @@ Everything that is not the same between two setups, in one list: the build, the 
 result that moved by 2% or more, how the frame times spread, and any warning only one of them
 prints.
 
-![What differs](docs/img/differs.png)
+![Head to head: every number of A against B, and the settings that differ](docs/img/head-to-head.png)
 
 ### Share picture
 
