@@ -248,7 +248,10 @@ namespace Ltl
                 try
                 {
                     var env = new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir }; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
-                    int id = LabProc.Start(k.Exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
+                    // (larp forks have no `preload`: theirs is prepare-shaders; balanced = the shaders and the pipelines drawn before, all cores)
+                    var eng = Engine.OfExe(k.Exe); if (!string.IsNullOrEmpty(eng?.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
+                    var how = ExeHas(k.Exe, "prepare-shaders") ? "prepare-shaders --prepare-mode balanced" : $"preload \"{Lab.GameDir}\"";
+                    int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true);
                     while (LabProc.Alive(id) && (DateTime.Now - t0).TotalMinutes < 120) System.Threading.Thread.Sleep(2000);
                     // shortcut: the exit code is not kept, so a warm-up over in under 20 s (no game, a build without preload) is taken as failed
                     ok = Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
