@@ -225,7 +225,7 @@ namespace Ltl
         {
             var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
-            bool canWarm = File.Exists(k.Exe) && ExeHas(k.Exe, "preload") && warming == null;
+            bool canWarm = File.Exists(k.Exe) && (ExeHas(k.Exe, "preload") || ExeHas(k.Exe, "prepare-shaders")) && warming == null;
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited);
             add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
             add("Clear shader cache…", () =>
