@@ -54,7 +54,7 @@ namespace Ltl
             (@"(^|_)FSR_VERSION$", "FSR version", "Which of AMD's FSR upscalers to use (e.g. 3.1 or 4.0): one the FSR files beside the game have. Empty: the newest there.", "text", null, null),
             (@"(^|_)FSR_FG_VERSION$", "FSR frame generation version", "Which of AMD's FSR frame generators to use. Empty: the newest there.", "text", null, null),
             (@"(^|_)FSR_PATH$", "FSR files folder", "The folder with AMD's FSR files (amd_fidelityfx_loader_dx12.dll). Empty: the fsr folder beside the game.", "text", null, null),
-            (@"(^|_)FSR4$", "FSR 4", "AMD's newest upscaler (RX 9000 cards).", "bool", null, null),
+            (@"(^|_)FSR4$", "FSR 4", "AMD's newest upscaler (RX 9000 cards), at this quality. Off: not used.", "choice", "0=Off|native=Native (anti-aliasing only)|ultra_quality=Ultra quality|quality=Quality|balanced=Balanced|performance=Performance|ultra_performance=Ultra performance", null),
             (@"DLSS_PRESET$", "DLSS preset", "NVIDIA's model for DLSS: newer letters are sharper.", "choice", "J=J|K=K|L=L|M=M|N=N|O=O", null),
             (@"DLSS_RR_PRESET$", "Ray Reconstruction preset", "NVIDIA's model for Ray Reconstruction.", "choice", "D=D|E=E", null),
             (@"SKIP_INTRO$|SKIP_BINK$", "Skip the intro videos", "-", "bool", null, null),

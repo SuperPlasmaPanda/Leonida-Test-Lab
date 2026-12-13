@@ -33,11 +33,11 @@ namespace Ltl
     {
         public string Luid = "";            // "0x00000000_0x0000EB92": as Windows' GPU counters write it
         public List<string> Luids = new List<string>();   // (a card Windows lists twice, display and render, has two)
-        public uint Handle; public int Bus = -1, VendorId, DeviceId;
+        public int Bus = -1, Slot, Function, VendorId, DeviceId;
         public string Vendor = "other", Name = "", Driver = "", DriverShown = "", Pnp = "";
         public double VramMb;
         public bool Software;
-        public string BusId => Bus < 0 ? "" : $"00000000:{Bus:X2}:00.0";   // (nvidia-smi's --id)
+        public string BusId => Bus < 0 ? "" : $"00000000:{Bus:X2}:{Slot:X2}.{Function:X}";   // (nvidia-smi's --id: domain, bus, device, function)
         public override string ToString() => Name;
     }
 
@@ -62,9 +62,9 @@ namespace Ltl
                 {
                     var c = list.FirstOrDefault(x => x.Bus >= 0 && x.Bus == a.Bus && x.VendorId == a.Vendor && x.DeviceId == a.Device);
                     if (c != null) { c.Luids.Add(a.Luid); continue; }
-                    c = new Card { Luid = a.Luid, Handle = a.Handle, Bus = a.Bus, VendorId = a.Vendor, DeviceId = a.Device };
+                    c = new Card { Luid = a.Luid, Bus = a.Bus, Slot = a.Slot, Function = a.Function, VendorId = a.Vendor, DeviceId = a.Device };
                     c.Luids.Add(a.Luid);
-                    c.Vendor = a.Vendor == 0x10DE ? "nvidia" : a.Vendor == 0x1002 || a.Vendor == 0x1022 ? "amd" : a.Vendor == 0x8086 ? "intel" : a.Vendor == 0x1414 ? "microsoft" : "other";
+                    c.Vendor = a.Vendor == 0x10DE ? "nvidia" : a.Vendor == 0x1002 ? "amd" : a.Vendor == 0x8086 ? "intel" : a.Vendor == 0x1414 ? "microsoft" : "other";
                     c.Software = a.Vendor == 0x1414 || a.Vendor == 0;
                     list.Add(c);
                 }
@@ -163,7 +163,7 @@ namespace Ltl
             if (c == null) return r;
             try
             {
-                var p = Kmt.Perf(c.Handle);
+                var p = Kmt.Perf(c.Luid);
                 if (p != null)
                 {
                     if (p.Temp > 0) r.Temp = p.Temp; if (p.FanRpm > 0) r.FanRpm = p.FanRpm;
@@ -243,7 +243,14 @@ namespace Ltl
                 try { var q = new QAI { hAdapter = h, Type = type, pData = hd.AddrOfPinnedObject(), Size = (uint)Marshal.SizeOf(typeof(T)) }; var ok = D3DKMTQueryAdapterInfo(ref q) == 0; if (ok) v = (T)hd.Target; return ok; }
                 finally { hd.Free(); }
             }
-            public sealed class A { public uint Handle; public string Luid; public int Bus = -1, Vendor, Device; }
+            public sealed class A { public string Luid; public int Bus = -1, Slot, Function, Vendor, Device; }
+            // Every handle Windows opens for a card is closed again once read (a listing opens every card, a reading opens
+            // its card by LUID): none is left open, and a card whose driver restarted is simply opened again.
+            [StructLayout(LayoutKind.Sequential)] struct CLOSE { public uint hAdapter; }
+            [StructLayout(LayoutKind.Sequential)] struct OPENLUID { public LUID Luid; public uint hAdapter; }
+            [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref CLOSE c);
+            [DllImport("gdi32.dll")] static extern int D3DKMTOpenAdapterFromLuid(ref OPENLUID o);
+            static void Close(uint h) { var c = new CLOSE { hAdapter = h }; D3DKMTCloseAdapter(ref c); }
             public static List<A> Adapters()
             {
                 var o = new List<A>(); var e = new ENUM2();
@@ -255,23 +262,31 @@ namespace Ltl
                     for (int i = 0; i < e.NumAdapters; i++)
                     {
                         var a = (ADAPTERINFO)Marshal.PtrToStructure(e.pAdapters + i * sz, typeof(ADAPTERINFO));
-                        var x = new A { Handle = a.hAdapter, Luid = $"0x{(uint)a.Luid.High:X8}_0x{a.Luid.Low:X8}" };
-                        var ad = new ADDR(); if (Query(a.hAdapter, 6, ref ad) && ad.Bus != uint.MaxValue) x.Bus = (int)ad.Bus;
+                        var x = new A { Luid = $"0x{(uint)a.Luid.High:X8}_0x{a.Luid.Low:X8}" };
+                        var ad = new ADDR(); if (Query(a.hAdapter, 6, ref ad) && ad.Bus != uint.MaxValue) { x.Bus = (int)ad.Bus; x.Slot = (int)ad.Device; x.Function = (int)ad.Function; }
                         var id = new DEVIDS(); if (Query(a.hAdapter, 31, ref id)) { x.Vendor = (int)id.VendorID; x.Device = (int)id.DeviceID; }
-                        o.Add(x);
+                        Close(a.hAdapter); o.Add(x);
                     }
                 }
                 finally { Marshal.FreeHGlobal(e.pAdapters); }
                 return o;
             }
             public sealed class P { public double Temp, FanRpm, PowerShare, MilliVolts; public double? CoreMhz, MemMhz; }
-            public static P Perf(uint h)
+            public static P Perf(string luid)
             {
-                var ap = new APERF(); if (!Query(h, 62, ref ap)) return null;
-                var np = new NPERF(); bool node = Query(h, 61, ref np);
-                var p = new P { Temp = ap.Temperature / 10.0, FanRpm = ap.FanRPM, PowerShare = ap.Power / 10.0, MilliVolts = node ? np.Voltage : 0 };
-                p.CoreMhz = node ? Mhz(np.Frequency, np.MaxFrequency) : null; p.MemMhz = Mhz(ap.MemoryFrequency, ap.MaxMemoryFrequency);
-                return p;
+                var m = Regex.Match(luid ?? "", @"^0x([0-9A-Fa-f]{8})_0x([0-9A-Fa-f]{8})$"); if (!m.Success) return null;
+                var o = new OPENLUID { Luid = new LUID { High = (int)Convert.ToUInt32(m.Groups[1].Value, 16), Low = Convert.ToUInt32(m.Groups[2].Value, 16) } };
+                if (D3DKMTOpenAdapterFromLuid(ref o) != 0) return null;
+                try
+                {
+                    var h = o.hAdapter;
+                    var ap = new APERF(); if (!Query(h, 62, ref ap)) return null;
+                    var np = new NPERF(); bool node = Query(h, 61, ref np);
+                    var p = new P { Temp = ap.Temperature / 10.0, FanRpm = ap.FanRPM, PowerShare = ap.Power / 10.0, MilliVolts = node ? np.Voltage : 0 };
+                    p.CoreMhz = node ? Mhz(np.Frequency, np.MaxFrequency) : null; p.MemMhz = Mhz(ap.MemoryFrequency, ap.MaxMemoryFrequency);
+                    return p;
+                }
+                finally { Close(o.hAdapter); }
             }
             // Hz to MHz. Some drivers (AMD's for older cards) give these in units of 10 kHz, as their own Overdrive calls do:
             // a top clock under 20 MHz is no graphics card's, so it is read as 10 kHz units.
@@ -292,6 +307,12 @@ namespace Ltl
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Overdrive5_CurrentActivity_Get(IntPtr ctx, int adapter, ref Activity a);
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Overdrive5_FanSpeed_Get(IntPtr ctx, int adapter, int sensor, ref Fan f);
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Overdrive6_CurrentPower_Get(IntPtr ctx, int adapter, int type, out int power);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_OverdriveN_PerformanceStatus_Get(IntPtr ctx, int adapter, ref OdnStatus s);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_OverdriveN_Temperature_Get(IntPtr ctx, int adapter, int type, out int milliC);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_OverdriveN_FanControl_Get(IntPtr ctx, int adapter, ref OdnFan f);
+            // (adl_structures.h: ADLODNPerformanceStatus, ADLODNFanControl)
+            [StructLayout(LayoutKind.Sequential)] struct OdnStatus { public int CoreClock, MemoryClock, DCEFClock, GFXClock, UVDClock, VCEClock, ActivityPercent, CoreLevel, MemoryLevel, DCEFLevel, GFXLevel, UVDLevel, VCELevel, BusSpeed, BusLanes, MaxBusLanes, Vddc, Vddci; }
+            [StructLayout(LayoutKind.Sequential)] struct OdnFan { public int Mode, FanControlMode, CurrentFanSpeedMode, CurrentFanSpeed, TargetFanSpeed, TargetTemperature, MinPerformanceClock, MinFanLimit; }
             [StructLayout(LayoutKind.Sequential)] struct Temperature { public int Size, MilliC; }
             [StructLayout(LayoutKind.Sequential)] struct Activity { public int Size, EngineClock, MemoryClock, Vddc, ActivityPercent, PerformanceLevel, BusSpeed, BusLanes, MaxBusLanes, Reserved; }
             [StructLayout(LayoutKind.Sequential)] struct Fan { public int Size, SpeedType, Speed, Flags; }
@@ -333,6 +354,9 @@ namespace Ltl
                     if (!odVersion.TryGetValue(a, out int ver)) { ver = ADL2_Overdrive_Caps(ctx, a, out _, out _, out int v) == 0 ? v : 0; odVersion[a] = ver; }
                     // Overdrive 8 and later (Vega and newer, every card since 2017): one call gives every sensor
                     if (ver >= 8 && PmLog(a, r)) return;
+                    // OverdriveN (version 7: Polaris RX 400/500 and Vega 56/64), as AMD's OverdriveN sample reads it: clocks in
+                    // units of 10 kHz, temperature in thousandths of a degree (type 1: the core), fan in percent or RPM
+                    if (ver == 7 && OverdriveN(a, r)) { ChipPower(a, r); return; }
                     // Overdrive 5 and 6 (older cards): temperature, clocks, activity, fan; power where the card gives it
                     var t = new Temperature { Size = 8 }; if (ADL2_Overdrive5_Temperature_Get(ctx, a, 0, ref t) == 0 && t.MilliC > 0) r.Temp = t.MilliC / 1000.0;
                     var act = new Activity { Size = Marshal.SizeOf(typeof(Activity)) };
@@ -342,18 +366,42 @@ namespace Ltl
                         r.Busy = act.ActivityPercent; if (act.Vddc > 0) r.Volts = act.Vddc / 1000.0;
                     }
                     var f = new Fan { Size = 16, SpeedType = 1 }; if (ADL2_Overdrive5_FanSpeed_Get(ctx, a, 0, ref f) == 0 && f.Speed >= 0 && f.Speed <= 100) r.FanPct = f.Speed;
-                    if (ver >= 6) try { if (ADL2_Overdrive6_CurrentPower_Get(ctx, a, 0, out int pw) == 0 && pw > 0) { var w = pw / 256.0; if (w > 0.5 && w < 1500) { r.PowerW = w; r.PowerKind = "chip"; } } } catch (EntryPointNotFoundException) { }
+                    if (ver >= 6) ChipPower(a, r);
                 }
+            }
+            // Overdrive 6's power reading: the graphics chip's (ASIC) power in 1/256 W, not the whole card's
+            static void ChipPower(int a, CardReading r)
+            {
+                try { if (ADL2_Overdrive6_CurrentPower_Get(ctx, a, 0, out int pw) == 0 && pw > 0) { var w = pw / 256.0; if (w > 0.5 && w < 1500) { r.PowerW = w; r.PowerKind = "chip"; } } } catch (EntryPointNotFoundException) { }
+            }
+            static bool OverdriveN(int a, CardReading r)
+            {
+                try
+                {
+                    var st = new OdnStatus(); bool ok = ADL2_OverdriveN_PerformanceStatus_Get(ctx, a, ref st) == 0;
+                    if (ok)
+                    {
+                        if (st.CoreClock > 0) r.CoreMhz = st.CoreClock / 100.0; if (st.MemoryClock > 0) r.MemMhz = st.MemoryClock / 100.0;
+                        r.Busy = st.ActivityPercent; if (st.Vddc > 0) r.Volts = st.Vddc / 1000.0;
+                    }
+                    if (ADL2_OverdriveN_Temperature_Get(ctx, a, 1, out int mc) == 0 && mc > 0) r.Temp = mc / 1000.0;
+                    var f = new OdnFan(); if (ADL2_OverdriveN_FanControl_Get(ctx, a, ref f) == 0 && f.CurrentFanSpeed > 0) { if (f.CurrentFanSpeedMode == 2) r.FanRpm = f.CurrentFanSpeed; else if (f.CurrentFanSpeed <= 100) r.FanPct = f.CurrentFanSpeed; }
+                    return ok;
+                }
+                catch (EntryPointNotFoundException) { return false; }
             }
             static bool PmLog(int a, CardReading r)
             {
                 var buf = Marshal.AllocHGlobal(4 + PmSensors * 8);
                 try
                 {
+                    // (zeroed first, as AMD's own sample does: an entry the driver does not fill must read "not supported", not leftovers)
+                    for (int i = 0; i < 4 + PmSensors * 8; i += 4) Marshal.WriteInt32(buf, i, 0);
                     Marshal.WriteInt32(buf, 0, 4 + PmSensors * 8);
                     if (ADL2_New_QueryPMLogData_Get(ctx, a, buf) != 0) return false;
                     double? s(int i) { int on = Marshal.ReadInt32(buf, 4 + i * 8), v = Marshal.ReadInt32(buf, 8 + i * 8); return on != 0 ? v : (double?)null; }
-                    r.CoreMhz = s(1); r.MemMhz = s(2); r.Temp = s(8) ?? s(28); r.MemTemp = s(9); r.Hotspot = s(27) ?? s(50);
+                    double? deg(params int[] ids) { foreach (var i in ids) { var v = s(i); if (v > 0) return v; } return null; }   // (0 degrees: not read)
+                    r.CoreMhz = s(1); r.MemMhz = s(2); r.Temp = deg(8, 28); r.MemTemp = deg(9); r.Hotspot = deg(27, 50);
                     r.FanRpm = s(14) ?? r.FanRpm; r.FanPct = s(15); r.Busy = s(19); r.MemBusy = s(20);
                     var gv = s(21); if (gv > 0) r.Volts = gv / 1000.0;
                     // board power where the card gives it (RX 7000 and newer), else the chip's (older cards: less than the board)

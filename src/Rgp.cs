@@ -49,7 +49,7 @@ namespace Ltl
             var s = new Session { Output = Lab.R(label + ".rgp"), Log = Lab.R(label + "-rgp.log") };
             try { File.Delete(s.Output); File.Delete(s.Log); } catch { }
             var psi = new ProcessStartInfo(cli, Args(exe, s.Output)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(cli) };
-            s.P = Process.Start(psi);
+            try { s.P = Process.Start(psi); } catch (Exception e) { why = "AMD's panel did not start: " + e.Message; return null; }
             s.P.OutputDataReceived += (o, e) => { if (e.Data != null) s.Add(e.Data); };
             s.P.ErrorDataReceived += (o, e) => { if (e.Data != null) s.Add("error: " + e.Data); };
             s.P.BeginOutputReadLine(); s.P.BeginErrorReadLine();
