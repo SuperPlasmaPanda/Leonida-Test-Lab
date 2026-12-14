@@ -55,7 +55,7 @@ namespace Ltl
             try
             {
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = s?.GetValue("HardwareInformation.qwMemorySize"); if (d != null && m != null) vr[d] = Convert.ToDouble(m); } } catch { } }
+                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = Gpu.Bytes(s?.GetValue("HardwareInformation.qwMemorySize")) ?? Gpu.Bytes(s?.GetValue("HardwareInformation.MemorySize")); if (d != null && m > 0) vr[d] = m.Value; } } catch { } }
             }
             catch { }
             return WmiAll("Win32_VideoController").Where(g => !Regex.IsMatch(Convert.ToString(g["Name"]), "Basic|Virtual|Parsec|Remote|Meta"))

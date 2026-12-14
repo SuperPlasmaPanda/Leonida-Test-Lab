@@ -100,8 +100,8 @@ namespace Ltl
                                 var id = s?.GetValue("MatchingDeviceId") as string; if (id == null) continue;
                                 foreach (var c in list.Where(x => id.IndexOf($"ven_{x.VendorId:x4}&dev_{x.DeviceId:x4}", StringComparison.OrdinalIgnoreCase) >= 0))
                                 {
-                                    if (s.GetValue("HardwareInformation.qwMemorySize") is object q) c.VramMb = Convert.ToDouble(q) / 1048576;
-                                    else if (s.GetValue("HardwareInformation.MemorySize") is byte[] b && b.Length >= 4) c.VramMb = BitConverter.ToUInt32(b, 0) / 1048576.0;
+                                    var mb = Bytes(s.GetValue("HardwareInformation.qwMemorySize")) ?? Bytes(s.GetValue("HardwareInformation.MemorySize"));
+                                    if (mb > 0) c.VramMb = mb.Value / 1048576;
                                     if (c.Vendor == "amd" && s.GetValue("RadeonSoftwareVersion") is string rs) c.DriverShown = rs;
                                 }
                             }
@@ -116,6 +116,13 @@ namespace Ltl
                 if (Regex.IsMatch(c.Name, "Basic Render|Basic Display|Virtual|Parsec|Remote|Meta|Mirror|IddCx", RegexOptions.IgnoreCase)) c.Software = true;
             }
             cardsAt = DateTime.UtcNow; return cards = list;
+        }
+        // A memory size as drivers write it: a 64-bit or 32-bit number, or the same as raw bytes (REG_BINARY), by maker and age.
+        public static double? Bytes(object v)
+        {
+            if (v is byte[] b) return b.Length >= 8 ? BitConverter.ToUInt64(b, 0) : b.Length >= 4 ? BitConverter.ToUInt32(b, 0) : (double?)null;
+            if (v is long l) return (ulong)l; if (v is int i) return (uint)i;
+            return null;
         }
         static int BusOf(string pnp)
         {

@@ -536,7 +536,7 @@ namespace Ltl
             try
             {
                 using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { if (s?.GetValue("DriverDesc") as string != name) continue; var m = s.GetValue("HardwareInformation.qwMemorySize") ?? s.GetValue("HardwareInformation.MemorySize"); if (m is byte[] b) m = b.Length >= 8 ? BitConverter.ToInt64(b, 0) : BitConverter.ToInt32(b, 0); if (m != null) return Convert.ToDouble(m) / (1L << 30); } } catch { } }
+                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { if (s?.GetValue("DriverDesc") as string != name) continue; var m = Gpu.Bytes(s.GetValue("HardwareInformation.qwMemorySize")) ?? Gpu.Bytes(s.GetValue("HardwareInformation.MemorySize")); if (m > 0) return m.Value / (1L << 30); } } catch { } }
             }
             catch { }
             return null;
