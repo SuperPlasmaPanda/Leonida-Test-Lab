@@ -165,7 +165,7 @@ namespace Ltl
             var dest = System.IO.Path.Combine(Lab.Tools, t.Unzip); var unpack = dest + ".new";
             try
             {
-                say("Unpackingâ€¦");
+                say("Unpacking…");
                 if (Directory.Exists(unpack)) Directory.Delete(unpack, true);
                 System.IO.Compression.ZipFile.ExtractToDirectory(tmp, unpack);
                 var exe = Directory.EnumerateFiles(unpack, t.SignedExe, SearchOption.AllDirectories).FirstOrDefault();
