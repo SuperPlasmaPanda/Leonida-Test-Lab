@@ -98,6 +98,7 @@ Codex (`~/.codex/config.toml`):
 | `get_build` | one build in detail: folder, git state, how its launcher starts it, its runs |
 | `get_events` | the runner's event log (the window's Events tab) |
 | `get_pc_info` | this PC's hardware and settings (the window's This PC tab) |
+| `gpu_cards` | every graphics card as the Test Lab sees it (maker, driver, memory, LUID, PCI bus) with a reading now; runs read the card the game draws on |
 | `get_picture` | a run's screenshots as images (deck, end, all) or their paths |
 | `export_comparison` | the window's comparison Export: Compare.md and compare.png, returned |
 | `list_comparisons` | comparisons exported so far |
@@ -123,8 +124,9 @@ Codex (`~/.codex/config.toml`):
    beside the exe for the run); the person can keep using the PC.
 4. Screenshots every 5 s are compared with reference pictures of the benchmark's spot (the deck,
    close view). 5 s after the deck is first seen (or at 240 s if it is not), Intel PresentMon times the game from the
-   outside for 30 s (every frame, every PresentMon column), with Windows' counters and, on
-   NVIDIA cards, nvidia-smi once a second (unless it is turned off: `NVSMI=0`, or `ToolOn.nvidia-smi=0`). If the view leaves the spot (the player was moved),
+   outside for 30 s (every frame, every PresentMon column), with Windows' counters and the readings of the card the
+   game draws on once a second: nvidia-smi on an NVIDIA card, AMD's display library and Windows on an AMD card, Windows
+   on any other (unless it is turned off: `NVSMI=0`, or `ToolOn.nvidia-smi=0`). If the view leaves the spot (the player was moved),
    the run is not counted and is done again.
 5. fps = median of the 30 s (1000 / median frame time). The 1% low is from the 99th percentile
    frame time. A warm-up run (shaders and pipelines made) is never counted.
@@ -180,7 +182,7 @@ GPU engines and video memory, disk, context switches, DPC/interrupt time, page f
 to the page file, page file use, standby cache, threads waiting for a CPU, the game's own page faults),
 `memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at five times a second: running,
 ready, or waiting and for what: UserRequest = lock/signal/sleep, PageIn/FreePage/VirtualMemory = memory, Executive =
-inside Windows), `game-threads.csv` and `game-threads-by-second.csv`, `nvidia.csv`, `frame-parts.csv` (ms per frame
+inside Windows), `game-threads.csv` and `game-threads-by-second.csv`, `gpu.csv` (the card's readings with nvidia-smi's column names, any maker, plus `power.kind`: board, chip or share; `nvidia.csv` in older runs), `frame-parts.csv` (ms per frame
 by the build's log), `log-metrics.csv` (every repeated log line with the median of each number, and of the first and
 last third of the run). run.json also has `loading` (seconds to window, first picture, world, deck), `shader_cache`
 (size and growth), `windows` (HAGS, Game Mode, power plan, VBS, page file, commit limit) and `built` (release profile,
@@ -311,6 +313,7 @@ The keys:
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` and, as text, `<run>-wpr.csv` (tracerpt). Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
 | `PIX=1` / `PIX=0` | a PIX timing capture of the timed seconds (below) / none, whatever Settings says |
+| `RGP=1` / `RGP=0` | an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (`<run>.rgp`; AMD cards, RX 5000 and newer; AMD's Radeon Developer Tool Suite, "Get it" in the Tools window) / none, whatever Settings says. Its own leaderboard (RGP) |
 | `CARDTIMES=1` | the build's own timer of each pass on the card (`<PREFIX>_CARD_TIMES`, every larp-family build has it, no shader rebuild): the analysis gets "Where the card's time goes, pass by pass" and `card-times.csv`; the passes join `best_of_builds`, `guard` and `update_changes` as "card: <pass>". Such a run goes on a list of its own ("Card times") |
 | `PIXGPU=1` | **Experimental: expect it not to work correctly** (PIX takes the capture but often fails to save it). A PIX graphics capture of one frame (every draw, pass and resource: where the card's time goes), asked for after the timed seconds: `<run>-gpu.wpix`. PIX only captures a game it started, so pixtool starts the game and stays with it (`<run>-gpu-pix.log`). Under PIX a build may build all its shaders again into a cache of its own (Popstar RR: about 89,000 pipelines, over half an hour, once); the run's fps is not to be compared with a plain run's |
 | `AFTER=1` (or seconds, up to 60) | a diagnostic recording made after the timed seconds while the game still runs, so the timed numbers never pay for it: Windows' recorder (CPU, card, disk; any card) to `<run>-after-wpr.etl`, and PIX when it is on this PC to `<run>-after.wpix`. The run stays on the plain leaderboard |
@@ -339,9 +342,10 @@ Settings.txt keeps it as `ToolOn.<id>=1|0`:
 | id | default | in a run |
 |---|---|---|
 | `presentmon` | always on | times every run (the leaderboards are its numbers) |
-| `nvidia-smi` | on | the card's clocks, power and memory once a second while timed (`nvidia.csv`) |
+| `nvidia-smi` | on | the card's readings once a second while timed (`gpu.csv`): nvidia-smi on NVIDIA cards, the Test Lab's own reader on others (shown as Card readings there) |
 | `wpr` | off | a WPR trace of the whole run, as `WPR=<profiles>`; the profiles are `WprProfiles=` (default `CPU,VirtualAllocation`; Settings has a choice, `set_tool` takes `wpr_profiles`) |
 | `pix` | off | a PIX timing capture of the timed seconds, as `PIX=1` |
+| `rgp` | off | an AMD Radeon GPU Profiler capture of one frame, as `RGP=1` (offered only when the game's card is AMD's) |
 
 Windows Performance Analyzer and Microsoft's compiler are not used in runs (WPA opens WPR traces: the Analysis
 window's "Open in Windows Performance Analyzer"; the compiler files are for compiling builds).
@@ -387,7 +391,7 @@ build tested before, so its launcher's settings are known); then `KEY=value` lin
 
 - `Builds\<name>\`: every build (source trees and ready exes). Yours to edit.
 - `Results\`: Report.md, results.csv, a folder per build and run (run.md, run.json, frames.md,
-  frametimes.csv, pc-activity.csv, nvidia.csv, screenshots, game-log.txt, game-warnings.txt,
+  frametimes.csv, pc-activity.csv, gpu.csv, screenshots, game-log.txt, game-warnings.txt,
   build-log.txt, captures.txt), Comparisons\. The captures themselves stay in `Results\Internal\`
   (`<run>-wpr.etl`, `<run>.wpix`).
 - `Results\Internal\`: the runner's working files (queue\, summary.csv, `<run>-*` files,
@@ -454,6 +458,7 @@ Where a decision lives:
 | `src/Engine.cs` | 172 | The programs that run GTA VI on a PC ("engines") |
 | `src/Frames.cs` | 329 | A run's frames (PresentMon's file), its statistics, the PC's activity, and the frame breakdown (frames.md, frametimes.png, pc-activity.png) |
 | `src/GameWatch.cs` | 194 | What the game is doing right now, told only from signals that every build gives off: is its process there, does its window answer, how busy are the... |
+| `src/Gpu.cs` | 459 | The graphics cards of this PC, the one a game draws on (by its video memory), and its readings for every maker: nvidia-smi's columns, AMD's display library, Windows' graphics kernel |
 | `src/Helper.cs` | 213 | The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator rights |
 | `src/Json.cs` | 109 | JSON in and out (no outside library) |
 | `src/Lab.cs` | 116 | The Test Lab's folders, read from Settings.txt next to the program |
@@ -464,6 +469,7 @@ Where a decision lives:
 | `src/QueueCheck.cs` | 93 | Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner cannot run as meant is refused with a... |
 | `src/Report.cs` | 375 | Results that people and AI tools can read (made again from the runs' own files after every run): Results\Report.md   this PC, how runs are measured... |
 | `src/Runner.cs` | 310 | The test runner: a background worker inside the window |
+| `src/Rgp.cs` | 101 | AMD Radeon GPU Profiler (RGP=1): AMD's panel CLI waits before the game starts and takes one frame after the timed seconds |
 | `src/RunnerSteps.cs` | 1415 | The steps of one test (see Runner.cs) |
 | `src/RunTools.cs` | 145 | Tools in runs: which tools a run uses, and the leaderboard each run goes on |
 | `src/Toolchain.cs` | 253 | What a build from source needs, the first time it is needed, all in Tools\ (nothing installed): Rust (Tools\Rust) and, without Visual Studio's C++... |

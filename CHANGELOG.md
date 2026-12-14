@@ -1,5 +1,25 @@
 # Changes
 
+## 2.0.5
+
+### AMD cards
+- Runs read the card the game draws on, whatever its maker. On an AMD card: power (whole card, or the graphics chip alone on older cards, labelled as such), temperature, clocks, fan, how busy it is and why it held its clock back, from AMD's own display library and Windows. Every page reads the same card file, and labels say "Graphics card".
+- On a PC with two cards, every reading, the PC counters and the driver check follow the card the game actually draws on.
+- fps per watt is compared only between runs whose power means the same thing.
+- AMD Radeon GPU Profiler captures (RGP=1): one frame after the timed seconds, offered only with an AMD card (RX 5000 and newer). AMD's tools are a "Get it" in the Tools window, checked for AMD's signature.
+- Play: AMD Anti-Lag and FSR settings get plain names, and the upscaler list marks DLSS as NVIDIA-only on other cards.
+- Release downloads pick the file for the game's card ("amd64" in a name is no longer taken for an AMD build).
+- Each run records how much the driver's own shader cache grew.
+
+### Fixed
+- Updates are copied and checked before they replace the program, so a failed update never leaves a broken Test Lab. Downloads without a published checksum are refused.
+- Reading program files, deck pictures and the graphics driver no longer happens on the window's thread.
+- The "driver changed" warning compares like with like.
+- Play page: warm-up Stop and shader sizes use the build's own name, a note being typed is kept, and a desktop shortcut's Play waits for a running test.
+- A Bluetooth DualSense is read right, and the controller ring stays on the picked card.
+- A leaderboard row whose files were moved no longer says "checking" forever.
+- A card's memory size is read in every form drivers store it.
+
 ## 2.0.4
 
 ### Fixed
