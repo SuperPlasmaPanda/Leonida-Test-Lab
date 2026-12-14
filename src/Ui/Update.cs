@@ -28,8 +28,28 @@ namespace Ltl
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
-                try { var v = NewerVersion(out _); win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); }); } catch { }
+                try { var v = NewerVersion(out _); win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); if (v != null) OfferUpdate(v); }); } catch { }
             });
+        }
+        // At start, when a newer version is out: a box that says so, with Update now (the Update button's own steps) and
+        // Not now (asked again at the next start; the Update button keeps its dot). Not while a test, a warm-up or a game
+        // runs, or while another of the Test Lab's windows is open (the first-start question, a dialog): the dot is enough
+        // then. It does not hold the window up (the queue, agents and timers go on while it is open).
+        Window offer;
+        void OfferUpdate(string v)
+        {
+            if (offer != null || updating != null || Runner.Current != null || Runner.Warming != null || (playProc != null && !playProc.HasExited) || U.PlayingNow()) return;
+            if (win.OwnedWindows.Count > 0 || !win.IsVisible) return;
+            var w = LabFrame("Update available", 440, 0, false); offer = w; w.Closed += (s, e) => offer = null;
+            var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
+            sp.Children.Add(new TextBlock { Text = $"Version {v} of the Test Lab is out", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
+            sp.Children.Add(new TextBlock { Text = $"This is {Report.Version}. Update now downloads it from the Test Lab's GitHub page, checks it and restarts the Test Lab. Your builds, results and settings stay.", FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+            var later = new Button { Content = "Not now", Style = (Style)win.TryFindResource("Tool"), Height = 32, Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 0) };
+            var now = new Button { Content = "Update now", Style = (Style)win.TryFindResource("Tool"), Height = 32, Padding = new Thickness(16, 6, 16, 6), Background = Brush("#FFA45C"), Foreground = Brush("#120F18"), FontWeight = FontWeights.SemiBold, IsDefault = true };
+            later.Click += (s, e) => w.Close(); now.Click += (s, e) => { w.Close(); UpdateLab(); };
+            row.Children.Add(later); row.Children.Add(now); sp.Children.Add(row);
+            SetFrame(w, sp); w.Show(); now.Focus();
         }
         // A window in the Test Lab's own frame (as its dialogs: the dark bar with the LTL mark, its title and a close
         // button; no Windows title bar). Resizable ones keep a border to drag. The content goes in with SetFrame.

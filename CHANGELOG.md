@@ -2,6 +2,9 @@
 
 ## 2.0.5
 
+### Updates
+- When a newer version is out, a box says so when the Test Lab starts, with Update now (the Update button's own steps: download, check, install, restart) and Not now. It waits while a test, a warm-up or a game runs, and the Update button keeps its dot.
+
 ### AMD cards
 - Runs read the card the game draws on, whatever its maker. On an AMD card: power (whole card, or the graphics chip alone on older cards, labelled as such), temperature, clocks, fan, how busy it is and why it held its clock back, from AMD's own display library and Windows. Every page reads the same card file, and labels say "Graphics card".
 - On a PC with two cards, every reading, the PC counters and the driver check follow the card the game actually draws on.
