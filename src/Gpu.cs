@@ -333,7 +333,7 @@ namespace Ltl
                 if (tried) return ctx != IntPtr.Zero; tried = true;
                 try
                 {
-                    if (ADL2_Main_Control_Create(alloc, 1, out ctx) != 0) { ctx = IntPtr.Zero; Problem = "AMD's display library did not start"; return false; }
+                    if (ADL2_Main_Control_Create(alloc, 0, out ctx) != 0) { ctx = IntPtr.Zero; Problem = "AMD's display library did not start"; return false; }
                     if (ADL2_Adapter_NumberOfAdapters_Get(ctx, out int n) != 0 || n <= 0) return true;
                     var buf = Marshal.AllocHGlobal(InfoSize * n);
                     try
@@ -426,9 +426,16 @@ namespace Ltl
         public static string[] DriverCacheDirs(Card c)
         {
             var la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var names = c?.Vendor == "nvidia" ? new[] { @"NVIDIA\DXCache", @"NVIDIA\GLCache" } : c?.Vendor == "amd" ? new[] { @"AMD\DxCache", @"AMD\DxcCache", @"AMD\VkCache", @"AMD\GLCache" }
-                : c?.Vendor == "intel" ? new[] { @"Intel\ShaderCache" } : new string[0];
-            return names.Select(n => Path.Combine(la, n)).Where(Directory.Exists).ToArray();
+            var dirs = new List<string>();
+            if (c?.Vendor == "nvidia") dirs.AddRange(new[] { Path.Combine(la, @"NVIDIA\DXCache"), Path.Combine(la, @"NVIDIA\GLCache") });
+            else if (c?.Vendor == "amd")
+            {
+                dirs.AddRange(new[] { Path.Combine(la, @"AMD\DxCache"), Path.Combine(la, @"AMD\DxcCache"), Path.Combine(la, @"AMD\VkCache"), Path.Combine(la, @"AMD\GLCache") });
+                var ll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"AppData\LocalLow");
+                dirs.AddRange(new[] { Path.Combine(ll, @"AMD\DxCache"), Path.Combine(ll, @"AMD\DxcCache") });
+            }
+            else if (c?.Vendor == "intel") dirs.Add(Path.Combine(la, @"Intel\ShaderCache"));
+            return dirs.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         public static long DriverCacheBytes(Card c)
         {

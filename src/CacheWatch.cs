@@ -39,11 +39,13 @@ namespace Ltl
         // streams the world) and log files. A write there says nothing about shaders still being made.
         public static bool NotShaders(string path)
         {
+            if (string.IsNullOrEmpty(path)) return true;
             var parts = path.Split('\\', '/');
             if (parts.Any(p => p.Equals("dstorage", StringComparison.OrdinalIgnoreCase) || p.Equals("logs", StringComparison.OrdinalIgnoreCase))) return true;
-            var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase);
+            try { var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase) || ext.Equals(".err", StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
         }
-        void Seen(string path) { if (!NotShaders(path)) Grew(); }
+        void Seen(string path) { try { if (!NotShaders(path)) Grew(); } catch { } }
         void Grew() { Interlocked.Increment(ref files); Interlocked.Exchange(ref lastTicks, DateTime.UtcNow.Ticks); }
 
         // Seconds since a file in the caches last changed; null when none has since the watch began (or nothing is watched).

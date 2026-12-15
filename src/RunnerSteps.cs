@@ -377,11 +377,14 @@ namespace Ltl
             // changes (after three readings in a row). It only watches for now: nothing is decided from it yet.
             // Whether the game is still making shaders, from its shader caches (CacheWatch): the build's own and the driver's.
             var cacheFolders = new List<string> { cacheDir }; foreach (var ck in new[] { "VICTORY_CACHE_DIR", (own ?? "VICTORY_") + "CACHE_DIR" }) if (env.TryGetValue(ck, out var cdw)) cacheFolders.Add(cdw);
+            foreach (var cf in cacheFolders) if (!string.IsNullOrEmpty(cf)) try { Directory.CreateDirectory(cf); } catch { }
             try { cacheFolders.AddRange(Gpu.DriverCacheDirs(dcCard)); } catch { }
             var cacheWatch = new CacheWatch(cacheFolders);
             Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
             var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch { } };
+            try
+            {
             while (true)
             {
                 Sleep(1000);
@@ -654,7 +657,8 @@ namespace Ltl
                     }
                 }
             }
-            watchSave(); watch.Close(); cacheWatch.Dispose();
+            }
+            finally { watchSave(); watch.Close(); cacheWatch.Dispose(); }
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
             // PIXGPU=1: one frame of everything the game asked of the card (every draw, pass and resource), after the timed seconds.
             // PIX's capture key (F11) is pressed with the game's window in front for a moment.
