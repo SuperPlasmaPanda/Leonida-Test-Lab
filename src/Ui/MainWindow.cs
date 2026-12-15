@@ -326,12 +326,18 @@ namespace Ltl
                     if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
                 }
                 Directory.Delete(dir, true);
-                // not shaders: the DirectStorage cache and logs beside them
-                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log")) throw new Exception("dstorage and logs must not count");
+                // not shaders: the DirectStorage cache, logs, and null/empty paths
+                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
                 var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
                 Directory.Delete(dir2, true);
+            });
+            step("frame gen log and driver caches", () =>
+            {
+                if (FrameGen.FromLog(new[] { "frame generation: 1 generated to each frame" }) == null) throw new Exception("active frame gen missed");
+                if (FrameGen.FromLog(new[] { "frame generation available: up to 3x", "frame generation: off" }) != null) throw new Exception("inactive frame gen flagged");
+                foreach (var v in new[] { "nvidia", "amd", "intel", "other" }) { var d = Gpu.DriverCacheDirs(new Card { Vendor = v }); if (d.Any(x => !Directory.Exists(x))) throw new Exception("non-existent cache dir for " + v); }
             });
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
             U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");

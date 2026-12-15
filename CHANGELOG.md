@@ -7,6 +7,12 @@
 - "Compiling" in the events is told by the CPU threads the game keeps busy (1.5 or more), not its share of the whole PC, so it means the same on a 6-core and a 32-thread PC. <run>-state.csv has two more columns: the threads kept busy and the files written in the shader caches so far.
 - Warm-ups of builds that have PIPELINE_WORKERS and IN_WORLD_PIPELINE_WORKERS (found in the build's program) make shaders on every thread but two, unless the test sets them. The events say so. Timed runs and Play keep the build's own numbers. VODKA 0.7.3 compiled 2.5x faster this way.
 
+### Fixed
+- AMD cards without a monitor plugged in are no longer skipped by AMD's display library, so secondary AMD cards report full sensors.
+- AMD shader-cache watching and size tracking now also include `AppData\LocalLow\AMD\DxCache` and `DxcCache`.
+- Analysis "like for like" picture checks now detect AMD FSR and Intel XeSS upscaling alongside DLSS.
+- Shader-cache watching creates a new build's cache folder first, ignores `.err` logs and null paths safely, and always disposes watchers and counters on exit.
+
 ## 2.0.5
 
 ### Updates
