@@ -3,7 +3,7 @@
 ## Next
 
 ### Warm-ups
-- A warm-up queued by an agent is no longer stopped while the game is still making shaders. Past its time limit it goes on until nothing has been written in its shader caches (the build's own and the graphics driver's) for 5 min. Before, a build compiling on its start screen with a few threads (VODKA 0.7.3: 2 of 12) and writing in bursts was often taken for a waiting start screen, and was stopped after 99 min while still compiling.
+- A warm-up queued by an agent is no longer stopped while the game is still making shaders. Past its time limit it goes on until nothing has been written in its shader caches (the build's own and the graphics driver's; not the DirectStorage cache or logs kept beside them) for 5 min. Before, a build compiling on its start screen with a few threads (VODKA 0.7.3: 2 of 12) and writing in bursts was often taken for a waiting start screen, and was stopped after 99 min while still compiling.
 - "Compiling" in the events is told by the CPU threads the game keeps busy (1.5 or more), not its share of the whole PC, so it means the same on a 6-core and a 32-thread PC. <run>-state.csv has two more columns: the threads kept busy and the files written in the shader caches so far.
 - Warm-ups of builds that have PIPELINE_WORKERS and IN_WORLD_PIPELINE_WORKERS (found in the build's program) make shaders on every thread but two, unless the test sets them. The events say so. Timed runs and Play keep the build's own numbers. VODKA 0.7.3 compiled 2.5x faster this way.
 

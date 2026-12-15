@@ -28,13 +28,22 @@ namespace Ltl
                 try
                 {
                     var w = new FileSystemWatcher(f) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 64 * 1024 };
-                    w.Created += (s, e) => Grew(); w.Changed += (s, e) => Grew(); w.Renamed += (s, e) => Grew();
+                    w.Created += (s, e) => Seen(e.FullPath); w.Changed += (s, e) => Seen(e.FullPath); w.Renamed += (s, e) => Seen(e.FullPath);
                     w.Error += (s, e) => Grew();   // (too many changes at once for Windows to list: that is growth too)
                     w.EnableRaisingEvents = true; watchers.Add(w); Folders.Add(f);
                 }
                 catch { }
             }
         }
+        // Not shaders, though kept beside them: larp builds' DirectStorage cache (dstorage\data.bin, written while the game
+        // streams the world) and log files. A write there says nothing about shaders still being made.
+        public static bool NotShaders(string path)
+        {
+            var parts = path.Split('\\', '/');
+            if (parts.Any(p => p.Equals("dstorage", StringComparison.OrdinalIgnoreCase) || p.Equals("logs", StringComparison.OrdinalIgnoreCase))) return true;
+            var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase);
+        }
+        void Seen(string path) { if (!NotShaders(path)) Grew(); }
         void Grew() { Interlocked.Increment(ref files); Interlocked.Exchange(ref lastTicks, DateTime.UtcNow.Ticks); }
 
         // Seconds since a file in the caches last changed; null when none has since the watch began (or nothing is watched).
