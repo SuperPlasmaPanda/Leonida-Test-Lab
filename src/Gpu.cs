@@ -328,6 +328,7 @@ namespace Ltl
             static IntPtr ctx; static bool tried; static readonly object gate = new object();
             static readonly Dictionary<int, int> byBus = new Dictionary<int, int>(); static readonly Dictionary<int, int> odVersion = new Dictionary<int, int>();
             public static string Problem;   // (why AMD's library could not be used, for the run's events)
+            public static readonly Dictionary<int, string> Diag = new Dictionary<int, string>();   // (per PCI bus: Overdrive version and supported PMLog sensor ids)
             static bool Ready()
             {
                 if (tried) return ctx != IntPtr.Zero; tried = true;
@@ -357,10 +358,11 @@ namespace Ltl
             {
                 lock (gate)
                 {
-                    if (!Ready() || !byBus.TryGetValue(c.Bus, out int a)) return;
+                    if (!Ready() || !byBus.TryGetValue(c.Bus, out int a)) { Diag[c.Bus] = Problem ?? $"bus {c.Bus} not in ADL ({string.Join(",", byBus.Keys)})"; return; }
                     if (!odVersion.TryGetValue(a, out int ver)) { ver = ADL2_Overdrive_Caps(ctx, a, out _, out _, out int v) == 0 ? v : 0; odVersion[a] = ver; }
+                    Diag[c.Bus] = $"od={ver}";
                     // Overdrive 8 and later (Vega and newer, every card since 2017): one call gives every sensor
-                    if (ver >= 8 && PmLog(a, r)) return;
+                    if (ver >= 8 && PmLog(a, c.Bus, r)) return;
                     // OverdriveN (version 7: Polaris RX 400/500 and Vega 56/64), as AMD's OverdriveN sample reads it: clocks in
                     // units of 10 kHz, temperature in thousandths of a degree (type 1: the core), fan in percent or RPM
                     if (ver == 7 && OverdriveN(a, r)) { ChipPower(a, r); return; }
@@ -397,7 +399,7 @@ namespace Ltl
                 }
                 catch (EntryPointNotFoundException) { return false; }
             }
-            static bool PmLog(int a, CardReading r)
+            static bool PmLog(int a, int bus, CardReading r)
             {
                 var buf = Marshal.AllocHGlobal(4 + PmSensors * 8);
                 try
@@ -405,8 +407,11 @@ namespace Ltl
                     // (zeroed first, as AMD's own sample does: an entry the driver does not fill must read "not supported", not leftovers)
                     for (int i = 0; i < 4 + PmSensors * 8; i += 4) Marshal.WriteInt32(buf, i, 0);
                     Marshal.WriteInt32(buf, 0, 4 + PmSensors * 8);
-                    if (ADL2_New_QueryPMLogData_Get(ctx, a, buf) != 0) return false;
+                    int rc = ADL2_New_QueryPMLogData_Get(ctx, a, buf);
+                    if (rc != 0) { Diag[bus] = $"od={odVersion[a]} pmlog_rc={rc}"; return false; }
                     double? s(int i) { int on = Marshal.ReadInt32(buf, 4 + i * 8), v = Marshal.ReadInt32(buf, 8 + i * 8); return on != 0 ? v : (double?)null; }
+                    var active = new List<string>(); for (int i = 0; i < PmSensors; i++) { var v = s(i); if (v != null) active.Add($"{i}={v.Value:0}"); }
+                    Diag[bus] = $"od={odVersion[a]} pmlog=[{string.Join(",", active)}]";
                     double? deg(params int[] ids) { foreach (var i in ids) { var v = s(i); if (v > 0) return v; } return null; }   // (0 degrees: not read)
                     // (a sensor this card does not give keeps what Windows' graphics kernel read: APUs give fewer)
                     r.CoreMhz = s(1) ?? r.CoreMhz; r.MemMhz = s(2) ?? r.MemMhz; r.Temp = deg(8, 28) ?? r.Temp; r.MemTemp = deg(9); r.Hotspot = deg(27, 50);
@@ -457,6 +462,7 @@ namespace Ltl
                     ["driver_windows"] = c.Driver, ["driver"] = c.DriverShown, ["vram_mb"] = Math.Round(c.VramMb),
                     ["now"] = new Dictionary<string, object> { ["power_w"] = r.PowerW, ["power_kind"] = r.PowerKind, ["power_share_pct"] = r.PowerShare, ["temperature_c"] = r.Temp, ["hotspot_c"] = r.Hotspot,
                         ["core_mhz"] = r.CoreMhz, ["memory_mhz"] = r.MemMhz, ["busy_pct"] = r.Busy, ["memory_used_mb"] = r.MemUsedMb == null ? null : (object)Math.Round(r.MemUsedMb.Value), ["fan_pct"] = r.FanPct, ["fan_rpm"] = r.FanRpm, ["volts"] = r.Volts, ["throttle"] = r.Throttle },
+                    ["amd_adl"] = c.Vendor == "amd" && Adl.Diag.TryGetValue(c.Bus, out var dg) ? dg : null,
                 });
             }
             if (Adl.Problem != null && Cards().Any(c => c.Vendor == "amd")) o.Add(new Dictionary<string, object> { ["note"] = Adl.Problem });
