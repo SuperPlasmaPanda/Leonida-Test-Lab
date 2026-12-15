@@ -253,6 +253,23 @@ namespace Ltl
                 extraArgs.AddRange(lArgs);
             }
             if (!File.Exists(exe)) { r.Done($"not run: no {eng.Exe} at {exe}"); return null; }
+            // A warm-up (a run named <setup>-warm) is there to make every shader before the timed runs. larp-family builds make
+            // them with PIPELINE_WORKERS threads at the start and only IN_WORLD_PIPELINE_WORKERS (2 by default) once the game is
+            // past its startup, which is where a long compile spends most of its time: VODKA 0.7.3 kept 2 of 12 threads busy and
+            // went 2.5x faster with 10 (15 Dec 2026). So a warm-up of a build that has both switches (found in its program, any
+            // build) gets every thread but two for both, unless the test or its launcher sets them. Timed runs and Play keep
+            // the build's own numbers: workers change how fast shaders are made, not which, and a timed run makes none.
+            if (Regex.IsMatch(r.Label, @"-warm\d*$", RegexOptions.IgnoreCase))
+            {
+                string px = own ?? "VICTORY_", all = px + "PIPELINE_WORKERS", inWorld = px + "IN_WORLD_PIPELINE_WORKERS";
+                HashSet<string> has; try { has = BuildMap.SwitchesIn(exe, px); } catch { has = new HashSet<string>(); }
+                if (has.Contains(all) && has.Contains(inWorld))
+                {
+                    int n = Math.Max(1, Environment.ProcessorCount - 2); var set = new List<string>();
+                    foreach (var k in new[] { all, inWorld }) if (!env.ContainsKey(k)) { env[k] = n.ToString(); set.Add($"{k}={n}"); }
+                    if (set.Count > 0) Event($"{r.Label}: warm-up: shaders made on {n} of {Environment.ProcessorCount} threads ({string.Join(", ", set)}; the timed runs keep the build's own)");
+                }
+            }
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Helper.PresentMon() == null) GetPresentMon(r);
@@ -358,6 +375,11 @@ namespace Ltl
             if (ownKeys) Event($"{r.Label}: the Test Lab presses Enter in the game's window through the start screens (PRESS=0 turns this off)");
             // What the game is doing, from signals every build gives off (GameWatch): kept in <run>-state.csv and told when it
             // changes (after three readings in a row). It only watches for now: nothing is decided from it yet.
+            // Whether the game is still making shaders, from its shader caches (CacheWatch): the build's own and the driver's.
+            var cacheFolders = new List<string> { cacheDir }; foreach (var ck in new[] { "VICTORY_CACHE_DIR", (own ?? "VICTORY_") + "CACHE_DIR" }) if (env.TryGetValue(ck, out var cdw)) cacheFolders.Add(cdw);
+            try { cacheFolders.AddRange(Gpu.DriverCacheDirs(dcCard)); } catch { }
+            var cacheWatch = new CacheWatch(cacheFolders);
+            Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
             var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch { } };
             while (true)
@@ -366,7 +388,7 @@ namespace Ltl
                 double secs = (DateTime.Now - started).TotalSeconds;
                 if ((int)secs - watchTick >= 2)
                 {
-                    watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0)));   // (light while timed: see GameWatch.Take)
+                    watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0), cacheWatch.Changes));   // (light while timed: see GameWatch.Take)
                     if (byWorld && timedFrom < 0 && worldSeen == null)
                     {
                         var capW = Regex.Match(ZWin.Caption(ww), @"(\d+)\s*draws/frame");   // (a bonus sign, for builds whose window title has it)
@@ -617,20 +639,22 @@ namespace Ltl
                 if (secs >= limit && timedFrom < 0)   // (never in the middle of the timed seconds: that part ends by itself)
                 {
                     // Queued by an agent (FROM=agent): MAXSECONDS is not a wall while the game is still working. Past it, the run goes
-                    // on as long as the game is compiling (GameWatch: "compiling", "in game and still compiling") and ends once it has
-                    // not been compiling for 5 min in a row (a slow first start was cut at 90 min while still compiling, 12 Dec 2026).
+                    // on as long as the game is making shaders and ends once it has made none for 5 min in a row (a slow first start
+                    // was cut at 90 min while still compiling, 12 Dec 2026). Making shaders = a file in its shader caches was written
+                    // in the last few seconds (CacheWatch). Not the CPU alone: a start screen stuck for good kept 1.6 threads busy
+                    // (LMB 0.4.1, 14 Dec 2026), as much as a slow compile. When no cache folder can be watched: GameWatch's state.
                     // Queued by hand: the limit as before. The stuck and frozen checks above apply either way.
-                    bool busy = agentRun && (watch.State == "compiling" || watch.State.EndsWith("still compiling"));
-                    if (busy) pastLimitBusy = secs;
-                    if (agentRun && !pastLimitNoted) { pastLimitNoted = true; Event($"{r.Label}: past its {limit} s limit; queued by an agent, so it goes on while the game is still compiling"); }
+                    if (agentRun && cacheWatch.Watching) { var q = cacheWatch.QuietSeconds; if (q != null) pastLimitBusy = Math.Max(pastLimitBusy, secs - q.Value); }
+                    else if (agentRun && (watch.State == "compiling" || watch.State.EndsWith("still compiling"))) pastLimitBusy = secs;
+                    if (agentRun && !pastLimitNoted) { pastLimitNoted = true; Event($"{r.Label}: past its {limit} s limit; queued by an agent, so it goes on while the game is still " + (cacheWatch.Watching ? "making shaders (files written in its shader caches)" : "compiling")); }
                     if (!agentRun || secs - Math.Max(pastLimitBusy, limit) >= 300)
                     {
-                        if (agentRun) why = $"stopped after {(int)secs} s: past its {limit} s limit and not compiling for 5 min";
+                        if (agentRun) why = $"stopped after {(int)secs} s: past its {limit} s limit and " + (cacheWatch.Watching ? "no shader made for 5 min (its shader caches unchanged)" : "not compiling for 5 min");
                         SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break;
                     }
                 }
             }
-            watchSave(); watch.Close();
+            watchSave(); watch.Close(); cacheWatch.Dispose();
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
             // PIXGPU=1: one frame of everything the game asked of the card (every draw, pass and resource), after the timed seconds.
             // PIX's capture key (F11) is pressed with the game's window in front for a moment.

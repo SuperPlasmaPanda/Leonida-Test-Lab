@@ -195,7 +195,7 @@ namespace Ltl
             {
                 // each state from made-up readings (20 s of them, 2 s apart), then two real readings of this program
                 Func<bool, bool, double, double, double, double, double[], string> st = (alive, hung, cpu, gpu, vram, write, shots) =>
-                    GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Alive = alive, Window = true, Hung = hung, Cpu = cpu, Gpu = gpu, Vram = vram, Write = write }).ToList(), shots);
+                    GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Alive = alive, Window = true, Hung = hung, Cpu = cpu, Threads = 12, Gpu = gpu, Vram = vram, Write = write }).ToList(), shots);
                 var turning = new double[] { 58, 30, 40, 42, 39, 45 }; var still = new double[] { 0, 0, 0, 0, 0, 0 }; var loop = new double[] { 2, 27, 63, 53, 33, 8 };   // (as recorded: VODKA in the world, a still screen, GIMZZY's start screen video)
                 var cases = new[] {
                     Tuple.Create("closed", st(false, false, 0, 0, 0, 0, still)), Tuple.Create("frozen", st(true, true, 30, 50, 9000, 0, turning)), Tuple.Create("frozen", st(true, false, 0.2, 0, 2000, 0, still)),
@@ -304,6 +304,29 @@ namespace Ltl
                 if (!System.Text.RegularExpressions.Regex.IsMatch("https://gpuopen.com/download/RadeonDeveloperToolSuite-2026-10-02-1872.zip", Tools.Get("rgp").LinkPattern)) throw new Exception("download link pattern");
             });
             step("env block", () => { var b = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
+            step("compiling told by busy threads and shader caches", () =>
+            {
+                // as recorded (VODKA 0.7.3, 15 Dec 2026): compiling with two workers = 20% of a 12-thread PC, bursty writes; a start screen waiting = 4%
+                Func<double, double, string> st = (cpu, threads) => GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Window = true, Cpu = cpu, Threads = threads, Gpu = 44, Vram = 1450, Write = 0.05 }).ToList(), new double[] { 0, 0, 0, 0, 0, 0 });
+                if (st(20, 12) != "compiling") throw new Exception("2.4 busy threads: " + st(20, 12));
+                if (st(4, 12) != "menu") throw new Exception("0.5 busy threads: " + st(4, 12));
+                if (st(4, 64) != "compiling" || st(1, 64) != "menu") throw new Exception("threads, not a share of the PC: 64 threads");
+                // a program's switch names lie end to end; PIPELINE_WORKERS must be told apart from IN_WORLD_PIPELINE_WORKERS
+                var exe = Path.Combine(Path.GetTempPath(), "ltl-selftest-switches.bin");
+                File.WriteAllBytes(exe, System.Text.Encoding.ASCII.GetBytes("\0LARP_LAZY_PIPELINESLARP_IN_WORLD_PIPELINE_WORKERS\0LARP_DSTORAGE_WORKERS\0"));
+                var sw = BuildMap.SwitchesIn(exe, "LARP_");
+                if (!sw.Contains("LARP_IN_WORLD_PIPELINE_WORKERS") || sw.Contains("LARP_PIPELINE_WORKERS") || !sw.Contains("LARP_LAZY_PIPELINES")) throw new Exception("switches: " + string.Join(" ", sw));
+                File.Delete(exe);
+                // a file written in a watched cache folder is seen
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+                using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
+                {
+                    if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
+                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); for (int i = 0; i < 40 && cw.QuietSeconds == null; i++) System.Threading.Thread.Sleep(50);
+                    if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
+                }
+                Directory.Delete(dir, true);
+            });
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
             U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");
             return bad;

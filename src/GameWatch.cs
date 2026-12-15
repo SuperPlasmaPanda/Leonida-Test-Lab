@@ -11,8 +11,10 @@
 //    (VODKA turns slowest: 30-58); a still start screen differs by 0; a start screen with a video loop changes by
 //    up to 93 but has still stretches (2-8) every loop, at most 4 screenshots apart. So: 6 in a row of 20+;
 //  - a build that is done compiling writes under 0.05 MB/s; one still compiling in the world wrote 0.6-3 MB/s.
-// shortcut: the CPU share that means "compiling on the start screen" (CompileCpu) is a first guess, no run recorded
-// it yet; set it from the first <run>-state.csv files of real runs.
+//  - compiling is told by the CPU threads the game keeps busy (CompileCores), not its share of the whole PC: a build
+//    compiling with two workers kept 2-3 threads busy, 20% of a 12-thread PC (VODKA 0.7.3, 15 Dec 2026), and a start
+//    screen waiting for a button keeps under one busy (0.4-0.6 on the same PC). Whether a run past its time limit is
+//    still making shaders is decided from its shader caches (CacheWatch), not from this state alone.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -23,15 +25,16 @@ namespace Ltl
 {
     class GameSample
     {
-        public double T, Cpu = -1, Gpu, Vram = -1, Write = -1, Read = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read (-1: not known)
+        public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read (-1: not known)
         public bool Alive = true, Window, Hung;
+        public double Cores => Cpu < 0 ? -1 : Cpu * Threads / 100;   // CPU threads kept busy (Cpu is % of the whole PC; Threads: its logical processors)
         public double Change = -1, Flat = -1;   // the newest screenshot against the one before (0-255), and how flat it is; -1: none yet
     }
 
     class GameWatch
     {
         // (CompileWrite: set from the batch of 12 Dec 2026: 15 runs with built shaders wrote 0.00-0.05 MB/s in the world)
-        public const double MovingMin = 20, CompileWrite = 0.3, CompileCpu = 50, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 12, QuietRead = 0.2;
+        public const double MovingMin = 20, CompileWrite = 0.3, CompileCores = 1.5, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 12, QuietRead = 0.2;
         public const int MovingShots = 6;
 
         [StructLayout(LayoutKind.Sequential)] struct IO { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
@@ -174,7 +177,7 @@ namespace Ltl
             if (seen.Count == 0) return "starting";
             var last = seen[seen.Count - 1]; if (!last.Alive) return "closed";
             var recent = seen.Where(s => s.T >= last.T - 20).ToList(); var short10 = recent.Where(s => s.T >= last.T - 10).ToList();
-            double cpu = Median(recent.Select(s => s.Cpu)), gpu = Median(recent.Select(s => s.Gpu)), write = Median(recent.Select(s => s.Write)), vram = last.Vram;
+            double cpu = Median(recent.Select(s => s.Cpu)), cores = Median(recent.Select(s => s.Cores)), gpu = Median(recent.Select(s => s.Gpu)), write = Median(recent.Select(s => s.Write)), vram = last.Vram;
             var lastShots = changes.Skip(Math.Max(0, changes.Count - MovingShots)).ToList();
             // frozen: the window has not answered for 10 s; or nothing at all is happening (no CPU, no card, the same picture)
             if (short10.Count >= 3 && short10.All(s => s.Hung)) return "frozen";
@@ -183,7 +186,7 @@ namespace Ltl
             bool compiling = write >= CompileWrite;
             bool moving = lastShots.Count >= MovingShots && lastShots.All(c => c >= MovingMin);
             if (world || (moving && vram >= WorldVram && gpu >= WorldGpu)) return compiling ? "in game and still compiling" : "in game";
-            if (compiling || cpu >= CompileCpu) return "compiling";
+            if (compiling || cores >= CompileCores) return "compiling";
             return "menu";
         }
 
@@ -198,7 +201,7 @@ namespace Ltl
             foreach (var line in csv.Skip(1))
             {
                 var p = line.Split(','); if (p.Length <= cp) continue;
-                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Window = true };
+                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Threads = 12 /* (recorded on the 12-thread test PC) */, Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Window = true };
                 bool newShot = p[cp] != "" && p[cp] != shot; shot = p[cp];   // (a new screenshot shows as a new change value)
                 w.Add(s, newShot ? num(p[cp]) : (double?)null); w.CheckWorld(false, false);
                 if (ready < 0 && w.WorldAt != null && s.T >= w.WorldAt.Value + 30 && w.Settled(w.WorldAt.Value)) ready = s.T;
@@ -206,8 +209,8 @@ namespace Ltl
             return new[] { w.WorldAt ?? -1, ready };
         }
 
-        public const string Header = "time_s,state,answers,game_cpu_pct_of_pc,gpu_pct,game_vram_mb,game_disk_write_mb_s,game_disk_read_mb_s,picture_change,picture_flatness";
-        public string Row(GameSample s) => string.Join(",", new[] { ((int)s.T).ToString(), State, s.Hung ? "0" : "1", N(s.Cpu), N(s.Gpu), N(s.Vram, "0"), N(s.Write, "0.00"), N(s.Read, "0.0"), N(s.Change), N(s.Flat) });
+        public const string Header = "time_s,state,answers,game_cpu_pct_of_pc,gpu_pct,game_vram_mb,game_disk_write_mb_s,game_disk_read_mb_s,picture_change,picture_flatness,game_cpu_threads_busy,cache_changes";
+        public string Row(GameSample s, long cacheChanges = -1) => string.Join(",", new[] { ((int)s.T).ToString(), State, s.Hung ? "0" : "1", N(s.Cpu), N(s.Gpu), N(s.Vram, "0"), N(s.Write, "0.00"), N(s.Read, "0.0"), N(s.Change), N(s.Flat), N(s.Cores, "0.00"), cacheChanges < 0 ? "" : cacheChanges.ToString() });
         static string N(double v, string f = "0.0") => v < 0 ? "" : v.ToString(f, U.Inv);
     }
 }

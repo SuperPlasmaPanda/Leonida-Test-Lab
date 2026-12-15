@@ -306,7 +306,7 @@ The keys:
 | `LAUNCHER=capture` / `LAUNCHER=1` | read the build's launcher's settings fresh / from the last capture |
 | `EXTERNAL=deck` | time with PresentMon from the benchmark's spot (the leaderboard's method; the default) |
 | `EXTERNAL=<seconds>` | time with PresentMon from that many seconds after the start |
-| `MAXSECONDS=<n>` | queued by hand: stop the run after n seconds whatever happens. Queued by an agent (`FROM=agent`): past n seconds the run goes on while the game is still compiling, and stops once it has not compiled for 5 min in a row (the new exe; built after 12 Dec 2026) |
+| `MAXSECONDS=<n>` | queued by hand: stop the run after n seconds whatever happens. Queued by an agent (`FROM=agent`): past n seconds the run goes on while the game is still making shaders (a file written in its shader caches, the build's own and the graphics driver's, in the last 5 min), and stops once none has been for 5 min in a row |
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |
 | `DEEP=1` | everything a run can record at once, to learn why (not to time: the recording costs frames, so never compare its fps with a plain run): `FEATURES=diagnostics` (built into `target-deep\`), and nvidia-smi with every useful field (SM/video clocks, PCIe link, why clocks are held back, encoder/decoder, reserved memory) 10 times a second |
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |

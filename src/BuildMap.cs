@@ -85,8 +85,17 @@ namespace Ltl
             {
                 string ext = Path.GetExtension(f).ToLowerInvariant(); if (!Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|ps1|txt|md)$") || f.IndexOf("\\target\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; // (in a program, names lie end to end: a match is cut where the next name starts)
-                    foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(f)))) foreach (var one in Regex.Split(m.Value, "(?=" + Regex.Escape(prefix) + ")")) if (one.Length > prefix.Length + 2 && one.StartsWith(prefix)) found.Add(one.TrimEnd('_')); } catch { }
+                    found.UnionWith(SwitchesIn(f, prefix, rx)); } catch { }
             }
+            return found;
+        }
+        // The switches named in one file (a program or a source file): in a program, names lie end to end, so a match is
+        // cut where the next name starts (LARP_PIPELINE_WORKERSLARP_PIPELINE_RECOVERY is two names).
+        public static HashSet<string> SwitchesIn(string file, string prefix, Regex rx = null)
+        {
+            var found = new HashSet<string>(); rx = rx ?? new Regex(Regex.Escape(prefix) + "[A-Z0-9_]{3,48}");
+            foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(file))))
+                foreach (var one in Regex.Split(m.Value, "(?=" + Regex.Escape(prefix) + ")")) if (one.Length > prefix.Length + 2 && one.StartsWith(prefix)) found.Add(one.TrimEnd('_'));
             return found;
         }
         // The table: each switch and which builds have it. The ones not every build has come first.
