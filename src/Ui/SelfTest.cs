@@ -235,6 +235,14 @@ namespace Ltl
                 if (FrameGen.FromLog(new[] { "frame generation: 1 generated to each frame" }) == null) throw new Exception("active frame gen missed");
                 if (FrameGen.FromLog(new[] { "frame generation available: up to 3x", "frame generation: off" }) != null) throw new Exception("inactive frame gen flagged");
                 foreach (var v in new[] { "nvidia", "amd", "intel", "other" }) { var d = Gpu.DriverCacheDirs(new Card { Vendor = v }); if (d.Any(x => !Directory.Exists(x))) throw new Exception("non-existent cache dir for " + v); }
+                if (Runtimes.ComponentsFor(new Card { Vendor = "amd" }) != "D3D12,FSR,SDL3") throw new Exception("amd components");
+                if (Runtimes.ComponentsFor(new Card { Vendor = "nvidia" }) != "D3D12,DLSS,Streamline,SDL3") throw new Exception("nvidia components");
+                var rdir = Path.Combine(Path.GetTempPath(), "ltl-selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
+                var rexe = Path.Combine(rdir, "vodka.exe"); File.WriteAllText(rexe, ""); File.WriteAllText(Path.Combine(rdir, @"scripts\get-runtimes.ps1"), "");
+                if (Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
+                Directory.CreateDirectory(Path.Combine(rdir, "D3D12")); File.WriteAllText(Path.Combine(rdir, @"D3D12\D3D12Core.dll"), "");
+                if (Runtimes.Missing(rexe)) throw new Exception("present D3D12Core flagged missing");
+                Directory.Delete(rdir, true);
             });
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
             U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");

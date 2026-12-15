@@ -611,6 +611,21 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         void StartPlay(KnownBuild k, string mode)
         {
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
+            if (Runtimes.Missing(k.Exe))
+            {
+                var rtLog = Lab.R("play\\" + k.Name + "-runtimes.log");
+                Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Gpu.Main()), Txt2C, null);
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    var err = Runtimes.Ensure(k.Exe, rtLog);
+                    win.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
+                        else StartPlay(k, mode);
+                    }));
+                });
+                return;
+            }
             Runner.ClearInputStubs(k.Exe);
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))

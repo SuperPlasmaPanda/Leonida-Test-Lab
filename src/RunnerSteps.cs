@@ -158,6 +158,12 @@ namespace Ltl
             if (prepare)
             {
                 var exeP = exeLine != "" ? exeLine : eng.Built(r.Tree);
+                if (Runtimes.Missing(exeP))
+                {
+                    r.Progress("Downloading runtimes", 9);
+                    var rtErr = Runtimes.Ensure(exeP, Lab.R(r.Label + "-runtimes.log"));
+                    Event(rtErr == null ? $"{r.Label}: downloaded runtimes ({Runtimes.ComponentsFor(Gpu.Main())})" : $"{r.Label}: runtime download failed: {rtErr}");
+                }
                 var lr = LauncherSetup(r, true, cacheDir);
                 if (lr == null) SaveLaunch(r.Tree, new Launch { From = "its own defaults (no launcher found)", Exe = exeP, Dir = Data.TreeOf(Path.GetDirectoryName(exeP)) + "\\" });
                 // (A launcher read from its text (launch.ps1) names no exe: the build's own is kept with it, or the BUILD menu,
@@ -178,7 +184,14 @@ namespace Ltl
             // 3b. PRELOAD=1: `victory preload` first, as the build's own launcher does with "PRELOAD SHADERS": every shader
             // translated and the pipelines made into the driver's cache, so the timed run does not make them on the spot.
             // By the same victory.exe the run starts (the driver keeps pipelines by program path), in the same home.
-            if (r.Has("PRELOAD=1")) Preload(r, launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : builtExe, cacheDir, userHome);
+            var rtExe = launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : builtExe;
+            if (Runtimes.Missing(rtExe))
+            {
+                r.Progress("Downloading runtimes", 8);
+                var rtErr = Runtimes.Ensure(rtExe, Lab.R(r.Label + "-runtimes.log"));
+                Event(rtErr == null ? $"{r.Label}: downloaded runtimes ({Runtimes.ComponentsFor(Gpu.Main())})" : $"{r.Label}: runtime download failed: {rtErr}");
+            }
+            if (r.Has("PRELOAD=1")) Preload(r, rtExe, cacheDir, userHome);
 
             // (Skip pressed while it was being built, its launcher read or its shaders preloaded: the game is not started)
             if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("not run: skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }

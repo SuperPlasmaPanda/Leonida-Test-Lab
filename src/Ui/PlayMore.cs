@@ -309,6 +309,7 @@ namespace Ltl
             bool canWarm = WarmCmd(k.Exe, () => { }) != null && warming == null;   // (not known yet: asked on a worker, never on the window's thread)
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited) || warming != null;
             add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
+            if (Runtimes.ScriptOf(k.Exe) != null) add("Get runtimes (D3D12 / upscaler / SDL3)", () => FetchRuntimes(k), !busy, "Downloads or repairs this build's DirectX 12, FSR/DLSS and SDL3 files using its own verified script");
             add("Clear shader cache…", () =>
             {
                 string dir = CacheOf(k);
@@ -436,6 +437,12 @@ namespace Ltl
                     if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { Directory.CreateDirectory(dir); env["LOCALAPPDATA"] = dir; }
                     if (eng.VictoryKin) foreach (var key in env.Keys.Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = env[key]; }
                     foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !env.ContainsKey(dv[0])) env[dv[0]] = dv[1]; }
+                    if (Runtimes.Missing(k.Exe))
+                    {
+                        win.Dispatcher.BeginInvoke(new Action(() => { warmPhase = "Downloading runtimes"; warmNums = Runtimes.ComponentsFor(Gpu.Main()); playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }));
+                        var rtErr = Runtimes.Ensure(k.Exe, Lab.R("play\\" + k.Name + "-runtimes.log"));
+                        if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); throw new Exception(rtErr); }
+                    }
                     var how = WarmCmd(k.Exe);
                     int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", LabProc.EnvBlock(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
@@ -473,9 +480,26 @@ namespace Ltl
                 {
                     var lastErr = fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => Regex.IsMatch(l, @"(?i)error|fail|missing|cannot|panic|not found|denied"))
                         ?? fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
-                    if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
+                    if (!string.IsNullOrEmpty(lastErr) && lastErr.Contains("0x887E0003")) whyFail = "Missing D3D12Core.dll — run Get runtimes or the build's launcher once";
+                    else if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
                 }
                 win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", whyFail, ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", fullLog)); FillPlayMore(FindBuild(playPick), playPick); }));
+            });
+        }
+
+        void FetchRuntimes(KnownBuild k)
+        {
+            if (warming != null || Runner.Current != null || (playProc != null && !playProc.HasExited)) return;
+            var log = Lab.R("play\\" + k.Name + "-runtimes.log");
+            Toast("Downloading runtimes…", Runtimes.ComponentsFor(Gpu.Main()), Txt2C, null);
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var err = Runtimes.Ensure(k.Exe, log, null, force: true);
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (err == null) Toast("Runtimes ready", U.Pretty(k.Name)[0], GoodC, () => ShowLabText("Runtimes log", () => U.Read(log)));
+                    else Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(log)));
+                }));
             });
         }
 
