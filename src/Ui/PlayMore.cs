@@ -433,7 +433,7 @@ namespace Ltl
                     foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
                     foreach (var kv in PlayOverrides(k.Name)) { if (!ours(kv.Key)) continue; if (kv.Value == "") env.Remove(kv.Key); else env[kv.Key] = kv.Value; }
                     env["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
-                    if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) env["LOCALAPPDATA"] = dir;
+                    if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { Directory.CreateDirectory(dir); env["LOCALAPPDATA"] = dir; }
                     if (eng.VictoryKin) foreach (var key in env.Keys.Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!env.ContainsKey(k2)) env[k2] = env[key]; }
                     foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !env.ContainsKey(dv[0])) env[dv[0]] = dv[1]; }
                     var how = WarmCmd(k.Exe);
@@ -457,13 +457,25 @@ namespace Ltl
                         catch { }
                     }
                     warmStep = warmPhase = warmNums = ""; warmPct = -1;
-                    // done only when it ended by itself without an error (stopped, crashed or over at once: not warmed)
+                    // done only when it ended by itself without an error
                     int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch { }
-                    wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir) && (DateTime.Now - t0).TotalSeconds > 20; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
+                    wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir); if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
-                catch { }
+                catch (Exception ex) { try { File.AppendAllText(log + ".err", "\r\nTest Lab warm-up error: " + ex + "\r\n"); } catch { } }
                 Runner.Warming = null;
-                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", $"{(DateTime.Now - t0).TotalMinutes:0.0} min", ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", () => U.Read(log))); FillPlayMore(FindBuild(playPick), playPick); }));
+                Func<string> fullLog = () =>
+                {
+                    var a = U.Read(log).Trim(); var b = U.Read(log + ".err").Trim();
+                    return a != "" && b != "" ? a + "\r\n--- stderr ---\r\n" + b : b != "" ? b : a;
+                };
+                string whyFail = $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
+                if (!ok && !warmStopped)
+                {
+                    var lastErr = fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => Regex.IsMatch(l, @"(?i)error|fail|missing|cannot|panic|not found|denied"))
+                        ?? fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+                    if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
+                }
+                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", whyFail, ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", fullLog)); FillPlayMore(FindBuild(playPick), playPick); }));
             });
         }
 
