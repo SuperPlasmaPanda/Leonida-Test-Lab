@@ -31,7 +31,7 @@ namespace Ltl
 
         // ---------- data ----------
         static List<string> Timed(BoardRow r) => (r?.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).ToList();
-        static double? StatOf(RunFrames f, string k) => f?.Stats != null && f.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v) : (double?)null;
+        static double? StatOf(RunFrames f, string k) => f?.Stats != null && f.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v, U.Inv) : (double?)null;
         double? SetupStat(BoardRow r, string k)
         {
             var v = Timed(r).Select(Data.FramesOf).Select(f => StatOf(f, k)).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();

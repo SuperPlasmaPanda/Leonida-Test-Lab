@@ -319,7 +319,7 @@ namespace Ltl
         {
             var fa = TestFrames(cmp[0]); var fb = TestFrames(cmp[1]);
             Func<List<RunFrames>, Func<RunFrames, double?>, double?> mid = (runs, get) => Frames.Pct(runs.Select(get).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(), 0.5);
-            Func<RunFrames, string, double?> st = (r, k) => r.Stats != null && r.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v) : (double?)null;
+            Func<RunFrames, string, double?> st = (r, k) => r.Stats != null && r.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v, U.Inv) : (double?)null;
             var defs = new List<Tuple<string, Func<RunFrames, double?>, bool, string>> {
                 Tuple.Create("fps", (Func<RunFrames, double?>)(r => st(r, "fps_median")), true, "0.0"), Tuple.Create("1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_1pct_low")), true, "0.0"),
                 Tuple.Create("0.1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_01pct_low")), true, "0.0"), Tuple.Create("99% frame ms", (Func<RunFrames, double?>)(r => st(r, "frametime_p99_ms")), false, "0"),

@@ -17,6 +17,7 @@
     <Description>Leonida Test Lab: benchmarks, profiles and launches VIctory builds</Description>
     <Copyright>Leonida Test Lab, open source</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>

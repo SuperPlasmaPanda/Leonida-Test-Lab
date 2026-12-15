@@ -5,7 +5,8 @@ set "REPO=%~dp0"
 set "EXE=%REPO%src\bin\Release\net48\Leonida Test Lab.exe"
 set "SCRATCH=%REPO%..\scratch"
 set "TESTDIR=%SCRATCH%\selftest-dev"
-set "LIVE_REQ=E:\Games\GTA 6\Leonida Test Lab\Data\Results\Internal\agent-requests"
+if "%LTL_LIVE_DIR%"=="" set "LTL_LIVE_DIR=%REPO%..\..\Leonida Test Lab"
+set "LIVE_REQ=%LTL_LIVE_DIR%\Data\Results\Internal\agent-requests"
 
 echo [1/3] Building Release (warnings as errors)...
 pushd "%REPO%src"

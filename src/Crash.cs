@@ -88,8 +88,13 @@ namespace Ltl
             try
             {
                 using (var cls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var n in cls.GetSubKeyNames().Where(x => Regex.IsMatch(x, @"^\d{4}$")))
-                        using (var k = cls.OpenSubKey(n)) { var v = k?.GetValue("HardwareInformation.qwMemorySize"); if (v != null) best = Math.Max(best, Convert.ToDouble(v) / 1048576.0); }
+                    if (cls != null)
+                        foreach (var n in cls.GetSubKeyNames().Where(x => Regex.IsMatch(x, @"^\d{4}$")))
+                            using (var k = cls.OpenSubKey(n))
+                            {
+                                var mb = Gpu.Bytes(k?.GetValue("HardwareInformation.qwMemorySize")) ?? Gpu.Bytes(k?.GetValue("HardwareInformation.MemorySize"));
+                                if (mb > 0) best = Math.Max(best, mb.Value / 1048576.0);
+                            }
             }
             catch { }
             return best;
