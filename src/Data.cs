@@ -249,10 +249,10 @@ namespace Ltl
                     // The build's folder and its saved launcher (exe line empty: `victory play` builds run their own victory.exe).
                     var tree = Path.Combine(Lab.Builds, c[0]);
                     var lf = Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
-                    if (!File.Exists(lf)) continue;
-                    var lc = U.Lines(lf); if (lc.Length < 4) continue;
-                    var exe = lc[1]; if (string.IsNullOrEmpty(exe)) exe = Engine.Victory.Built(tree);
-                    if (!File.Exists(exe)) continue;
+                    string exe = null; string[] lc = new string[0];
+                    if (File.Exists(lf)) { lc = U.Lines(lf); if (lc.Length < 4) continue; exe = lc[1]; if (string.IsNullOrEmpty(exe)) exe = Engine.Victory.Built(tree); }
+                    else { var match = list.FirstOrDefault(x => string.Equals(x.Name, c[0], StringComparison.OrdinalIgnoreCase) || string.Equals(x.Folder, c[0], StringComparison.OrdinalIgnoreCase)); if (match != null) { exe = match.Exe; lc = new[] { "", "", "", "" }.Concat(match.Settings).ToArray(); } else if (Directory.Exists(tree)) exe = Engine.FindExe(tree); }
+                    if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
                     var keys = new HashSet<string>(c.Skip(1).Select(l => l.Split('=')[0]), StringComparer.OrdinalIgnoreCase);
                     var name = Path.GetFileNameWithoutExtension(f);
                     list.Add(new KnownBuild { Name = name, Label = $"{name}   (preset: {c[0]} + {c.Length - 1} settings)", Info = "preset of " + c[0], Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "",

@@ -84,20 +84,18 @@ namespace Ltl
             string u = url.Trim().Trim('"'), get = u, commit = "";
             var m = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?/releases(?:/tag/([^/#?]+)|/(latest))?/?$");   // (/releases alone: the newest release)
             var m2 = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?(?:/tree/(.+?))?/?$");
-            if (m.Success)
+            // Forgejo / Gitea hosts (e.g. git.gtahub.st, codeberg.org)
+            var mf = Regex.Match(u, @"^https?://(git\.gtahub\.st|codeberg\.org)/([^/]+)/([^/#?]+?)(?:\.git)?/releases(?:/tag/([^/#?]+)|/(latest))?/?$");
+            var mf2 = Regex.Match(u, @"^https?://(git\.gtahub\.st|codeberg\.org)/([^/]+)/([^/#?]+?)(?:\.git)?(?:/src/branch/(.+?))?/?$");
+            string PickReleaseAsset(object rel)
             {
-                string o = m.Groups[1].Value, rp = m.Groups[2].Value;
-                var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
-                // The build's .zip (or .exe): of several, the one for this PC's graphics card and Windows, never sources or symbols.
                 var assets = Json.L(rel, "assets").Select(a => new { N = Json.S(a, "name") ?? "", U = Json.S(a, "browser_download_url") }).ToList();
-                // (the maker of the card games draw on, from its PCI id: on a PC with two cards, not the other one)
                 string vendor = ""; try { vendor = Gpu.Main()?.Vendor ?? ""; } catch { } if (vendor != "nvidia" && vendor != "amd" && vendor != "intel") vendor = "";
                 int score(string n)
                 {
                     n = n.ToLowerInvariant(); int s = 0;
                     if (Regex.IsMatch(n, @"source|\bsrc\b|symbol|pdb|debug")) s -= 100;
                     if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
-                    // (the maker as a word of its own: "amd64" is any 64-bit PC, not an AMD card)
                     foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])"))) s += v == vendor ? 20 : -20;
                     if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
                     return s;
@@ -105,8 +103,20 @@ namespace Ltl
                 var asset = assets.Where(a => Regex.IsMatch(a.N, @"\.(zip|exe)$", RegexOptions.IgnoreCase)).OrderByDescending(a => score(a.N)).FirstOrDefault();
                 if (asset == null && assets.Any(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)))
                     throw new Exception($"this release has its build as {assets.First(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)).N}, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder");
-                get = asset != null ? asset.U : Json.S(rel, "zipball_url");
                 if (asset != null) r.Progress("Downloading " + asset.N, 1);
+                return asset != null ? asset.U : Json.S(rel, "zipball_url");
+            }
+            if (m.Success)
+            {
+                string o = m.Groups[1].Value, rp = m.Groups[2].Value;
+                var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
+                get = PickReleaseAsset(rel);
+            }
+            else if (mf.Success)
+            {
+                string host = mf.Groups[1].Value, o = mf.Groups[2].Value, rp = mf.Groups[3].Value;
+                var rel = Json.Parse(Net.Get(!mf.Groups[4].Success ? $"https://{host}/api/v1/repos/{o}/{rp}/releases/latest" : $"https://{host}/api/v1/repos/{o}/{rp}/releases/tags/{mf.Groups[4].Value}"));
+                get = PickReleaseAsset(rel);
             }
             else if (m2.Success)
             {
@@ -119,6 +129,19 @@ namespace Ltl
                 }
                 catch { }
                 if (commit == "") get = br != "" ? $"https://codeload.github.com/{o}/{rp}/zip/refs/heads/{br}" : $"https://github.com/{o}/{rp}/archive/HEAD.zip";
+            }
+            else if (mf2.Success)
+            {
+                string host = mf2.Groups[1].Value, o = mf2.Groups[2].Value, rp = mf2.Groups[3].Value, br = mf2.Groups[4].Value;
+                try
+                {
+                    var cmList = Json.Parse(Net.Get($"https://{host}/api/v1/repos/{o}/{rp}/commits?limit=1" + (br != "" ? $"&sha={Uri.EscapeDataString(br)}" : ""))) as List<object>;
+                    var cm = cmList?.FirstOrDefault();
+                    var sha = Json.S(cm, "sha"); var c2 = Json.At(cm, "commit");
+                    if (!string.IsNullOrEmpty(sha)) { commit = $"{sha} ({Json.S(Json.At(c2, "committer"), "date")}) {(Json.S(c2, "message") ?? "").Split('\n')[0].Trim()}"; get = $"https://{host}/{o}/{rp}/archive/{sha}.zip"; }
+                }
+                catch { }
+                if (commit == "") get = br != "" ? $"https://{host}/{o}/{rp}/archive/{br}.zip" : $"https://{host}/{o}/{rp}/archive/main.zip";
             }
             var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
             var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);

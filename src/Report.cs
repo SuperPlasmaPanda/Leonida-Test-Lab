@@ -197,11 +197,25 @@ namespace Ltl
                 try { File.Copy(sh, Path.Combine(dir, "screenshot-" + n), true); } catch { }
             }
             var warn = new List<string>();
+            string shaderReplaceInfo = null;
+            bool nvProfileDenied = false;
+            var routeZones = new List<string>();
             if (File.Exists(In("-ztrx.err")))
             {
                 var log = Ansi.Replace(U.Read(In("-ztrx.err")), "") + "\r\n" + Ansi.Replace(U.Read(In("-ztrx.log")), "");
                 File.WriteAllText(Path.Combine(dir, "game-log.txt"), log);
-                warn = log.Replace("\r\n", "\n").Split('\n').Where(l => Regex.IsMatch(l, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:|refusing"))
+                var lines = log.Replace("\r\n", "\n").Split('\n');
+                foreach (var l in lines)
+                {
+                    if (shaderReplaceInfo == null && l.Contains("shader replacements: folder read"))
+                    {
+                        var sm = Regex.Match(l, @"usable=(\d+).*?refused=(\d+)");
+                        if (sm.Success) shaderReplaceInfo = $"{sm.Groups[1].Value} usable, {sm.Groups[2].Value} refused";
+                    }
+                    if (!nvProfileDenied && (l.Contains("error -137") || l.Contains("NVAPI_ACCESS_DENIED"))) nvProfileDenied = true;
+                    if (l.Contains("bench route:")) routeZones.Add(Regex.Replace(l, @"^\S+Z\s+\w+\s+\S+:\s*", "").Trim());
+                }
+                warn = lines.Where(l => Regex.IsMatch(l, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:|refusing"))
                     .Select(l => { var t = Regex.Replace(l, @"^\S+Z\s+", ""); t = Regex.Replace(t, "0x[0-9a-fA-F]+", "0x.."); t = Regex.Replace(t, @"\b[0-9a-f]{6,}\b", ".."); t = Regex.Replace(t, @"\b\d+\b", "#").Trim(); return t.Length > 240 ? t.Substring(0, 240) + " ..." : t; })
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
@@ -211,10 +225,13 @@ namespace Ltl
             if (caps.Count > 0) U.Write(Path.Combine(dir, "captures.txt"), string.Join("\r\n", caps.Select(k => k.Key + ": " + k.Value)) + "\r\n");
             var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
                 "- Source: " + src, "- Commit: " + commit, $"- Started: {run["started"]}, {run["minutes"]} min in all", "- Measured: " + run["measured"] };
+            if (shaderReplaceInfo != null) md.Add("- Shader replacements: " + shaderReplaceInfo);
+            if (nvProfileDenied) md.Add("- NVIDIA profile warning: driver rejected shader-heap profile (error -137 / not admin)");
             md.Add("- Leaderboard: " + RunTools.Shown(x.ToolSet) + " (the capture tools it used)");
             if (x.ToolLines.Length > 0) md.Add("- Tools: " + string.Join("; ", x.ToolLines.Where(l => !l.StartsWith("set=")).Select(l => Regex.Replace(l, "^([^=]+)=", "$1: "))));
             foreach (var c in caps) md.Add($"- {CaptureName(c.Key)}: {c.Value}");
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
+            if (routeZones.Count > 0) { md.AddRange(new[] { "", "## Route benchmark zones", "", "```" }); md.AddRange(routeZones.Take(40)); md.Add("```"); }
             md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
             md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
             try

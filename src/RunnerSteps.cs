@@ -321,6 +321,42 @@ namespace Ltl
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
+            // Auto-apply NVIDIA 2048 MiB shader-heap profile (0x001abc0f) via the elevated helper once per exe per session.
+            try
+            {
+                if (string.Equals(Gpu.Main()?.Vendor, "nvidia", StringComparison.OrdinalIgnoreCase) && EnsureNvProfile(exe))
+                    Event($"{r.Label}: NVIDIA shader-heap profile ensured for {Path.GetFileName(exe)}");
+            }
+            catch { }
+            // ROUTE=<name|path>: universal fixed-route camera benchmark (larp-frontier built-in bench.rs or VISE larp-bench-route.asi).
+            string stagedRouteAsi = null;
+            var routeSpec = (r.Key("ROUTE") ?? "").Trim();
+            if (routeSpec != "")
+            {
+                var routeDir = Path.Combine(Lab.Tools, "RouteBench");
+                var routeFile = File.Exists(routeSpec) ? routeSpec : Path.Combine(routeDir, routeSpec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? routeSpec : routeSpec + ".txt");
+                if (File.Exists(routeFile))
+                {
+                    env["LARP_BENCH_ROUTE"] = routeFile;
+                    var asiSrc = Path.Combine(routeDir, "larp-bench-route.asi");
+                    if (File.Exists(asiSrc))
+                    {
+                        // If the build has a VISE plugins folder, stage larp-bench-route.asi there for this run.
+                        var exeDir = Path.GetDirectoryName(exe) ?? workDir;
+                        var pluginsDir = new[] { Path.Combine(exeDir, "plugins"), Path.Combine(workDir, "plugins"), Path.Combine(exeDir, "mods", "plugins") }.FirstOrDefault(Directory.Exists);
+                        if (pluginsDir != null)
+                        {
+                            var dstAsi = Path.Combine(pluginsDir, "larp-bench-route.asi");
+                            if (!File.Exists(dstAsi))
+                            {
+                                try { File.Copy(asiSrc, dstAsi, false); stagedRouteAsi = dstAsi; } catch { }
+                            }
+                        }
+                    }
+                    Event($"{r.Label}: route benchmark enabled (LARP_BENCH_ROUTE={Path.GetFileName(routeFile)}" + (stagedRouteAsi != null ? ", staged larp-bench-route.asi" : "") + ")");
+                }
+                else Event($"{r.Label}: ROUTE={routeSpec} not found in Tools\\RouteBench");
+            }
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
@@ -721,6 +757,7 @@ namespace Ltl
             var pixDone = Lab.R(r.Label + "-pix.done");
             if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !File.Exists(pixDone) && LabProc.Alive(pid); i++) Sleep(1000); }
             U.KillGame();
+            if (stagedRouteAsi != null) { try { File.Delete(stagedRouteAsi); } catch { } }
             if (pixGpu) Event($"{r.Label}: PIX graphics capture {PixGpuSave(r.Label, pixGpuTool)}");
             if (pixOn)
             {
@@ -767,6 +804,16 @@ namespace Ltl
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
             Event($"done: {r.Label} ({why})");
             return facts;
+        }
+
+        static readonly HashSet<string> NvProfileDone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        static bool EnsureNvProfile(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
+            lock (NvProfileDone) { if (!NvProfileDone.Add(exe)) return false; }
+            var res = Helper.Request("nvprofile", new[] { exe }, 20000);
+            return res.StartsWith("ok", StringComparison.OrdinalIgnoreCase);
         }
 
     }

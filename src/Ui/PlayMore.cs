@@ -457,7 +457,8 @@ namespace Ltl
                             var src = new[] { log, log + ".err" }.Where(File.Exists).OrderByDescending(f => new FileInfo(f).Length > 0 ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue).First();
                             string last = ""; using (var fs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { if (fs.Length > 4096) fs.Seek(-4096, SeekOrigin.End); last = new StreamReader(fs).ReadToEnd().Replace("\r", "\n"); }
                             var (ph, nums, pct) = WarmProgress(last); var mins = (int)(DateTime.Now - t0).TotalMinutes;
-                            nums = (nums != "" ? nums + " · " : "") + (mins < 1 ? "under a minute" : $"{mins} min");
+                            bool lowRam = last.IndexOf("Low available RAM", StringComparison.OrdinalIgnoreCase) >= 0;
+                            nums = (nums != "" ? nums + " · " : "") + (mins < 1 ? "under a minute" : $"{mins} min") + (lowRam ? " · Low RAM (1 worker)" : "");
                             var step = ph + " " + nums;
                             if (step != warmStep) { warmStep = step; warmPhase = ph; warmNums = nums; warmPct = pct; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
                         }

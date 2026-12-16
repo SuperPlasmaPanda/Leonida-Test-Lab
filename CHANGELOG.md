@@ -7,7 +7,15 @@
 - "Compiling" in the events is told by the CPU threads the game keeps busy (1.5 or more), not its share of the whole PC, so it means the same on a 6-core and a 32-thread PC. <run>-state.csv has two more columns: the threads kept busy and the files written in the shader caches so far.
 - Warm-ups of builds that have PIPELINE_WORKERS and IN_WORLD_PIPELINE_WORKERS (found in the build's program) make shaders on every thread but two, unless the test sets them. The events say so. Timed runs and Play keep the build's own numbers. VODKA 0.7.3 compiled 2.5x faster this way.
 
+### Added
+- **Auto NVIDIA `nvprofile` (2048 MiB shader heap):** LTL's elevated helper now runs `<exe> nvprofile` once per NVIDIA build exe so non-elevated runs don't silently fail with `error -137` and lose FPS; `ab_summary` and `run.md` also flag `nvprofile` denials.
+- **Universal Route Benchmarks (`ROUTE=<name|path>`):** Supports fixed-route camera benchmarks (`LARP_BENCH_ROUTE`, auto-staging `Data\Tools\RouteBench\larp-bench-route.asi` when VISE is present and summarizing `bench route:` zone timings in `run.md`).
+- **GTA Hub & Codeberg (`Forgejo`/`Gitea`) fetch support:** Add/update builds directly from `git.gtahub.st` and `codeberg.org` release pages and branches alongside GitHub.
+- **Play / Driving Scorecard (`get_play_log`):** Auto-summarizes in-world driving FPS range, 99th-percentile frametime, VRAM/RAM peak, dropped draws, slow first-visit compiles, DLSS config, and shader-replace status.
+- **Shader-replace & low-RAM diagnostics:** Surfaces `shader-replace` usable/refused counts in `run.md` and `ab_summary`, and displays `Low RAM (1 worker)` in Play shader warm-up progress when Windows/DXCache memory pressure throttles compilation.
+
 ### Fixed
+- Play presets (`Data\Presets\*.txt`) now resolve subfolder builds (e.g. `popstar-best\Larp`) cleanly, and Play respects `options.ini` defaults (`frame_rate`, `upscaler`, `resolution`, `rr_model`, `stream_budget`) for Larp/Popstar builds when not overridden.
 - AMD cards without a monitor plugged in are no longer skipped by AMD's display library, so secondary AMD cards report full sensors.
 - AMD shader-cache watching and size tracking now also include `AppData\LocalLow\AMD\DxCache` and `DxcCache`.
 - Analysis "like for like" picture checks now detect AMD FSR and Intel XeSS upscaling alongside DLSS.

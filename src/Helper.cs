@@ -204,6 +204,37 @@ namespace Ltl
                         }
                         return "error: start or stop";
                     }
+                case "nvprofile":
+                    {
+                        // exe path: runs `<exe> nvprofile` elevated once so NVIDIA's 2048 MiB shader-heap
+                        // profile (0x001abc0f) is applied for builds launched non-elevated by the Test Lab.
+                        if (l.Length < 1) return "error: bad request";
+                        var exe = l[0].Trim();
+                        if (!File.Exists(exe)) return "error: exe not found";
+                        var name = Path.GetFileNameWithoutExtension(exe);
+                        if (!Engine.ProcNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return "error: not a known game exe";
+                        try
+                        {
+                            var psi = new ProcessStartInfo(exe, "nvprofile")
+                            {
+                                UseShellExecute = false,
+                                CreateNoWindow = true,
+                                WorkingDirectory = Path.GetDirectoryName(exe) ?? Lab.Root,
+                                RedirectStandardOutput = true,
+                                RedirectStandardError = true,
+                            };
+                            using (var p = Process.Start(psi))
+                            {
+                                var o = p.StandardOutput.ReadToEndAsync();
+                                var e = p.StandardError.ReadToEndAsync();
+                                if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return "error: nvprofile timeout"; }
+                                var msg = (o.Result + " " + e.Result).Replace("\r", " ").Replace("\n", " ").Trim();
+                                if (msg.Length > 200) msg = msg.Substring(0, 200);
+                                return p.ExitCode == 0 ? "ok " + msg : $"exit {p.ExitCode}: {msg}";
+                            }
+                        }
+                        catch (Exception ex) { return "error: " + ex.Message; }
+                    }
                 case "pix":
                     {
                         // start, run name, the game's process id, milliseconds

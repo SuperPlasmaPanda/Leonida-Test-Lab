@@ -368,14 +368,39 @@ namespace Ltl
                     if (outp.Length > max) outp = outp.Substring(0, max) + "\n[cut]";
                     return outp + "\nFolder: " + rd + "\nFiles: analysis.md, analysis.json, analysis-*.png, frame-parts.csv, log-metrics.csv, thread-waits.csv, memory.csv, pc-activity.csv, frametimes.csv";
                 });
-            Add("get_play_log", "The log of a game started with Play: how it was started, the game's own output, and how it ended (seconds, exit code, memory at that moment). The last 12 are kept. Use it to explain why a game closed while the person was playing.", new[] { "build:string:Only logs of this build (default: the newest of any)", "tail_lines:integer:How many lines from the end (default 120)" }, null,
+            Add("get_play_log", "The log of a game started with Play: auto-scorecard (driving FPS range, 99th frametime, VRAM/RAM peak, dropped draws, slow compiles, active switches), how it was started, errors, and tail lines. The last 12 are kept.", new[] { "build:string:Only logs of this build (default: the newest of any)", "tail_lines:integer:How many lines from the end (default 120)" }, null,
                 a =>
                 {
                     var dir = Lab.R("play"); if (!Directory.Exists(dir)) return "No game has been started with Play since logs are kept.";
                     var f0 = new DirectoryInfo(dir).GetFiles((S(a, "build") ?? "") + "*.log").OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault(); if (f0 == null) return "No play log for that build.";
                     string[] l; using (var fs = new FileStream(f0.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var sr = new StreamReader(fs)) l = sr.ReadToEnd().Replace("\r", "").Split('\n');
-                    int n = I(a, "tail_lines", 120); var errs = l.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"unhandled exception|panicked|^Error:|\bERROR\b|refusing|DEVICE_REMOVED|out of memory")).Take(12);
-                    return f0.FullName + "\n\n" + string.Join("\n", l.Take(4)) + "\n\nErrors in it:\n" + string.Join("\n", errs) + "\n\nLast lines:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - n)));
+                    int n = I(a, "tail_lines", 120);
+                    var errs = l.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"unhandled exception|panicked|^Error:|\bERROR\b|refusing|DEVICE_REMOVED|out of memory")).Take(12);
+                    // Driving / Play session scorecard
+                    var fpsVals = new List<double>(); var p99Vals = new List<double>(); var vramVals = new List<int>(); int maxRam = 0, slowPipe = 0, dropped = 0; string dlss = "", srInfo = "";
+                    foreach (var line in l)
+                    {
+                        var fm = System.Text.RegularExpressions.Regex.Match(line, @"(\d+\.\d+) fps, \d+\.\d+ ms/frame.*?(\d+) draws/frame");
+                        if (fm.Success && int.Parse(fm.Groups[2].Value) > 500) fpsVals.Add(U.D(fm.Groups[1].Value));
+                        var pm = System.Text.RegularExpressions.Regex.Match(line, @"99th (\d+\.\d+)");
+                        if (pm.Success) p99Vals.Add(U.D(pm.Groups[1].Value));
+                        var vm = System.Text.RegularExpressions.Regex.Match(line, @"card's own in use (\d+) MB");
+                        if (vm.Success) vramVals.Add(int.Parse(vm.Groups[1].Value));
+                        var rm = System.Text.RegularExpressions.Regex.Match(line, @"memory: process (\d+) MB private");
+                        if (rm.Success) maxRam = Math.Max(maxRam, int.Parse(rm.Groups[1].Value));
+                        if (line.Contains("took long in play")) slowPipe++;
+                        var dm = System.Text.RegularExpressions.Regex.Match(line, @"dropped per frame: (\d+) without a host pipeline");
+                        if (dm.Success) dropped = Math.Max(dropped, int.Parse(dm.Groups[1].Value));
+                        if (dlss == "" && line.Contains("DLSS: feature made")) dlss = line.Substring(line.IndexOf("DLSS: feature made"));
+                        if (srInfo == "" && line.Contains("shader replacements: folder read")) { var sm = System.Text.RegularExpressions.Regex.Match(line, @"usable=(\d+).*?refused=(\d+)"); if (sm.Success) srInfo = $"{sm.Groups[1].Value} usable, {sm.Groups[2].Value} refused"; }
+                    }
+                    var card = new List<string> { "Play scorecard:" };
+                    if (fpsVals.Count > 0) card.Add($"  In-world FPS ({fpsVals.Count}x 5s): min {fpsVals.Min():0.0}, median {fpsVals.OrderBy(x => x).ElementAt(fpsVals.Count / 2):0.0}, max {fpsVals.Max():0.0}");
+                    if (p99Vals.Count > 0) card.Add($"  99th frametime: median {p99Vals.OrderBy(x => x).ElementAt(p99Vals.Count / 2):0.1} ms, worst {p99Vals.Max():0.1} ms");
+                    if (vramVals.Count > 0) card.Add($"  VRAM peak: {vramVals.Max()} MB" + (maxRam > 0 ? $", RAM private peak: {maxRam} MB" : ""));
+                    card.Add($"  Dropped draws (no pipeline): max {dropped}/frame | Slow compiles in play: {slowPipe}" + (srInfo != "" ? $" | Shader-replace: {srInfo}" : ""));
+                    if (dlss != "") card.Add("  " + dlss);
+                    return f0.FullName + "\n\n" + string.Join("\n", l.Take(4)) + "\n\n" + string.Join("\n", card) + "\n\nErrors in it:\n" + string.Join("\n", errs) + "\n\nLast lines:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - n)));
                 });
             Add("get_report", "The Test Lab's full report (Report.md): this PC's hardware and settings, how runs are measured, every build and run with its numbers.", new[] { "max_chars:integer:Cut after this many characters (default 60000)" }, null,
                 a => TextOf(Path.Combine(Lab.Export, "Report.md"), I(a, "max_chars", 60000)) ?? "No report yet.");

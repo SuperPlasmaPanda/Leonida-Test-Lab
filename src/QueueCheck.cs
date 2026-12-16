@@ -21,7 +21,7 @@ namespace Ltl
         {
             "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
             "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR",
-            "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY",
+            "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
             "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP",
