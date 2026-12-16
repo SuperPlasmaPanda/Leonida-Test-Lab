@@ -55,6 +55,10 @@ const SET_FOCUS_POS_AND_VEL: u64 = 0x99BA_BF1D_DA09_1077;
 const CLEAR_FOCUS: u64 = 0x1B6C_1041_7933_5083;
 /// (entity 2 slots, on).
 const FREEZE_ENTITY_POSITION: u64 = 0x294E_68AB_8261_0485;
+/// (duration_ms, flag, flag) — cancels screen fade-to-black.
+const REVOKE_SCREEN_FADE_OUT: u64 = 0x4CEE_DCC2_4AA1_0604;
+/// () — hides HUD / pending notification items this frame.
+const DISABLE_PENDING_ITEMS_THIS_FRAME: u64 = 0xAEB8_E37D_5C57_6D96;
 /// `DEFAULT_SCRIPTED_CAMERA`.
 const SCRIPTED_CAMERA: u64 = 0x0192_86A9;
 
@@ -268,6 +272,8 @@ fn place(s: &mut State, pos: [f32; 3], pitch: f32, yaw: f32, dt: f32) {
     let r = v3(pitch.to_radians(), 0.0, yaw.to_radians());
     let _ = call(SET_CAM_ACTIVE, &[s.cam, 1]);
     let _ = call(RENDER_SCRIPT_CAMS, &[1, 0, 0, 1, 0, 0]);
+    let _ = call(REVOKE_SCREEN_FADE_OUT, &[0, 0, 0]);
+    let _ = call(DISABLE_PENDING_ITEMS_THIS_FRAME, &[]);
     let _ = call(SET_CAM_COORD, &[s.cam, p[0], p[1], 0]);
     let _ = call(SET_CAM_ROT, &[s.cam, r[0], r[1], 2, 0]);
     let vel = if dt > 0.0 && dt < 1.0 {
