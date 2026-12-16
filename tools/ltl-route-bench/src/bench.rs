@@ -377,12 +377,23 @@ pub(super) fn tick() {
     match s.phase {
         Phase::Wait(shown) => {
             let ped = call(PLAYER_PED_ID, &[]).map_or([0, 0], |r| [r[0], r[1]]);
-            let faded_in = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
-            if ped == [0, 0] || !faded_in {
+            if ped == [0, 0] {
                 s.phase = Phase::Wait(None);
                 return;
             }
             s.ped = ped;
+            // When start == 0, grab the camera and stream zone 1 immediately while the screen is still black,
+            // so we never waste time sitting on Jason's porch.
+            if s.route.start <= 0.0 {
+                log("bench route: player spawned; entering zone 1 immediately");
+                enter(s, 0, now);
+                return;
+            }
+            let faded_in = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
+            if !faded_in {
+                s.phase = Phase::Wait(None);
+                return;
+            }
             match shown {
                 None => {
                     log(&format!("bench route: the world is shown; the first zone in {:.0} s", s.route.start));
