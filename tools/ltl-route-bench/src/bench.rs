@@ -388,16 +388,36 @@ pub(super) fn tick() {
                 return;
             }
             s.ped = ped;
-            // When start == 0, grab the camera and stream zone 1 immediately while the screen is still black,
-            // so we never waste time sitting on Jason's porch.
-            if s.route.start <= 0.0 {
-                log("bench route: player spawned; entering zone 1 immediately");
-                enter(s, 0, now);
-                return;
+            // When start == 0, pre-position the camera and stream zone 1 behind the loading screen
+            // so Jason's porch is never shown, then begin settle/timing once the screen has faded in.
+            if s.route.start <= 0.0 && s.cam == 0 {
+                let first = s.route.zones[0].points[0];
+                let p = v3(first[1], first[2], first[3]);
+                let r = v3(first[4].to_radians(), 0.0, first[5].to_radians());
+                if let Some(res) = call(CREATE_CAMERA_WITH_PARAMS, &[SCRIPTED_CAMERA, p[0], p[1], r[0], r[1], f(s.route.fov), 1, 2]) {
+                    let cam = res[0] & 0xFFFF_FFFF;
+                    if cam != 0 && cam != 0xFFFF_FFFF {
+                        s.cam = cam;
+                        let _ = call(SET_CAM_ACTIVE, &[cam, 1]);
+                        let _ = call(RENDER_SCRIPT_CAMS, &[1, 0, 0, 1, 0, 0]);
+                        let _ = call(FREEZE_ENTITY_POSITION, &[s.ped[0], s.ped[1], 1]);
+                        s.at = [first[1], first[2], first[3]];
+                        place(s, s.at, first[4], first[5], 0.0);
+                        log("bench route: pre-streaming zone 1 behind loading screen");
+                    }
+                }
+            } else if s.route.start <= 0.0 && s.cam != 0 {
+                let first = s.route.zones[0].points[0];
+                place(s, [first[1], first[2], first[3]], first[4], first[5], frame);
             }
             let faded_in = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
             if !faded_in {
                 s.phase = Phase::Wait(None);
+                return;
+            }
+            if s.route.start <= 0.0 {
+                log("bench route: screen faded in; starting zone 1");
+                enter(s, 0, now);
                 return;
             }
             match shown {
