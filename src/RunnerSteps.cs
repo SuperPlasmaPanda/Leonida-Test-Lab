@@ -241,6 +241,7 @@ namespace Ltl
                 catch { }
             }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
+            if (!env.ContainsKey("LARP_GAMERTAG")) env["LARP_GAMERTAG"] = "Benchmark";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
             if (r.Has("CARDTIMES=1")) env["VICTORY_CARD_TIMES"] = "1";
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
