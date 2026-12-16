@@ -199,7 +199,8 @@ namespace Ltl
             var saveCopies = Path.Combine(Lab.Cache, "Save copy");
             try { if (Directory.Exists(saveCopies)) foreach (var d in Directory.GetDirectories(saveCopies)) Directory.Delete(d, true); } catch { }
             var data = Path.Combine(saveCopies, $"{r.Label}-{DateTime.Now:HHmmss}");
-            var bench = Lab.BenchSave;
+            var routeSaveDir = Path.Combine(Lab.Data, "Route save");
+            var bench = !string.IsNullOrWhiteSpace(r.Key("ROUTE")) && Directory.Exists(routeSaveDir) ? routeSaveDir : Lab.BenchSave;
             if (Directory.Exists(bench)) MainUi.CopyDir(bench, data);
             var saveCheck = Path.Combine(data, @"7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a");
             if (!File.Exists(saveCheck) && !Directory.Exists(saveCheck)) { r.Done("not run: the benchmark save is missing (Benchmark save folder)"); return null; }

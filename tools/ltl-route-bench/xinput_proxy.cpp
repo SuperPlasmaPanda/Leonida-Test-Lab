@@ -89,7 +89,8 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
             g_input_guard = true;
         }
         wchar_t probe[4]{};
-        if (GetEnvironmentVariableW(L"LARP_BENCH_ROUTE", probe, 4) > 0) {
+        if (GetEnvironmentVariableW(L"LARP_BENCH_ROUTE", probe, 4) > 0 ||
+            GetEnvironmentVariableW(L"LARP_TELEPORT_TO", probe, 4) > 0) {
             HANDLE th = CreateThread(nullptr, 0, bootstrap_thread, nullptr, 0, nullptr);
             if (th) CloseHandle(th);
         }

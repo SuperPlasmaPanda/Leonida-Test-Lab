@@ -79,6 +79,46 @@ static SHOT_HOOK: OnceLock<fn()> = OnceLock::new();
 static HOST: AtomicPtr<HostApi> = AtomicPtr::new(std::ptr::null_mut());
 
 const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
+const IS_SCREEN_FADED_IN: u64 = 0x0430_B50D_C806_5BD9;
+const SET_ENTITY_COORDS_NO_OFFSET: u64 = 0x53E2_5C7A_DC65_CCAE;
+const SET_CLOCK_TIME: u64 = 0x04D2_1127_C5AD_3A60;
+const REQUEST_AUTO_SAVE: u64 = 0x8476_0FFB_BA83_E5AF;
+
+static TELEPORT_POS: OnceLock<Option<[f32; 3]>> = OnceLock::new();
+static TELEPORT_STATE: std::sync::Mutex<u8> = std::sync::Mutex::new(0);
+static TELEPORT_T0: OnceLock<std::time::Instant> = OnceLock::new();
+
+fn teleport_target() -> Option<[f32; 3]> {
+    *TELEPORT_POS.get_or_init(|| {
+        let raw = std::env::var("LARP_TELEPORT_TO").ok()?;
+        let parts: Vec<f32> = raw.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        (parts.len() == 3).then_some([parts[0], parts[1], parts[2]])
+    })
+}
+
+fn teleport_tick() {
+    let Some(pos) = teleport_target() else { return };
+    let Ok(mut st) = TELEPORT_STATE.try_lock() else { return };
+    if *st >= 2 { return; }
+    let ped = call(PLAYER_PED_ID, &[]).map_or([0, 0], |r| [r[0], r[1]]);
+    let faded_in = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
+    if ped == [0, 0] || !faded_in { return; }
+    let t0 = *TELEPORT_T0.get_or_init(std::time::Instant::now);
+    let el = t0.elapsed().as_secs_f32();
+    if *st == 0 && el >= 6.0 {
+        let p0 = u64::from(pos[0].to_bits()) | (u64::from(pos[1].to_bits()) << 32);
+        let p1 = u64::from(pos[2].to_bits());
+        let _ = call(SET_CLOCK_TIME, &[10, 0, 0, 0]);
+        let _ = call(SET_ENTITY_COORDS_NO_OFFSET, &[ped[0], ped[1], p0, p1, 0, 0, 0, 0]);
+        log(&format!("bench route: teleported player to ({:.2}, {:.2}, {:.2}) at 10:00", pos[0], pos[1], pos[2]));
+        *st = 1;
+    } else if *st == 1 && el >= 12.0 {
+        let _ = call(SET_CLOCK_TIME, &[10, 0, 0, 0]);
+        let _ = call(REQUEST_AUTO_SAVE, &[]);
+        log("bench route: requested auto-save at teleport location");
+        *st = 2;
+    }
+}
 
 fn log(text: &str) {
     // Always emit to stderr so LTL (ztrx.err / Report.cs / AbSummary.cs) captures every zone line!
@@ -123,6 +163,8 @@ fn call(hash: u64, args: &[u64]) -> Option<[u64; MAX_RETURNS]> {
 unsafe extern "C" fn tick(_user: *mut c_void, _dt: f64) {
     if bench::on() {
         bench::tick();
+    } else if teleport_target().is_some() {
+        teleport_tick();
     }
 }
 
@@ -150,7 +192,7 @@ unsafe extern "C" fn ltl_route_plugin_init(host: *const c_void, info: *mut c_voi
         HOST.store(host, Relaxed);
     }
     bench::load();
-    if !bench::on() {
+    if !bench::on() && teleport_target().is_none() {
         return 0;
     }
     let mut handle = Handle::default();
