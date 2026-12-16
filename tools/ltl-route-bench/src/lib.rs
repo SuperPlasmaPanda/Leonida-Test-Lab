@@ -80,7 +80,11 @@ static HOST: AtomicPtr<HostApi> = AtomicPtr::new(std::ptr::null_mut());
 
 const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
 const IS_SCREEN_FADED_IN: u64 = 0x0430_B50D_C806_5BD9;
+const CLEAR_PED_TASKS_IMMEDIATELY: u64 = 0x834C_DF67_555C_B075;
+const FREEZE_ENTITY_POSITION: u64 = 0x294E_68AB_8261_0485;
 const SET_ENTITY_COORDS_NO_OFFSET: u64 = 0x53E2_5C7A_DC65_CCAE;
+const SET_FOCUS_POS_AND_VEL: u64 = 0x99BA_BF1D_DA09_1077;
+const CLEAR_FOCUS: u64 = 0x1B6C_1041_7933_5083;
 const SET_CLOCK_TIME: u64 = 0x04D2_1127_C5AD_3A60;
 const REQUEST_AUTO_SAVE: u64 = 0x8476_0FFB_BA83_E5AF;
 
@@ -99,24 +103,33 @@ fn teleport_target() -> Option<[f32; 3]> {
 fn teleport_tick() {
     let Some(pos) = teleport_target() else { return };
     let Ok(mut st) = TELEPORT_STATE.try_lock() else { return };
-    if *st >= 2 { return; }
+    if *st >= 3 { return; }
     let ped = call(PLAYER_PED_ID, &[]).map_or([0, 0], |r| [r[0], r[1]]);
     let faded_in = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
     if ped == [0, 0] || !faded_in { return; }
     let t0 = *TELEPORT_T0.get_or_init(std::time::Instant::now);
     let el = t0.elapsed().as_secs_f32();
+    let p0 = u64::from(pos[0].to_bits()) | (u64::from(pos[1].to_bits()) << 32);
+    let p1 = u64::from(pos[2].to_bits());
     if *st == 0 && el >= 6.0 {
-        let p0 = u64::from(pos[0].to_bits()) | (u64::from(pos[1].to_bits()) << 32);
-        let p1 = u64::from(pos[2].to_bits());
+        let _ = call(CLEAR_PED_TASKS_IMMEDIATELY, &[ped[0], ped[1]]);
+        let _ = call(FREEZE_ENTITY_POSITION, &[ped[0], ped[1], 0]);
+        let _ = call(SET_FOCUS_POS_AND_VEL, &[p0, p1, 0, 0]);
+        log("bench route: cleared porch scenario task and pre-streaming downtown");
+        *st = 1;
+    } else if *st == 1 && el >= 9.0 {
+        let _ = call(CLEAR_PED_TASKS_IMMEDIATELY, &[ped[0], ped[1]]);
+        let _ = call(FREEZE_ENTITY_POSITION, &[ped[0], ped[1], 0]);
         let _ = call(SET_CLOCK_TIME, &[10, 0, 0, 0]);
         let _ = call(SET_ENTITY_COORDS_NO_OFFSET, &[ped[0], ped[1], p0, p1, 0, 0, 0, 0]);
         log(&format!("bench route: teleported player to ({:.2}, {:.2}, {:.2}) at 10:00", pos[0], pos[1], pos[2]));
-        *st = 1;
-    } else if *st == 1 && el >= 12.0 {
+        *st = 2;
+    } else if *st == 2 && el >= 13.0 {
+        let _ = call(CLEAR_FOCUS, &[]);
         let _ = call(SET_CLOCK_TIME, &[10, 0, 0, 0]);
         let _ = call(REQUEST_AUTO_SAVE, &[]);
-        log("bench route: requested auto-save at teleport location");
-        *st = 2;
+        log("bench route: cleared focus and requested auto-save");
+        *st = 3;
     }
 }
 
