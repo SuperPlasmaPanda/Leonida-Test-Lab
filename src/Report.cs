@@ -220,6 +220,11 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
+            if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
+            {
+                foreach (var l in U.Lines(In("-route.txt")))
+                    if (l.Contains("bench route:")) routeZones.Add(l.Trim());
+            }
             // Where its captures are, for the Analysis window's buttons (PIX, Windows Performance Analyzer).
             var caps = Captures(label);
             if (caps.Count > 0) U.Write(Path.Combine(dir, "captures.txt"), string.Join("\r\n", caps.Select(k => k.Key + ": " + k.Value)) + "\r\n");

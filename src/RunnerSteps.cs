@@ -290,7 +290,85 @@ namespace Ltl
             var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
             WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"), plan.Rgp);
             RemoveInputStubs();
-            if (!r.Has("GUARD=0")) PlaceInputStub(exe);
+            // ROUTE=<name|path>: universal fixed-route camera benchmark.
+            // - Builds with built-in script-host (e.g. Frontier): native LARP_BENCH_ROUTE, normal input stub.
+            // - Builds with VISE already installed (xinput1_4.dll + plugins\): stage larp-bench-route.asi in plugins\.
+            // - All other builds (Popstar, VODKA, Bandaid, popstar-best, etc.): stage universal ltl-route-bench.dll
+            //   as xinput1_4.dll (embeds visecore + bench.rs + LTL_INPUT_GUARD) — works with ZERO VISE install!
+            string stagedRouteFile = null;
+            bool routeMode = false;
+            string routeResultsFile = null;
+            var routeSpec = (r.Key("ROUTE") ?? "").Trim();
+            if (routeSpec != "")
+            {
+                var routeDir = Path.Combine(Lab.Tools, "RouteBench");
+                var routeFile = File.Exists(routeSpec) ? routeSpec : Path.Combine(routeDir, routeSpec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? routeSpec : routeSpec + ".txt");
+                if (File.Exists(routeFile))
+                {
+                    routeMode = true;
+                    routeResultsFile = Lab.R(r.Label + "-route.txt");
+                    try { File.Delete(routeResultsFile); } catch { }
+                    env["LARP_BENCH_ROUTE"] = routeFile;
+                    env["LARP_BENCH_RESULTS"] = routeResultsFile;
+                    var exeDir = Path.GetDirectoryName(exe) ?? workDir;
+                    bool hasBuiltinHost = Directory.Exists(Path.Combine(exeDir, "script-host")) || Directory.Exists(Path.Combine(workDir, "script-host"));
+                    var existingXinput = Path.Combine(exeDir, "xinput1_4.dll");
+                    var pluginsDir = new[] { Path.Combine(exeDir, "plugins"), Path.Combine(workDir, "plugins"), Path.Combine(exeDir, "mods", "plugins") }.FirstOrDefault(Directory.Exists);
+                    string routeModeNote;
+                    if (hasBuiltinHost)
+                    {
+                        if (!r.Has("GUARD=0")) PlaceInputStub(exe);
+                        routeModeNote = "built-in script-host";
+                    }
+                    else if (File.Exists(existingXinput) && pluginsDir != null)
+                    {
+                        var asiSrc = Path.Combine(routeDir, "larp-bench-route.asi");
+                        if (File.Exists(asiSrc))
+                        {
+                            var dstAsi = Path.Combine(pluginsDir, "larp-bench-route.asi");
+                            if (!File.Exists(dstAsi))
+                            {
+                                try { File.Copy(asiSrc, dstAsi, false); stagedRouteFile = dstAsi; U.Append(StubList, dstAsi); } catch { }
+                            }
+                        }
+                        routeModeNote = stagedRouteFile != null ? "VISE larp-bench-route.asi" : "existing VISE plugin";
+                    }
+                    else
+                    {
+                        var dllSrc = Path.Combine(routeDir, "ltl-route-bench.dll");
+                        var hostDir = Path.Combine(routeDir, "script-host");
+                        if (File.Exists(dllSrc) && Directory.Exists(hostDir) && !File.Exists(existingXinput))
+                        {
+                            try
+                            {
+                                File.Copy(dllSrc, existingXinput, false);
+                                stagedRouteFile = existingXinput;
+                                U.Append(StubList, existingXinput);
+                                env["LARP_ROUTE_HOST_DIR"] = hostDir;
+                                if (!r.Has("GUARD=0")) env["LTL_INPUT_GUARD"] = "1";
+                                routeModeNote = "universal ltl-route-bench.dll";
+                            }
+                            catch (Exception ex)
+                            {
+                                if (!r.Has("GUARD=0")) PlaceInputStub(exe);
+                                routeModeNote = $"universal DLL copy failed ({ex.Message})";
+                            }
+                        }
+                        else
+                        {
+                            if (!r.Has("GUARD=0")) PlaceInputStub(exe);
+                            routeModeNote = "universal DLL missing (Tools\\RouteBench\\ltl-route-bench.dll)";
+                        }
+                    }
+                    Event($"{r.Label}: route benchmark enabled ({Path.GetFileName(routeFile)}, {routeModeNote})");
+                }
+                else
+                {
+                    if (!r.Has("GUARD=0")) PlaceInputStub(exe);
+                    Event($"{r.Label}: ROUTE={routeSpec} not found in Tools\\RouteBench");
+                }
+            }
+            else if (!r.Has("GUARD=0")) PlaceInputStub(exe);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
             if (U.FastGpu(exe)) Event($"{r.Label}: Windows is told to run {Path.GetFileName(exe)} on the fast graphics card (its Settings, Display, Graphics)");
             WaitForThePlayer(r, 10); U.KillGame();   // (only a game of the runner's own: one left from an earlier run)
@@ -313,9 +391,17 @@ namespace Ltl
             // on Legend 0.2.0, 12 Dec 2026: stuck). A build that does not know the setting ignores it.
             if (!r.Has("PRESS=0") && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT")))
             {
-                var ownScript = Path.Combine(Lab.Data, @"Presets\world-spin.txt"); if (!File.Exists(ownScript)) ownScript = Path.Combine(Lab.AppDir, "world-spin.txt");   // (a copy in Presets wins; the one that comes with the Test Lab otherwise)
-                if (File.Exists(ownScript)) { env[eng.Env + "INPUT_SCRIPT"] = ownScript; Event($"{r.Label}: no key-press script was given, so the Test Lab's own is used ({eng.Env}INPUT_SCRIPT = Presets\\world-spin.txt)"); }
-                else Event($"{r.Label}: no key-press script was given and Presets\\world-spin.txt is not there: only Enter is sent to the window, which some builds do not read");
+                if (routeMode)
+                {
+                    var menuOnly = Path.Combine(Lab.Tools, @"RouteBench\route-menu-only.txt");
+                    if (File.Exists(menuOnly)) { env[eng.Env + "INPUT_SCRIPT"] = menuOnly; Event($"{r.Label}: route benchmark uses menu-only key script (no camera spin)"); }
+                }
+                else
+                {
+                    var ownScript = Path.Combine(Lab.Data, @"Presets\world-spin.txt"); if (!File.Exists(ownScript)) ownScript = Path.Combine(Lab.AppDir, "world-spin.txt");   // (a copy in Presets wins; the one that comes with the Test Lab otherwise)
+                    if (File.Exists(ownScript)) { env[eng.Env + "INPUT_SCRIPT"] = ownScript; Event($"{r.Label}: no key-press script was given, so the Test Lab's own is used ({eng.Env}INPUT_SCRIPT = Presets\\world-spin.txt)"); }
+                    else Event($"{r.Label}: no key-press script was given and Presets\\world-spin.txt is not there: only Enter is sent to the window, which some builds do not read");
+                }
             }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
@@ -328,35 +414,6 @@ namespace Ltl
                     Event($"{r.Label}: NVIDIA shader-heap profile ensured for {Path.GetFileName(exe)}");
             }
             catch { }
-            // ROUTE=<name|path>: universal fixed-route camera benchmark (larp-frontier built-in bench.rs or VISE larp-bench-route.asi).
-            string stagedRouteAsi = null;
-            var routeSpec = (r.Key("ROUTE") ?? "").Trim();
-            if (routeSpec != "")
-            {
-                var routeDir = Path.Combine(Lab.Tools, "RouteBench");
-                var routeFile = File.Exists(routeSpec) ? routeSpec : Path.Combine(routeDir, routeSpec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? routeSpec : routeSpec + ".txt");
-                if (File.Exists(routeFile))
-                {
-                    env["LARP_BENCH_ROUTE"] = routeFile;
-                    var asiSrc = Path.Combine(routeDir, "larp-bench-route.asi");
-                    if (File.Exists(asiSrc))
-                    {
-                        // If the build has a VISE plugins folder, stage larp-bench-route.asi there for this run.
-                        var exeDir = Path.GetDirectoryName(exe) ?? workDir;
-                        var pluginsDir = new[] { Path.Combine(exeDir, "plugins"), Path.Combine(workDir, "plugins"), Path.Combine(exeDir, "mods", "plugins") }.FirstOrDefault(Directory.Exists);
-                        if (pluginsDir != null)
-                        {
-                            var dstAsi = Path.Combine(pluginsDir, "larp-bench-route.asi");
-                            if (!File.Exists(dstAsi))
-                            {
-                                try { File.Copy(asiSrc, dstAsi, false); stagedRouteAsi = dstAsi; } catch { }
-                            }
-                        }
-                    }
-                    Event($"{r.Label}: route benchmark enabled (LARP_BENCH_ROUTE={Path.GetFileName(routeFile)}" + (stagedRouteAsi != null ? ", staged larp-bench-route.asi" : "") + ")");
-                }
-                else Event($"{r.Label}: ROUTE={routeSpec} not found in Tools\\RouteBench");
-            }
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
@@ -395,8 +452,10 @@ namespace Ltl
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
             }
 
-            // 5. Find the deck, time 30 s, take pictures.
-            bool byDeck = true; int extAt = 240;
+            // 5. Find the deck, time 30 s, take pictures (or run the fixed camera route when ROUTE= is set).
+            bool byDeck = !routeMode; int extAt = routeMode ? int.MaxValue : 240;
+            if (routeMode) limit = Math.Max(limit, 1200);
+            int routeSeenLines = 0; bool routeStarted = false; string routeStatus = null; string routeFinishedLine = null;
             // (TIMED=: how many seconds are timed; 30 unless the test says otherwise)
             int timedSecs = int.TryParse(r.Key("TIMED"), out var tsec) ? Math.Max(10, Math.Min(180, tsec)) : 30; limit += Math.Max(0, timedSecs - 30);
             var ext = r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
@@ -452,7 +511,41 @@ namespace Ltl
                     else if (watchRows.Count % 15 == 0) watchSave();
                 }
                 if (!LabProc.Alive(pid)) { watchSave(); if (Interlocked.Read(ref skipAsked) == skip0) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); watch.Close(); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
-                if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
+                if (routeMode)
+                {
+                    try
+                    {
+                        var rsrc = !string.IsNullOrEmpty(routeResultsFile) && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err");
+                        if (File.Exists(rsrc))
+                        {
+                            var rlines = U.Lines(rsrc).Where(l => l.Contains("bench route:")).ToList();
+                            while (routeSeenLines < rlines.Count)
+                            {
+                                var rl = Regex.Replace(rlines[routeSeenLines++], @"^\S+Z\s+\w+\s+\S+:\s*", "").Trim();
+                                if (rl.Contains("the world is shown") || rl.Contains("zone ")) routeStarted = true;
+                                routeStatus = rl;
+                                if (rl.Contains("zone ") || rl.Contains("finished:") || rl.Contains("FAILED:") || rl.Contains("STOPPED:")) Event($"{r.Label}: {rl}");
+                                if (rl.Contains("bench route: finished:")) routeFinishedLine = rl;
+                                else if (rl.Contains("bench route: FAILED:") || rl.Contains("bench route: STOPPED:")) { routeFinishedLine = rl; }
+                            }
+                        }
+                    }
+                    catch { }
+                    if (routeFinishedLine != null)
+                    {
+                        SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg"));
+                        timedFrom = (int)secs;
+                        why = routeFinishedLine;
+                        var fm = Regex.Match(routeFinishedLine, @"([\d.]+)\s*fps average,\s*1% low\s*([\d.]+)\s*fps");
+                        if (fm.Success && double.TryParse(fm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ravg) && ravg > 0)
+                        {
+                            ms = new[] { 1000.0 / ravg };
+                        }
+                        break;
+                    }
+                    r.Progress(routeStatus != null ? routeStatus : "Loading route benchmark", Math.Min(95, 10 + 80 * Math.Min(1, secs / 360)));
+                }
+                else if (timedFrom < 0) r.Progress(deckSeen != null ? "On the deck: timing starts in a moment" : "Loading (about 2 min)", 10 + 75 * Math.Min(1, secs / 150));
                 else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                 var gw = ZWin.Largest((uint)pid);
                 if ((int)secs - memTick >= 5)
@@ -499,7 +592,7 @@ namespace Ltl
                 // sees no frames (it sees none while the PC is locked or its screen is off).
                 if (timedFrom >= 0 && secs <= timingStart + timedSecs) { var cm = Regex.Match(ZWin.Caption(gw), @"([\d.]+)\s*ms/frame"); if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cms) && cms > 0) captionMs.Add(cms); }
                 // For as long as the game is not in its world (compiling can take half an hour): no time window.
-                if (ownKeys && deckSeen == null && worldSeen == null && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 2)
+                if (ownKeys && deckSeen == null && worldSeen == null && !routeStarted && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 2)
                 {
                     lastPress = (int)secs; ZWin.PressEnter(gw); if (moreKeys && pressed % 2 == 1) ZWin.PressKey(gw, 0x20, 0x39);
                     if (++pressed == 1) Event($"{r.Label}: the Test Lab presses Enter in the game's window every 2 s until the game is in its world");
@@ -757,7 +850,7 @@ namespace Ltl
             var pixDone = Lab.R(r.Label + "-pix.done");
             if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !File.Exists(pixDone) && LabProc.Alive(pid); i++) Sleep(1000); }
             U.KillGame();
-            if (stagedRouteAsi != null) { try { File.Delete(stagedRouteAsi); } catch { } }
+            if (stagedRouteFile != null) { try { File.Delete(stagedRouteFile); } catch { } }
             if (pixGpu) Event($"{r.Label}: PIX graphics capture {PixGpuSave(r.Label, pixGpuTool)}");
             if (pixOn)
             {

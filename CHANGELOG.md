@@ -9,7 +9,7 @@
 
 ### Added
 - **Auto NVIDIA `nvprofile` (2048 MiB shader heap):** LTL's elevated helper now runs `<exe> nvprofile` once per NVIDIA build exe so non-elevated runs don't silently fail with `error -137` and lose FPS; `ab_summary` and `run.md` also flag `nvprofile` denials.
-- **Universal Route Benchmarks (`ROUTE=<name|path>`):** Supports fixed-route camera benchmarks (`LARP_BENCH_ROUTE`, auto-staging `Data\Tools\RouteBench\larp-bench-route.asi` when VISE is present and summarizing `bench route:` zone timings in `run.md`).
+- **Universal Camera-Flight Route Benchmarks (`ROUTE=<name|path>`):** Works on **all** builds (`Popstar`, `VODKA`, `Frontier`, `Bandaid`, `popstar-best`, etc.) without requiring VISE installed — auto-stages standalone `Data\Tools\RouteBench\ltl-route-bench.dll` as an `xinput1_4.dll` proxy (embedding VISE's offline core + fixed radians `SET_CAM_ROT` flight engine + LTL gamepad guard), uses a menu-only key script (no camera spin), locks time-of-day to the save's 10:00 AM light, cleans up after the run, and logs per-zone FPS / 1% lows in `run.md`.
 - **GTA Hub & Codeberg (`Forgejo`/`Gitea`) fetch support:** Add/update builds directly from `git.gtahub.st` and `codeberg.org` release pages and branches alongside GitHub.
 - **Play / Driving Scorecard (`get_play_log`):** Auto-summarizes in-world driving FPS range, 99th-percentile frametime, VRAM/RAM peak, dropped draws, slow first-visit compiles, DLSS config, and shader-replace status.
 - **Shader-replace & low-RAM diagnostics:** Surfaces `shader-replace` usable/refused counts in `run.md` and `ab_summary`, and displays `Low RAM (1 worker)` in Play shader warm-up progress when Windows/DXCache memory pressure throttles compilation.

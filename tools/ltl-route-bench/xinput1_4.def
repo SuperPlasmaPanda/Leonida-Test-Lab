@@ -1,0 +1,16 @@
+LIBRARY xinput1_4
+EXPORTS
+    XInputGetState = ltl_XInputGetState @2
+    XInputSetState = ltl_XInputSetState @3
+    XInputGetCapabilities = ltl_XInputGetCapabilities @4
+    XInputEnable = ltl_XInputEnable @5
+    XInputGetBatteryInformation = ltl_XInputGetBatteryInformation @7
+    XInputGetKeystroke = ltl_XInputGetKeystroke @8
+    XInputGetAudioDeviceIds = ltl_XInputGetAudioDeviceIds @10
+    ltl_XInputOrd100 @100 NONAME
+    ltl_XInputOrd101 @101 NONAME
+    ltl_XInputOrd102 @102 NONAME
+    ltl_XInputOrd103 @103 NONAME
+    ltl_XInputOrd104 @104 NONAME
+    ltl_XInputOrd108 @108 NONAME
+    ltl_XInputOrd109 @109 NONAME

@@ -1,0 +1,55 @@
+use std::path::PathBuf;
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let vise_root = PathBuf::from(
+        r"E:\Games\GTA 6\Leonida Test Lab\Data\Builds\_port-src\frontier-rc12.9-src\larp-frontier-v2026.12.16.RC12.9\third-party\vise-src",
+    );
+    let src = vise_root.join("src");
+    let files = [
+        "code_locator.cpp", "core_config.cpp", "fault_guard.cpp", "fiber_scheduler.cpp", "game_ui.cpp",
+        "game_watchdog.cpp", "hud_hint.cpp", "interaction_text.cpp", "outfit_collections.cpp", "vehicle_create.cpp",
+        "inline_hook.cpp", "near_hook.cpp", "objective_text.cpp", "native_registry.cpp", "offline_core.cpp",
+        "pattern_scanner.cpp", "ped_spawn.cpp", "process_scanner.cpp", "profile.cpp", "text_labels.cpp",
+        "text_messages.cpp", "core_dll.cpp",
+    ];
+    cc::Build::new()
+        .cpp(true)
+        .files(files.iter().map(|f| src.join(f)))
+        .include(vise_root.join("include"))
+        .include(vise_root.join("sdk/include"))
+        .include(vise_root.join("hosts"))
+        .include(vise_root.join("luau-include"))
+        .define("WIN32_LEAN_AND_MEAN", None)
+        .define("NOMINMAX", None)
+        .define("_CRT_SECURE_NO_WARNINGS", None)
+        .define("VISE_BUILDING_CORE_DLL", None)
+        .define("VISE_CORE_HAS_DX12_OVERLAY", "0")
+        .define("DllMain", Some("vise_core_unused_DllMain"))
+        .flag("/std:c++20")
+        .flag("/EHsc")
+        .flag("/permissive-")
+        .flag("/utf-8")
+        .warnings(false)
+        .compile("visecore");
+
+    println!("cargo:rerun-if-changed=xinput_proxy.cpp");
+    println!("cargo:rerun-if-changed=xinput1_4.def");
+    cc::Build::new()
+        .cpp(true)
+        .file(manifest.join("xinput_proxy.cpp"))
+        .define("WIN32_LEAN_AND_MEAN", None)
+        .define("NOMINMAX", None)
+        .flag("/std:c++20")
+        .flag("/EHsc")
+        .flag("/utf-8")
+        .warnings(false)
+        .compile("xinput_proxy");
+
+    let def_path = manifest.join("xinput1_4.def");
+    println!("cargo:rustc-cdylib-link-arg=/DEF:{}", def_path.display());
+    println!("cargo:rustc-cdylib-link-arg=/INCLUDE:DllMain");
+    for lib in ["windowscodecs", "ole32", "user32", "advapi32", "shell32", "kernel32"] {
+        println!("cargo:rustc-link-lib={lib}");
+    }
+}
