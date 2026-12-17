@@ -1,5 +1,13 @@
 # Changes
 
+## 2.0.7
+
+### Camera-flight benchmark included
+- The camera-flight benchmark (`ROUTE=<name>`) now comes with the Test Lab: `Data\App\RouteBench` holds `ltl-route-bench.dll`, the downtown route, the menu-only input script and VISE's game profiles. Nothing to build; the Update button brings it too.
+- It is built from this repository on every GitHub build (`tools/ltl-route-bench`, with VISE's core by letilav0, MIT, kept at a fixed version in `third-party/vise`; its licence is in `Data\App\RouteBench\VISE-LICENSE.txt`).
+- Routes of your own in `Data\Tools\RouteBench` still win over the ones that come with the Test Lab; the DLL that comes with the Test Lab is used first, so it always matches the version.
+- The benchmark stands in for `xinput1_4.dll` beside the game's program for the run only (put back afterwards), which some antivirus programs look at twice.
+
 ## 2.0.6
 
 ### Warm-ups
