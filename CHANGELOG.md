@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 2.0.6
 
 ### Warm-ups
 - A warm-up queued by an agent is no longer stopped while the game is still making shaders. Past its time limit it goes on until nothing has been written in its shader caches (the build's own and the graphics driver's; not the DirectStorage cache or logs kept beside them) for 5 min. Before, a build compiling on its start screen with a few threads (VODKA 0.7.3: 2 of 12) and writing in bursts was often taken for a waiting start screen, and was stopped after 99 min while still compiling.
@@ -8,13 +8,26 @@
 - Warm-ups of builds that have PIPELINE_WORKERS and IN_WORLD_PIPELINE_WORKERS (found in the build's program) make shaders on every thread but two, unless the test sets them. The events say so. Timed runs and Play keep the build's own numbers. VODKA 0.7.3 compiled 2.5x faster this way.
 
 ### Added
-- **Auto NVIDIA `nvprofile` (2048 MiB shader heap):** LTL's elevated helper now runs `<exe> nvprofile` once per NVIDIA build exe so non-elevated runs don't silently fail with `error -137` and lose FPS; `ab_summary` and `run.md` also flag `nvprofile` denials.
+- **NVIDIA shader heap, set by the Test Lab itself:** before a run on an NVIDIA card, the Test Lab's helper writes the build's shader-heap setting (0x001ABC0F) into the driver's profile for its program, at the value the build asks for (2048 MiB for Popstar, Darner and Frontier; VODKA's own bit). The build's program is read to tell which, never run, so no build gets administrator rights. Nothing is written when the setting is already there; any other outcome is an event. The Play menu's "Fix NVIDIA crash" and its undo work the same way.
 - **Universal Camera-Flight Route Benchmarks (`ROUTE=<name|path>`):** Works on **all** builds (`Popstar`, `VODKA`, `Frontier`, `Bandaid`, `popstar-best`, etc.) without requiring VISE installed — auto-stages standalone `Data\Tools\RouteBench\ltl-route-bench.dll` as an `xinput1_4.dll` proxy (embedding VISE's offline core + fixed radians `SET_CAM_ROT` flight engine + LTL gamepad guard), uses a menu-only key script (no camera spin), locks time-of-day to the save's 10:00 AM light, cleans up after the run, and logs per-zone FPS / 1% lows in `run.md`.
 - **GTA Hub & Codeberg (`Forgejo`/`Gitea`) fetch support:** Add/update builds directly from `git.gtahub.st` and `codeberg.org` release pages and branches alongside GitHub.
 - **Play / Driving Scorecard (`get_play_log`):** Auto-summarizes in-world driving FPS range, 99th-percentile frametime, VRAM/RAM peak, dropped draws, slow first-visit compiles, DLSS config, and shader-replace status.
 - **Shader-replace & low-RAM diagnostics:** Surfaces `shader-replace` usable/refused counts in `run.md` and `ab_summary`, and displays `Low RAM (1 worker)` in Play shader warm-up progress when Windows/DXCache memory pressure throttles compilation.
 
+### Runs and results
+- Each run is journalled (prepare, launch, capture, validate, publish): an interrupted run is cleaned up from its own records after a restart, its staged files are checked before they are removed, and publishing picks up where it stopped without running the game again.
+- Results are saved with a versioned record per run (what triggered the timing, how long, hashes of the route and input scripts). Comparisons flag runs whose workload differs or is unknown, and give a 95% range once each side has three runs.
+- Benchmark presets (Data\Benchmark presets): console, timing, route or deck, game settings and capture tools saved under a name; queue_ab takes `benchmark_preset`.
+- A check before each run: files, save layout, route, path lengths, tools and space for recordings.
+- Baseline watch (opt-in, leaderboard menu): a warning when a build's new result falls below its own baseline on like-for-like runs.
+- Diagnostic bundles show the exact text that goes into the zip, with paths and credential-like lines filtered out by default.
+- Deck runs default to menu-only input (the camera spin could move the view off the deck).
+- WPR: on or off per run in Benchmark, ETL only by default; `WPR_CSV=1` adds the text export. PIX captures are offered only once PIX has finished and saved a non-empty file.
+- Route benchmarks record their tick statistics (median, 99th percentile, worst) and have a leaderboard of their own. Their 1% low is the mean of the slowest ticks, not PresentMon's percentile: compare it only with other route runs. Route benchmarks need `ltl-route-bench.dll` (built from `tools/ltl-route-bench`), which is not in the zip.
+- Cleanup keeps route files and save backups, skips linked folders, and a `.ltl-keep` file protects a build. Old report archives can be cleared by age.
+
 ### Fixed
+- The run report and ab_summary warn when a run went without the build's NVIDIA shader-heap setting. They looked for a message no build writes; they now read Popstar's and VODKA's own lines.
 - Play presets (`Data\Presets\*.txt`) now resolve subfolder builds (e.g. `popstar-best\Larp`) cleanly, and Play respects `options.ini` defaults (`frame_rate`, `upscaler`, `resolution`, `rr_model`, `stream_budget`) for Larp/Popstar builds when not overridden.
 - AMD cards without a monitor plugged in are no longer skipped by AMD's display library, so secondary AMD cards report full sensors.
 - AMD shader-cache watching and size tracking now also include `AppData\LocalLow\AMD\DxCache` and `DxcCache`.
