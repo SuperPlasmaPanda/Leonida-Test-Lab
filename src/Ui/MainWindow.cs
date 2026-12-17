@@ -426,6 +426,44 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             hi.Foreground = Brush(runnerDown && qFiles.Length > 0 || needStart ? "#FF8A8A" : isPaused ? "#FFB36B" : "#A39AB3");
         }
 
+        // The title bar's left part (logo, modes, Benchmark's tools) in the room the right part (window buttons, Update, the
+        // runs counter) leaves, worked out from the widths the last layout found, not guessed from the window's width, so
+        // it holds for any run count, status text or screen scaling. First the quieter tools' names go (their icons stay,
+        // the names are in their tooltips), then the search box narrows. The hidden names' widths come from their text, so
+        // nothing is shown, measured and hidden again; it runs after layout, only when the window or the right part changes
+        // size (not when this changes the left part), and names come back only with a few pixels to spare: no swinging.
+        static readonly string[] HeadLabels = { "LblAnalysis", "LblResults", "LblNewBuild", "LblLab" };
+        bool headFitQueued;
+        void FitHeader()
+        {
+            if (headFitQueued) return; headFitQueued = true;
+            win.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                headFitQueued = false;
+                var bar = (Panel)win.FindName("HeadBar"); var left = (FrameworkElement)win.FindName("HeadLeft"); var search = (FrameworkElement)win.FindName("HeadSearchBox");
+                if (bar.ActualWidth <= 0 || !left.IsVisible) return;
+                // Read from the last layout, never measured here (a measure outside layout left stale sizes: overlaps). The right
+                // part is measured first with the whole width, and a horizontal StackPanel gives its children all they ask,
+                // so these are what each part really needs.
+                double room = bar.ActualWidth, need = left.Margin.Left + left.Margin.Right;
+                foreach (UIElement c in bar.Children) if (!ReferenceEquals(c, left)) room -= c.DesiredSize.Width;
+                foreach (UIElement c in ((Panel)left).Children) need += c.DesiredSize.Width;
+                bool shown = ui[HeadLabels[0]].Visibility == Visibility.Visible;
+                double names = 0, dip = VisualTreeHelper.GetDpi(win).PixelsPerDip;
+                foreach (var n in HeadLabels)
+                {
+                    var tb = (TextBlock)ui[n];
+                    names += new FormattedText(tb.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace + tb.Margin.Left + tb.Margin.Right;
+                }
+                // what the left part needs with every name and the full search box, then without the names
+                double full = need + (shown ? 0 : names) + (170 - search.Width), bare = full - names;
+                bool show = shown ? full <= room : full + 6 <= room;
+                double width = show || bare <= room ? 170 : Math.Max(90, Math.Floor(170 - (bare - room)));
+                if (shown != show) foreach (var n in HeadLabels) ui[n].Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (search.Width != width) search.Width = width;
+            }));
+        }
+
         // ---------------- buttons and menus ----------------
         void Wire()
         {
@@ -491,9 +529,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             headTimer.Tick += (s, e) => { headTimer.Stop(); var q = E<TextBox>("HeadSearch").Text; foreach (var m in new[] { "S", "X" }) if (E<TextBox>("Search" + m).Text != q) E<TextBox>("Search" + m).Text = q; };
             E<TextBox>("HeadSearch").TextChanged += (s, e) => { ui["HeadSearchHint"].Visibility = E<TextBox>("HeadSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; headTimer.Stop(); headTimer.Start(); };
             E<TextBox>("HeadSearch").KeyDown += (s, e) => { if (e.Key == Key.Escape) E<TextBox>("HeadSearch").Text = ""; };
-            // narrow window: the quieter tools keep their icons, their names go to tooltips
-            Action fitBar = () => { var vis = win.ActualWidth >= 1380 ? Visibility.Visible : Visibility.Collapsed; foreach (var n in new[] { "LblAnalysis", "LblResults", "LblNewBuild", "LblLab" }) if (ui[n].Visibility != vis) ui[n].Visibility = vis; };
-            win.SizeChanged += (s, e) => fitBar(); fitBar();
+            // narrow window: the left part of the title bar gives way (FitHeader); the runs counter, Update and the window
+            // buttons sit on the right and keep their room. Fitted again when the window or the right part changes size.
+            win.SizeChanged += (s, e) => FitHeader();
+            ((FrameworkElement)win.FindName("HeadRight")).SizeChanged += (s, e) => FitHeader();   // (the runs counter's text; not the left part, which this changes)
+            ui["BenchBar"].IsVisibleChanged += (s, e) => FitHeader();
+            FitHeader();
             E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == s) FitCompare(); }; FitCompare(); WireSplitters();
             // Analysis (advanced mode): the build marked A, else the newest test.
             E<Button>("BtnAnalysis").Click += (s, e) =>

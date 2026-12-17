@@ -329,18 +329,22 @@
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="ColS" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColX" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColR" Width="*" MinWidth="270"/></Grid.ColumnDefinitions>
 
     <!-- title bar: the logo, the controls, the window buttons (the window draws its own) -->
-    <DockPanel Grid.ColumnSpan="3" Height="46" Margin="-10,-10,-10,4" Background="#17131F">
+    <!-- (docked right first, so the window buttons, Update and the runs counter always get their room; the left part
+         gives way when the window is narrow: FitHeader drops the tool names, then narrows the search box) -->
+    <DockPanel x:Name="HeadBar" Grid.ColumnSpan="3" Height="46" Margin="-10,-10,-10,4" Background="#17131F">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="WinMin" Style="{StaticResource WinBtn}" Content="&#xE921;" ToolTip="Minimize"/>
         <Button x:Name="WinMax" Style="{StaticResource WinBtn}" Content="&#xE922;" ToolTip="Maximize"/>
         <Button x:Name="WinClose" Style="{StaticResource WinBtn}" Content="&#xE8BB;" ToolTip="Close"/>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+      <StackPanel x:Name="HeadRight" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+        <!-- the runs counter (Benchmark mode only): here, beside Update, so it is never cut off -->
+        <TextBlock x:Name="HeaderInfo" Margin="10,0,10,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Visibility="{Binding Visibility, ElementName=BenchBar}"/>
         <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
         <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="Update" Margin="7,0,0,0" FontSize="12.5" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
 <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
           <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <TextBlock FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center" Text="Leonida" FontWeight="Bold"/>
@@ -378,7 +382,7 @@
               <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
               <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
             </StackPanel></Border>
-          <Grid Height="32" Width="170" Margin="8,0,0,0">
+          <Grid x:Name="HeadSearchBox" Height="32" Width="170" Margin="8,0,0,0">
             <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBlock x:Name="HeadSearchHint" Text="Find a build" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
@@ -404,7 +408,6 @@
           <Button x:Name="BtnLab" Style="{StaticResource Tool}" ToolTip="The Lab: the test runner's events and this PC's details">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock x:Name="LblLab" Text="Lab" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="HeaderInfo" Margin="10,0,0,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
         </StackPanel>
       </StackPanel>
     </DockPanel>
