@@ -257,7 +257,7 @@ namespace Ltl
             {
                 if (!found && l.IndexOf(switchCheck, StringComparison.OrdinalIgnoreCase) >= 0) found = true;
                 if (l.Contains("copystat: memory:")) r.MemoryLine = l; else if (l.Contains("memory, windows:")) r.WindowsLine = l;
-                if (!nvProfileDenied && (l.Contains("error -137") || l.Contains("NVAPI_ACCESS_DENIED") || (l.Contains("nvprofile") && l.Contains("admin")))) nvProfileDenied = true;
+                if (!nvProfileDenied && NvHeap.LogSaysMissing(l)) nvProfileDenied = true;
                 if (l.Contains("shader replacement refused:")) shaderRefused++;
                 if (start == null) continue;
                 bool pipe = (l.Contains("pipeline") || l.Contains("shader translated")) && (MadeLine.IsMatch(l) || l.Contains("pipelines per second"));
@@ -269,7 +269,7 @@ namespace Ltl
                 if (l.Contains("pipelines per second")) { var pm2 = Regex.Match(l, @"made ([\d.]+)"); if (pm2.Success) madeRate += U.D(pm2.Groups[1].Value); }
                 else made++;
             }
-            if (nvProfileDenied) r.Flags.Add("nvprofile: NVIDIA shader-heap profile failed (error -137 / not admin): run `<exe> nvprofile` elevated once for fair NVIDIA FPS");
+            if (nvProfileDenied) r.Flags.Add("nvprofile: " + NvHeap.MissingNote);
             if (shaderRefused > 0) r.Flags.Add($"shaders: {shaderRefused} shader-replace file(s) refused (check game-warnings.txt)");
             if (pressure || pressureTimed) r.Flags.Add("memory: the game's \"host memory pressure\" was on while timed (it limits texture prefetch)");
             if (made > 0 || madeRate >= 1) r.Flags.Add($"pipelines: {(made > 0 ? made + " shaders/pipelines made" : $"{madeRate:0} pipelines made (per-second lines)")} while timed: stutters from warming, not the change");

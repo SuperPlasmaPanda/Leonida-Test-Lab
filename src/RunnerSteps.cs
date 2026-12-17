@@ -324,13 +324,15 @@ namespace Ltl
                 env[eng.Env + "INPUT_SCRIPT"] = presetScript;
             }
             SetDefaultInput(r.Label, r.Key("EXTERNAL"), routeMode, !r.Has("PRESS=0"), eng.Env, env);
-            // Auto-apply NVIDIA 2048 MiB shader-heap profile (0x001abc0f) via the elevated helper once per exe per session.
+            // The build's NVIDIA shader-heap setting (0x001abc0f) in the driver's profile, written by the helper (NvHeap.cs)
+            // once per exe per session; every outcome but "already there" is an event.
             try
             {
-                if (string.Equals(Gpu.Main()?.Vendor, "nvidia", StringComparison.OrdinalIgnoreCase) && EnsureNvProfile(exe))
-                    Event($"{r.Label}: NVIDIA shader-heap profile ensured for {Path.GetFileName(exe)}");
+                if (string.Equals(Gpu.Main()?.Vendor, "nvidia", StringComparison.OrdinalIgnoreCase) && EnsureNvProfile(exe) is string nv
+                    && !nv.StartsWith("ok already", StringComparison.OrdinalIgnoreCase) && !nv.StartsWith("skip", StringComparison.OrdinalIgnoreCase))
+                    Event($"{r.Label}: NVIDIA shader-heap profile: {nv}");
             }
-            catch { }
+            catch (Exception ex) { Event($"{r.Label}: NVIDIA shader-heap profile: error: {ex.Message}"); }
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
@@ -1084,12 +1086,12 @@ namespace Ltl
 
         static readonly HashSet<string> NvProfileDone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        static bool EnsureNvProfile(string exe)
+        // The helper's answer, or null when this exe was already done this session.
+        static string EnsureNvProfile(string exe)
         {
-            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
-            lock (NvProfileDone) { if (!NvProfileDone.Add(exe)) return false; }
-            var res = Helper.Request("nvprofile", new[] { exe }, 20000);
-            return res.StartsWith("ok", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            lock (NvProfileDone) { if (!NvProfileDone.Add(exe)) return null; }
+            return Helper.Request("nvprofile", new[] { exe }, 20000);
         }
 
     }

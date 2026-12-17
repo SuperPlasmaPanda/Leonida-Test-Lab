@@ -25,6 +25,24 @@ namespace Ltl
         // findings go to Results\Internal\selftest.txt.
         static void RegressionChecks(Action<string, Action> step)
         {
+            step("NVIDIA shader-heap profile", () =>
+            {
+                byte[] B(string s) => System.Text.Encoding.ASCII.GetBytes("MZ..." + s + "...");
+                if (NvHeap.KindOf(B("Larp (shader heap)..nv-profile")) != NvHeap.Kind.Size) throw new Exception("Popstar-style program not told.");
+                if (NvHeap.KindOf(B(@"nv-profile..crates\larp-gpu\src\nvprofile.rs")) != NvHeap.Kind.Bit) throw new Exception("VODKA-style program not told.");
+                if (NvHeap.KindOf(B("victory.exe")) != NvHeap.Kind.None) throw new Exception("A program without the setting was given one.");
+                if (NvHeap.Wanted(NvHeap.Kind.Size, null) || NvHeap.Wanted(NvHeap.Kind.Size, 0x40000000) || !NvHeap.Wanted(NvHeap.Kind.Size, 0x80000000))
+                    throw new Exception("Heap size check wrong.");
+                if (NvHeap.Wanted(NvHeap.Kind.Bit, 0x80000000) || !NvHeap.Wanted(NvHeap.Kind.Bit, 0x40000000))
+                    throw new Exception("Heap bit check wrong.");
+                if (NvHeap.Target(NvHeap.Kind.Bit, 0x12) != 0x40000012 || NvHeap.Target(NvHeap.Kind.Size, 0x40000000) != 0x80000000)
+                    throw new Exception("Value written wrong.");
+                // real lines from runs of 16 Dec 2026 (Popstar, VODKA 0.7.6) and a run that had the setting
+                if (!NvHeap.LogSaysMissing("2026-12-15T21:00:00Z INFO larp_hle::settings: nvidia         shader heap: 512 MiB, the driver's default (`larp nv-profile` raises it)")
+                    || !NvHeap.LogSaysMissing("WARN larp_gpu::nvprofile: NVIDIA driver profile: the shader heap setting is not set, and writing it needs administrator rights: run `larp nvprofile` as administrator once setting=0x001abc0f bit=0x40000000 why=\"NvAPI_DRS_SetSetting: status -137\"")
+                    || NvHeap.LogSaysMissing("nvidia         shader heap: 2048 MiB, from the driver profile"))
+                    throw new Exception("Game-log warning not told.");
+            });
             step("PIX capture completion", () =>
             {
                 var label = "selftest-pix-" + Guid.NewGuid().ToString("N");

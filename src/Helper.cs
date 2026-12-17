@@ -1,11 +1,12 @@
 // The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator
-// rights. Windows asks once per session, when the first benchmark starts. It does three things, asked
+// rights. Windows asks once per session, when the first benchmark starts. It does these things, asked
 // through small request files in Results\Internal\helper:
 //   time  PresentMon (Intel-signed) times a game for N seconds into Results\Internal\<run>-presentmon.csv
 //         (Windows lets only an administrator read its frame events)
-//   game  starts a build's victory.exe with administrator rights (no caller since Tracy was taken out; kept for
-//         need the game itself to have administrator rights); every other game start is a normal one
-//   kill  ends such a game
+//   kill  ends a game process the window may not end itself
+//   nvprofile  writes a build's NVIDIA shader-heap setting into the driver's profile (NvHeap.cs); the build's
+//         program is read to tell which value it wants, never run: no build gets administrator rights
+//   nvprofile-remove  takes a build's program out of that profile again (the Play menu's undo)
 //   wpr   starts or stops a Windows Performance Recorder trace (WPR=<profiles> on a test): wpr.exe comes with
 //         Windows and needs administrator rights; the trace is Results\Internal\<run>-wpr.etl
 //   pix   a PIX timing capture of the running game for the timed seconds (PIX=1): pixtool.exe (signed by Microsoft)
@@ -263,33 +264,23 @@ namespace Ltl
                     }
                 case "nvprofile":
                     {
-                        // exe path: runs `<exe> nvprofile` elevated once so NVIDIA's 2048 MiB shader-heap
-                        // profile (0x001abc0f) is applied for builds launched non-elevated by the Test Lab.
+                        // exe path: the build's NVIDIA shader-heap setting (0x001ABC0F) written into the driver's profile for
+                        // its program by the Test Lab's own code (NvHeap.cs). The build's program is read, never run.
                         if (l.Length < 1) return "error: bad request";
                         var exe = l[0].Trim();
                         if (!File.Exists(exe)) return "error: exe not found";
                         var name = Path.GetFileNameWithoutExtension(exe);
                         if (!Engine.ProcNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return "error: not a known game exe";
-                        try
-                        {
-                            var psi = new ProcessStartInfo(exe, "nvprofile")
-                            {
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                                WorkingDirectory = Path.GetDirectoryName(exe) ?? Lab.Root,
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                            };
-                            using (var p = Process.Start(psi))
-                            {
-                                var o = p.StandardOutput.ReadToEndAsync();
-                                var e = p.StandardError.ReadToEndAsync();
-                                if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return "error: nvprofile timeout"; }
-                                var msg = (o.Result + " " + e.Result).Replace("\r", " ").Replace("\n", " ").Trim();
-                                if (msg.Length > 200) msg = msg.Substring(0, 200);
-                                return p.ExitCode == 0 ? "ok " + msg : $"exit {p.ExitCode}: {msg}";
-                            }
-                        }
+                        try { return NvHeap.Ensure(exe); }
+                        catch (Exception ex) { return "error: " + ex.Message; }
+                    }
+                case "nvprofile-remove":
+                    {
+                        // exe path: the Play menu's undo (NvHeap.Remove): the program out of a build's profile, nothing run
+                        if (l.Length < 1) return "error: bad request";
+                        var exe = l[0].Trim();
+                        if (!Engine.ProcNames.Contains(Path.GetFileNameWithoutExtension(exe), StringComparer.OrdinalIgnoreCase)) return "error: not a known game exe";
+                        try { return NvHeap.Remove(exe); }
                         catch (Exception ex) { return "error: " + ex.Message; }
                     }
                 case "pix":

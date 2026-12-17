@@ -307,7 +307,7 @@ namespace Ltl
                         var sm = Regex.Match(l, @"usable=(\d+).*?refused=(\d+)");
                         if (sm.Success) shaderReplaceInfo = $"{sm.Groups[1].Value} usable, {sm.Groups[2].Value} refused";
                     }
-                    if (!nvProfileDenied && (l.Contains("error -137") || l.Contains("NVAPI_ACCESS_DENIED"))) nvProfileDenied = true;
+                    if (!nvProfileDenied && NvHeap.LogSaysMissing(l)) nvProfileDenied = true;
                     if (l.Contains("bench route:")) routeZones.Add(Regex.Replace(l, @"^\S+Z\s+\w+\s+\S+:\s*", "").Trim());
                 }
                 warn = lines.Where(l => Regex.IsMatch(l, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:|refusing"))
@@ -326,7 +326,7 @@ namespace Ltl
             var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,
                 "- Source: " + src, "- Commit: " + commit, $"- Started: {run["started"]}, {run["minutes"]} min in all", "- Measured: " + run["measured"] };
             if (shaderReplaceInfo != null) md.Add("- Shader replacements: " + shaderReplaceInfo);
-            if (nvProfileDenied) md.Add("- NVIDIA profile warning: driver rejected shader-heap profile (error -137 / not admin)");
+            if (nvProfileDenied) md.Add("- NVIDIA profile warning: " + NvHeap.MissingNote);
             md.Add("- Leaderboard: " + RunTools.Shown(x.ToolSet) + " (the capture tools it used)");
             if (x.ToolLines.Length > 0) md.Add("- Tools: " + string.Join("; ", x.ToolLines.Where(l => !l.StartsWith("set=")).Select(l => Regex.Replace(l, "^([^=]+)=", "$1: "))));
             foreach (var c in caps) md.Add($"- {CaptureName(c.Key)}: {c.Value}");

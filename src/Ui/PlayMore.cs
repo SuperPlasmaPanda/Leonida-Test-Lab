@@ -610,8 +610,9 @@ namespace Ltl
         void BuildHelpers(KnownBuild k)
         {
             var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
-            // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash: the build's own nv-profile, as administrator, after asking
-            bool nv = ExeHas(exe, "nv-profile") && (GpuIsNvidia());
+            // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
+            // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
+            bool nv = GpuIsNvidia() && NvKind(exe) != NvHeap.Kind.None;
             var keys = Controls(exe, fam);
             var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
@@ -620,8 +621,8 @@ namespace Ltl
                 Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s2, e2) => a(); m.Items.Add(i); };
                 if (nv)
                 {
-                    add("Fix NVIDIA crash (shader heap 2048 MB)…", () => NvProfile(k, "--mb 2048"), true, "For the \"device lost\" crash (0x887A0005 / -2005270523): raises the NVIDIA driver's shader heap for this game. Re-apply after a driver update");
-                    add("Undo the NVIDIA fix…", () => NvProfile(k, "--remove"), true, "Puts the driver's setting back to its default");
+                    add("Fix NVIDIA crash (shader heap)…", () => NvFix(k, false), true, "For the \"device lost\" crash (0x887A0005 / -2005270523): raises the NVIDIA driver's shader heap for this game. Re-apply after a driver update");
+                    add("Undo the NVIDIA fix…", () => NvFix(k, true), true, "Puts the driver's setting back to its default");
                     m.Items.Add(new Separator());
                 }
                 string dred = fam == "darner" ? "DARNER_D3D12_DRED" : "LARP_D3D12_DRED";
@@ -667,18 +668,26 @@ namespace Ltl
             else if (fam == "larp") { l.Add("F10  settings"); l.Add("F9  performance panel"); if (ExeHas(exe, "first_person") || ExeHas(exe, "LARP_FIRST_PERSON")) l.Add("F7  first person"); if (ExeHas(exe, "LARP_VEHICLE_CAMERA")) l.Add("F8  vehicle camera"); }
             return string.Join("\n", l);
         }
-        void NvProfile(KnownBuild k, string args)
+        static NvHeap.Kind NvKind(string exe) { try { return NvHeap.KindOf(File.ReadAllBytes(exe)); } catch { return NvHeap.Kind.None; } }
+        void NvFix(KnownBuild k, bool undo)
         {
-            bool undo = args.Contains("--remove");
-            if (!Box(undo ? $"Put the NVIDIA driver's shader heap for {U.Pretty(k.Name)[0]} back to its default?\n\nRuns: {Path.GetFileName(k.Exe)} nv-profile --remove\nWindows will ask for administrator rights."
-                : $"Raise the NVIDIA driver's shader heap for {U.Pretty(k.Name)[0]} to 2048 MB?\n\nThis is the build's own fix for the \"device lost\" crash (0x887A0005 / -2005270523). It changes one setting in the NVIDIA driver's profile for the game (setting 0x001ABC0F), nothing else.\n\nRuns: {Path.GetFileName(k.Exe)} nv-profile {args}\nWindows will ask for administrator rights.\nA driver update can reset it: apply it again after one.", "NVIDIA fix", undo ? "Undo" : "Apply")) return;
-            try
+            var name = U.Pretty(k.Name)[0]; var file = Path.GetFileName(k.Exe);
+            var size = NvKind(k.Exe) == NvHeap.Kind.Bit ? "the larger size this build asks for" : "2048 MB";
+            if (!Box(undo ? $"Put the NVIDIA driver's shader heap for {name} back to its default?\n\nThe Test Lab takes {file} out of the driver profile a build made for it. The driver goes by the program's name, so this is for every build whose program is {file}."
+                : $"Raise the NVIDIA driver's shader heap for {name} to {size}?\n\nThis is the build's own fix for the \"device lost\" crash (0x887A0005 / -2005270523). It changes one setting in the NVIDIA driver's profile for the game (setting 0x001ABC0F), nothing else. The Test Lab writes it itself; the build's program is not run. The driver goes by the program's name, so it is for every build whose program is {file}.\nA driver update can reset it: apply it again after one.", "NVIDIA fix", undo ? "Undo" : "Apply")) return;
+            var exe = k.Exe;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                var p = Process.Start(new ProcessStartInfo(k.Exe, "nv-profile " + args) { Verb = "runas", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(k.Exe), WindowStyle = ProcessWindowStyle.Hidden });
-                System.Threading.ThreadPool.QueueUserWorkItem(_ => { bool ok = p.WaitForExit(60000) && p.ExitCode == 0; win.Dispatcher.BeginInvoke(new Action(() => { if (ok) Lab.Set("NvFix:" + k.Name, undo ? "" : (CurrentDriver() ?? "") + "|" + DateTime.Now.ToString("s")); Toast(ok ? (undo ? "NVIDIA fix undone" : "NVIDIA fix applied") : "NVIDIA fix didn't finish", ok ? U.Pretty(k.Name)[0] + (undo ? "" : ": re-apply after a driver update") : "Exit code " + (p.HasExited ? p.ExitCode.ToString() : "still running"), ok ? GoodC : BadC, null); })); });
-            }
-            catch (System.ComponentModel.Win32Exception) { Toast("NVIDIA fix not applied", "Windows' administrator prompt was declined", WarnC, null); }
-            catch (Exception e) { Msg("Could not run it: " + e.Message, "NVIDIA fix"); }
+                string res;
+                try { res = Helper.Ensure() ? Helper.Request(undo ? "nvprofile-remove" : "nvprofile", new[] { exe }, 20000) : "error: the Test Lab's helper did not start"; }
+                catch (Exception e) { res = "error: " + e.Message; }
+                bool ok = res.StartsWith("ok", StringComparison.OrdinalIgnoreCase);
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ok) Lab.Set("NvFix:" + k.Name, undo ? "" : (CurrentDriver() ?? "") + "|" + DateTime.Now.ToString("s"));
+                    Toast(ok ? (undo ? "NVIDIA fix undone" : "NVIDIA fix applied") : "NVIDIA fix not done", ok ? name + (undo ? "" : ": re-apply after a driver update") : res, ok ? GoodC : res.StartsWith("skip") ? WarnC : BadC, null);
+                }));
+            });
         }
         void ZipLogs(KnownBuild k)
         {
