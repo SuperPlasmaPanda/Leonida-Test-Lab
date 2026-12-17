@@ -271,20 +271,23 @@ namespace Ltl
             }
             if (!File.Exists(exe)) { r.Done($"not run: no {eng.Exe} at {exe}"); return null; }
             // A warm-up (a run named <setup>-warm) is there to make every shader before the timed runs. larp-family builds make
-            // them with PIPELINE_WORKERS threads at the start and only IN_WORLD_PIPELINE_WORKERS (2 by default) once the game is
-            // past its startup, which is where a long compile spends most of its time: VODKA 0.7.3 kept 2 of 12 threads busy and
-            // went 2.5x faster with 10 (15 Dec 2026). So a warm-up of a build that has both switches (found in its program, any
-            // build) gets every thread but two for both, unless the test or its launcher sets them. Timed runs and Play keep
-            // the build's own numbers: workers change how fast shaders are made, not which, and a timed run makes none.
+            // them with PIPELINE_WORKERS threads at the start and only IN_WORLD_PIPELINE_WORKERS (2 on 12 threads) once the game
+            // is past its startup, which is where a long compile spends most of its time: VODKA 0.7.3 kept 2 of 12 threads busy
+            // and went 2.5x faster with more (15 Dec 2026). The in-world limit is there to keep gameplay smooth, which a warm-up
+            // does not need, so a warm-up of a build that has both switches (found in its program, any build) gets the in-world
+            // limit lifted to every thread but two. PIPELINE_WORKERS is left to the build: it sizes its total by the PC's
+            // installed and free RAM (each compile thread holds ~0.5-1.5 GB) and by the graphics driver, and the in-world
+            // number is clamped to that total, so a 16 GB PC keeps the few threads its memory allows (setting PIPELINE_WORKERS
+            // would bypass all of that: 10 threads on 16 GB). Unless the test or its launcher sets them. Timed runs and Play
+            // keep the build's own numbers: workers change how fast shaders are made, not which, and a timed run makes none.
             if (Regex.IsMatch(r.Label, @"-warm\d*$", RegexOptions.IgnoreCase))
             {
                 string px = own ?? "VICTORY_", all = px + "PIPELINE_WORKERS", inWorld = px + "IN_WORLD_PIPELINE_WORKERS";
                 HashSet<string> has; try { has = BuildMap.SwitchesIn(exe, px); } catch { has = new HashSet<string>(); }
-                if (has.Contains(all) && has.Contains(inWorld))
+                if (has.Contains(all) && has.Contains(inWorld) && !env.ContainsKey(inWorld))
                 {
-                    int n = Math.Max(1, Environment.ProcessorCount - 2); var set = new List<string>();
-                    foreach (var k in new[] { all, inWorld }) if (!env.ContainsKey(k)) { env[k] = n.ToString(); set.Add($"{k}={n}"); }
-                    if (set.Count > 0) Event($"{r.Label}: warm-up: shaders made on {n} of {Environment.ProcessorCount} threads ({string.Join(", ", set)}; the timed runs keep the build's own)");
+                    int n = Math.Max(1, Environment.ProcessorCount - 2); env[inWorld] = n.ToString();
+                    Event($"{r.Label}: warm-up: {inWorld}={n} (shaders made in the world on up to {n} of {Environment.ProcessorCount} threads, as many as the build's own {all} allows for this PC's memory; the timed runs keep the build's own)");
                 }
             }
             var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
