@@ -330,7 +330,7 @@
 
     <!-- title bar: the logo, the controls, the window buttons (the window draws its own) -->
     <!-- (docked right first, so the window buttons, Update and the runs counter always get their room; the left part
-         gives way when the window is narrow: FitHeader drops the tool names, then narrows the search box) -->
+         gives way when the window is narrow: FitHeader narrows the search box, then drops the tool names, then the name "Leonida Test Lab", and keeps the window from getting narrower than that) -->
     <DockPanel x:Name="HeadBar" Grid.ColumnSpan="3" Height="46" Margin="-10,-10,-10,4" Background="#17131F">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="WinMin" Style="{StaticResource WinBtn}" Content="&#xE921;" ToolTip="Minimize"/>
@@ -347,9 +347,12 @@
       <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
           <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <!-- the name: the last thing a narrow window gives up (the LTL logo stays) -->
+        <StackPanel x:Name="HeadWord" Orientation="Horizontal" VerticalAlignment="Center">
         <TextBlock FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center" Text="Leonida" FontWeight="Bold"/>
         <!-- (set a pixel lower than "Leonida": the lighter letters read as sitting higher otherwise) -->
         <TextBlock FontSize="15" Margin="5,0,0,0" VerticalAlignment="Center" Text="Test Lab" Foreground="#FFA45C"><TextBlock.RenderTransform><TranslateTransform Y="1"/></TextBlock.RenderTransform></TextBlock>
+        </StackPanel>
         <!-- the mode switch: the same place in both modes -->
         <Border Background="#211B2B" CornerRadius="9" Padding="2" Margin="18,0,0,0" Height="32">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
