@@ -1,0 +1,406 @@
+#include <vise/text_labels.hpp>
+
+#include <cstring>
+#include <limits>
+#include <utility>
+
+#if defined(_WIN32)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#else
+#  include <cstdlib>
+#endif
+
+namespace vise::core {
+namespace {
+
+using Override = TextLabelsNative::Override;
+
+struct TextRead {
+    const char* source = nullptr;
+    std::array<char, text_label_max + 1u> bytes{};
+    std::size_t length = 0u;
+    bool terminated = false;
+};
+
+void read_text_thunk(void* user)
+{
+    auto& read = *static_cast<TextRead*>(user);
+    for (std::size_t i = 0; i < read.bytes.size(); ++i) {
+        const char c = read.source[i];
+        read.bytes[i] = c;
+        if (c == '\0') {
+            read.length = i;
+            read.terminated = true;
+            return;
+        }
+    }
+}
+
+// Reads NUL-terminated words of 1 to text_label_max bytes into read.bytes
+// (NUL included). False for a null pointer, a fault, a missing NUL, no words
+// or a control character (DEL included).
+bool read_words(const void* source, TextRead& read) noexcept
+{
+    if (!source)
+        return false;
+    read.source = static_cast<const char*>(source);
+    if (invoke_guarded(read_text_thunk, &read).faulted || !read.terminated || read.length == 0u)
+        return false;
+    for (std::size_t i = 0; i < read.length; ++i) {
+        const auto c = static_cast<unsigned char>(read.bytes[i]);
+        if (c < 0x20u || c == 0x7Fu)
+            return false;
+    }
+    return true;
+}
+
+char* allocate_store() noexcept
+{
+#if defined(_WIN32)
+    return static_cast<char*>(
+        VirtualAlloc(nullptr, text_label_store_cap, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+#else
+    return static_cast<char*>(std::calloc(text_label_store_cap, 1u));
+#endif
+}
+
+struct LockCall {
+    void (*fn)(void*) = nullptr;
+    void* lock = nullptr;
+};
+
+void lock_thunk(void* user)
+{
+    const auto& call = *static_cast<const LockCall*>(user);
+    call.fn(call.lock);
+}
+
+enum class Op { set, clear, keep };
+
+struct Work {
+    TextLabelsNative* native = nullptr;
+    Op op = Op::set;
+    uint32_t label = 0u;
+    const char* ours = nullptr;
+    bool result = false;
+};
+
+Override* slot_of(TextLabelsNative& native, uint32_t label) noexcept
+{
+    for (auto& slot : native.overrides) {
+        if (slot.used && slot.label == label)
+            return &slot;
+    }
+    return nullptr;
+}
+
+Override* free_slot(TextLabelsNative& native) noexcept
+{
+    for (auto& slot : native.overrides) {
+        if (!slot.used)
+            return &slot;
+    }
+    return nullptr;
+}
+
+// The label's entry in the loaded tables, looked up now; null when there is
+// none or it is not a plain text entry. Called with the game's lock held.
+TextEntry* find(const TextLabelsGame& game, uint32_t label)
+{
+    uint64_t selector = text_label_any_table;
+    TextEntry* const entry = game.find_entry(&selector, label, true, nullptr);
+    if (!entry || !entry->vtable || entry->vtable[1] != game.get_words)
+        return nullptr;
+    return entry;
+}
+
+// One aligned 8-byte store: a reader on another thread sees the old words or
+// the new ones.
+void write_words(TextEntry* entry, const char* words)
+{
+    const char* volatile* const slot = &entry->words;
+    *slot = words;
+}
+
+// The work done with the game's lock held; it reads and writes game memory
+// only through entries it has just looked up.
+void work_thunk(void* user)
+{
+    auto& work = *static_cast<Work*>(user);
+    TextLabelsNative& native = *work.native;
+    const TextLabelsGame& game = native.game;
+    switch (work.op) {
+    case Op::set: {
+        Override* slot = slot_of(native, work.label);
+        TextEntry* const entry = find(game, work.label);
+        if (!entry) {
+            if (slot)
+                slot->used = false; // gone: nothing left to keep
+            return;
+        }
+        if (!slot)
+            slot = free_slot(native);
+        if (!slot)
+            return;
+        const char* const current = entry->words;
+        // Words set before and still there: the game's own are still the
+        // ones remembered. Anything else is the game's own now.
+        const char* const original = (slot->used && current == slot->ours) ? slot->original
+                                                                             : current;
+        write_words(entry, work.ours);
+        *slot = Override{work.label, work.ours, original, true};
+        work.result = true;
+        return;
+    }
+    case Op::clear: {
+        Override* const slot = slot_of(native, work.label);
+        if (!slot)
+            return;
+        TextEntry* const entry = find(game, work.label);
+        // Only words that are still ours are given back; words someone else
+        // put there since stay.
+        if (entry && entry->words == slot->ours)
+            write_words(entry, slot->original);
+        slot->used = false;
+        work.result = true;
+        return;
+    }
+    case Op::keep:
+        for (auto& slot : native.overrides) {
+            if (!slot.used)
+                continue;
+            TextEntry* const entry = find(game, slot.label);
+            if (!entry) {
+                slot.used = false;
+                continue;
+            }
+            if (entry->words != slot.ours) {
+                slot.original = entry->words; // a reload: the game's words again
+                write_words(entry, slot.ours);
+            }
+        }
+        return;
+    }
+}
+
+void disable(TextLabelsNative& native, const char* step, const void* target,
+             const FaultReport& report) noexcept
+{
+    native.disabled.store(true, std::memory_order_release);
+    if (native.on_fault)
+        native.on_fault(step, target, report);
+}
+
+// Runs `work` between the game's lock and unlock; the lock is given back
+// whatever the work did. A fault turns the natives off.
+vise_status_t run_locked(TextLabelsNative& native, Work& work) noexcept
+{
+    const TextLabelsGame& game = native.game;
+    LockCall lock_call{game.lock, game.text_lock};
+    const FaultReport lock_report = invoke_guarded(lock_thunk, &lock_call);
+    if (lock_report.faulted) {
+        disable(native, "lock", reinterpret_cast<const void*>(game.lock), lock_report);
+        return VISE_ERR_INTERNAL;
+    }
+
+    const FaultReport work_report = invoke_guarded(work_thunk, &work);
+
+    LockCall unlock_call{game.unlock, game.text_lock};
+    const FaultReport unlock_report = invoke_guarded(lock_thunk, &unlock_call);
+
+    if (work_report.faulted)
+        disable(native, "find_entry", reinterpret_cast<const void*>(game.find_entry), work_report);
+    if (unlock_report.faulted)
+        disable(native, "unlock", reinterpret_cast<const void*>(game.unlock), unlock_report);
+    if (work_report.faulted || unlock_report.faulted)
+        return VISE_ERR_INTERNAL;
+    return VISE_OK;
+}
+
+bool is_set_up(const TextLabelsNative* native) noexcept
+{
+    return native && native->thread_ready && native->game.text_lock && native->game.lock &&
+           native->game.unlock && native->game.find_entry && native->game.get_words;
+}
+
+} // namespace
+
+TextLabelWords::~TextLabelWords() noexcept
+{
+#if !defined(_WIN32)
+    std::free(store_);
+    store_ = nullptr;
+    used_ = 0u;
+#endif
+}
+
+const char* TextLabelWords::keep(std::string_view words) noexcept
+{
+    if (words.empty() || words.size() > text_label_max ||
+        words.find('\0') != std::string_view::npos)
+        return nullptr;
+    for (std::size_t at = 0; at < used_;) {
+        const char* const kept = store_ + at;
+        const std::size_t length = std::strlen(kept);
+        if (std::string_view(kept, length) == words)
+            return kept;
+        at += length + 1u;
+    }
+    const std::size_t need = words.size() + 1u;
+    if (used_ + need > text_label_store_cap)
+        return nullptr;
+    if (!store_) {
+        store_ = allocate_store(); // never freed (see the class comment)
+        if (!store_)
+            return nullptr;
+    }
+    char* const copy = store_ + used_;
+    std::memcpy(copy, words.data(), words.size());
+    copy[words.size()] = '\0';
+    used_ += need;
+    return copy;
+}
+
+bool resolve_text_labels(const TextLabelsHook& hook, uint64_t image_base, uint32_t image_size,
+                         TextLabelsGame& out) noexcept
+{
+    if (image_base == 0u || image_size == 0u ||
+        image_base > std::numeric_limits<uint64_t>::max() - image_size)
+        return false;
+    for (const uint32_t rva :
+         {hook.text_lock, hook.lock, hook.unlock, hook.find_entry, hook.get_words}) {
+        if (rva == 0u || rva >= image_size)
+            return false;
+    }
+    const auto at = [image_base](uint32_t rva) {
+        return reinterpret_cast<void*>(static_cast<uintptr_t>(image_base + rva));
+    };
+    TextLabelsGame game{};
+    game.text_lock = at(hook.text_lock);
+    game.lock = reinterpret_cast<void (*)(void*)>(at(hook.lock));
+    game.unlock = reinterpret_cast<void (*)(void*)>(at(hook.unlock));
+    game.find_entry =
+        reinterpret_cast<TextEntry* (*)(uint64_t*, uint32_t, bool, void*)>(at(hook.find_entry));
+    game.get_words = at(hook.get_words);
+    out = game;
+    return true;
+}
+
+vise_status_t text_label_set_native(void* user, NativeCallContext& ctx) noexcept
+{
+    auto* const native = static_cast<TextLabelsNative*>(user);
+    if (!is_set_up(native))
+        return VISE_ERR_INTERNAL;
+    if (native->disabled.load(std::memory_order_acquire))
+        return VISE_ERR_UNAVAILABLE;
+    if (ctx.arg_count != text_label_set_native_args)
+        return VISE_ERR_INVALID_ARG;
+
+    const auto label = static_cast<uint32_t>(ctx.arg_u64(0));
+    TextRead text{};
+    if (!read_words(ctx.arg_ptr(1), text))
+        return VISE_ERR_INVALID_ARG;
+
+    if (!native->thread_ready())
+        return VISE_ERR_UNAVAILABLE;
+
+    std::lock_guard<std::mutex> guard(native->mutex);
+    if (native->disabled.load(std::memory_order_acquire))
+        return VISE_ERR_UNAVAILABLE;
+    if (!slot_of(*native, label) && !free_slot(*native)) {
+        ctx.set_return_u64(0u); // no free override slot
+        return VISE_OK;
+    }
+    Work work{native, Op::set, label, nullptr, false};
+    work.ours = native->words.keep(std::string_view(text.bytes.data(), text.length));
+    if (!work.ours) {
+        ctx.set_return_u64(0u); // no room for more words
+        return VISE_OK;
+    }
+    const vise_status_t status = run_locked(*native, work);
+    if (status == VISE_OK)
+        ctx.set_return_u64(work.result ? 1u : 0u);
+    return status;
+}
+
+vise_status_t text_label_clear_native(void* user, NativeCallContext& ctx) noexcept
+{
+    auto* const native = static_cast<TextLabelsNative*>(user);
+    if (!is_set_up(native))
+        return VISE_ERR_INTERNAL;
+    if (native->disabled.load(std::memory_order_acquire))
+        return VISE_ERR_UNAVAILABLE;
+    if (ctx.arg_count != text_label_clear_native_args)
+        return VISE_ERR_INVALID_ARG;
+
+    const auto label = static_cast<uint32_t>(ctx.arg_u64(0));
+    if (!native->thread_ready())
+        return VISE_ERR_UNAVAILABLE;
+
+    std::lock_guard<std::mutex> guard(native->mutex);
+    if (native->disabled.load(std::memory_order_acquire))
+        return VISE_ERR_UNAVAILABLE;
+    if (!slot_of(*native, label)) {
+        ctx.set_return_u64(0u);
+        return VISE_OK;
+    }
+    Work work{native, Op::clear, label, nullptr, false};
+    const vise_status_t status = run_locked(*native, work);
+    if (status == VISE_OK)
+        ctx.set_return_u64(work.result ? 1u : 0u);
+    return status;
+}
+
+void keep_text_labels(TextLabelsNative& native, std::chrono::steady_clock::time_point now) noexcept
+{
+    if (!is_set_up(&native) || native.disabled.load(std::memory_order_acquire))
+        return;
+    std::lock_guard<std::mutex> guard(native.mutex);
+    if (native.disabled.load(std::memory_order_acquire))
+        return;
+    if (native.kept_once && now - native.last_keep < text_label_keep_every)
+        return;
+    bool any = false;
+    for (const auto& slot : native.overrides)
+        any = any || slot.used;
+    if (!any || !native.thread_ready())
+        return;
+    native.kept_once = true;
+    native.last_keep = now;
+    Work work{&native, Op::keep, 0u, nullptr, false};
+    (void)run_locked(native, work);
+}
+
+bool text_labels_from_located(const LocatorResult& located, TextLabelsHook& out)
+{
+    if (!located.ok)
+        return false;
+    struct Field {
+        std::string_view name;
+        uint32_t TextLabelsHook::*member;
+    };
+    static constexpr Field fields[] = {
+        {"text_lock", &TextLabelsHook::text_lock},
+        {"lock", &TextLabelsHook::lock},
+        {"unlock", &TextLabelsHook::unlock},
+        {"find_entry", &TextLabelsHook::find_entry},
+        {"get_words", &TextLabelsHook::get_words},
+    };
+    TextLabelsHook hook{};
+    for (const auto& field : fields) {
+        const auto rva = located.rva(field.name);
+        if (!rva.has_value())
+            return false;
+        hook.*field.member = *rva;
+    }
+    out = std::move(hook);
+    return true;
+}
+
+} // namespace vise::core

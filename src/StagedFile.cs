@@ -38,7 +38,7 @@ namespace Ltl
                 var hash = Hash(path);
                 var route = Path.Combine(Lab.Tools, "RouteBench");
                 var sources = name.Equals("xinput1_4.dll", StringComparison.OrdinalIgnoreCase)
-                    ? new[] { Path.Combine(Lab.AppDir, name), Path.Combine(route, "ltl-route-bench.dll") }
+                    ? new[] { Path.Combine(Lab.AppDir, name), Path.Combine(route, "ltl-route-bench.dll"), Path.Combine(RouteBench.Shipped, "ltl-route-bench.dll") }
                     : new[] { Path.Combine(route, name), Path.Combine(Lab.Tools, "Microsoft C++ runtime", name) };
                 if (!Array.Exists(sources, source => File.Exists(source) && Hash(source) == hash)) return false;
             }

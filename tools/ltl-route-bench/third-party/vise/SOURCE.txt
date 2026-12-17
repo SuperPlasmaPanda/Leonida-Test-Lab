@@ -1,0 +1,1 @@
+VISE (letilav0, MIT) at 4d43b071dc22fdd2a0ecc2e04ffb71a490cf17bc, core and SDK only (no menu, no Luau, no DX12 overlay).

@@ -108,10 +108,10 @@ namespace Ltl
                 }
                 else
                 {
-                    var dllSrc = Path.Combine(routeDir, "ltl-route-bench.dll");
-                    var hostDir = Path.Combine(routeDir, "script-host");
-                    if (!Directory.Exists(hostDir)) throw new DirectoryNotFoundException("Missing route host: " + hostDir);
+                    var dllSrc = RouteBench.Host() ?? throw new FileNotFoundException("The camera-flight benchmark (ltl-route-bench.dll) is not in this Test Lab: " + Path.Combine(RouteBench.Shipped, "ltl-route-bench.dll"));
+                    if (!RouteBench.HasProfiles()) throw new FileNotFoundException("VISE's game profiles are missing: " + Path.Combine(RouteBench.Shipped, "script-host", "profiles"));
                     if (File.Exists(existingXinput)) throw new IOException("Cannot stage RouteBench over an existing " + existingXinput);
+                    var hostDir = RouteBench.PrepareHost();
                     StagedFile.Copy(dllSrc, existingXinput, StubList);
                     env["LARP_ROUTE_HOST_DIR"] = hostDir;
                     if (!r.Has("GUARD=0")) env["LTL_INPUT_GUARD"] = "1";
@@ -130,7 +130,7 @@ namespace Ltl
             // (GET=advanced, queued by versions before Tracy was taken out: nothing to get any more.)
             if (r.Key("GET") == "advanced") { r.Done("not run: nothing to get (Tracy was taken out of the Test Lab)"); return null; }
             var routeSpec = (r.Key("ROUTE") ?? "").Trim();
-            var routeDir = Path.Combine(Lab.Tools, "RouteBench");
+            var routeDir = RouteBench.Own;
             string routeFile = null;
             if (!prepare && routeSpec != "")
             {

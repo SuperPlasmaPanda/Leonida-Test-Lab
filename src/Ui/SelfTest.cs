@@ -25,6 +25,21 @@ namespace Ltl
         // findings go to Results\Internal\selftest.txt.
         static void RegressionChecks(Action<string, Action> step)
         {
+            step("camera-flight files", () =>
+            {
+                var name = "selftest-route-" + Guid.NewGuid().ToString("N");
+                var own = Path.Combine(RouteBench.Own, name + ".txt"); var shipped = Path.Combine(RouteBench.Shipped, name + ".txt");
+                try
+                {
+                    Directory.CreateDirectory(RouteBench.Shipped); File.WriteAllText(shipped, "shipped");
+                    if (RouteBench.Route(name) != shipped) throw new Exception("A route that comes with the Test Lab was not found.");
+                    Directory.CreateDirectory(RouteBench.Own); File.WriteAllText(own, "own");
+                    if (RouteBench.Route(name) != own) throw new Exception("A route of this PC's own did not win over the shipped one.");
+                    File.Delete(own); File.Delete(shipped);
+                    if (RouteBench.Route(name) != own) throw new Exception("A missing route is not named in Tools.");
+                }
+                finally { File.Delete(own); File.Delete(shipped); }
+            });
             step("NVIDIA shader-heap profile", () =>
             {
                 byte[] B(string s) => System.Text.Encoding.ASCII.GetBytes("MZ..." + s + "...");

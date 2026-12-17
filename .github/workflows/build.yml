@@ -17,3 +17,12 @@ jobs:
       - name: Run isolated regression checks
         shell: pwsh
         run: ./tests/regression.ps1
+      - name: Build the camera-flight benchmark (VISE pinned in tools/ltl-route-bench/third-party)
+        shell: pwsh
+        run: ./tools/ltl-route-bench/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leonida-test-lab
+          path: |
+            src/bin/Release/net48/Leonida Test Lab.exe
+            ${{ runner.temp }}/App/RouteBench

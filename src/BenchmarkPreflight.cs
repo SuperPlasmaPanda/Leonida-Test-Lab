@@ -18,8 +18,7 @@ namespace Ltl
 
         internal static string RouteFile(string spec)
         {
-            if (File.Exists(spec)) return Path.GetFullPath(spec);
-            return Path.Combine(Lab.Tools, "RouteBench", spec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? spec : spec + ".txt");
+            return RouteBench.Route(spec);
         }
 
         static string BenchmarkSave(bool route)
@@ -54,10 +53,8 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(route))
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
-                    var routeTools = Path.Combine(Lab.Tools, "RouteBench");
-                    if (!File.Exists(Path.Combine(routeTools, "ltl-route-bench.dll")) ||
-                        !Directory.Exists(Path.Combine(routeTools, "script-host")))
-                        result.Warnings.Add("The universal RouteBench host is missing. This route requires a build with its own script host or a compatible VISE plugin.");
+                    if (RouteBench.Host() == null || !RouteBench.HasProfiles())
+                        result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from Data\\App\\RouteBench. This route needs a build with its own script host or a compatible VISE plugin.");
                 }
                 var saveEntry = SaveEntry(save);
                 if (!File.Exists(saveEntry) && !Directory.Exists(saveEntry))

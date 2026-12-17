@@ -3,9 +3,11 @@ use std::path::PathBuf;
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rerun-if-env-changed=LTL_VISE_ROOT");
-    let vise_root = std::env::var_os("LTL_VISE_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(
-        r"E:\Games\GTA 6\Leonida Test Lab\Data\Builds\_port-src\frontier-rc12.9-src\larp-frontier-v2026.12.16.RC12.9\third-party\vise-src",
-    ));
+    // VISE (letilav0, MIT): core and SDK, kept in third-party/vise at the commit its SOURCE.txt names.
+    // LTL_VISE_ROOT points the build at another copy.
+    let vise_root = std::env::var_os("LTL_VISE_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| manifest.join("third-party").join("vise"));
     let src = vise_root.join("src");
     assert!(src.join("offline_core.cpp").is_file(), "Set LTL_VISE_ROOT to the VISE source directory");
     println!("cargo:rerun-if-changed=xinput1_4.def");
