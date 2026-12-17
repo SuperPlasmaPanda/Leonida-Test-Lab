@@ -20,11 +20,11 @@ namespace Ltl
         public static readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
             "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
-            "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR",
+            "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR", "WPR_CSV",
             "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP",
+            "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
             // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below)
             "NSYS", "NSYS_METRICS", "TRACY", "TRACY_ALLOC", "TRACY_GPU", "TRACY_PATCH", "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
@@ -65,6 +65,7 @@ namespace Ltl
             var lines = raw.Select(l => (l ?? "").Trim('﻿').Trim()).Where(l => l != "").ToList();
             if (lines.Count == 0) { bad.Add("the file is empty"); return bad; }
             var label = lines[0];
+            if (label.Contains(",")) bad.Add("The run name cannot contain a comma.");
             if (Regex.IsMatch(label, @"^[A-Z][A-Z0-9_]*=")) bad.Add($"line 1 must be the run's name, not a setting ({label})");
             else if (Regex.IsMatch(label, "[\\\\/:*?\"<>|]")) bad.Add($"the run's name has a character a file name cannot have ({label})");
             var seen = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -94,7 +95,7 @@ namespace Ltl
             if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
             if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _) && !System.Text.RegularExpressions.Regex.IsMatch(g("EXTERNAL"), @"^world(:\d+)?$")) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
             foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
-            foreach (var k in new[] { "PIX", "RGP", "NVSMI", "TOOLS" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
+            foreach (var k in new[] { "PIX", "RGP", "NVSMI", "TOOLS", "WPR_CSV" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
             if (g("NSYS") != null && g("NSYS") != "0") bad.Add($"NSYS={g("NSYS")}: Nsight Systems captures are not in this version (its report did not finish saving on the test PC); PIX=1 records the timed seconds instead");
             foreach (var k in new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU" }) if (g(k) != null && g(k) != "0" && g(k) != "") bad.Add($"{k}={g(k)}: Tracy captures were taken out of the Test Lab (Windows' own recording, WPR=, shows where the time goes)");
             var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();

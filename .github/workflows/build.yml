@@ -14,3 +14,6 @@ jobs:
           dotnet-version: 8.0.x
       - name: Build Release (0 warnings)
         run: dotnet build src/LTL.csproj -c Release /p:TreatWarningsAsErrors=true
+      - name: Run isolated regression checks
+        shell: pwsh
+        run: ./tests/regression.ps1

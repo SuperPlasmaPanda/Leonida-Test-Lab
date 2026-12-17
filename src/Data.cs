@@ -186,7 +186,7 @@ namespace Ltl
                     foreach (var x in times) { int k = (int)Math.Floor(x); sec[k] = (sec.TryGetValue(k, out var n) ? n : 0) + 1; }
                 var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), CardCsv(label));
                 var ram = tel.T.Select(x => U.TryD(x.Get("game_ram_mb"), out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
-                r = new RunFrames { Ms = ms, PerSec = sec.Values.ToArray(), Stats = Frames.Stats(t), Ram = Frames.Pct(ram, 0.5) };
+                r = new RunFrames { Ms = ms, PerSec = sec.Values.ToArray(), Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
             }
             if (r != null || Done(label)) lock (frameCache) frameCache[label] = r;
             return r;

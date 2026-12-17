@@ -38,7 +38,7 @@ namespace Ltl
         static void DefineAb()
         {
             Add("queue_ab", "Queues an A/B set in one call: the test (the base plus the change) and the reference (the base alone), in alternating pairs <stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ... (files that sort in that order, CRLF). The base: a preset (Data\\Presets\\<name>.txt: line 1 the build's folder, then KEY=value lines) or a build, with base lines on top (or base lines alone with a REPO= line). LAUNCHER=1 and EXTERNAL=deck are added when the base has none. Refuses: ARGS with --console when LAUNCHER=1 (the launcher passes it), a key twice in one list, a change that is already in the base, a name in use, a build folder that is not there, and anything the queue check refuses. Follow with wait_for_runs, then ab_summary {stem}.",
-                new[] { "stem:string:The set's name: tests are <stem>-a, <stem>-b..., references ref-<stem>-a... (letters, digits, . _ -)", "preset:string:A preset in Data\\Presets (its name, without .txt)", "build:string:Or a build folder in Builds (then REPO is that folder)",
+                new[] { "stem:string:The set's name: tests are <stem>-a, <stem>-b..., references ref-<stem>-a... (letters, digits, . _ -)", "preset:string:A preset in Data\\Presets (its name, without .txt)", "build:string:Build folder in Builds (then REPO is that folder)", "benchmark_preset:string:Saved benchmark preset applied to both sides",
                     "base:strings:KEY=value lines of the base, on top of the preset (a key in the preset is replaced)", "change:strings:The change: KEY=value lines for the test runs only (several VICTORY_ lines are one change)",
                     "pairs:integer:How many test + reference pairs (default 2, at most 8)", "why:string:Why (shown in the window)", "switch_check:string:Text the changed setting prints in the game's log when it is on; ab_summary flags a test run without it",
                     "first:boolean:Put the set at the front of the queue", "dry_run:boolean:Only show the files it would queue" }, new[] { "stem", "change" }, a =>
@@ -55,6 +55,16 @@ namespace Ltl
                     if ((err = Merge(baseLines, pl.Skip(1), "the preset")) != null) return err;
                 }
                 if (S(a, "build") != null) baseLines.Add("REPO=" + Path.Combine(Lab.Builds, S(a, "build")));
+                var benchmarkPreset = S(a, "benchmark_preset");
+                if (benchmarkPreset != null)
+                {
+                    if (S(a, "preset") != null) return "Choose either the legacy preset or benchmark_preset.";
+                    BenchmarkPreset preset;
+                    try { preset = BenchmarkPreset.Load(benchmarkPreset); }
+                    catch (Exception ex) { return ex.Message; }
+                    if ((err = Merge(baseLines, preset.Settings.Concat(new[] { "ARGS=--console " + preset.Mode,
+                        "BENCHMARK_PRESET=" + preset.Name }), "benchmark preset")) != null) return err;
+                }
                 if ((err = Merge(baseLines, Strings(a, "base"), "base")) != null) return err;
                 if (!baseLines.Any(l => l.StartsWith("LAUNCHER="))) baseLines.Add("LAUNCHER=1");
                 if (!baseLines.Any(l => l.StartsWith("EXTERNAL="))) baseLines.Add("EXTERNAL=deck");
@@ -64,7 +74,7 @@ namespace Ltl
                 foreach (var set in new[] { testLines, baseLines })
                 {
                     var args = (U.Key(set, "ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-                    if (Runner.ConsoleArg(args) != null && set.Any(l => l == "LAUNCHER=1" || l == "LAUNCHER=capture")) return "ARGS has --console with LAUNCHER=1: the launcher passes --console already (a second one stops the game). Leave it out.";
+                    if (benchmarkPreset == null && Runner.ConsoleArg(args) != null && set.Any(l => l == "LAUNCHER=1" || l == "LAUNCHER=capture")) return "ARGS has --console with LAUNCHER=1: the launcher passes --console already (a second one stops the game). Leave it out.";
                     var repo = U.Key(set, "REPO"); if (repo != null && U.Key(set, "FETCH") == null && !Directory.Exists(repo)) return $"No build folder {repo} (see list_builds).";
                 }
                 int n = Math.Max(1, Math.Min(8, I(a, "pairs", 2)));

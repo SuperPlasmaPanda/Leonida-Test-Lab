@@ -120,19 +120,28 @@ namespace Ltl
         bool ReadLater(string label)
         {
             if (string.IsNullOrEmpty(label) || !win.Dispatcher.CheckAccess()) return false;
+            if (Runner.Current != null) return true;
             lock (readAsked) if (!readAsked.Add(label)) return true;   // (asked already: in the background, or read and not kept as the run is not finished)
             System.Threading.Interlocked.Increment(ref readPending);
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { Data.FramesOf(label); } catch { }
-                try { DeepOf(label); } catch { }
-                try { MemOf(label); } catch { }
-                try { CondOf(label); } catch { }
-                // (a run with no status file is not under way: its files were moved out, so there is nothing to check)
-                if (FairCached(label) == null && !Data.Done(label) && !File.Exists(Lab.R(label + "-status.txt"))) lock (fairs) fairs[label] = new Fair { Why = "Not checked: this run's files are not in the results any more." };
-                if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) fairs[label] = f; }
-                if (System.Threading.Interlocked.Decrement(ref readPending) == 0)
-                    win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), System.Windows.Threading.DispatcherPriority.Background);
+                try
+                {
+                    if (Runner.Current != null) return;
+                    try { Data.FramesOf(label); } catch (Exception ex) { Diagnostics.Log("read frames", ex, label); }
+                    try { DeepOf(label); } catch { }
+                    try { MemOf(label); } catch { }
+                    try { CondOf(label); } catch { }
+                    // (a run with no status file is not under way: its files were moved out, so there is nothing to check)
+                    if (FairCached(label) == null && !Data.Done(label) && !File.Exists(Lab.R(label + "-status.txt"))) lock (fairs) fairs[label] = new Fair { Why = "Not checked: this run's files are not in the results any more." };
+                    if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) fairs[label] = f; }
+                }
+                catch (Exception ex) { Diagnostics.Log("read benchmark details", ex, label); }
+                finally
+                {
+                    if (System.Threading.Interlocked.Decrement(ref readPending) == 0 && !win.Dispatcher.HasShutdownStarted)
+                        win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), System.Windows.Threading.DispatcherPriority.Background);
+                }
             });
             return true;
         }
@@ -142,7 +151,7 @@ namespace Ltl
             if (playMode) return;
             var host = E<Border>("BenchView"); if (host == null) return;
             var board = BoardRows();
-            var sig = Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
+            var sig = BoardSet + "|" + Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
             // (and the queue the right rail shows: what is queued, paused or running now)
             try { sig += "|" + string.Join(",", Lab.QueueFiles(Lab.Queue).Select(Path.GetFileName)) + "|" + (Directory.Exists(Lab.Paused) ? string.Join(",", Directory.GetFiles(Lab.Paused, "*.txt").Select(Path.GetFileName)) : "") + "|" + Runner.Current; } catch { }
             if (sig == benchSig) return; benchSig = sig;
@@ -206,7 +215,31 @@ namespace Ltl
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
             
-            var title = new StackPanel { Orientation = Orientation.Horizontal }; title.Children.Add(Tx("Leaderboard", 20, TxtC, FontWeights.SemiBold)); if (BoardSet != "") title.Children.Add(Tx("   " + BoardSet, 13, Txt3C)); head.Children.Add(title);
+            var selected = BoardSet;
+            var picker = new Button { Content = (selected == "" ? "No capture tools" : selected) + "  ▼",
+                Style = (Style)win.FindResource("Tool"), MaxWidth = 460, ToolTip = "Choose a capture set or camera route" };
+            picker.Click += (s, e) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = picker };
+                foreach (var set in boardSets)
+                {
+                    var item = new MenuItem { Header = RunTools.Shown(set), IsCheckable = true, IsChecked = set == BoardSet };
+                    item.Click += (sender, args) => { benchSig = null; ShowBoard(set); };
+                    menu.Items.Add(item);
+                }
+                menu.IsOpen = true;
+            };
+            DockPanel.SetDock(picker, Dock.Right);
+            head.Children.Add(picker);
+            head.Children.Add(Tx(selected.StartsWith("Route / ") ? "Route leaderboard" : "Leaderboard", 20, TxtC, FontWeights.SemiBold));
+            if (BaselineWatch.Setup != "")
+            {
+                var watch = Flat("Baseline watch", "\uE7BA", () => ShowLabText("Baseline watch", () =>
+                    BaselineWatch.LastFinding == "" ? "Waiting for a finished benchmark." : BaselineWatch.LastFinding));
+                watch.ToolTip = "Baseline setup " + BaselineWatch.Setup;
+                DockPanel.SetDock(watch, Dock.Right);
+                head.Children.Insert(1, watch);
+            }
             dock.Children.Add(head);
             // header row (click: sort)
             var hg = ColGrid(); hg.Height = 28; DockPanel.SetDock(hg, Dock.Top);
@@ -313,6 +346,11 @@ namespace Ltl
             var best = r ?? BoardRows().Where(x => x.Build == build && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
             add("Play", () => PlayBuild(build), k != null && Runner.Current == null);
             add("Run a test…", () => { E<ComboBox>("BuildBox").SelectedItem = k; BenchmarkDialog(); }, k != null);
+            if (r != null)
+            {
+                add("Use this setup as the watch baseline", () => { Lab.Set("WatchBaseline", r.Key); RunExport.WriteIndex(Lab.R("baseline-watch.txt"), ""); benchSig = null; ShowBench(); Box("Watching against " + r.Key, "Baseline watch"); }, true);
+                add("Check against baseline", () => ShowLabText("Baseline watch", () => BaselineWatch.Check(BaselineWatch.Setup, r.Key)), true);
+            }
             var with = new MenuItem { Header = "Compare with", IsEnabled = best != null }; m.Items.Add(with);
             foreach (var o in BoardRows().Where(x => !x.Archived && x.Build != build).GroupBy(x => x.Build).Select(g => g.OrderByDescending(x => x.Med).First()).OrderByDescending(x => x.Med))
             {
@@ -471,9 +509,9 @@ namespace Ltl
                 var v = new Border { Background = Brush(!real ? RaisedC : d >= 0 ? "#14302A" : "#3A2326"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 0) };
                 var vt = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brush(Txt2C) };
                 vt.Inlines.Add(new System.Windows.Documents.Run("B " + d.ToString("+0.0;-0.0;0.0", U.Inv) + "%  ") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(!real ? TxtC : d >= 0 ? GoodC : BadC) });
-                vt.Inlines.Add(new System.Windows.Documents.Run(real ? "outside the noise: " : "inside the noise: ") { FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); vt.Inlines.Add(new System.Windows.Documents.Run(verdict));
+                vt.Inlines.Add(new System.Windows.Documents.Run(verdict));
                 v.Child = vt; sp.Children.Add(v);
-                if (!real)
+                if (!real && ComparisonMismatch(a, b) == null && a.Method != "RouteBench")
                 {
                     var sa = Spread(a) ?? a.Med * 0.02; var sb = Spread(b) ?? b.Med * 0.02; var need = RunsNeeded(Math.Abs(b.Med - a.Med), sa, sb, a.Runs, b.Runs, out var more);
                     if (need != null)
@@ -631,6 +669,7 @@ namespace Ltl
             var of = Flat("Open folder", "\uE838", () => { if (dir != null) U.Open("explorer.exe", U.Quote(dir)); }); of.IsEnabled = dir != null; acts.Children.Add(of);
             var logF = dir == null ? null : Path.Combine(dir, "game-log.txt");
             var ol = Flat("Open log", "\uE7C3", () => { if (logF != null && File.Exists(logF)) U.Open("notepad.exe", U.Quote(logF)); }); ol.IsEnabled = logF != null && File.Exists(logF); acts.Children.Add(ol);
+            acts.Children.Add(Flat("Diagnostic bundle", "\uE8B7", () => DiagnosticDialog(label)));
             acts.Children.Add(Flat("Analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(label), Report.RunName(label)), null, true));
             bar.Children.Add(acts);
             var p = U.Pretty(ri?.Build ?? Report.BuildName(label)); var title = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
@@ -696,6 +735,46 @@ namespace Ltl
         }
 
         // ---------- the Lab menu: events and this PC, in a window of their own ----------
+        void DiagnosticDialog(string label)
+        {
+            var body = new StackPanel { Margin = new Thickness(16) };
+            var dialog = new Window { Title = "Diagnostic bundle", Owner = win, Width = 760, Height = 620,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = body, Background = Brush(RaisedC) };
+            var filter = new CheckBox { Content = "Filter paths, URLs and common credentials", IsChecked = true, Foreground = Brush(TxtC) };
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush(TxtC), Margin = new Thickness(0, 8, 0, 8) };
+            var preview = new TextBox { Height = 420, IsReadOnly = true, AcceptsReturn = true, FontFamily = new FontFamily("Consolas"),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var save = new Button { Content = "Save ZIP", Margin = new Thickness(0, 12, 0, 0) };
+            Dictionary<string, string> entries = null;
+            void Preview()
+            {
+                try
+                {
+                    entries = DiagnosticBundle.Prepare(label, filter.IsChecked == true);
+                    preview.Text = string.Join("\r\n\r\n", entries.Select(kv => "=== " + kv.Key + " ===\r\n" + kv.Value));
+                    status.Text = "Review this exact text for sensitive data before sharing. Long files include their most recent lines.";
+                    save.IsEnabled = true;
+                }
+                catch (Exception ex) { status.Text = ex.Message; preview.Clear(); save.IsEnabled = false; }
+            }
+            filter.Checked += (s, e) => Preview();
+            filter.Unchecked += (s, e) => Preview();
+            save.Click += (s, e) =>
+            {
+                var picker = new Microsoft.Win32.SaveFileDialog { Filter = "ZIP archive (*.zip)|*.zip",
+                    FileName = label + "-diagnostics.zip", InitialDirectory = Lab.Export };
+                if (picker.ShowDialog(dialog) != true) return;
+                try { DiagnosticBundle.Write(picker.FileName, entries); dialog.Close(); }
+                catch (Exception ex) { status.Text = ex.Message; }
+            };
+            body.Children.Add(filter);
+            body.Children.Add(status);
+            body.Children.Add(preview);
+            body.Children.Add(save);
+            Preview();
+            dialog.ShowDialog();
+        }
+
         void ShowLabText(string title, Func<string> text)
         {
             var w = LabFrame(title, 860, 560);

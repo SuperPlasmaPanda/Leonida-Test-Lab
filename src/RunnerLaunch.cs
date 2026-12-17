@@ -25,7 +25,7 @@ namespace Ltl
         // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off). PIX is checked for being on
         // this PC before the game starts.
         // (NVIDIA Nsight Systems was tried for 1.2 and left out: on the test PC its report never finished saving.)
-        static ToolPlan PlanTools(Run r)
+        static ToolPlan PlanTools(Run r, bool report = true)
         {
             var p = new ToolPlan(); bool settings = !r.Has("TOOLS=0");
             string from(string id) => settings ? $"Settings (ToolOn.{id}={(RunTools.On(id) ? 1 : 0)})" : "the default (TOOLS=0: Settings not used)";
@@ -46,9 +46,9 @@ namespace Ltl
             if (r.Has("DEEP=1") && !p.Smi) { p.Smi = true; p.Why["nvidia-smi"] = "on (DEEP=1: every field, 10 times a second)"; }
             // A capture that is not on this PC is left out here, before the game's exe is chosen: such a run is then what it
             // would be without it.
-            if (p.Rgp && Rgp.Cli() == null) { p.Rgp = false; p.Why["rgp"] = "off (Radeon GPU Profiler is not on this PC)"; Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but AMD's tools are not on this PC (Settings > All tools > Get it): run without it"); }
-            if (p.Rgp && !Rgp.CardIsAmd()) { p.Rgp = false; p.Why["rgp"] = "off (the game's card is not AMD's)"; Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but the card games draw on here is not AMD's: run without it"); }
-            if (p.Pix && Tools.PixTool() == null) { p.Pix = false; p.Why["pix"] = "off (PIX is not on this PC)"; Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
+            if (p.Rgp && Rgp.Cli() == null) { p.Rgp = false; p.Why["rgp"] = "off (Radeon GPU Profiler is not on this PC)"; if (report) Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but AMD's tools are not on this PC (Settings > All tools > Get it): run without it"); }
+            if (p.Rgp && !Rgp.CardIsAmd()) { p.Rgp = false; p.Why["rgp"] = "off (the game's card is not AMD's)"; if (report) Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but the card games draw on here is not AMD's: run without it"); }
+            if (p.Pix && Tools.PixTool() == null) { p.Pix = false; p.Why["pix"] = "off (PIX is not on this PC)"; if (report) Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             return p;
         }
         // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
@@ -372,9 +372,7 @@ namespace Ltl
         {
             var src = Path.Combine(Lab.AppDir, "xinput1_4.dll"); var dst = Path.Combine(Path.GetDirectoryName(exe), "xinput1_4.dll");
             if (!File.Exists(src)) return;
-            // (One left from an earlier run is ours too: listed, so it is taken away after this run.)
-            if (File.Exists(dst)) { if (new FileInfo(dst).Length == new FileInfo(src).Length) U.Append(StubList, dst); return; }
-            File.Copy(src, dst); U.Append(StubList, dst);
+            if (!File.Exists(dst)) StagedFile.Copy(src, dst, StubList);
         }
         // A picture of the game: its window's own content (App\Capture\capture-window.exe, right even when
         // other windows cover it); if that can't be had, PrintWindow, and last the screen where it is.

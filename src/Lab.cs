@@ -112,7 +112,46 @@ namespace Ltl
         public static int GetInt(string key, int fallback, int lo, int hi) { int v; return int.TryParse(Get(key, ""), out v) ? Math.Max(lo, Math.Min(hi, v)) : fallback; }
         public static void Set(string key, string value)
         {
-            EditCfg(l => { l.RemoveAll(x => x.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)); l.Add(key + "=" + value); });
+            SetMany(new Dictionary<string, string> { [key] = value });
+        }
+
+        public static void SetMany(Dictionary<string, string> values)
+        {
+            EditCfg(lines =>
+            {
+                foreach (var kv in values)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key) || kv.Key.IndexOfAny(new[] { '=', '\r', '\n' }) >= 0 ||
+                        (kv.Value ?? "").IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                        throw new InvalidDataException("Invalid setting name or multiline value");
+                    lines.RemoveAll(x => x.Trim().StartsWith(kv.Key + "=", StringComparison.OrdinalIgnoreCase));
+                    lines.Add(kv.Key + "=" + kv.Value);
+                }
+            });
+        }
+
+        // Only normalize options owned by this schema. Preserve extensions and comments.
+        internal static void Normalize(List<string> lines)
+        {
+            void Number(string key, int min, int max, int fallback)
+            {
+                var prefix = key + "=";
+                var first = lines.FindIndex(l => l.Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (first < 0) return;
+                var text = lines[first].Trim().Substring(prefix.Length);
+                int value = int.TryParse(text, out var v) ? Math.Max(min, Math.Min(max, v)) : fallback;
+                lines[first] = prefix + value;
+                for (int i = lines.Count - 1; i > first; i--)
+                    if (lines[i].Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) lines.RemoveAt(i);
+            }
+            Number("TimedSeconds", 10, 180, 20);
+            Number("AbRounds", 2, 5, 3);
+            Number("DefaultRuns", 1, 5, 1);
+            Number("ArchiveDays", 1, 3650, 30);
+            foreach (var key in new[] { "WarmUp", "BusyCheck", "DoneFlash" }) Number(key, 0, 1, 1);
+            foreach (var key in new[] { "DoneSound", "SkipIntros" }) Number(key, 0, 1, 0);
+            lines.RemoveAll(x => x.Trim().StartsWith("SettingsVersion=", StringComparison.OrdinalIgnoreCase));
+            lines.Add("SettingsVersion=1");
         }
         // Settings.txt is changed by the window, the runner and agents, maybe at the same moment: one at a time (a mutex
         // every Test Lab process shares), read for real (a file that cannot be read is never taken as empty, which would
@@ -124,17 +163,22 @@ namespace Ltl
             try
             {
                 try { held = cfgLock.WaitOne(5000); } catch (System.Threading.AbandonedMutexException) { held = true; }
+                if (!held) throw new TimeoutException("Settings are busy. No changes saved.");
                 List<string> lines = null;
                 for (int i = 0; lines == null; i++)
                 {
                     try { lines = File.Exists(CfgFile) ? File.ReadAllLines(CfgFile).ToList() : new List<string>(); }
-                    catch (IOException) { if (i >= 20) return; System.Threading.Thread.Sleep(50); }
+                    catch (IOException) { if (i >= 20) throw; System.Threading.Thread.Sleep(50); }
                 }
+                var version = lines.FirstOrDefault(l => l.Trim().StartsWith("SettingsVersion=", StringComparison.OrdinalIgnoreCase));
+                if (version == null && File.Exists(CfgFile) && !File.Exists(CfgFile + ".pre-v1"))
+                    File.Copy(CfgFile, CfgFile + ".pre-v1");
                 change(lines);
+                if (version == null || version.Trim().EndsWith("=1")) Normalize(lines);
                 var tmp = CfgFile + ".tmp"; File.WriteAllLines(tmp, lines);
                 if (File.Exists(CfgFile)) File.Replace(tmp, CfgFile, null); else File.Move(tmp, CfgFile);
             }
-            catch { }   // (an option that could not be saved is not worth a crash)
+            catch (Exception e) { Diagnostics.Log("save Settings.txt", e); }
             finally { if (held) try { cfgLock.ReleaseMutex(); } catch { } }
         }
         public static string R(string name) => Path.Combine(Results, name);

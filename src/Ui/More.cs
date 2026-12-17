@@ -19,28 +19,41 @@ namespace Ltl
     {
         bool cmpReal = true;
 
-        // Is B's gap to A more than the runs' own noise? (twice the standard error of the difference)
+        // Assess the repeated runs only after verifying they are comparable.
         string Verdict(BoardRow a, BoardRow b, out bool real) { var t = VerdictOf(a, b, out real); cmpReal = real; return t; }
+        internal static string ComparisonMismatch(BoardRow a, BoardRow b)
+        {
+            var tools = RunTools.Mismatch(a.Tools, b.Tools);
+            if (tools != null) return tools;
+            if (a.Mode != b.Mode) return "Different console modes";
+            if (a.Method != b.Method || a.Method == "mixed timers") return "Different frame timers";
+            var labels = (a.Labels + "|" + b.Labels).Split('|').Distinct();
+            var workloads = labels.Select(Measurement.ForRun).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (workloads.Contains(null)) return "Incomplete run settings prevent a fair comparison";
+            return workloads.Count == 1 ? null : "The route, timing or input settings differ";
+        }
+
         public static string VerdictOf(BoardRow a, BoardRow b, out bool real)
         {
-            // (runs with different capture tools are not like for like: said first, whatever the gap)
-            var unlike = RunTools.Mismatch(a.Tools, b.Tools); string pre = unlike == null ? "" : char.ToUpper(unlike[0]) + unlike.Substring(1) + ". ";
-            double diff = b.Med - a.Med;
-            double margin = 2 * Math.Sqrt(a.Noise * a.Noise / Math.Max(1, a.Runs) + b.Noise * b.Noise / Math.Max(1, b.Runs));
-            real = Math.Abs(diff) >= margin;
-            string few = a.Runs < 2 || b.Runs < 2 ? ". Few runs: a fair A/B test makes sure" : "";
-            if (!real) return pre + $"No real difference: the {U.F(Math.Abs(diff), "0.0")} fps gap is inside the noise (±{U.F(margin, "0.0")})" + few;
-            return pre + $"B is {(diff > 0 ? "faster" : "slower")} by {U.F(Math.Abs(diff), "0.0")} fps (noise ±{U.F(margin, "0.0")})" + few;
+            return VerdictOf(a, b, ComparisonMismatch(a, b), out real);
+        }
+
+        internal static string VerdictOf(BoardRow a, BoardRow b, string mismatch, out bool real)
+        {
+            if (mismatch != null) { real = false; return mismatch + ". No performance verdict."; }
+            return RunQuality.Verdict(a.Samples, b.Samples, out real);
         }
 
         // A question with a line to type in: the text, or null when cancelled.
-        string Ask(string text, string title, string initial, string yes)
+        string Ask(string text, string title, string initial, string yes, Window owner = null)
         {
             var body = "<TextBlock x:Name=\"Text\" TextWrapping=\"Wrap\" FontSize=\"13\" Foreground=\"#D9CFE3\"/><TextBox x:Name=\"In\" Margin=\"0,12,0,0\" MaxLength=\"120\"/><StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,20,0,0\">"
                 + "<Button x:Name=\"No\" Content=\"Cancel\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/>"
                 + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes)}\" Style=\"{{StaticResource Btn}}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("Width=\"640\"", "Width=\"520\"").Replace("{BODY}", body));
-            if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (owner != null && owner.IsVisible) d.Owner = owner;
+            else if (win != null && win.IsVisible) d.Owner = win;
+            else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ((TextBlock)d.FindName("Text")).Text = text; var box = (TextBox)d.FindName("In"); box.Text = initial ?? ""; string result = null;
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("No")).Click += (s, e) => d.Close();
@@ -404,7 +417,15 @@ namespace Ltl
             var rounds = (Panel)d.FindName("Rounds"); SegSet(rounds, Lab.GetInt("AbRounds", 3, 2, 5) - 2);
             var warm = (CheckBox)d.FindName("Warm"); warm.IsChecked = Lab.Get("WarmUp", "1") != "0";
             var busy = (CheckBox)d.FindName("Busy"); busy.IsChecked = Lab.Get("BusyCheck", "1") != "0";
-            var timed = (Panel)d.FindName("Timed"); { int ts = Lab.GetInt("TimedSeconds", 20, 10, 180); SegSet(timed, ts >= 90 ? 3 : ts >= 60 ? 2 : ts >= 30 ? 1 : 0); }
+            var timed = (Panel)d.FindName("Timed");
+            var durations = new List<int> { 20, 44, 60, 90 };
+            int seconds = Lab.GetInt("TimedSeconds", 20, 10, 180);
+            if (!durations.Contains(seconds))
+            {
+                durations.Add(seconds);
+                timed.Children.Add(new RadioButton { GroupName = "Timed", Content = seconds + " s" });
+            }
+            SegSet(timed, durations.IndexOf(seconds));
             var flash = (CheckBox)d.FindName("Flash"); flash.IsChecked = Lab.Get("DoneFlash", "1") != "0"; var sound = (CheckBox)d.FindName("Sound"); sound.IsChecked = Lab.Get("DoneSound", "0") == "1";
             ((TextBlock)d.FindName("Ver")).Text = "Leonida Test Lab " + Report.Version + " · github.com/" + Repo;
             ((Button)d.FindName("Change")).Click += (s, e) =>
@@ -428,7 +449,20 @@ namespace Ltl
             ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };
             Action save = () =>
             {
-                try { Lab.Set("DefaultRuns", (SegIndex(runs) + 1).ToString()); Lab.Set("AbRounds", (SegIndex(rounds) + 2).ToString()); Lab.Set("WarmUp", warm.IsChecked == true ? "1" : "0"); Lab.Set("BusyCheck", busy.IsChecked == true ? "1" : "0"); Lab.Set("Compile", compBox.IsChecked == true ? "1" : "0"); Lab.Set("SkipIntros", intro.IsChecked == true ? "1" : "0"); Lab.Set("MinPlay", minPlay.IsChecked == true ? "1" : "0"); Lab.Set("RestorePlay", restPlay.IsChecked == true ? "1" : "0"); Lab.Set("TimedSeconds", new[] { "20", "44", "60", "90" }[Math.Max(0, SegIndex(timed))]); Lab.Set("DoneFlash", flash.IsChecked == true ? "1" : "0"); Lab.Set("DoneSound", sound.IsChecked == true ? "1" : "0"); } catch { }
+                Lab.SetMany(new Dictionary<string, string>
+                {
+                    ["DefaultRuns"] = (SegIndex(runs) + 1).ToString(),
+                    ["AbRounds"] = (SegIndex(rounds) + 2).ToString(),
+                    ["TimedSeconds"] = durations[Math.Max(0, SegIndex(timed))].ToString(),
+                    ["WarmUp"] = warm.IsChecked == true ? "1" : "0",
+                    ["BusyCheck"] = busy.IsChecked == true ? "1" : "0",
+                    ["Compile"] = compBox.IsChecked == true ? "1" : "0",
+                    ["SkipIntros"] = intro.IsChecked == true ? "1" : "0",
+                    ["MinPlay"] = minPlay.IsChecked == true ? "1" : "0",
+                    ["RestorePlay"] = restPlay.IsChecked == true ? "1" : "0",
+                    ["DoneFlash"] = flash.IsChecked == true ? "1" : "0",
+                    ["DoneSound"] = sound.IsChecked == true ? "1" : "0"
+                });
             };
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();

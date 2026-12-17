@@ -163,23 +163,16 @@ namespace Ltl
         }
         // ToolSet: the capture tools the run used (RunTools: "" = none); each set has its leaderboard. Profiled: it had some.
         class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public bool Warm; public bool Profiled => ToolSet != ""; }
-        static List<RunRow> RunsTable()
+        static List<RunRow> RunsTable() => SavedResult.Ranked().Select(r => new RunRow
         {
-            var l = new List<RunRow>();
-            foreach (var r in U.Csv(Lab.R("summary.csv")))
-            {
-                if (!U.TryD(r.Get("fps"), out var fps) || fps <= 0) continue;
-                var label = r.Get("label"); var info = Data.Info(label); var pm = Data.PmStats(label);
-                l.Add(new RunRow { Label = label, Setup = Data.GroupKey(label), Build = info.Build, Console = info.Mode == "S" ? "series-s" : "series-x", When = r.Get("when"), Result = r.Get("result"), Why = info.Why,
-                    Fps = pm != null ? Math.Round(pm[0], 2) : fps, Low = pm != null ? Math.Round(pm[1], 2) : (double?)null, TimedBy = pm != null ? "PresentMon" : "built-in frame timer",
-                    Warm = Regex.IsMatch(label, @"-warm\d*$"), ToolSet = RunTools.Of(label) });
-            }
-            return l;
-        }
+            Label = r.Label, Setup = Data.GroupKey(r.Label), Build = r.Build, Console = r.Mode == "S" ? "series-s" : "series-x",
+            When = r.When, Result = r.Result, Why = r.Why, Fps = r.Fps, Low = r.Low, TimedBy = r.Method,
+            Warm = Regex.IsMatch(r.Label, @"-warm\d*$"), ToolSet = r.Tools
+        }).ToList();
         // A setup as the window's leaderboard has it (name, runs, median, noise, note), by setup or run name.
         static double TypicalNoise()
         {
-            var sds = RunsTable().Where(r => !r.Warm && !r.Profiled).GroupBy(r => r.Console + "|" + r.Setup).Select(g => Data.Sd(g.Select(r => r.Fps))).Where(v => v != null).Select(v => v.Value).ToList();
+            var sds = RunsTable().Where(r => !r.Warm && !r.Profiled && r.TimedBy != "RouteBench").GroupBy(r => r.Console + "|" + r.Setup).Select(g => Data.Sd(g.Select(r => r.Fps))).Where(v => v != null).Select(v => v.Value).ToList();
             return sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
         }
         // The set of capture tools a name stands for: its plain runs when it has any (as before there were boards per set),
@@ -193,14 +186,12 @@ namespace Ltl
             rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
             return new BoardRow { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
-                Med = U.Median(rows.Select(r => r.Fps)), Fps = U.F(U.Median(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
+                Samples = rows.Select(r => r.Fps).ToArray(), Med = U.Median(rows.Select(r => r.Fps)), Fps = U.F(U.Median(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
         }
         static string SetupSpec(string n)
         {
-            // (the runs of one set of capture tools, as RowOf: only like is put together)
-            var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n)).ToList(); if (rows.Count == 0) return null;
-            var set = SetFor(rows); rows = rows.Where(r => r.ToolSet == set).ToList();
-            return $"{n}|Series {(rows[0].Console == "series-s" ? "S" : "X")}|{string.Join(",", rows.Select(r => r.Label))}";
+            var row = RowOf(n);
+            return row == null ? null : CompareExport.Spec(n, row.Mode, row.Labels);
         }
         static D Folders() => new D { ["lab"] = Lab.Root, ["results"] = Lab.Export, ["internal"] = Lab.Results, ["builds"] = Lab.Builds, ["tools"] = Lab.Tools, ["game"] = Lab.GameDir };
         static object Reference()
@@ -280,11 +271,26 @@ namespace Ltl
                 return l;
             });
 
+            Add("route_leaderboard", "Rank camera flights separately by route, input, console and tools. Legacy records use saved names and settings.", null, null, a =>
+            {
+                var flights = RunsTable().Where(r => !r.Warm && r.TimedBy == "RouteBench" && !r.ToolSet.Contains(RunTools.GenFrames)
+                    && RunQuality.Check(null, 0, false, RouteResult.Parse(r.Result)) == null)
+                    .Select(r => new { Row = r, Board = Measurement.RouteBoard(r.Label, r.ToolSet) }).Where(x => x.Board != null);
+                return flights.GroupBy(x => new { x.Board, x.Row.Console }).Select(g => new D
+                {
+                    ["board"] = g.Key.Board, ["console"] = g.Key.Console,
+                    ["setups"] = g.Select(x => x.Row).GroupBy(r => new { r.Build, r.Setup }).Select(s => new D
+                    {
+                        ["build"] = s.Key.Build, ["setup"] = s.Key.Setup, ["median_fps"] = U.Median(s.Select(r => r.Fps)),
+                        ["low"] = U.Median(s.Select(r => r.Low.Value)), ["runs"] = s.Count(), ["labels"] = s.Select(r => r.Label).ToArray()
+                    }).OrderByDescending(s => (double)s["median_fps"]).ToArray()
+                }).ToArray();
+            });
             Add("leaderboard", "A leaderboard: every setup (a name with its repeat runs) ranked by median fps, with the 1% low, as the window shows it. There is one leaderboard per set of capture tools the runs used (captures cost frames: only like is compared with like); plain runs (no capture tools) by default. Warm-ups are left out.", new[] { "console:string:series-x, series-s or all (default all)", "tools:string:The set of capture tools: none (default: plain runs), all (every set, each setup with its tool_set), or a set as tool_sets lists it, e.g. WPR or WPR + PIX", "limit:integer:Most setups per console (default 30)", "search:string:Only setups with this text in their name, build or note", "archived:boolean:Include archived setups (left out by default)" }, null, a =>
             {
                 var c = S(a, "console") ?? "all"; int lim = I(a, "limit", 30); var o = new D(); var notes = Data.Notes(); var arch = Data.Archived(); bool all = B(a, "archived"); var find = S(a, "search");
                 o["usual_noise_fps"] = Math.Round(TypicalNoise(), 2);
-                var rows = RunsTable().Where(r => !r.Warm && !Regex.IsMatch(r.Label, "prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+                var rows = RunsTable().Where(r => r.TimedBy != "RouteBench" && !r.Warm && !Regex.IsMatch(r.Label, "prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
                 var sets = rows.Select(r => r.ToolSet).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
                 o["tool_sets"] = sets.Select(x => (object)new D { ["tools"] = RunTools.Shown(x), ["runs"] = rows.Count(r => r.ToolSet == x) }).ToList();
                 var want = (S(a, "tools") ?? "none").Trim(); bool every = want.Equals("all", StringComparison.OrdinalIgnoreCase);
@@ -320,10 +326,12 @@ namespace Ltl
             Add("get_run", "Everything about one run: its result, frame-time statistics (PresentMon), its settings, the summary the Test Lab wrote (run.md), warnings, and the paths of all its files.", new[] { "label:string:The run's name" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); var info = Data.Info(l);
-                if (Status(l) == null && !File.Exists(Lab.R(l + "-switches.txt")) && !File.Exists(Lab.R(l + "-presentmon.csv"))) return $"No run named '{l}'. list_runs gives the names of the runs there are.";
-                return new D { ["label"] = l, ["status"] = Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
+                var saved = SavedResult.FromReport(SavedResult.ReadReport(l));
+                if (saved == null && Status(l) == null && !File.Exists(Lab.R(l + "-switches.txt")) && !File.Exists(Lab.R(l + "-presentmon.csv"))) return $"No run named '{l}'. list_runs gives the names of the runs there are.";
+                return new D { ["label"] = l, ["status"] = saved?.Result ?? Status(l), ["info"] = new D { ["console"] = info.Mode == "S" ? "series-s" : "series-x", ["build"] = info.Build, ["why"] = info.Why },
                     ["tool_set"] = RunTools.Shown(RunTools.Of(l)), ["tools"] = File.Exists(Lab.R(l + "-tools.txt")) ? RunTools.ToolsFile(l).Where(kv => kv.Key != "set").ToDictionary(kv => kv.Key, kv => (object)kv.Value) : null, ["captures"] = Report.Captures(l),
-                    ["frames"] = Frames.Stats(Lab.R(l + "-presentmon.csv")), ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
+                    ["frames"] = saved == null ? (object)(RouteResult.Parse(Status(l))?.Stats() ?? Frames.Stats(Lab.R(l + "-presentmon.csv"))) : saved.Frames,
+                    ["counted"] = saved == null ? null : (object)saved.Counted, ["busiest_game_threads"] = U.Csv(Lab.R(l + "-threads.csv")).Take(10).Select(t => (object)new D { ["thread"] = t.Get("name") != "" ? t.Get("name") : "thread " + t.Get("thread_id"), ["average_pct_of_one_core"] = U.D(t.Get("average_pct_of_one_core")), ["highest_pct"] = U.D(t.Get("highest_pct")) }).ToList(), ["settings"] = TextOf(Lab.R(l + "-switches.txt"), 20000), ["run_md"] = TextOf(Path.Combine(dir, "run.md"), 30000),
                     ["warnings"] = TextOf(Path.Combine(dir, "game-warnings.txt"), 12000),
                     ["export_folder"] = Directory.Exists(dir) ? dir : null, ["note"] = File.Exists(Path.Combine(dir, "note.txt")) ? U.Read(Path.Combine(dir, "note.txt")).Trim() : null, ["crash_record"] = File.Exists(Lab.R(l + "-crash.txt")) ? U.Read(Lab.R(l + "-crash.txt")) : null,
                     ["files"] = Directory.GetFiles(Lab.Results, l + "*").Where(f => Regex.IsMatch(Path.GetFileName(f), "^" + Regex.Escape(l) + "([-.]|$)")).ToList() };
@@ -334,17 +342,21 @@ namespace Ltl
 
             Add("compare", "Two setups (or two runs) side by side: every number of each (fps, lows, frame times, stutters, CPU and GPU busy, PC activity), the difference in %, which is better, and the settings that differ. Names as on the leaderboard, or run names.", new[] { "a:string:First setup or run", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>
             {
-                string sa = SetupSpec(S(a, "a")), sb = SetupSpec(S(a, "b"));
+                var left = RowOf(S(a, "a")); var right = RowOf(S(a, "b"));
+                string sa = left == null ? null : CompareExport.Spec(S(a, "a"), left.Mode, left.Labels);
+                string sb = right == null ? null : CompareExport.Spec(S(a, "b"), right.Mode, right.Labels);
                 if (sa == null || sb == null) return $"Not found: {string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null))} (use leaderboard or list_runs for names).";
+                var mismatch = MainUi.ComparisonMismatch(left, right);
                 var x = CompareExport.Load(sa); var y = CompareExport.Load(sb);
                 var nums = CompareExport.Rows.Select(d => CompareExport.Row(x, y, d)).Where(r => r != null).Select(r => (object)new D { ["number"] = r[0], ["a"] = r[1], ["b"] = r[2], ["b_vs_a"] = r[3], ["better"] = r[4] }).ToList();
                 var keys = x.Settings.Keys.Concat(y.Settings.Keys).Distinct().OrderBy(k => k);
                 Func<Dictionary<string, string>, string, string> g = (d, k) => d.TryGetValue(k, out var v) ? v : null;
                 return new D { ["a"] = S(a, "a"), ["b"] = S(a, "b"), ["a_runs"] = x.Runs.Select(r => r.Label).ToList(), ["b_runs"] = y.Runs.Select(r => r.Label).ToList(), ["numbers"] = nums,
                     ["settings_that_differ"] = keys.Where(k => g(x.Settings, k) != g(y.Settings, k)).Select(k => (object)new D { ["setting"] = k, ["a"] = g(x.Settings, k), ["b"] = g(y.Settings, k) }).ToList(),
-                    ["verdict"] = RowOf(S(a, "a")) != null && RowOf(S(a, "b")) != null ? MainUi.VerdictOf(RowOf(S(a, "a")), RowOf(S(a, "b")), out var realGap) : null,
-                    ["tool_sets"] = new D { ["a"] = RunTools.Shown(RowOf(S(a, "a"))?.Tools), ["b"] = RunTools.Shown(RowOf(S(a, "b"))?.Tools) }, ["like_for_like"] = RunTools.Mismatch(RowOf(S(a, "a"))?.Tools, RowOf(S(a, "b"))?.Tools) == null,
-                    ["note"] = "The verdict says whether the fps gap is more than the runs' own noise. For a sure answer use fair_ab_test; what_differs lists everything that is not the same." };
+                    ["verdict"] = MainUi.VerdictOf(left, right, mismatch, out var realGap),
+                    ["tool_sets"] = new D { ["a"] = RunTools.Shown(left.Tools), ["b"] = RunTools.Shown(right.Tools) },
+                    ["like_for_like"] = mismatch == null,
+                    ["note"] = "Confidence uses the mean of repeated run medians. Allow at least three independent runs per setup. Use fair_ab_test to alternate runs." };
             });
 
             Add("get_analysis", "The advanced analysis of one run (analysis.md): memory through the whole run, every logical CPU, the game's threads, the graphics card, disk and paging, where a frame goes by the build's own log (frame-parts.csv), shaders still being built, whether the picture is like for like (resolution, DLSS, frame generation), why a game closed, Tracy sections. Charts are analysis-*.png in the run's folder; the same numbers are in analysis.json.", new[] { "build:string:The results folder name (Results\\<build>)", "run:string:r1, r2, warm... (default: the newest)", "category:string:Only this category: Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems, Tracy, Setup (default: all)", "format:string:md (default) or json (the same parts as data: columns and rows)", "max_chars:integer:Cut the answer at this many characters" }, new[] { "build" },
@@ -473,6 +485,13 @@ namespace Ltl
                 return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
             });
 
+            Add("benchmark_preflight", "Check a proposed benchmark without queueing it.", new[] { "lines:strings:Run name followed by KEY=value lines" }, new[] { "lines" }, a =>
+            {
+                var p = Runner.CheckBenchmark(Json.L(a, "lines").Select(x => Convert.ToString(x, U.Inv)));
+                return new D { ["ready"] = p.Ready, ["errors"] = p.Errors, ["warnings"] = p.Warnings };
+            });
+            Add("baseline_watch", "Check a measured setup against the saved watch baseline, or pass a baseline setup for this check.", new[] { "candidate:string:Setup name", "baseline:string:Optional reference setup" }, new[] { "candidate" },
+                a => BaselineWatch.Check(S(a, "baseline") ?? BaselineWatch.Setup, S(a, "candidate")));
             Add("queue_test", "Queues one test with your own queue lines (advanced; see lab_guide for the keys: REPO, FEATURES, ARGS, VICTORY_*, EXTERNAL, MAXSECONDS, LAUNCHER, ...).", new[] { "label:string:The run's name (unique)", "why:string:Why", "lines:strings:KEY=value lines", "first:boolean:Front of the queue" }, new[] { "label", "lines" }, a =>
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
@@ -481,6 +500,9 @@ namespace Ltl
                 var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
                 var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all, out var notes); if (problems.Count > 0) return new D { ["refused"] = label, ["problems"] = problems, ["lines"] = all };
+                var preflight = Runner.CheckBenchmark(all);
+                if (!preflight.Ready) return new D { ["refused"] = label, ["problems"] = preflight.Errors, ["notes"] = preflight.Warnings };
+                notes.AddRange(preflight.Warnings);
                 // (milliseconds in the file's name: two tests queued in the same second are two files, in order)
                 Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
                 return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes, ["waits"] = WaitNote() };
@@ -969,13 +991,15 @@ namespace Ltl
             });
             Add("background_check", "The programs busy on this PC right now (4% of the processor or more): they make benchmark numbers lower and jumpier. The window warns about them before a benchmark.", null, null,
                 a => { var b = MainUi.BusyList(); return new D { ["busy"] = b, ["quiet"] = b.Count == 0 }; });
-            Add("set_option", "Changes one of the Test Lab's own settings (the window's cog): DefaultRuns (1-5, runs the Benchmark window starts with), WarmUp (1 or 0), AbRounds (2-5, rounds of the fair A/B test), BusyCheck (1 or 0, warn about busy background programs), TimedSeconds (20, 44, 60 or 90; 44 is two full camera turns: how long each new benchmark run is timed; only compare runs timed the same length), DoneFlash and DoneSound (1 or 0: blink the taskbar / play a sound when the queue is finished), Compile (1 or 0: compile a build's source code when it is new or was changed; off, builds are run as built), SkipIntros (1 or 0: Play skips the intro videos).", new[] { "name:string:The setting's name", "value:string:The new value" }, new[] { "name", "value" }, a =>
+            Add("set_option", "Changes one of the Test Lab's own settings (the window's cog): ArchiveDays (1-3650, minimum age for manual cleanup of replaced reports), DefaultRuns (1-5, runs the Benchmark window starts with), WarmUp (1 or 0), AbRounds (2-5, rounds of the fair A/B test), BusyCheck (1 or 0, warn about busy background programs), TimedSeconds (20, 44, 60 or 90; 44 is two full camera turns: how long each new benchmark run is timed; only compare runs timed the same length), DoneFlash and DoneSound (1 or 0: blink the taskbar / play a sound when the queue is finished), Compile (1 or 0: compile a build's source code when it is new or was changed; off, builds are run as built), SkipIntros (1 or 0: Play skips the intro videos).", new[] { "name:string:The setting's name", "value:string:The new value" }, new[] { "name", "value" }, a =>
             {
-                var n = new[] { "DefaultRuns", "WarmUp", "AbRounds", "BusyCheck", "TimedSeconds", "DoneFlash", "DoneSound", "Compile", "SkipIntros" }.FirstOrDefault(k => string.Equals(k, S(a, "name"), StringComparison.OrdinalIgnoreCase)); int v;
-                if (n == null) return "Unknown setting: use DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash, DoneSound, Compile or SkipIntros.";
+                var n = new[] { "DefaultRuns", "WarmUp", "AbRounds", "BusyCheck", "TimedSeconds", "DoneFlash", "DoneSound", "Compile", "SkipIntros", "ArchiveDays" }.FirstOrDefault(k => string.Equals(k, S(a, "name"), StringComparison.OrdinalIgnoreCase)); int v;
+                if (n == null) return "Unknown setting: use ArchiveDays, DefaultRuns, WarmUp, AbRounds, BusyCheck, TimedSeconds, DoneFlash, DoneSound, Compile or SkipIntros.";
                 if (!int.TryParse(S(a, "value"), out v)) return "The value must be a number.";
-                int lo = n == "AbRounds" ? 2 : n == "DefaultRuns" ? 1 : n == "TimedSeconds" ? 20 : 0, hi = n == "AbRounds" || n == "DefaultRuns" ? 5 : n == "TimedSeconds" ? 90 : 1; if (n == "TimedSeconds" && v != 20 && v != 44 && v != 60 && v != 90) return "TimedSeconds must be 20, 44, 60 or 90."; if (v < lo || v > hi) return $"{n} must be {lo} to {hi}.";
-                Lab.Set(n, v.ToString()); return new D { ["name"] = n, ["value"] = v };
+                int lo = n == "ArchiveDays" ? 1 : n == "AbRounds" ? 2 : n == "DefaultRuns" ? 1 : n == "TimedSeconds" ? 20 : 0, hi = n == "ArchiveDays" ? 3650 : n == "AbRounds" || n == "DefaultRuns" ? 5 : n == "TimedSeconds" ? 90 : 1; if (n == "TimedSeconds" && v != 20 && v != 44 && v != 60 && v != 90) return "TimedSeconds must be 20, 44, 60 or 90."; if (v < lo || v > hi) return $"{n} must be {lo} to {hi}.";
+                Lab.Set(n, v.ToString());
+                if (Lab.Get(n, "") != v.ToString()) return "Setting was not saved. See runner-errors.txt.";
+                return new D { ["name"] = n, ["value"] = v };
             });
             Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Microsoft's C++ compiler files, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
                 a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path,

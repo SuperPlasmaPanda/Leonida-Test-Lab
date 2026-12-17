@@ -45,8 +45,9 @@ namespace Ltl
         // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
         public static string OpenCapture(string kind, string label)
         {
+            if (Report.CaptureInterrupted(label)) return "The run was interrupted. Its capture files may be incomplete.";
             var f = Lab.R(label + (kind == "pix" ? ".wpix" : kind == "rgp" ? ".rgp" : "-wpr.etl"));
-            if (!File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : "WPR trace")} for {label}.";
+            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : "WPR trace")} for {label}.";
             return OpenFile(kind, f);
         }
 

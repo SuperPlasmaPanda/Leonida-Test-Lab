@@ -44,7 +44,7 @@ namespace Ltl
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
-        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
+        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
         string playName; Process playProc; bool playPaused; List<string> playMoved = new List<string>();   // (the queued tests Play set aside: only these go back)
         BoardRow[] cmp = new BoardRow[2];
         string selectWhenAdded;
@@ -184,7 +184,7 @@ namespace Ltl
         }
 
         // ---------------- refresh ----------------
-        class Row { public string Label, Mode, Build, Why, When, Pic, Method, ToolSet = ""; public double Fps; public double? Low; public bool Ext, OffSpot; }
+        class Row { public string Label, Mode, Build, Why, When, Pic, Method, Board, ToolSet = ""; public double Fps; public double? Low; public bool Ext, OffSpot; }
         // The leaderboards show one set of capture tools at a time (RunTools: "" = plain runs); Settings.txt BoardTools.
         static string BoardSet => Lab.Get("BoardTools", "");
         List<string> boardSets = new List<string>();
@@ -192,6 +192,8 @@ namespace Ltl
         // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
         int refreshes; System.Diagnostics.Stopwatch rsw;
         void Mark(string what) { if (refreshes <= 5 && rsw != null) try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} refresh {refreshes} {what}: {rsw.ElapsedMilliseconds} ms\r\n"); } catch { } }
+        DateTime lastEventsWrite;
+        string[] cachedEvents = new string[0];
         void Refresh()
         {
             refreshes++; rsw = System.Diagnostics.Stopwatch.StartNew(); if (refreshes == 1) try { File.WriteAllText(Lab.R("startup-timing.txt"), $"first refresh {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms after the start\r\n"); } catch { }
@@ -206,7 +208,13 @@ namespace Ltl
             runnerDown = !Runner.Running;
 
             var evPath = Lab.R("runner-events.txt");
-            var ev = U.Tail(evPath, 400);
+            var changed = File.GetLastWriteTimeUtc(evPath);
+            if (changed != lastEventsWrite)
+            {
+                cachedEvents = U.Tail(evPath, 400);
+                lastEventsWrite = changed;
+            }
+            var ev = cachedEvents;
             var evBox = E<TextBox>("Events"); var evText = string.Join("\r\n", ev.Skip(Math.Max(0, ev.Length - 40)));
             if (evBox.Text != evText) { evBox.Text = evText; evBox.ScrollToEnd(); }
             string current = Runner.Current;
@@ -256,20 +264,22 @@ namespace Ltl
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
             foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
             var chosenSet = BoardSet; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
-            if (stamp != resultsStamp || current != null || refChanged)
+            if ((current == null && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
             {
             resultsStamp = stamp; refChanged = false; Data.ResetIndex();
             lock (readAsked) readAsked.Clear();   // (new results: runs not read in full before may be now)
             refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
             var vis = new Dictionary<string, string>(); foreach (var v in U.Csv(Lab.R("visual.csv"))) vis[v.Get("label")] = v.Get("verdict");
             var rows = new List<Row>();
-            foreach (var r in U.Csv(Lab.R("summary.csv")))
+            foreach (var r in SavedResult.Ranked())
             {
-                if (!U.TryD(r.Get("fps"), out var fps) || fps <= 0) continue;
-                var label = r.Get("label"); var info = Data.Info(label);
-                var pmS = Data.PmStats(label); double? low = null; string method = "built-in timer";
-                if (pmS != null) { fps = pmS[0]; low = pmS[1]; method = "PresentMon"; }
-                rows.Add(new Row { Label = label, ToolSet = RunTools.Of(label), Fps = fps, Low = low, Method = method, Mode = info.Mode, Build = info.Build, Why = info.Why, When = r.Get("when"), Ext = r.Get("result").StartsWith("external"), OffSpot = r.Get("result").Contains("deck was not recognised") || (r.Get("result").StartsWith("external") && !r.Get("result").Contains("from the deck") && Regex.IsMatch(label, @"^xcl|-(warm|auto)$")), Pic = vis.TryGetValue(label, out var pv) ? pv : null });
+                bool route = r.Method == "RouteBench";
+                var boardName = !route ? r.Tools : !r.Tools.Contains(RunTools.GenFrames) ? Measurement.RouteBoard(r.Label, r.Tools) : null;
+                bool external = r.Result.Contains("external:");
+                bool offSpot = r.Result.Contains("deck was not recognised") || (external && !r.Result.Contains("from the deck") && Regex.IsMatch(r.Label, @"^xcl|-(warm|auto)$"));
+                rows.Add(new Row { Label = r.Label, Board = boardName, ToolSet = r.Tools, Fps = r.Fps, Low = r.Low,
+                    Method = r.Method, Mode = r.Mode, Build = r.Build, Why = r.Why, When = r.When, Ext = external, OffSpot = offSpot,
+                    Pic = vis.TryGetValue(r.Label, out var pv) ? pv : null });
             }
             // A test's purpose (its WHY line): "Repeat of x" is read through to x's own purpose; no "claude-" in it.
             var whyOf = new Dictionary<string, string>(); foreach (var r0 in rows) if (!string.IsNullOrEmpty(r0.Why)) whyOf[r0.Label] = r0.Why;
@@ -285,8 +295,8 @@ namespace Ltl
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             var idx = Data.Index();
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
-            var boardable = rows.Where(r => !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
-            boardSets = boardable.Select(r => r.ToolSet).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+            var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+            boardSets = boardable.Select(r => r.Board).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
             foreach (var m0 in new[] { "S", "X" })
             {
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
@@ -294,12 +304,12 @@ namespace Ltl
                 sb0.Content = (chosenSet == "" ? "No tools" : chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
                 sb0.Foreground = Brush(chosenSet == "" ? "#A39AB3" : "#FFB36B");
             }
-            var board = boardable.Where(r => r.ToolSet == chosenSet)
+            var board = boardable.Where(r => r.Board == chosenSet)
                 .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label))
                 .Select(g =>
                 {
                     var lows = g.Where(x => x.Low != null).Select(x => x.Low.Value).ToList(); var methods = g.Select(x => x.Method).Distinct().ToList(); var first = g.First();
-                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? U.Median(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, Key = Data.GroupKey(first.Label), first.Build, Med = U.Median(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
+                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? U.Median(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, Key = Data.GroupKey(first.Label), first.Build, Med = U.Median(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
                 }).ToList();
             // Noise: how much a setup's own runs differ; the usual of all setups stands in for one with a single run.
             var notes = Data.Notes(); var arch = Data.Archived();
@@ -328,19 +338,19 @@ namespace Ltl
                     double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
                     items.Add(new BoardRow
                     {
-                        Tools = chosenSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = Shown(b.Key), Fps = U.F(b.Med, "0.0"),
+                        Tools = b.ToolSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = Shown(b.Key), Fps = U.F(b.Med, "0.0"),
                         RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
                         Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
                         VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#877D98" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#A39AB3"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,
                         Tip = $"{b.Key}\n{plain}" + (b.Why != "" ? "\n" + b.Why : "") + (note != "" ? "\nNote: " + note : "") + (b.Sd != null ? $"\nIts runs differ by about ±{U.F(b.Sd.Value, "0.0")} fps" : "\nOne run: how much it varies is not known yet") + "\n\nClick: compare. Right-click: more.",
-                        Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null, LowText = (b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") + " · " : "") + "low " + (b.Low != null ? U.F(b.Low.Value, "0.0") : "-"), Key = b.Key, Mode = m, Build = b.Build, Runs = b.N, Method = b.Method, Med = b.Med,
+                        Samples = b.Fpss.ToArray(), Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null, LowText = (b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") + " · " : "") + "low " + (b.Low != null ? U.F(b.Low.Value, "0.0") : "-"), Key = b.Key, Mode = m, Build = b.Build, Runs = b.N, Method = b.Method, Med = b.Med,
                         Low = b.Low != null ? U.F(b.Low.Value, "0.0") : "-", Labels = string.Join("|", b.Labels),
                         Bar = 3 + 43 * (b.Med - bl) / Math.Max(top - bl, 0.1), BarColor = i == 1 ? Grad("#FFA45C", "#FFC48A") : Grad("#5E4F8F", "#8E7BC4"),
                         Picture = string.Join("|", labs), PicVisible = labs.Count > 0 ? Visibility.Visible : Visibility.Hidden
                     });
                 }
                 // Only when something changed: refilling would remake the rows under the pointer.
-                var sig = refKey + ";" + string.Join(";", items.Select(x => $"{x.Key}|{x.Fps}|{x.Low}|{x.Runs}|{x.Bar}|{x.Picture}|{x.Detail}|{x.LowText}|{x.Dim}|{x.VsRef}|{x.Tick}"));
+                var sig = chosenSet + ";" + refKey + ";" + string.Join(";", items.Select(x => $"{x.Key}|{x.Fps}|{x.Low}|{x.Runs}|{x.Bar}|{x.Picture}|{x.Detail}|{x.LowText}|{x.Dim}|{x.VsRef}|{x.Tick}"));
                 var lv = E<ItemsControl>(m == "S" ? "BoardS" : "BoardX");
                 if (!(lv.Tag is string ts && ts == sig)) { lv.ItemsSource = items; lv.Tag = sig; remark = true; }
             }
@@ -348,7 +358,7 @@ namespace Ltl
             var groups = new List<List<Row>>();
             foreach (var r in rows.Skip(Math.Max(0, rows.Count - 120)))
             {
-                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && groups[groups.Count - 1][0].ToolSet == r.ToolSet && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
+                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && groups[groups.Count - 1][0].Board == r.Board && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
                 else groups.Add(new List<Row> { r });
             }
             var recent = groups.Skip(Math.Max(0, groups.Count - 30)).Select(g =>
@@ -388,24 +398,25 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             measured = rows.Count;
             }
             // How much the Test Lab keeps on the disk: counted in the background at the start and after each test.
-            if (storageFor != (current ?? "") && current == null && !storageBusy)
+            if (storageFor != (current ?? "") && current == null && qFiles.Length == 0 && !storageBusy && !Runner.Cleaning)
             {
                 storageBusy = true; storageFor = "";
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     try
                     {
-                        Func<string, long> size = d => { long n = 0; try { foreach (var f in new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories)) { try { n += f.Length; } catch { } } } catch { } return n; };
+                        Func<string, long> size = Storage.Size;
                         var parts = new[] { "Builds", "Cache", "Tools", "Results", "App" }.Select(n => new { n, b = size(n == "Builds" ? Lab.Builds : n == "Cache" ? Lab.Cache : n == "Tools" ? Lab.Tools : n == "Results" ? Lab.Export : Lab.AppDir) }).ToList();
                         Func<long, string> gb = b => b >= 1L << 30 ? (b / 1073741824.0).ToString("0.0", U.Inv) + " GB" : (b / 1048576.0).ToString("0", U.Inv) + " MB";
                         storage = gb(parts.Sum(x => x.b));
                         storageTip = "On the disk, in the Test Lab's Data folder:\n" + string.Join("\n", parts.Select(x => $"{(x.n == "Builds" ? "Builds (source and built games)" : x.n == "Cache" ? "Cache (each build's shaders)" : x.n == "Tools" ? "Tools (Rust, compiler)" : x.n == "Results" ? "Results (runs, pictures, logs)" : "App")}: {gb(x.b)}")) + "\nDelete the folder and it is all gone.";
                     }
-                    catch { }
-                    storageBusy = false;
+                    catch (OperationCanceledException) { storageFor = "-"; }
+                    catch (Exception ex) { Diagnostics.Log("storage scan", ex); }
+                    finally { storageBusy = false; }
                 });
             }
-            else if (current != null) storageFor = current;
+            else if (current != null) { storageFor = current; resultsStamp = long.MinValue; }
             Mark("results"); ShowBest(); Mark("Play view and cards");
             var hi = TB("HeaderInfo");
             { var ba = E<Button>("BtnAnalysis"); var want = Visibility.Visible; if (ba != null && ba.Visibility != want) ba.Visibility = want; }
@@ -610,6 +621,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // save (My save). Benchmarks wait while it is open.
         void StartPlay(KnownBuild k, string mode)
         {
+            if (Runner.Cleaning) { Msg("Wait for Free up space to finish.", "Play"); return; }
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
             if (Runtimes.Missing(k.Exe))
             {
@@ -626,7 +638,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 });
                 return;
             }
-            Runner.ClearInputStubs(k.Exe);
+            Runner.ClearInputStubs();
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))
             {

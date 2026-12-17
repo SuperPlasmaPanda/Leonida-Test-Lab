@@ -309,6 +309,12 @@ fn conditions(s: &mut State, zone: usize, t: f32) {
     }
 }
 
+// Stable wire order for LTL. Keep the readable summary for older hosts.
+fn result_line(zones: usize, frames: usize, seconds: f32, stats: (f32, f32, f32, f32, f32)) -> String {
+    let (average, low, worst, median, p99) = stats;
+    format!("bench route: result-v1|{zones}|{frames}|{seconds:.1}|{average:.1}|{low:.1}|{worst:.0}|{median:.1}|{p99:.1}|end")
+}
+
 /// Average frames a second, the 1% low (the frames a second of the slowest hundredth of the frames, together),
 /// the slowest frame in ms, and the frame time's median and 99th percentile in ms.
 fn numbers(frames: &[f32]) -> (f32, f32, f32, f32, f32) {
@@ -468,8 +474,10 @@ pub(super) fn tick() {
                 if zone + 1 < s.route.zones.len() {
                     enter(s, zone + 1, now);
                 } else {
-                    let (average, low, worst, median, p99) = numbers(&s.all);
+                    let stats = numbers(&s.all);
+                    let (average, low, worst, median, p99) = stats;
                     let seconds: f32 = s.all.iter().sum::<f32>() / 1000.0;
+                    log(&result_line(s.route.zones.len(), s.all.len(), seconds, stats));
                     log(&format!(
                         "bench route: finished: {} zones, {} frames in {seconds:.1} s, {average:.1} fps average, 1% low {low:.1} fps, worst frame {worst:.0} ms, median {median:.1} ms, 99th percentile {p99:.1} ms",
                         s.route.zones.len(),
@@ -486,6 +494,13 @@ pub(super) fn tick() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn result_v1_is_stable() {
+        let frames = [20.0; 100];
+        assert_eq!(result_line(1, frames.len(), 2.0, numbers(&frames)),
+            "bench route: result-v1|1|100|2.0|50.0|50.0|20|20.0|20.0|end");
+    }
 
     #[test]
     fn a_route_file_is_read() {

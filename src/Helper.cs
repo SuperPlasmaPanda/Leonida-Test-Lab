@@ -97,7 +97,7 @@ namespace Ltl
             using (var m = new Mutex(true, MutexName, out bool mine))
             {
                 if (!mine) return 0;
-                var kids = new List<Tuple<Process, string>>();   // PresentMon runs and the file that says each is over
+                var kids = new List<Tuple<LabProc.Child, string>>();   // PresentMon runs and the file that says each is over
                 Directory.CreateDirectory(Dir);
                 foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
                 // The program this helper runs, as it is now. An update puts a new program in its place (the old one is kept as
@@ -112,7 +112,17 @@ namespace Ltl
                     Process wp = null; Func<bool> alive = () => { try { if (wp == null) wp = Process.GetProcessById(windowPid); return !wp.HasExited; } catch { return false; } };
                     while (windowPid == 0 || alive() || (stamp() == mine0 && (windowPid = NextWindow()) != 0 && (wp = null) == null))
                     {
-                        foreach (var k in kids.ToArray()) if (k.Item1.HasExited) { try { File.WriteAllText(k.Item2, "done"); } catch { } kids.Remove(k); }
+                        foreach (var k in kids.ToArray())
+                        {
+                            if (!k.Item1.HasExited) continue;
+                            try
+                            {
+                                int code = k.Item1.ExitCode;
+                                RunExport.WriteIndex(k.Item2, code == 0 ? "done" : "Capture process exited with code " + code);
+                            }
+                            catch (Exception e) { Diagnostics.Log("finish " + k.Item2, e); }
+                            finally { kids.Remove(k); k.Item1.Dispose(); }
+                        }
                         foreach (var req in Directory.GetFiles(Dir, "*.req").OrderBy(f => File.GetCreationTimeUtc(f)))
                         {
                             string answer;
@@ -126,19 +136,36 @@ namespace Ltl
                 }
                 finally
                 {
-                    foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch { } }
+                    foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("close capture", e); } finally { k.Item1.Dispose(); } }
+                    if (activeWpr != null)
+                        try { Do("wpr", new[] { "cancel", activeWpr }, kids); }
+                        catch (Exception ex) { Diagnostics.Log("close WPR", ex); }
                     U.KillGame();
                 }
             }
             return 0;
         }
         // WPR's built-in profiles a test may ask for (wpr -profiles lists them all).
+        static string activeWpr;
         static readonly string[] WprProfiles = { "VirtualAllocation", "ReferenceSet", "ResidentSet", "Pool", "CPU", "GPU", "DiskIO", "FileIO" };
         static readonly Regex SafeName = new Regex(@"^[A-Za-z0-9._-]{1,120}$");
-        static string Do(string kind, string[] l, List<Tuple<Process, string>> kids)
+        static string Do(string kind, string[] l, List<Tuple<LabProc.Child, string>> kids)
         {
             switch (kind)
             {
+                case "cancel_capture":
+                    {
+                        if (l.Length != 1 || !SafeName.IsMatch(l[0])) return "error: bad request";
+                        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            Lab.R(l[0] + "-presentmon.done"), Lab.R(l[0] + "-pix.done"), Lab.R(l[0] + "-after-pix.done")
+                        };
+                        foreach (var child in kids.Where(k => names.Contains(k.Item2)).ToArray())
+                            if (!child.Item1.HasExited) child.Item1.Kill();
+                        if (activeWpr == l[0] || activeWpr == l[0] + "-after")
+                            return Do("wpr", new[] { "cancel", activeWpr }, kids);
+                        return "ok";
+                    }
                 case "time":
                     {
                         // pid, seconds, run name
@@ -146,9 +173,10 @@ namespace Ltl
                         var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
                         if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
                         var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
-                        try { File.Delete(done); File.Delete(csv); } catch { }
-                        int id = LabProc.Start(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
-                        kids.Add(Tuple.Create(Process.GetProcessById(id), done));
+                        File.Delete(done);
+                        File.Delete(csv);
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
+                        kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
                 // (no "game" request any more: games are started by the window, never as administrator for whoever asks)
@@ -160,7 +188,9 @@ namespace Ltl
                     {
                         var pr = x.Split(' ');
                         if (pr.Length != 2 || !int.TryParse(pr[0], out var kp) || !long.TryParse(pr[1], out var kt) || kt == 0 || OwnGames.StartTicks(kp) != kt) continue;
-                        try { var gp = Process.GetProcessById(kp); if (Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase)) gp.Kill(); } catch { }
+                        try { using (var gp = Process.GetProcessById(kp)) if (Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase) && OwnGames.StartTicks(kp) == kt) gp.Kill(); }
+                        catch (ArgumentException) { }
+                        catch (Exception e) { Diagnostics.Log("close owned process", e); }
                     }
                     return "ok";
                 case "wpr":
@@ -182,24 +212,51 @@ namespace Ltl
                         {
                             var profiles = (l.Length > 2 ? l[2] : "VirtualAllocation").Split(',').Select(x => x.Trim()).Where(x => WprProfiles.Contains(x)).ToList();
                             if (profiles.Count == 0) return "error: no known profile (" + string.Join(", ", WprProfiles) + ")";
-                            Run("-cancel", 60000);
+                            // Leave existing Windows trace sessions alone. A conflict is reported by -start.
                             var a = Run(string.Join(" ", profiles.Select(x => "-start " + x)) + " -filemode", 60000);
-                            return a.StartsWith("exit 0") ? "ok " + string.Join(",", profiles) : "error: wpr " + a;
+                            if (!a.StartsWith("exit 0")) return "error: wpr " + a;
+                            activeWpr = l[1];
+                            return "ok " + string.Join(",", profiles);
                         }
-                        if (l[0] == "stop")
+                        if (l[0] == "cancel" && activeWpr == l[1])
+                        {
+                            var cancelled = Run("-cancel", 60000);
+                            if (!cancelled.StartsWith("exit 0")) return "error: wpr " + cancelled;
+                            activeWpr = null;
+                            return "ok";
+                        }
+                        if (l[0] == "stop" && activeWpr == l[1])
                         {
                             var etl = Lab.R(l[1] + "-wpr.etl"); try { File.Delete(etl); } catch { }
                             var a = Run($"-stop \"{etl}\"", 600000);
+                            if (a.StartsWith("exit 0")) activeWpr = null;
                             if (!(a.StartsWith("exit 0") && File.Exists(etl))) return "error: wpr " + a;
-                            if (l.Length > 2 && l[2] == "etl-only") return "ok " + new FileInfo(etl).Length;   // (a short diagnostic recording: no text copy)
-                            // Also as text for reading anywhere: tracerpt (with Windows) writes every event, stacks included.
-                            try
+                            // Keep the raw trace by default. CSV conversion can exceed the trace size several times over.
+                            if (l.Length > 2 && l[2] == "csv")
                             {
-                                var tr = Path.Combine(Environment.SystemDirectory, "tracerpt.exe"); var csv = Lab.R(l[1] + "-wpr.csv");
-                                var psi = new ProcessStartInfo(tr, $"\"{etl}\" -o \"{csv}\" -of CSV -y") { UseShellExecute = false, CreateNoWindow = true };
-                                using (var p = Process.Start(psi)) { if (!p.WaitForExit(900000)) { try { p.Kill(); } catch { } } }
+                                var csv = Lab.R(l[1] + "-wpr.csv");
+                                var partial = csv + ".partial";
+                                try
+                                {
+                                    var tr = Path.Combine(Environment.SystemDirectory, "tracerpt.exe");
+                                    var psi = new ProcessStartInfo(tr, $"\"{etl}\" -o \"{partial}\" -of CSV -y")
+                                        { UseShellExecute = false, CreateNoWindow = true };
+                                    using (var p = Process.Start(psi))
+                                    {
+                                        if (!p.WaitForExit(900000))
+                                        {
+                                            p.Kill();
+                                            throw new TimeoutException("WPR CSV export timed out.");
+                                        }
+                                        if (p.ExitCode != 0 || !File.Exists(partial))
+                                            throw new IOException("WPR CSV export failed with exit code " + p.ExitCode);
+                                    }
+                                    if (File.Exists(csv)) File.Replace(partial, csv, null);
+                                    else File.Move(partial, csv);
+                                    Runner.Event($"{l[1]}: WPR CSV saved");
+                                }
+                                catch (Exception ex) { Diagnostics.Log("export WPR CSV", ex, l[1]); }
                             }
-                            catch { }
                             return "ok " + new FileInfo(etl).Length;
                         }
                         return "error: start or stop";
@@ -243,10 +300,12 @@ namespace Ltl
                         var px = Tools.PixTool(); if (px == null) return "error: pixtool.exe was not found (PIX on Windows is not installed)";
                         if (!Signed.By(px, "Microsoft")) return "error: pixtool.exe is not signed by Microsoft: not run";
                         var wpix = Lab.R(l[1] + ".wpix"); var done = Lab.R(l[1] + "-pix.done");
-                        try { File.Delete(wpix); File.Delete(done); } catch { }
-                        int id = LabProc.Start(px, string.Format(PixArgs, gpid, wpix, ms), Path.GetDirectoryName(px), Lab.R(l[1] + "-pix.log"), Lab.R(l[1] + "-pix.err"));
-                        kids.Add(Tuple.Create(Process.GetProcessById(id), done));
-                        return "ok " + id;
+                        // Clear prior output before starting. A file created by PIX before exit is still incomplete.
+                        File.Delete(wpix);
+                        RunExport.WriteIndex(done, "started");
+                        var child = LabProc.StartTracked(px, string.Format(PixArgs, gpid, wpix, ms), Path.GetDirectoryName(px), Lab.R(l[1] + "-pix.log"), Lab.R(l[1] + "-pix.err"));
+                        kids.Add(Tuple.Create(child, done));
+                        return "ok " + child.Id;
                     }
             }
             if (kind == "pixlist")

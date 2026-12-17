@@ -88,7 +88,7 @@ namespace Ltl
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err" });
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv" });
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
             // which build: every build on this PC by its clean name, one line each; the current pick chosen
             var pickBox = d.Get<ComboBox>("Build"); pickBox.Style = (Style)win.FindResource("Drop"); pickBox.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -105,6 +105,78 @@ namespace Ltl
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
 
+            var presetBox = d.Get<ComboBox>("Preset");
+            presetBox.Style = (Style)win.FindResource("Drop");
+            presetBox.ItemsSource = new[] { "Current settings" }.Concat(BenchmarkPreset.Names()).ToArray();
+            presetBox.SelectedIndex = 0;
+            var editor = d.Get<TextBox>("Settings");
+            var recordWpr = d.Get<CheckBox>("RecordWpr");
+            var exportWprCsv = d.Get<CheckBox>("ExportWprCsv");
+            string wprProfiles = RunTools.WprProfiles;
+            void SyncWprOptions()
+            {
+                var lines = editor.Text.Split('\n');
+                var wpr = U.Key(lines, "WPR");
+                if (!string.IsNullOrWhiteSpace(wpr) && wpr != "0") wprProfiles = wpr;
+                recordWpr.IsChecked = wpr == null ? RunTools.On("wpr") : wpr != "" && wpr != "0";
+                exportWprCsv.IsEnabled = recordWpr.IsChecked == true;
+                exportWprCsv.IsChecked = exportWprCsv.IsEnabled && U.Key(lines, "WPR_CSV") == "1";
+            }
+            void SetWprOption(string key, string value)
+            {
+                var lines = editor.Text.Replace("\r\n", "\n").Split('\n').ToList();
+                int i = lines.FindIndex(line => QueueCheck.Key(line.Trim()) == key);
+                if (i >= 0) lines[i] = key + "=" + value;
+                else
+                {
+                    if (lines.Count == 1 && lines[0] == "") lines.Clear();
+                    lines.Add(key + "=" + value);
+                }
+                editor.Text = string.Join("\r\n", lines);
+            }
+            editor.TextChanged += (s, e) => SyncWprOptions();
+            recordWpr.Click += (s, e) =>
+            {
+                bool enabled = recordWpr.IsChecked == true;
+                SetWprOption("WPR", enabled ? wprProfiles : "0");
+                if (!enabled && U.Key(editor.Text.Split('\n'), "WPR_CSV") == "1") SetWprOption("WPR_CSV", "0");
+            };
+            exportWprCsv.Click += (s, e) => SetWprOption("WPR_CSV", exportWprCsv.IsChecked == true ? "1" : "0");
+            SyncWprOptions();
+            BenchmarkPreset chosen = null;
+            string Mode() => d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x";
+            presetBox.SelectionChanged += (s, e) =>
+            {
+                chosen = null;
+                if (presetBox.SelectedIndex <= 0)
+                {
+                    if (presetBox.SelectedIndex == 0) editor.Clear();
+                    return;
+                }
+                try
+                {
+                    chosen = BenchmarkPreset.Load((string)presetBox.SelectedItem);
+                    editor.Text = string.Join("\r\n", chosen.Settings);
+                    d.Get<RadioButton>(chosen.Mode == "series-s" ? "ModeS" : "ModeX").IsChecked = true;
+                    err.Text = "";
+                }
+                catch (Exception ex) { err.Text = ex.Message; presetBox.SelectedIndex = 0; }
+            };
+            d.Get<Button>("SavePreset").Click += (s, e) =>
+            {
+                var presetName = Ask("Name for these benchmark settings.", "Save benchmark preset", chosen?.Name ?? "", "Save", d.W)?.Trim();
+                if (string.IsNullOrWhiteSpace(presetName)) return;
+                if (BenchmarkPreset.Names().Contains(presetName, StringComparer.OrdinalIgnoreCase) &&
+                    !Box("Replace the saved settings for " + presetName + "?", "Replace preset", "Replace", owner: d.W)) return;
+                try
+                {
+                    var saved = BenchmarkPreset.Save(presetName, Mode(), BenchmarkPreset.Parse(editor.Text), tree);
+                    presetBox.ItemsSource = new[] { "Current settings" }.Concat(BenchmarkPreset.Names()).ToArray();
+                    presetBox.SelectedItem = saved.Name;
+                }
+                catch (Exception ex) { err.Text = ex.Message; }
+            };
+
             // Said up front: Windows asks once when the first test starts.
             if (!Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
@@ -117,8 +189,20 @@ namespace Ltl
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
-                var settings = d.Get<TextBox>("Settings").Text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[A-Z][A-Z0-9_]*=") && QueueCheck.GameSetting(x)).ToList();   // (VICTORY_, or a fork's own prefix: LARP_, DARNER_)
-                string mode = d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x"; int runs = SegIndex(d.Get<Panel>("Runs")) + 1; bool warm = d.Get<CheckBox>("Warm").IsChecked == true;
+                List<string> settings;
+                try { settings = BenchmarkPreset.WithDefaults(BenchmarkPreset.Parse(editor.Text), false); }
+                catch (InvalidDataException ex) { err.Text = ex.Message; return; }
+                string mode = Mode();
+                int runs = SegIndex(d.Get<Panel>("Runs")) + 1;
+                bool warm = d.Get<CheckBox>("Warm").IsChecked == true;
+                if (chosen != null && chosen.Mode == mode && settings.SequenceEqual(chosen.Settings))
+                    settings.Add("BENCHMARK_PRESET=" + chosen.Name);
+                var proposed = new[] { n + "-r1", "REPO=" + tree, "ARGS=--console " + mode }.Concat(settings).ToList();
+                var problems = QueueCheck.Problems(proposed);
+                if (problems.Count > 0) { err.Text = string.Join("\n", problems); return; }
+                var preflight = Runner.CheckBenchmark(proposed);
+                if (!preflight.Ready) { err.Text = preflight.Message; return; }
+                if (preflight.Warnings.Count > 0 && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
                 BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); SafeRefresh(); EnsureRunner(false); });
             };
             d.W.ShowDialog();
@@ -128,11 +212,12 @@ namespace Ltl
         {
             var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
             int i = 0; var labels = new List<string>();
+            var runSettings = BenchmarkPreset.WithDefaults(settings, false);
             foreach (var r in runs)
             {
                 i++;
                 var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
-                lines.AddRange(settings); lines.Add("EXTERNAL=deck"); int timed = Lab.GetInt("TimedSeconds", 20, 10, 180); if (timed != 30) lines.Add("TIMED=" + timed);
+                lines.AddRange(runSettings);
                 Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
             }
             return labels;

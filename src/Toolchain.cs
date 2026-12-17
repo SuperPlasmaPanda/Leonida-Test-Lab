@@ -251,7 +251,7 @@ namespace Ltl
             foreach (var f in Directory.GetFiles(rt, "*.dll"))
             {
                 var to = Path.Combine(dir, Path.GetFileName(f));
-                if (!File.Exists(to)) { File.Copy(f, to); U.Append(stubList, to); }
+                if (!File.Exists(to)) StagedFile.Copy(f, to, stubList);
             }
         }
     }

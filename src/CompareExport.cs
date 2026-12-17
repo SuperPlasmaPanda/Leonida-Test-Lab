@@ -29,14 +29,19 @@ namespace Ltl
             var labels = (p.Length > 2 ? p[2] : "").Split(',').Where(l => l != "" && !l.EndsWith("-warm")).ToList();
             foreach (var l in labels)
             {
-                var t = PmTable.Load(Lab.R(l + "-presentmon.csv")); var st = Frames.Stats(t); if (st == null) continue;
+                var t = PmTable.Load(Lab.R(l + "-presentmon.csv"));
+                var st = SavedResult.StatsFor(l, () => Frames.Stats(t));
+                if (st == null) continue;
                 var rn = new RunNums { Label = l, Stats = st };
-                s.AllFt.AddRange(Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0));
-                var sec = new SortedDictionary<int, int>(); foreach (var x in t.Times()) { int k = (int)Math.Floor(x); sec[k] = (sec.TryGetValue(k, out var n) ? n : 0) + 1; }
-                s.PerSec.Add(sec.Values.ToArray());
-                foreach (var c in new[] { "MsGPUWait", "DisplayLatency", "MsAnimationError", "MsUntilDisplayed" })
-                    if (t.Has(c)) { var v = Col(Enumerable.Range(0, t.Count).Select(i => t.N(i, c))); if (v.Length > 0) rn.Extra[c] = Frames.Pct(v, 0.5).Value; }
-                if (t.Has("DisplayedTime")) rn.Extra["never_shown"] = Enumerable.Range(0, t.Count).Count(i => t.S(i, "DisplayedTime") == "NA");
+                if (t != null)
+                {
+                    s.AllFt.AddRange(Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0));
+                    var sec = new SortedDictionary<int, int>(); foreach (var x in t.Times()) { int k = (int)Math.Floor(x); sec[k] = (sec.TryGetValue(k, out var n) ? n : 0) + 1; }
+                    s.PerSec.Add(sec.Values.ToArray());
+                    foreach (var c in new[] { "MsGPUWait", "DisplayLatency", "MsAnimationError", "MsUntilDisplayed" })
+                        if (t.Has(c)) { var v = Col(Enumerable.Range(0, t.Count).Select(i => t.N(i, c))); if (v.Length > 0) rn.Extra[c] = Frames.Pct(v, 0.5).Value; }
+                    if (t.Has("DisplayedTime")) rn.Extra["never_shown"] = Enumerable.Range(0, t.Count).Count(i => t.S(i, "DisplayedTime") == "NA");
+                }
                 var tel = Telemetry.Load(Lab.R(l + "-telemetry.csv"), Data.CardCsv(l));
                 foreach (var c in new[] { "cpu_use_pct", "cpu_busiest_logical_cpu_pct", "cpu_clock_mhz", "game_cpu_pct_of_one_core", "game_ram_mb", "ram_free_mb", "gpu_3d_pct", "game_vram_mb" })
                 { var v = Col(tel.T.Select(x => U.TryD(x.Get(c), out var d) ? d : (double?)null)); if (v.Length > 0) rn.Tele[c] = Frames.Pct(v, 0.5).Value; }

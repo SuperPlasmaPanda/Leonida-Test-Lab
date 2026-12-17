@@ -23,6 +23,36 @@ namespace Ltl
 {
     public static partial class Analysis
     {
+        // Read once before frame anatomy. Never use a previous export as input.
+        static List<string> ReadLogMetrics(string[] info, string path, Dictionary<string, double> logTimes)
+        {
+            var shapes = new Dictionary<string, List<double[]>>();
+            foreach (var l in info)
+            {
+                var m0 = Regex.Match(l, @"INFO\s+([\w:]+):\s+(.*)$"); if (!m0.Success) continue; string body = m0.Groups[2].Value; if (body.Contains("0x") && !body.Contains("per ")) continue;
+                var nums = Regex.Matches(body, @"(?<![\w.])\d+(?:\.\d+)?(?![\w])").Cast<Match>().Select(m => U.D(m.Value)).Take(12).ToArray(); if (nums.Length == 0) continue;
+                string shape = m0.Groups[1].Value.Replace("victory_", "") + ": " + Regex.Replace(body, @"(?<![\w.])\d+(?:\.\d+)?(?![\w])", "#"); if (shape.Length > 150) shape = shape.Substring(0, 150);
+                if (!shapes.TryGetValue(shape, out var lst)) shapes[shape] = lst = new List<double[]>(); lst.Add(nums);
+            }
+            var lm = new List<string> { "line,occurrences,number,median,first_third_median,last_third_median" }; var lt = new List<string> { "| Log line (numbers shown as #) | Times | Median of each number |", "|---|---|---|" };
+            foreach (var k in shapes.Where(k => k.Value.Count >= 8).OrderByDescending(k => k.Value.Count).Take(120))
+            {
+                int n = k.Value.Min(a => a.Length); var meds = new List<string>();
+                for (int i = 0; i < n; i++)
+                {
+                    var col = k.Value.Select(a => a[i]).ToArray(); int third = Math.Max(1, col.Length / 3); double mdv = Med(col), a1 = Med(col.Take(third)), a3 = Med(col.Skip(col.Length - third));
+                    var name = BuildMap.NumberName(k.Key, i + 1);
+                    if (name != null) logTimes[name] = Math.Round(mdv, 3, MidpointRounding.AwayFromZero);
+                    meds.Add(mdv.ToString("0.##", U.Inv)); lm.Add($"\"{k.Key.Replace("\"", "'")}\",{k.Value.Count},{i + 1},{mdv.ToString("0.###", U.Inv)},{a1.ToString("0.###", U.Inv)},{a3.ToString("0.###", U.Inv)}");
+                }
+                if (lt.Count < 62) lt.Add($"| {k.Key.Replace("|", "/")} | {k.Value.Count} | {string.Join(", ", meds)} |");
+            }
+            try { File.WriteAllLines(path, lm); }
+            catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex); }
+            catch (UnauthorizedAccessException ex) { System.Diagnostics.Trace.WriteLine(ex); }
+            return lm.Count > 1 ? lt : null;
+        }
+
         // Writes the analysis into the run's folder and gives its parts (for the window).
         public static List<Part> Write(string dir)
         {
@@ -37,6 +67,10 @@ namespace Ltl
             string result = Json.S(run, "result") ?? "";
             var log = File.Exists(F("game-log.txt")) ? File.ReadAllLines(F("game-log.txt")) : new string[0];
 
+            var info = log.Where(l => l.Contains(" INFO ")).ToArray();
+            var logTimes = new Dictionary<string, double>();
+            var logTable = ReadLogMetrics(info, F("log-metrics.csv"), logTimes);
+
             // Frames (charts made with the run).
             var fr = Json.At(run, "frames") as Dictionary<string, object>;
             if (fr != null)
@@ -47,12 +81,14 @@ namespace Ltl
                     Tuple.Create("Median frame time", fv("frametime_median_ms", "ms")), Tuple.Create("99% of frames under", fv("frametime_p99_ms", "ms")), Tuple.Create("Longest frame", fv("frametime_max_ms", "ms")), Tuple.Create("Stutters", fv("stutters", "")),
                     Tuple.Create("CPU busy per frame", fv("cpu_busy_ms_median", "ms")), Tuple.Create("Card busy per frame", fv("gpu_busy_ms_median", "ms")), Tuple.Create("Card waiting per frame", fv("gpu_wait_ms_median", "ms")), Tuple.Create("Limited by", fr.ContainsKey("limited_by") ? Val(fr["limited_by"]) : null) })
                     if (r.Item2 != null) tb.Add($"| {r.Item1} | {r.Item2} |");
-                add("Frames", "Every timed frame, from PresentMon. Whichever is higher, CPU busy or card busy, limits the fps.", null, tb, "frames");
+                add("Frames", Json.S(run, "method") == "RouteBench"
+                    ? "RouteBench script ticks during the camera flight. The 1% low uses the mean of the slowest 1% of tick times."
+                    : "Every timed frame, from PresentMon. Whichever is higher, CPU busy or card busy, limits the fps.", null, tb, "frames");
                 if (File.Exists(F("frametimes.png"))) parts[parts.Count - 1].Chart = "frametimes.png";
                 json["frames"] = fr;
             }
             var pm = PmTable.Load(F("frametimes.csv"));
-            if (pm != null && pm.Count > 20)
+            if (pm != null && pm.Count > 20 && Enumerable.Range(0, pm.Count).Any(i => pm.N(i, "MsBetweenPresents") > 0))
             {
                 var times = pm.Times(); var ft = Enumerable.Range(0, pm.Count).Select(i => pm.N(i, "MsBetweenPresents") ?? 0).ToArray(); var ok = ft.Where(v => v > 0).ToArray(); var so = ok.OrderBy(v => v).ToArray(); double med = so[so.Length / 2];
                 {
@@ -109,7 +145,7 @@ namespace Ltl
                     {
                         var fparts = new List<Tuple<string, double>> { Tuple.Create("CPU: the game and the build prepare the frame", cb), Tuple.Create("CPU: waiting in the present call", cw), Tuple.Create("Card: waits for its work to arrive", gl), Tuple.Create("Card: draws the frame", gb), Tuple.Create("Card: idle inside the frame", gw), Tuple.Create("Finished frame: from present to the screen", ud) };
                         // (the build's own split of the frame, where its log gives one: every repeated ms number, by its own name)
-                        var fown = new List<Tuple<string, double>>(); try { fown = BuildMap.Metrics(dir).Where(k => k.Key.Contains(": ") && !Regex.IsMatch(k.Key, @"(?i)shortest|longest|median|percentile|: th$|change from")).OrderByDescending(k => k.Value).Take(12).Select(k => Tuple.Create(k.Key, k.Value)).ToList(); } catch { }
+                        var fown = logTimes.Where(k => k.Key.Contains(": ") && !Regex.IsMatch(k.Key, @"(?i)shortest|longest|median|percentile|: th$|change from")).OrderByDescending(k => k.Value).Take(12).Select(k => Tuple.Create(k.Key, k.Value)).ToList();
                         var ta = new List<string> { "| Part of a usual frame | ms | Share of the frame |", "|---|---|---|" }; ta.AddRange(fparts.Select(p => $"| {p.Item1} | {p.Item2:0.00} | {100 * p.Item2 / med:0}% |"));
                         if (fown.Count > 0) { ta.Add("| | | |"); ta.Add("| **The build's own count of its steps (from its log)** | | |"); ta.AddRange(fown.Select(p => $"| {p.Item1} | {p.Item2:0.00} | {100 * p.Item2 / med:0}% |")); }
                         BarChart(F("analysis-frame-anatomy.png"), "One usual frame, part by part (ms)", fparts, "ms");
@@ -518,7 +554,7 @@ namespace Ltl
             }
 
             // The build's own log: where a frame goes, by every "N ms ..." it reports per frame (medians of the last 30 reports).
-            var info = log.Where(l => l.Contains(" INFO ")).ToArray();
+
             var partsMs = new Dictionary<string, List<double>>(); var order = new List<string>();
             foreach (var l in info.Where(l => l.IndexOf("per frame", StringComparison.OrdinalIgnoreCase) >= 0))
             {
@@ -567,6 +603,11 @@ namespace Ltl
                 string me = Json.S(run, "build"), best = null, bestDir = null; double bestFps = 0;
                 foreach (var r in U.Csv(Path.Combine(Lab.Export, "results.csv")))
                 {
+                    if (Json.S(run, "method") == "RouteBench" || r.Get("method") == "RouteBench") continue;
+                    var measurement = Json.At(run, "measurement");
+                    var key = Json.S(measurement, "key");
+                    if (measurement != null && string.IsNullOrEmpty(key)) continue;
+                    if ((r.Get("workload") ?? "") != (key ?? "") || (r.Get("tool_set") ?? "") != (Json.S(run, "tool_set") ?? "")) continue;
                     if (r.Get("counted") != "True" || r.Get("build") == me || !U.TryD(r.Get("fps_median"), out var f0) || f0 <= bestFps) continue;
                     var d0 = Path.Combine(Lab.Export, r.Get("build"), r.Get("run")); if (r.Get("console") != Json.S(run, "console") || !File.Exists(Path.Combine(d0, "frame-parts.csv"))) continue;
                     bestFps = f0; best = r.Get("build") + " " + r.Get("run"); bestDir = d0;
@@ -598,27 +639,9 @@ namespace Ltl
                         new[] { "| Pass | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(ctr.Kinds.Take(25).Select(k => $"| {k.Name.Replace("|", "/")} | {k.Ms:0.00} | {k.PerFrame:0.#} | {k.Longest:0.00} |")).ToList(), "card_passes");
                 }
             }
-            catch { }            // Everything the build's log counts: every line it repeats, with each number it holds (median, first third, last third).
-            try
-            {
-                var shapes = new Dictionary<string, List<double[]>>();
-                foreach (var l in info)
-                {
-                    var m0 = Regex.Match(l, @"INFO\s+([\w:]+):\s+(.*)$"); if (!m0.Success) continue; string body = m0.Groups[2].Value; if (body.Contains("0x") && !body.Contains("per ")) continue;
-                    var nums = Regex.Matches(body, @"(?<![\w.])\d+(?:\.\d+)?(?![\w])").Cast<Match>().Select(m => U.D(m.Value)).Take(12).ToArray(); if (nums.Length == 0) continue;
-                    string shape = m0.Groups[1].Value.Replace("victory_", "") + ": " + Regex.Replace(body, @"(?<![\w.])\d+(?:\.\d+)?(?![\w])", "#"); if (shape.Length > 150) shape = shape.Substring(0, 150);
-                    if (!shapes.TryGetValue(shape, out var lst)) shapes[shape] = lst = new List<double[]>(); lst.Add(nums);
-                }
-                var lm = new List<string> { "line,occurrences,number,median,first_third_median,last_third_median" }; var lt = new List<string> { "| Log line (numbers shown as #) | Times | Median of each number |", "|---|---|---|" };
-                foreach (var k in shapes.Where(k => k.Value.Count >= 8).OrderByDescending(k => k.Value.Count).Take(120))
-                {
-                    int n = k.Value.Min(a => a.Length); var meds = new List<string>();
-                    for (int i = 0; i < n; i++) { var col = k.Value.Select(a => a[i]).ToArray(); int third = Math.Max(1, col.Length / 3); double mdv = Med(col), a1 = Med(col.Take(third)), a3 = Med(col.Skip(col.Length - third)); meds.Add(mdv.ToString("0.##", U.Inv)); lm.Add($"\"{k.Key.Replace("\"", "'")}\",{k.Value.Count},{i + 1},{mdv.ToString("0.###", U.Inv)},{a1.ToString("0.###", U.Inv)},{a3.ToString("0.###", U.Inv)}"); }
-                    if (lt.Count < 62) lt.Add($"| {k.Key.Replace("|", "/")} | {k.Value.Count} | {string.Join(", ", meds)} |");
-                }
-                if (lm.Count > 1) { File.WriteAllLines(F("log-metrics.csv"), lm); add("Everything the build's log counts", $"{shapes.Count(k => k.Value.Count >= 8)} repeated log lines, with the median of each number. Full list with early and late values: log-metrics.csv.", null, lt, "log_metrics"); }
-            }
             catch { }
+            if (logTable != null)
+                add("Everything the build's log counts", "Repeated log lines and the median of each number. Full list with early and late values in log-metrics.csv.", null, logTable, "log_metrics");
             // Shaders (pipelines) made per second.
             var pl = info.Select(l => Regex.Match(l, @"pipelines per second: ([\d.]+) used by the title for the first time.*?made ([\d.]+) that a draw")).Where(m => m.Success).ToList();
             if (pl.Count > 3)
@@ -803,7 +826,7 @@ namespace Ltl
             string lastCat = null;
             foreach (var p in parts) { if (p.Category != lastCat) { lastCat = p.Category; md.Add("# " + p.Category); md.Add(""); } md.Add("## " + p.Title); md.Add(""); if (p.Text != "") { md.Add(p.Text); md.Add(""); } if (p.Chart != null) { md.Add("Chart: " + p.Chart); md.Add(""); } if (p.Table.Count > 0) { md.AddRange(p.Table); md.Add(""); } }
             U.Write(F("analysis.md"), string.Join("\r\n", md) + "\r\n");
-            try { U.Write(F("analysis.json"), Json.Write(json)); } catch { }
+            RunExport.WriteIndex(F("analysis.json"), Json.Write(json));
             return parts;
         }
     }

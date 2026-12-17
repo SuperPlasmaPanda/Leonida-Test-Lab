@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Ltl
+{
+    public static partial class Runner
+    {
+        internal sealed class Preflight
+        {
+            internal readonly List<string> Errors = new List<string>();
+            internal readonly List<string> Warnings = new List<string>();
+            internal bool Ready => Errors.Count == 0;
+            internal string Message => string.Join("\n", Errors.Select(x => "Required — " + x)
+                .Concat(Warnings.Select(x => "Check — " + x)));
+        }
+
+        internal static string RouteFile(string spec)
+        {
+            if (File.Exists(spec)) return Path.GetFullPath(spec);
+            return Path.Combine(Lab.Tools, "RouteBench", spec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? spec : spec + ".txt");
+        }
+
+        static string BenchmarkSave(bool route)
+        {
+            var folder = Path.Combine(Lab.Data, "Route save");
+            return route && Directory.Exists(folder) ? folder : Lab.BenchSave;
+        }
+
+        static string SaveEntry(string root) =>
+            Path.Combine(root, @"7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a");
+
+        internal static Preflight CheckBenchmark(IEnumerable<string> input)
+        {
+            var lines = input.ToList();
+            var result = new Preflight();
+            if (lines.Count == 0) { result.Errors.Add("A run name is required."); return result; }
+            var r = new Run { Label = lines[0], Lines = lines };
+            if (r.Has("PREPARE=1") || r.Has("BUILD_ONLY=1") || r.Key("GET") != null) return result;
+
+            var route = r.Key("ROUTE")?.Trim();
+            var save = BenchmarkSave(!string.IsNullOrEmpty(route));
+            var tree = r.Key("REPO") ?? "";
+            var exe = (r.Key("EXE") ?? "").Trim('"');
+            try
+            {
+                if (!Lab.GameOk(Lab.GameDir) && !Lab.Ps5Ok(Lab.Ps5Dir))
+                    result.Errors.Add("Set the game folder in Settings.");
+                if (!Directory.Exists(tree) && !File.Exists(exe) && string.IsNullOrEmpty(r.Key("FETCH")))
+                    result.Errors.Add("The build folder or executable is missing.");
+                if (r.Has("PREBUILT=1") && exe != "" && !File.Exists(exe))
+                    result.Errors.Add("The configured game executable is missing.");
+                if (!string.IsNullOrEmpty(route))
+                {
+                    if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
+                    var routeTools = Path.Combine(Lab.Tools, "RouteBench");
+                    if (!File.Exists(Path.Combine(routeTools, "ltl-route-bench.dll")) ||
+                        !Directory.Exists(Path.Combine(routeTools, "script-host")))
+                        result.Warnings.Add("The universal RouteBench host is missing. This route requires a build with its own script host or a compatible VISE plugin.");
+                }
+                var saveEntry = SaveEntry(save);
+                if (!File.Exists(saveEntry) && !Directory.Exists(saveEntry))
+                    result.Errors.Add("The benchmark save folder is missing or empty.");
+                else
+                {
+                    int prefix = Path.Combine(Lab.Cache, "Save copy", "00000000").Length;
+                    if (Directory.EnumerateDirectories(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 248) ||
+                        Directory.EnumerateFiles(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 260))
+                        result.Errors.Add("The temporary save path exceeds the Windows path limit. Move this Lab to a shorter folder.");
+                }
+                if (string.IsNullOrEmpty(route) && Helper.PresentMon() == null)
+                    result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing.");
+                var plan = PlanTools(r, report: false);
+                result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
+                if (r.Has("PIXGPU=1") && Tools.PixTool() == null)
+                    result.Warnings.Add("PIX GPU capture will be omitted because PIX is missing.");
+                if (plan.Wpr != "" && !File.Exists(Path.Combine(Environment.SystemDirectory, "wpr.exe")))
+                    result.Warnings.Add("WPR capture will be omitted because WPR is missing.");
+                long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Lab.Results))).AvailableFreeSpace;
+                long reserve = (plan.Wpr == "" ? 0 : 45000) + (plan.Pix ? 40L * (Report.TimedSeconds(r.Key("TIMED")) + 5) : 0)
+                    + (plan.Rgp ? 1024 : 0) + (r.Has("PIXGPU=1") ? PixGpuMb : 0);
+                if (plan.Wpr != "" && r.Has("WPR_CSV=1"))
+                    result.Warnings.Add("WPR CSV export can take many minutes and use tens of GB of extra space.");
+                if (plan.Wpr != "" && Captures.BudgetGb * 1024L < 45000)
+                    result.Warnings.Add($"WPR may be skipped. This run reserves about 44 GB for WPR, and the capture budget is {Captures.BudgetGb} GB.");
+                var savedInput = r.Key("INPUT_SCRIPT");
+                if (!string.IsNullOrWhiteSpace(savedInput) && !File.Exists(savedInput))
+                    result.Errors.Add("The preset input script file is missing.");
+                if (free < 256L * 1048576)
+                    result.Errors.Add("The results drive has less than 256 MB free.");
+                else if (free / 1048576 < reserve + 1024)
+                    result.Warnings.Add($"Results drive has {free / 1048576:N0} MB free. Requested captures may need about {reserve:N0} MB plus working space.");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                result.Errors.Add("Preflight could not read the setup. " + ex.Message);
+            }
+            return result;
+        }
+    }
+}

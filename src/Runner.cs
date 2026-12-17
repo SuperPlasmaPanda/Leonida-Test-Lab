@@ -22,8 +22,56 @@ namespace Ltl
         public static volatile bool NeedsAdmin;   // Windows' prompt was declined: tests wait until "Start tests"
         static volatile bool stop; static Thread thread; static long skipAsked;
         static readonly List<KeyValuePair<int, long>> tools = new List<KeyValuePair<int, long>>();   // (process id, its start time: a reused id is never killed)
-        static void AddTool(int pid) { lock (tools) tools.Add(new KeyValuePair<int, long>(pid, OwnGames.StartTicks(pid))); }
-        static string StubList => Lab.R("input-stubs-placed.txt");
+        static volatile RunLifetime lifetime;
+        static string ToolJournal => lifetime?.Tools ?? Lab.R("runner-tools.txt");
+        static void AddTool(int pid)
+        {
+            lock (tools)
+            {
+                var ticks = OwnGames.StartTicks(pid);
+                if (ticks == 0) return;
+                tools.Add(new KeyValuePair<int, long>(pid, ticks));
+                try { File.AppendAllText(ToolJournal, $"{pid} {ticks}" + Environment.NewLine); }
+                catch (Exception e) { Diagnostics.Log("record tool ownership", e); }
+            }
+        }
+
+        static bool StopTool(int pid)
+        {
+            lock (tools)
+            {
+                var ticks = tools.LastOrDefault(t => t.Key == pid).Value;
+                if (ticks == 0) return true;
+                try
+                {
+                    using (var p = Process.GetProcessById(pid))
+                    {
+                        // Hold the handle while checking identity and stopping the process.
+                        if (p.Handle != IntPtr.Zero && OwnGames.StartTicks(pid) == ticks) p.Kill();
+                    }
+                }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                catch (Exception e) { Diagnostics.Log("stop tool " + pid, e); return false; }
+                return true;
+            }
+        }
+
+        static void RecoverTools()
+        {
+            lock (tools)
+            {
+                foreach (var line in U.Lines(ToolJournal))
+                {
+                    var fields = line.Split(' ');
+                    if (fields.Length == 2 && int.TryParse(fields[0], out int pid) && long.TryParse(fields[1], out long ticks)
+                        && ticks != 0 && OwnGames.StartTicks(pid) == ticks)
+                        tools.Add(new KeyValuePair<int, long>(pid, ticks));
+                }
+                StopChildren();
+            }
+        }
+        static string StubList => lifetime?.Files ?? Lab.R("input-stubs-placed.txt");
 
         public static bool Running => thread != null && thread.IsAlive;
         public static void Start()
@@ -35,7 +83,7 @@ namespace Ltl
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
         }
-        public static void Stop() { stop = true; StopChildren(); try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
+        public static void Stop() { stop = true; if (Current != null) U.KillGame(); try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
 
         // ---- the person's game comes first ----
         // While a game started with the window's Play runs (its process id and start time), or any game the Test Lab did
@@ -52,6 +100,7 @@ namespace Ltl
         // Why no test may start now, or null.
         public static string GameHold()
         {
+            if (Cleaning) return "Free up space is running";
             int pp = playPid; long t = Interlocked.Read(ref playTicks);
             if (pp != 0 && (t == 0 ? LabProc.Alive(pp) : OwnGames.StartTicks(pp) == t)) return $"{playName} is being played (started with Play)";
             // (a desktop shortcut's Play, from the moment the Test Lab was started with it until the game starts)
@@ -91,6 +140,21 @@ namespace Ltl
         // being written is left alone) is checked; the runner checks a file again when it takes it. A refused file
         // goes to queue-refused\ with an event line and "not run: queue file refused: ..." as its status.
         static readonly object admitLock = new object();
+        internal static volatile bool Cleaning;
+
+        // Reserve the runner between queue claims. The current file covers the short
+        // interval between moving a queue item and publishing Current.
+        internal static bool BeginCleanup()
+        {
+            if (!Monitor.TryEnter(admitLock)) return false;
+            try
+            {
+                if (Cleaning || Current != null || Warming != null || File.Exists(Lab.R("current-run.txt"))) return false;
+                Cleaning = true;
+                return true;
+            }
+            finally { Monitor.Exit(admitLock); }
+        }
         static readonly Dictionary<string, DateTime> admitted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         static Timer scanTimer;
         static void ScanQueue()
@@ -188,32 +252,81 @@ namespace Ltl
         {
             // Only a game this runner started is closed: one started with Play (no test going on) is the person's and is left alone.
             if (Current != null) U.KillGame();
-            lock (tools) { foreach (var t in tools) { try { if (t.Value != 0 && OwnGames.StartTicks(t.Key) == t.Value) Process.GetProcessById(t.Key).Kill(); } catch { } } tools.Clear(); }
+            lock (tools)
+            {
+                tools.RemoveAll(t => OwnGames.StartTicks(t.Key) != t.Value || StopTool(t.Key));
+                try
+                {
+                    if (tools.Count == 0) File.Delete(ToolJournal);
+                    else RunExport.WriteIndex(ToolJournal, string.Join(Environment.NewLine, tools.Select(t => $"{t.Key} {t.Value}")) + Environment.NewLine);
+                }
+                catch (Exception e) { Diagnostics.Log("update tool journal", e); }
+            }
         }
         // The stand-in files put beside a game for its run are taken away again (a file the closing game
         // still holds is tried for a few seconds, and stays on the list if it could not be removed).
         static void RemoveInputStubs()
         {
-            var left = U.Lines(StubList).Where(f => f != "").Distinct().ToList();
+            var journal = StubList;
+            var left = U.Lines(journal).Where(f => f != "").Distinct().ToList();
             for (int i = 0; i < 16 && left.Count > 0; i++)
             {
-                left = left.Where(f => { try { if (File.Exists(f)) File.Delete(f); return false; } catch { return true; } }).ToList();
+                left = left.Where(record =>
+                {
+                    try
+                    {
+                        if (!StagedFile.Remove(record)) Err("Kept an unverified or changed file: " + record);
+                        return false;
+                    }
+                    catch (Exception e) { if (i == 15) Err("Could not remove staged file: " + e.Message); return true; }
+                }).ToList();
                 if (left.Count > 0) Thread.Sleep(250);
             }
-            try { if (left.Count > 0) File.WriteAllLines(StubList, left); else File.Delete(StubList); } catch { }
+            try { if (left.Count > 0) File.WriteAllLines(journal, left); else File.Delete(journal); } catch { }
+        }
+
+        static void CleanRun(RunLifetime run)
+        {
+            string label = run?.Label;
+            if (label != null && Helper.Running())
+            {
+                try { Helper.Request("cancel_capture", new[] { label }, 2500); }
+                catch (Exception ex) { Diagnostics.Log("stop captures", ex, label); }
+            }
+            StopChildren();
+            if (run != null)
+            {
+                if (Current == null) U.KillGame();
+                if (SpinWait.SpinUntil(() => !OwnGames.Pids().Any(LabProc.Alive), 2000))
+                    File.Delete(run.Games);
+            }
+            RemoveInputStubs();
+        }
+
+        static void RecoverLifetimes()
+        {
+            if (!Directory.Exists(RunLifetime.Root)) return;
+            CleanupPlan.CheckPath(RunLifetime.Root);
+            foreach (var dir in Directory.GetDirectories(RunLifetime.Root))
+            {
+                try
+                {
+                    CleanupPlan.CheckPath(dir);
+                    var run = RunLifetime.Open(Path.GetFileName(dir));
+                    lifetime = run;
+                    OwnGames.Keep(run.Games);
+                    RecoverTools();
+                    CleanRun(run);
+                    run.Retire();
+                }
+                catch (Exception ex) { Diagnostics.Log("recover run resources", ex, Path.GetFileName(dir)); }
+                finally { lifetime = null; }
+            }
+            OwnGames.Keep(Lab.R("runner-games.txt"));
         }
 
         // Play: the player's own controller. Any stand-in left beside this exe goes first.
-        public static void ClearInputStubs(string exe)
-        {
-            RemoveInputStubs();
-            try
-            {
-                string src = Path.Combine(Lab.AppDir, "xinput1_4.dll"), dst = Path.Combine(Path.GetDirectoryName(exe), "xinput1_4.dll");
-                if (File.Exists(src) && File.Exists(dst) && new FileInfo(dst).Length == new FileInfo(src).Length) File.Delete(dst);
-            }
-            catch { }
-        }
+        public static void ClearInputStubs() { if (lifetime == null) RemoveInputStubs(); }
 
         class Run
         {
@@ -227,7 +340,7 @@ namespace Ltl
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
-            public void Done(string s) { try { U.Write(Status, s); } catch { } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({s})"); } catch { } } }
+            public void Done(string s) { try { U.Write(Status, s); } catch (Exception e) { Diagnostics.Log("write status", e, Label); } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({s})"); } catch { } } }
         }
 
         // current-run.txt removed (read-only too); false when it is still there.
@@ -240,13 +353,23 @@ namespace Ltl
         static void Loop()
         {
             Directory.CreateDirectory(Lab.Export); Directory.CreateDirectory(Lab.Queue);
+            RecoverTools();
+            RecoverLifetimes();
+            RunExport.RecoverPending(Lab.Export);
             var sum = Lab.R("summary.csv");
             if (!File.Exists(sum)) U.Write(sum, "label,when,world_rows,fps,ms_per_frame,frame_ms_max,gpu_ms,cpu_prepare_ms,copyback_ms,dropped,tables_refused,result\r\n");
+            var cur = Lab.R("current-run.txt");
+            if (File.Exists(cur))
+            {
+                U.KillGame(); // OwnGames restores only matching process IDs and creation times.
+                var label = File.ReadLines(cur).FirstOrDefault();
+                if (RunRecovery.Completed(label, sum) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
+            }
             RemoveInputStubs();
+            RunRecovery.Retry();
             // A run cut off (the window closed in the middle) goes back in the queue.
             held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
-            var cur = Lab.R("current-run.txt");
-            if (File.Exists(cur)) { try { File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch (Exception e) { Err("the cut-off run in current-run.txt could not be queued again: " + e.Message); } }
+            if (File.Exists(cur)) { try { File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; } }
             while (true)
             {
                 Check();
@@ -260,6 +383,7 @@ namespace Ltl
                 List<string> lines; bool wait = false;
                 lock (admitLock)
                 {
+                    if (Cleaning) continue;
                     lines = ReadQueue(item);
                     if (lines == null && !File.Exists(item)) { }   // (taken away in the meantime: nothing to wait for)
                     else if (lines == null)
@@ -298,7 +422,14 @@ namespace Ltl
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
                 CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
                 RunFacts facts = null;
-                try { facts = OneTest(r); }
+                var run = RunLifetime.Open(r.Label);
+                lifetime = run;
+                try
+                {
+                    run.Advance(RunLifetime.Phase.Prepare);
+                    OwnGames.Keep(run.Games);
+                    facts = OneTest(r);
+                }
                 catch (StopRunner) { throw; }   // the run stays in current-run.txt: queued again next time
                 catch (NeedAdmin)
                 {
@@ -307,10 +438,35 @@ namespace Ltl
                     r.Done("waiting: fps timing needs Windows' permission (press Start tests)"); NeedsAdmin = true;
                 }
                 catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); Event($"done: {r.Label} (failed: {e.Message})"); }
-                finally { if (!stop) { StopChildren(); RemoveInputStubs(); } }
-                DropCur(cur);
-                // (a finished run's results are written even when the window is closing: it is not run again)
-                if (facts != null) { try { r.Progress("Writing the results", 99); } catch (StopRunner) { } try { Report.ExportRun(facts); } catch (Exception e) { Err($"export of {r.Label}: {e.Message}"); } r.Done(facts.Result); }
+                finally
+                {
+                    try { CleanRun(run); }
+                    catch (Exception ex) { Diagnostics.Log("clean benchmark resources", ex, r.Label); }
+                    finally { lifetime = null; }
+                }
+                if (facts == null && !DropCur(cur)) throw new IOException("Cannot release current-run.txt");
+                if (facts == null) { run.Retire(); Current = null; continue; }
+                else
+                {
+                    try
+                    {
+                        // Checkpoint before releasing the queue claim. A restart can finish the export without replaying the game.
+                        run.Advance(RunLifetime.Phase.Publish);
+                        RunRecovery.Save(facts);
+                        if (!DropCur(cur)) throw new IOException("Cannot release completed run " + r.Label);
+                        if (!stop) r.Progress("Writing the results", 99);
+                        RunRecovery.Publish(facts);
+                        run.Retire();
+                        Event("done: " + facts.Label + " (" + facts.Result + ")");
+                    }
+                    catch (StopRunner) { throw; }
+                    catch (Exception e)
+                    {
+                        Diagnostics.Log("publish report", e, r.Label);
+                        r.Done("Report pending after an error: " + e.Message);
+                        if (File.Exists(cur)) throw;
+                    }
+                }
                 Current = null;
             }
         }

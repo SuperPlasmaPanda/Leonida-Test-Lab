@@ -186,9 +186,7 @@ namespace Ltl
             var dir = Dir(label);
 
             // Frames.
-            D frames = null; var rj = Path.Combine(dir, "run.json");
-            if (File.Exists(rj)) { try { frames = Json.At(Json.Parse(U.Read(rj)), "frames") as D; } catch { } }
-            if (frames == null) { try { frames = Frames.Stats(Lab.R(label + "-presentmon.csv")); } catch { } }
+            var frames = SavedResult.StatsFor(label, () => Frames.Stats(Lab.R(label + "-presentmon.csv")));
             if (frames != null) { r.Fps = Num(Json.At(frames, "fps_average")); r.FpsMedian = Num(Json.At(frames, "fps_median")); r.Low1 = Num(Json.At(frames, "fps_1pct_low")); r.Low01 = Num(Json.At(frames, "fps_01pct_low")); r.Stutters = Num(Json.At(frames, "stutters")); }
 
             // Timing.
@@ -199,7 +197,7 @@ namespace Ltl
                     : st.Contains("timed by PresentMon") ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
             // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
             // set that mixes them is flagged ("set: ... different capture tools").
-            r.ToolSet = RunTools.Of(label);
+            r.ToolSet = SavedResult.FromReport(SavedResult.ReadReport(label))?.Tools ?? RunTools.Of(label);
             r.Usable = r.Fps != null && deckTimed && !st.Contains("not counted");   // (frame generation on, a start screen: never in the means)
             if (r.Fps == null) return r;
 

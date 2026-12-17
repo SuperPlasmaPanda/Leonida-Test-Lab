@@ -30,6 +30,43 @@ namespace Ltl
         // this program's own, the only games U.KillGame ever closes.
         public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false)
         {
+            using (var child = StartTracked(exe, args, dir, outFile, errFile, env, own)) return child.Id;
+        }
+
+        internal sealed class Child : IDisposable
+        {
+            readonly Microsoft.Win32.SafeHandles.SafeWaitHandle handle;
+            internal int Id { get; }
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeWaitHandle process, uint millis);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern bool GetExitCodeProcess(Microsoft.Win32.SafeHandles.SafeWaitHandle process, out int code);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern bool TerminateProcess(Microsoft.Win32.SafeHandles.SafeWaitHandle process, int code);
+            internal Child(int id, IntPtr process)
+            {
+                Id = id;
+                handle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(process, true);
+            }
+            internal bool HasExited
+            {
+                get
+                {
+                    var status = WaitForSingleObject(handle, 0);
+                    if (status == uint.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error());
+                    return status == 0;
+                }
+            }
+            internal int ExitCode => GetExitCodeProcess(handle, out int code) ? code : throw new Win32Exception(Marshal.GetLastWin32Error());
+            internal void Kill()
+            {
+                if (!TerminateProcess(handle, 1) && !HasExited) throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            public void Dispose() => handle.Dispose();
+        }
+
+        internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false)
+        {
             IntPtr o = Open(outFile, true), e = Open(errFile, true), i = Open("NUL", false);
             IntPtr envPtr = env == null ? IntPtr.Zero : Marshal.StringToHGlobalUni(env);
             try
@@ -38,9 +75,10 @@ namespace Ltl
                 var cmd = new StringBuilder("\"" + exe + "\" " + args);
                 if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | (env == null ? 0u : 0x400u) | (own ? 0x4u : 0u), envPtr, dir, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
                 if (own) { try { OwnGames.Assign(pi.hProcess); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
-                CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-                if (own) OwnGames.Add(pi.dwProcessId);
-                return pi.dwProcessId;
+                CloseHandle(pi.hThread);
+                var child = new Child(pi.dwProcessId, pi.hProcess);
+                try { if (own) OwnGames.Add(pi.dwProcessId); return child; }
+                catch { child.Dispose(); throw; }
             }
             finally { CloseHandle(o); CloseHandle(e); CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
         }
@@ -53,7 +91,13 @@ namespace Ltl
             var sb = new StringBuilder(); foreach (var kv in d) sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\0'); sb.Append('\0');
             return sb.ToString();
         }
-        public static bool Alive(int pid) { try { System.Diagnostics.Process.GetProcessById(pid); return true; } catch { return false; } }
+        public static bool Alive(int pid)
+        {
+            try { using (var process = System.Diagnostics.Process.GetProcessById(pid)) return !process.HasExited; }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return OwnGames.StartTicks(pid) != 0; }
+        }
     }
 
     // The games (and the programs that start games) this program started itself. Only these are ever closed by

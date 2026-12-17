@@ -35,7 +35,7 @@ namespace Ltl
             {
                 var t = PmTable.Load(Lab.R(label + "-presentmon.csv"));
                 bool told = false;
-                if (t != null) { Func<string, List<double>> col = c => Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null && v > 0).Select(v => v.Value).ToList(); var sim = col("MsBetweenSimulationStart"); told = sim.Count >= 0.2 * t.Count; why = FromPresents(col("MsBetweenPresents"), sim, t.Count); }
+                if (t != null && t.Count > 0) { Func<string, List<double>> col = c => Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null && v > 0).Select(v => v.Value).ToList(); var sim = col("MsBetweenSimulationStart"); told = sim.Count >= 0.2 * t.Count; why = FromPresents(col("MsBetweenPresents"), sim, t.Count); }
                 // (PresentMon tells when the game reports its frame starts; then the log's word does not overrule it)
                 if (why == null && !told) foreach (var f in new[] { "-ztrx.log", "-ztrx.err" }) if (why == null && File.Exists(Lab.R(label + f))) why = FromLog(File.ReadLines(Lab.R(label + f)));
                 if (why != null) U.Write(Marker(label), why + "\r\n"); else if (File.Exists(Marker(label))) File.Delete(Marker(label));

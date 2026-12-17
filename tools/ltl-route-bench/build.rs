@@ -2,10 +2,15 @@ use std::path::PathBuf;
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let vise_root = PathBuf::from(
+    println!("cargo:rerun-if-env-changed=LTL_VISE_ROOT");
+    let vise_root = std::env::var_os("LTL_VISE_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(
         r"E:\Games\GTA 6\Leonida Test Lab\Data\Builds\_port-src\frontier-rc12.9-src\larp-frontier-v2026.12.16.RC12.9\third-party\vise-src",
-    );
+    ));
     let src = vise_root.join("src");
+    assert!(src.join("offline_core.cpp").is_file(), "Set LTL_VISE_ROOT to the VISE source directory");
+    println!("cargo:rerun-if-changed=xinput1_4.def");
+    println!("cargo:rerun-if-changed=xinput_proxy.cpp");
+    println!("cargo:rerun-if-changed={}", vise_root.display());
     let files = [
         "code_locator.cpp", "core_config.cpp", "fault_guard.cpp", "fiber_scheduler.cpp", "game_ui.cpp",
         "game_watchdog.cpp", "hud_hint.cpp", "interaction_text.cpp", "outfit_collections.cpp", "vehicle_create.cpp",

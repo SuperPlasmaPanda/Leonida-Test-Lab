@@ -1,4 +1,3 @@
-LIBRARY xinput1_4
 EXPORTS
     XInputGetState = ltl_XInputGetState @2
     XInputSetState = ltl_XInputSetState @3

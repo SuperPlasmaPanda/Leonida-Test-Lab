@@ -23,6 +23,432 @@ namespace Ltl
         // --selftest: everything that can be checked without a person: the window and its dialogs are
         // built, every result on this PC is read, a comparison and the agent's tools are tried. The
         // findings go to Results\Internal\selftest.txt.
+        static void RegressionChecks(Action<string, Action> step)
+        {
+            step("PIX capture completion", () =>
+            {
+                var label = "selftest-pix-" + Guid.NewGuid().ToString("N");
+                var file = Lab.R(label + ".wpix");
+                var done = Lab.R(label + "-pix.done");
+                try
+                {
+                    File.WriteAllText(file, "partial");
+                    if (Report.HasPixCapture(label) || !Report.HasPixCapture(label, legacy: true))
+                        throw new Exception("Legacy artifact handling changed.");
+                    U.Write(done, "started");
+                    if (Report.PixProcessFinished(label) || Report.Captures(label).ContainsKey("pix"))
+                        throw new Exception("In-progress PIX capture reported as saved.");
+                    U.Write(done, "Capture process exited with code 1");
+                    if (!Report.PixProcessFinished(label) || Report.Captures(label).ContainsKey("pix"))
+                        throw new Exception("Failed PIX capture reported as saved.");
+                    U.Write(done, "done");
+                    if (!Report.Captures(label).ContainsKey("pix"))
+                        throw new Exception("Successful PIX capture missing.");
+                    File.WriteAllText(file, "");
+                    if (Report.Captures(label).ContainsKey("pix"))
+                        throw new Exception("Empty PIX capture reported as saved.");
+                }
+                finally { File.Delete(file); File.Delete(done); }
+            });
+            step("optional WPR CSV", () =>
+            {
+                if (Runner.WprStopArguments("test", false)[2] != "etl-only" ||
+                    Runner.WprStopArguments("test", true)[2] != "csv")
+                    throw new Exception("WPR export options were not separated.");
+                var defaults = BenchmarkPreset.WithDefaults(new[] { "WPR=CPU" }, true);
+                if (U.Key(defaults, "WPR_CSV") != "0" ||
+                    BenchmarkPreset.Parse("WPR=CPU\nWPR_CSV=1").Count != 2)
+                    throw new Exception("Preset did not retain the optional export.");
+                var lines = new[] { "test", "REPO=" + Lab.Root, "WPR_CSV=2" };
+                if (!QueueCheck.Problems(lines).Any(x => x.Contains("WPR_CSV=2")))
+                    throw new Exception("Invalid WPR export flag accepted.");
+            });
+            step("benchmark preset round trip", () =>
+            {
+                var name = "selftest-" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                var route = Lab.R(name + "-route.txt");
+                var script = Lab.R(name + "-input.txt");
+                try
+                {
+                    File.WriteAllText(route, "route example");
+                    File.WriteAllText(script, "4s press a");
+                    var saved = BenchmarkPreset.Save(name, "series-s", new[]
+                    {
+                        "ROUTE=" + route, "INPUT_SCRIPT=" + script, "TIMED=44", "PIX=1", "WPR=CPU", "LARP_RESOLUTION=1920x1080"
+                    }, Lab.Root);
+                    File.WriteAllText(route, "changed");
+                    File.WriteAllText(script, "changed");
+                    var parsed = BenchmarkPreset.Load(name);
+                    if (parsed.Mode != "series-s" || !parsed.Settings.SequenceEqual(saved.Settings) ||
+                        !parsed.Settings.Contains("TIMED=44") || !parsed.Settings.Contains("PIX=1") ||
+                        !parsed.Settings.Contains("WPR=CPU") || U.Read(U.Key(parsed.Settings, "ROUTE")) != "route example" ||
+                        U.Read(U.Key(parsed.Settings, "INPUT_SCRIPT")) != "4s press a")
+                        throw new Exception("Preset changed after its source files changed.");
+                    try { BenchmarkPreset.Parse("REPO=bad"); throw new Exception("Build override accepted."); }
+                    catch (InvalidDataException) { }
+                }
+                finally
+                {
+                    File.Delete(route);
+                    File.Delete(script);
+                    var path = Path.Combine(Lab.Data, "Benchmark presets", name + ".json");
+                    if (File.Exists(path)) File.Delete(path);
+                }
+            });
+            step("static deck input", () =>
+            {
+                var script = Runner.MenuInputScript();
+                if (!Runner.UsesMenuInput("deck", false) || !Runner.UsesMenuInput(null, false) ||
+                    Runner.UsesMenuInput("world:30", false) ||
+                    script.Split('\n').Where(l => !l.StartsWith("#") && !string.IsNullOrWhiteSpace(l))
+                        .Any(l => !Regex.IsMatch(l.Trim(), @"^\d+s press a$")))
+                    throw new Exception("Deck input can move the camera.");
+            });
+            step("versioned run result", () =>
+            {
+                var input = new Dictionary<string, object>
+                {
+                    ["result_schema"] = 1, ["label"] = "example-r1", ["console"] = "Series S",
+                    ["counted"] = false, ["method"] = "RouteBench", ["result"] = "excluded",
+                    ["frames"] = new Dictionary<string, object> { ["fps_median"] = 31.25, ["fps_1pct_low"] = 19.2 }
+                };
+                var result = SavedResult.FromReport(Json.Parse(Json.Write(input)));
+                if (result.Label != "example-r1" || result.Mode != "S" || result.Counted ||
+                    result.Method != "RouteBench" || result.Fps != 31.25 || result.Low != 19.2)
+                    throw new Exception("Saved eligibility or timing was lost.");
+            });
+            step("run lifecycle journal", () =>
+            {
+                var run = RunLifetime.Open("selftest-life-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    run.Advance(RunLifetime.Phase.Prepare);
+                    U.Write(run.Tools, "100 200");
+                    run.Advance(RunLifetime.Phase.Capture);
+                    run.Retire();
+                    if (U.Read(run.Tools) != "100 200" || U.Read(Path.Combine(run.Folder, "phase.txt")) != "Capture")
+                        throw new Exception("Phase transition lost the owned process record.");
+                    File.Delete(run.Tools);
+                    run.Retire();
+                    if (Directory.Exists(run.Folder)) throw new Exception("Completed run journal was left behind.");
+                }
+                finally
+                {
+                    if (File.Exists(run.Tools)) File.Delete(run.Tools);
+                    run.Retire();
+                }
+            });
+            step("tracked capture exit code", () =>
+            {
+                var stem = Lab.R("selftest-capture-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    using (var child = LabProc.StartTracked(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                        "/d /c exit 17", Lab.Results, stem + ".log", stem + ".err"))
+                    {
+                        if (!System.Threading.SpinWait.SpinUntil(() => child.HasExited, 5000) || child.ExitCode != 17)
+                            throw new Exception("Capture exit code was lost.");
+                    }
+                }
+                finally { File.Delete(stem + ".log"); File.Delete(stem + ".err"); }
+            });
+            step("benchmark preflight", () =>
+            {
+                var missing = Path.Combine(Lab.Root, Guid.NewGuid().ToString("N"));
+                var p = Runner.CheckBenchmark(new[] { "smoke-r1", "REPO=" + missing, "ROUTE=" + missing });
+                if (p.Ready || !p.Errors.Any(x => x.Contains("Route file")) || !p.Errors.Any(x => x.Contains("build folder")))
+                    throw new Exception("Missing benchmark inputs accepted.");
+                if (!Runner.CheckBenchmark(new[] { "prep", "REPO=" + missing, "PREPARE=1" }).Ready)
+                    throw new Exception("Benchmark-only prerequisites also blocked preparation.");
+            });
+            step("diagnostic bundle", () =>
+            {
+                var input = "C:\\Users\\Someone\\secret.txt\r\nURL=https://example.test/full\r\nTOKEN=abcdef\r\nfps=42";
+                var cleaned = DiagnosticBundle.Redact(input);
+                if (cleaned.Contains("Someone") || cleaned.Contains("example.test") || cleaned.Contains("abcdef") || !cleaned.Contains("fps=42"))
+                    throw new Exception("Diagnostic filtering changed the wrong lines.");
+                string path = Lab.R("selftest-bundle-" + Guid.NewGuid().ToString("N") + ".zip");
+                try
+                {
+                    DiagnosticBundle.Write(path, new Dictionary<string, string> { ["status.txt"] = cleaned });
+                    using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+                    using (var reader = new StreamReader(zip.GetEntry("status.txt").Open()))
+                        if (reader.ReadToEnd() != cleaned) throw new Exception("Bundle differs from preview.");
+                }
+                finally { File.Delete(path); }
+            });
+            step("baseline regression watch", () =>
+            {
+                List<object> runs = new List<object>();
+                for (int i = 1; i <= 3; i++)
+                foreach (var setup in new[] { "base", "candidate" })
+                    runs.Add(new Dictionary<string, object>
+                    {
+                        ["label"] = setup + "-r" + i, ["counted"] = true, ["console"] = "Series X", ["method"] = "PresentMon",
+                        ["measurement"] = new Dictionary<string, object> { ["key"] = "deck" },
+                        ["frames"] = new Dictionary<string, object> { ["fps_median"] = (setup == "base" ? 50 : 35) + i }
+                    });
+                if (!BaselineWatch.Check("base", "candidate", source: runs).StartsWith("Regression detected."))
+                    throw new Exception("Matched regression missed.");
+                var changed = (Dictionary<string, object>)runs[0];
+                changed["extra_settings"] = new object[] { "VICTORY_RENDER_SCALE=0.5" };
+                if (BaselineWatch.Check("base", "candidate", source: runs).StartsWith("Regression detected."))
+                    throw new Exception("Mismatched sample caused a regression alert.");
+            });
+            step("integrity and confidence", () =>
+            {
+                var good = Enumerable.Repeat(20.0, 1500).ToArray();
+                if (RunQuality.Check(good, 30, false, null) != null || RunQuality.Check(good, 60, false, null) == null ||
+                    RunQuality.Check(new[] { double.NaN }, 30, true, null) == null ||
+                    RunQuality.Check(null, 0, false, new RouteResult { Frames = 80, Average = 100, Low = 20, Seconds = 30 }) == null)
+                    throw new Exception("Invalid timing accepted or full capture rejected");
+                var a = new[] { 30.0, 31, 29, 30 };
+                RunQuality.Verdict(a, new[] { 60.0 }, out var real);
+                if (real) throw new Exception("One repeat considered conclusive");
+                RunQuality.Verdict(a, a, out real);
+                if (real) throw new Exception("Identical samples considered different");
+                RunQuality.Verdict(a, new[] { 50.0, 51, 49, 50 }, out real);
+                if (!real) throw new Exception("Large repeated difference missed");
+            });
+            step("settings migration", () =>
+            {
+                var lines = new List<string> { "# custom", "TimedSeconds=37", "TimedSeconds=90", "BusyCheck=no",
+                    "DefaultRuns=99", "ArchiveDays=-1", "FutureThing=preserve" };
+                Lab.Normalize(lines);
+                var once = lines.ToArray();
+                Lab.Normalize(lines);
+                if (!once.SequenceEqual(lines) || !lines.Contains("TimedSeconds=37") || lines.Contains("TimedSeconds=90") ||
+                    !lines.Contains("DefaultRuns=5") || !lines.Contains("ArchiveDays=1") || !lines.Contains("BusyCheck=1") ||
+                    !lines.Contains("FutureThing=preserve") || !lines.Contains("# custom")) throw new Exception("Migration changed valid data");
+            });
+            step("pending export checkpoint", () =>
+            {
+                var label = "selftest-recovery-" + Guid.NewGuid().ToString("N");
+                var path = Lab.R(label + "-pending-export.json");
+                var facts = new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now,
+                    Result = "done", SummaryRow = label + ",time", Measurement = new Measurement { Trigger = "deck", ScriptHash = "", RouteHash = "", Seconds = 37 } };
+                try
+                {
+                    RunRecovery.Save(facts);
+                    var saved = RunRecovery.Read(path);
+                    if (!RunRecovery.Completed(label, Lab.R("summary.csv")) || saved.Measurement.Key != facts.Measurement.Key ||
+                        saved.SummaryRow != facts.SummaryRow || saved.Result != "done") throw new Exception("Recovery lost run data");
+                }
+                finally { File.Delete(path); }
+            });
+            step("archive retention", () =>
+            {
+                var root = Lab.R("selftest-storage-" + Guid.NewGuid().ToString("N"));
+                var build = Path.Combine(root, "sample");
+                var history = Path.Combine(build, ".ltl-export");
+                var backup = Path.Combine(history, "run.previous-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    U.Write(Path.Combine(build, "run", "run.json"), "{}");
+                    U.Write(Path.Combine(backup, "run.json"), "{}");
+                    U.Write(Path.Combine(history, "run.previous", "run.json"), "{}");
+                    if (Storage.Expired(root, DateTime.UtcNow.AddDays(-30)).Any()) throw new Exception("Recent backup selected");
+                    Directory.SetLastWriteTimeUtc(backup, DateTime.UtcNow.AddDays(-31));
+                    if (Storage.Expired(root, DateTime.UtcNow.AddDays(-30)).Single() != backup) throw new Exception("Old backup missed");
+                    U.Write(Path.Combine(backup, "note.txt"), "keep");
+                    if (Storage.Expired(root, DateTime.UtcNow.AddDays(1)).Any()) throw new Exception("Protected backup selected");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
+            step("staged file ownership", () =>
+            {
+                var dir = Lab.R("selftest-stage-" + Guid.NewGuid().ToString("N"));
+                var src = Path.Combine(dir, "source");
+                var dst = Path.Combine(dir, "copy");
+                var journal = Path.Combine(dir, "journal");
+                try
+                {
+                    U.Write(src, "ours");
+                    StagedFile.Copy(src, dst, journal);
+                    var record = File.ReadAllLines(journal).Single();
+                    U.Write(dst, "user");
+                    if (StagedFile.Remove(record) || U.Read(dst) != "user") throw new Exception("Same-size replacement removed");
+                    try { StagedFile.Copy(src, dst, journal); throw new Exception("Existing file overwritten"); }
+                    catch (IOException) { }
+                    File.Delete(dst);
+                    StagedFile.Copy(src, dst, journal);
+                    if (!StagedFile.Remove(record) || File.Exists(dst)) throw new Exception("Owned file remains");
+                    try { StagedFile.Copy(src, dst, dir); throw new Exception("Unrecorded file staged"); }
+                    catch (UnauthorizedAccessException) { }
+                    catch (IOException) { }
+                    if (File.Exists(dst)) throw new Exception("Unrecorded file left behind");
+                }
+                finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            });
+            step("cleanup snapshot", () =>
+            {
+                var dir = Lab.R("selftest-clean-" + Guid.NewGuid().ToString("N"));
+                var file = Path.Combine(dir, "nested", "file.txt");
+                try
+                {
+                    U.Write(file, "test");
+                    var plan = new CleanupPlan(dir, true);
+                    U.Write(Path.Combine(dir, "new.txt"), "new");
+                    try { plan.Delete(); throw new Exception("New file ignored"); } catch (IOException) { }
+                    if (!File.Exists(file)) throw new Exception("Partial cleanup after a folder change");
+                    plan = new CleanupPlan(dir, true);
+                    U.Write(file, "new content");
+                    try { plan.Delete(); throw new Exception("Changed file removed"); } catch (IOException) { }
+                    new CleanupPlan(dir, true).Delete();
+                    if (Directory.Exists(dir)) throw new Exception("Clean folder remains");
+                }
+                finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            });
+            step("report replacement and recovery", () =>
+            {
+                var root = Lab.R("selftest-export-" + Guid.NewGuid().ToString("N"));
+                var dir = Path.Combine(root, "example", "run");
+                var note = Path.Combine(dir, "note.txt");
+                var report = Path.Combine(dir, "run.md");
+                try
+                {
+                    U.Write(note, "keep me");
+                    U.Write(report, "old");
+                    try { RunExport.Replace(dir, "example", stage => { throw new IOException("simulated"); }); }
+                    catch (IOException) { }
+                    if (U.Read(report) != "old") throw new Exception("Old report lost");
+                    Action<string> write = stage =>
+                    {
+                        U.Write(Path.Combine(stage, "run.json"), "{\"label\":\"example\"}");
+                        U.Write(Path.Combine(stage, "run.md"), "new");
+                    };
+                    try { RunExport.Replace(dir, "example", stage => { write(stage); U.Write(note, "edited"); }); }
+                    catch (IOException) { }
+                    if (U.Read(note) != "edited" || U.Read(report) != "old") throw new Exception("Note edit lost");
+                    RunExport.Replace(dir, "example", write);
+                    Directory.Move(dir, Path.Combine(root, "example", ".ltl-export", "run.previous"));
+                    RunExport.RecoverPending(root);
+                    if (U.Read(note) != "edited" || U.Read(report) != "new") throw new Exception("Recovery failed");
+                    RunExport.WriteIndex(report, "updated");
+                    if (U.Read(report) != "updated") throw new Exception("Index replacement failed");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
+            step("cleanup boundaries", () =>
+            {
+                if (!CompilerTool("Rust") || !CompilerTool("Microsoft C++ libraries") ||
+                    new[] { "RouteBench", "PIX", "PresentMon", "Downloads" }.Any(CompilerTool))
+                    throw new Exception("Compiler cleanup targets changed");
+                if (!CleanupBuild("old", "latest") || CleanupBuild("old", "") ||
+                    new[] { "Latest", "POPSTAR-RR", "vodka-0.7.3", "_port-src" }.Any(b => CleanupBuild(b, "latest")))
+                    throw new Exception("Protected build in cleanup");
+                if (!Runner.BeginCleanup()) throw new Exception("Idle cleanup blocked");
+                try
+                {
+                    if (Runner.GameHold() == null || Runner.BeginCleanup()) throw new Exception("Cleanup failed to reserve the runner");
+                }
+                finally { Runner.Cleaning = false; }
+            });
+            step("measurement fingerprints", () =>
+            {
+                var dir = Lab.R("selftest-input-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    var env = new Dictionary<string, string> { ["LARP_INPUT_SCRIPT"] = "keys.txt" };
+                    Func<string> key = () => Measurement.Capture("route.txt", dir, env, true).Key;
+                    if (key() != null) throw new Exception("Missing route or input accepted");
+                    U.Write(Path.Combine(dir, "route.txt"), "one");
+                    U.Write(Path.Combine(dir, "keys.txt"), "enter");
+                    var first = key();
+                    U.Write(Path.Combine(dir, "route.txt"), "two");
+                    var second = key();
+                    U.Write(Path.Combine(dir, "keys.txt"), "spin");
+                    if (first == null || second == null || first == second || second == key()) throw new Exception("Input changes missed");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+            step("route protocol", () =>
+            {
+                const string record = "bench route: result-v1|1|100|2.0|50.0|50.0|20|20.0|20.0|end";
+                var label = "selftest-flight-" + Guid.NewGuid().ToString("N");
+                var file = Lab.R(label + "-route.txt");
+                var fallback = Lab.R(label + "-ztrx.err");
+                try
+                {
+                    var flight = new Runner.RouteProgress();
+                    U.Write(fallback, "bench route: the world is shown\n");
+                    flight.Poll(label, file);
+                    U.Write(file, record.Substring(0, record.Length - 3));
+                    flight.Poll(label, file);
+                    if (!flight.Started || flight.Finished != null) throw new Exception("Partial route record accepted");
+                    U.Write(file, record + "\n");
+                    flight.Poll(label, file);
+                    if (flight.Result?.Frames != 100 || RouteResult.Parse(flight.Finished)?.Average != 50)
+                        throw new Exception("Route record missed after switching log sources");
+                }
+                finally { File.Delete(file); File.Delete(fallback); }
+            });
+            step("comparison workloads", () =>
+            {
+                var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });
+                var world = Measurement.Legacy(new[] { "EXTERNAL=world" });
+                if (world == deck || world != Measurement.Legacy(new[] { "EXTERNAL=world:30", "TIMED=30" }) ||
+                    deck == Measurement.Legacy(new[] { "TIMED=44" }) || deck == Measurement.Legacy(new[] { "ROUTE=flight" }) ||
+                    deck == Measurement.Legacy(new[] { "LARP_INPUT_SCRIPT=spin.txt" })) throw new Exception("Unmatched workloads");
+                var a = new BoardRow { Mode = "X", Med = 30 };
+                var b = new BoardRow { Mode = "S", Med = 60 };
+                if (!VerdictOf(a, b, out var real).Contains("No performance verdict") || real)
+                    throw new Exception("Unmatched consoles got a verdict");
+            });
+            step("route measurements", () =>
+            {
+                const string line = "bench route: finished: 1 zones, 2425 frames in 67.0 s, 36.2 fps average, 1% low 18.2 fps, worst frame 98 ms, median 26.9 ms, 99th percentile 44.4 ms";
+                foreach (var source in new[] { "done (" + line + ", 02:28 in all)", line.Replace(',', ';') })
+                {
+                    var route = RouteResult.Parse(source);
+                    if (route == null || route.Frames != 2425 || route.Seconds != 67 || route.Average != 36.2 ||
+                        route.Low != 18.2 || route.Median != 26.9 || route.Worst != 98 || route.P99 != 44.4 ||
+                        (double)route.Stats()["fps_median"] != 37.17) throw new Exception("Incorrect route summary");
+                }
+                if (RouteResult.Parse(line.Replace("finished", "FAILED")) != null || RouteResult.Parse(line.Replace("26.9", "0")) != null ||
+                    RouteResult.Parse("bench route: finished: 1 zones, 2425 frames") != null) throw new Exception("Invalid route accepted");
+                if (Report.TimedSeconds("1") != 10 || Report.TimedSeconds("200") != 180 || Report.TimedSeconds(null) != 30)
+                    throw new Exception("Timing bounds changed");
+            });
+            step("first analysis and empty timing", () =>
+            {
+                var dir = Lab.R("selftest-analysis-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    var csv = Path.Combine(dir, "frametimes.csv");
+                    var game = Path.Combine(dir, "game-log.txt");
+                    var output = Path.Combine(dir, "analysis.json");
+                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy" }.Concat(
+                        Enumerable.Range(0, 60).Select(i => $"{20 * i},20,14,12")));
+                    File.WriteAllLines(game, Enumerable.Repeat("example INFO host: preparing 4 ms", 10));
+                    Func<string> anatomy = () => { Analysis.Write(dir); return Json.Write(Json.At(Json.Parse(U.Read(output)), "frame_anatomy")); };
+                    var first = anatomy();
+                    if (!first.Contains("host: preparing") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
+                    File.WriteAllText(game, "");
+                    if (anatomy().Contains("host: preparing")) throw new Exception("Stale log timings");
+                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents" }.Concat(Enumerable.Repeat("0,0", 40)));
+                    if (anatomy().Contains("CPU:")) throw new Exception("Invalid frame times counted");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+        }
+
+        internal static int RegressionTest()
+        {
+            var report = new List<string>();
+            int failed = 0;
+            RegressionChecks((name, test) =>
+            {
+                try { test(); report.Add("ok " + name); }
+                catch (Exception ex) { failed++; report.Add($"FAIL {name}: {ex}"); }
+            });
+            report.Add(failed == 0 ? "ALL OK" : $"{failed} FAILED");
+            File.WriteAllLines(Lab.R("regression.txt"), report);
+            return failed;
+        }
+
         public static int SelfTest()
         {
             var log = new List<string> { "Leonida Test Lab " + Report.Version + " self-check, " + DateTime.Now.ToString("s") }; int bad = 0;
@@ -31,6 +457,21 @@ namespace Ltl
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
+            step("route board", () =>
+            {
+                var name = ui.boardSets.FirstOrDefault(set => set.StartsWith("Route / "));
+                if (name == null) return;
+                var previous = BoardSet;
+                try
+                {
+                    ui.ShowBoard(name);
+                    var rows = new[] { "BoardX", "BoardS" }.SelectMany(key => ui.E<ItemsControl>(key).ItemsSource as List<BoardRow> ?? new List<BoardRow>()).ToList();
+                    if (rows.Count == 0 || rows.Any(row => row.Method != "RouteBench")) throw new Exception("Missing routes or mixed board");
+                    ui.TableView(rows);
+                    log.Add("      " + name + " (" + rows.Count + " setups)");
+                }
+                finally { ui.ShowBoard(previous); }
+            });
             step("compare", () =>
             {
                 var rows = ((ui.E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((ui.E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Where(r => r.Method == "PresentMon").Take(2).ToList();
@@ -61,11 +502,12 @@ namespace Ltl
                 Func<string, string> pre = t => Engine.PrefixIn(System.Text.Encoding.ASCII.GetBytes(t));
                 if (pre("x\0ZZTOP_GAME_DIR\0y ZZTOP_GAME_DIR --execute NOPE_GAME_DIR") != "ZZTOP_" || pre("ZZTOP_GAME_DIR") != "" || pre("--execute MY_ZZTOP_GAME_DIRS") != "") throw new Exception("a fork's settings prefix is not read from its program");
             });
+            RegressionChecks(step);
             step("own programs", () =>
             {
                 // a stand-in "game" under a name no pack knows, which starts a second program: both must be listed as ours (and are then closed)
                 var before = OwnGames.Pids(); var cmd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\cmd.exe");
-                int id = LabProc.Start(cmd, "/c ping -n 30 127.0.0.1", Lab.Results, Lab.R("selftest-own.log"), Lab.R("selftest-own.err"), null, own: true); System.Threading.Thread.Sleep(1500);
+                int id = LabProc.Start(cmd, @"/d /c %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 30", Lab.Results, Lab.R("selftest-own.log"), Lab.R("selftest-own.err"), null, own: true); System.Threading.Thread.Sleep(1500);
                 var mine = OwnGames.Pids().Except(before).ToList();
                 foreach (var m in mine) { try { Process.GetProcessById(m).Kill(); } catch { } }
                 if (!mine.Contains(id) || mine.Count < 2) throw new Exception($"started {id}, listed as ours: {string.Join(", ", mine)}");
@@ -232,6 +674,17 @@ namespace Ltl
             });
             step("frame gen log and driver caches", () =>
             {
+                var label = "selftest-fg-" + Guid.NewGuid().ToString("N");
+                var capture = Lab.R(label + "-presentmon.csv");
+                var gameLog = Lab.R(label + "-ztrx.log");
+                try
+                {
+                    File.WriteAllText(capture, "MsBetweenPresents,MsBetweenSimulationStart");
+                    File.WriteAllText(gameLog, "frame generation: 1 generated to each frame");
+                    if (FrameGen.Check(label) == null || !RunTools.Of(label).Contains(RunTools.GenFrames))
+                        throw new Exception("Empty capture suppressed the frame generation marker");
+                }
+                finally { File.Delete(capture); File.Delete(gameLog); File.Delete(FrameGen.Marker(label)); }
                 if (FrameGen.FromLog(new[] { "frame generation: 1 generated to each frame" }) == null) throw new Exception("active frame gen missed");
                 if (FrameGen.FromLog(new[] { "frame generation available: up to 3x", "frame generation: off" }) != null) throw new Exception("inactive frame gen flagged");
                 foreach (var v in new[] { "nvidia", "amd", "intel", "other" }) { var d = Gpu.DriverCacheDirs(new Card { Vendor = v }); if (d.Any(x => !Directory.Exists(x))) throw new Exception("non-existent cache dir for " + v); }

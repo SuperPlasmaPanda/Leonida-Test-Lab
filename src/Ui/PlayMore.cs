@@ -417,6 +417,7 @@ namespace Ltl
         }
         void WarmShaders(KnownBuild k)
         {
+            if (Runner.Cleaning) { Toast("Not now", "Wait for Free up space to finish", Txt2C, null); return; }
             if (WarmCmd(k.Exe, () => { }) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             if (warming != null) return;
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
