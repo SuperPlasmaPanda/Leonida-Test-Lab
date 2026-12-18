@@ -433,9 +433,11 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // narrow to 90, then the name "Leonida Test Lab" goes (the LTL logo stays); and the window is kept from getting
         // narrower than that. Hidden parts' widths come from their text or their last shown size, so nothing is shown,
         // measured and hidden again; it runs after layout, only when the window or the right part changes size (not when
-        // this changes the left part), and a part comes back only with a few pixels to spare: no swinging.
+        // this changes the left part), and a part comes back only with a few pixels to spare: no swinging. Both modes are
+        // fitted as Benchmark needs (its tools' width is kept, also in Settings.txt for the next start), so the name and the
+        // Play/Benchmark switch stay in the same place when the mode changes.
         static readonly string[] HeadLabels = { "LblAnalysis", "LblResults", "LblNewBuild", "LblLab" };
-        bool headFitQueued; double headWordW;
+        bool headFitQueued; double headWordW, headBenchW = -1; int headBenchSaved;
         void FitHeader()
         {
             if (headFitQueued) return; headFitQueued = true;
@@ -458,8 +460,17 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     var tb = (TextBlock)ui[n];
                     names += new FormattedText(tb.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace + tb.Margin.Left + tb.Margin.Right;
                 }
-                // what the left part needs with everything shown and the full search box
-                double full = need + (namesOn ? 0 : names) + (wordOn ? 0 : headWordW) + (170 - search.Width);
+                // Benchmark's tools with every name and the full search box: read while they are shown, else as last seen
+                var bench = ui["BenchBar"]; bool benchOn = bench.Visibility == Visibility.Visible;
+                double benchNow = benchOn ? bench.DesiredSize.Width : 0;
+                if (headBenchW < 0) headBenchW = headBenchSaved = Lab.GetInt("HeadBenchWidth", 0, 0, 4000);
+                if (benchOn)
+                {
+                    headBenchW = benchNow + (namesOn ? 0 : names) + (170 - search.Width);
+                    int keep = (int)Math.Ceiling(headBenchW); if (keep != headBenchSaved) { headBenchSaved = keep; Lab.Set("HeadBenchWidth", keep.ToString()); }
+                }
+                // what the left part needs with everything shown and the full search box, in Benchmark mode
+                double full = need - benchNow + headBenchW + (wordOn ? 0 : headWordW);
                 Func<double, bool, bool> fits = (w, more) => w + (more ? 6 : 0) <= room;   // (6 px to spare to bring a part back)
                 bool showNames, showWord = true; double width;
                 if (fits(full - 60, !namesOn)) { showNames = true; width = Math.Min(170, Math.Floor(170 - (full - room))); }

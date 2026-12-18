@@ -6,7 +6,7 @@
 - Warm-ups no longer override a build's own memory limit for making shaders. They now lift only the in-world limit (IN_WORLD_PIPELINE_WORKERS, every thread but two) and leave PIPELINE_WORKERS to the build, which sizes it by the PC's installed and free RAM. Before, a warm-up made shaders on 10 threads even on a 16 GB PC, where VODKA allows 4, and the PC could run out of memory and swap to disk. On a 32 GB PC with 12 threads, VODKA warm-ups now use 8 threads, not 10.
 
 ### Title bar
-- The runs counter ("420 runs", "tests waiting", "playing ...") sits on the right beside Update and is never cut off. The left part of the title bar fits by the widths it really needs, not by the window's width: on a narrower window the search box narrows first, then the tool names go (their icons stay), then the name "Leonida Test Lab" (the logo stays), and the window can't be made narrower than the title bar at its smallest.
+- The runs counter ("420 runs", "tests waiting", "playing ...") sits on the right beside Update and is never cut off. The left part of the title bar fits by the widths it really needs, not by the window's width: on a narrower window the search box narrows first, then the tool names go (their icons stay), then the name "Leonida Test Lab" (the logo stays), and the window can't be made narrower than the title bar at its smallest. Both modes are fitted the same way, so the name and the Play/Benchmark switch stay in place when the mode changes.
 
 ## 2.0.7
 

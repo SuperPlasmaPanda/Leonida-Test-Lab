@@ -151,6 +151,9 @@ namespace Ltl
             var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
             ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;
+            // (the runs counter is Benchmark's; in Play its place is kept, empty, so the title bar's right part, and with it
+            //  the left, is the same width in both modes and nothing moves when the mode changes)
+            ui["HeaderInfo"].Visibility = playMode ? Visibility.Hidden : Visibility.Visible;
             // (the old leaderboards, Recent tests and Compare stay filled for agents, sharing and export; the Benchmark view shows them its own way)
             foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "SplitSX", "CardS", "CardX" }) if (win.FindName(n) is UIElement el) el.Visibility = Visibility.Collapsed;
             benchSig = null;
