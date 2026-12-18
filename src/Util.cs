@@ -183,13 +183,22 @@ namespace Ltl
         {
             try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; k.SetValue(exe, "GpuPreference=2;"); return true; } } catch { return false; }
         }
+        // Ends a process; true when it is gone. Windows answers "Access is denied" to a process that is already ending (its
+        // exit code is set, it is still unloading): that is no failure, so it is given 3 s to be gone. Only one still there
+        // after that was really refused (one started as administrator: the helper closes it).
+        public static bool Close(Process p)
+        {
+            try { p.Kill(); return true; }
+            catch (InvalidOperationException) { return true; }   // (gone already)
+            catch (System.ComponentModel.Win32Exception) { try { return p.WaitForExit(3000); } catch (InvalidOperationException) { return true; } }
+        }
         // Ends the games this program started itself (OwnGames): never one the person started, with Play or by hand.
         // One started with administrator rights (a Tracy run) is ended by the helper, which is told which (id and start).
         public static void KillGame()
         {
             var denied = new List<string>();
             // (by who started it, not by its name: a build whose program has a name of its own is closed too)
-            foreach (var id in OwnGames.Pids()) { try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch (ArgumentException) { } catch (InvalidOperationException) { } catch { denied.Add(OwnGames.Ticket(id)); } }   // (gone already: nothing to do)
+            foreach (var id in OwnGames.Pids()) { try { using (var p = Process.GetProcessById(id)) if (!Close(p)) denied.Add(OwnGames.Ticket(id)); } catch (ArgumentException) { } catch { denied.Add(OwnGames.Ticket(id)); } }   // (gone already: nothing to do)
             if (denied.Count > 0 && Helper.Running()) Helper.Request("kill", denied, 5000);
         }
         // A game running that this program did not start (Play's, or one started by hand), as "<name>.exe, process <id>";

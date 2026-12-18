@@ -189,7 +189,7 @@ namespace Ltl
                     {
                         var pr = x.Split(' ');
                         if (pr.Length != 2 || !int.TryParse(pr[0], out var kp) || !long.TryParse(pr[1], out var kt) || kt == 0 || OwnGames.StartTicks(kp) != kt) continue;
-                        try { using (var gp = Process.GetProcessById(kp)) if (Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase) && OwnGames.StartTicks(kp) == kt) gp.Kill(); }
+                        try { using (var gp = Process.GetProcessById(kp)) if (Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase) && OwnGames.StartTicks(kp) == kt && !U.Close(gp)) Diagnostics.Log("close owned process", new Exception($"process {kp} ({gp.ProcessName}) is still there 3 s after it was told to close")); }
                         catch (ArgumentException) { }
                         catch (Exception e) { Diagnostics.Log("close owned process", e); }
                     }

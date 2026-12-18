@@ -399,18 +399,22 @@ namespace Ltl
             try
             {
                 var h = ZWin.Largest((uint)pid);
-                var tool = Path.Combine(Lab.AppDir, @"Capture\capture-window.exe");
+                // First the window's own picture (Data\App\Capture\capture-window.exe, built from tools\ltl-capture: Windows'
+                // window capture, right also when another window covers the game); else PrintWindow, else the screen.
+                var tool = Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"); string why = File.Exists(tool) ? null : "no capture tool in Data\\App\\Capture";
                 if (h != IntPtr.Zero && File.Exists(tool))
                 {
                     var bmpFile = path + ".capture.bmp";
-                    using (var cp = Process.Start(new ProcessStartInfo(tool, $"{h.ToInt64()} \"{bmpFile}\"") { UseShellExecute = false, CreateNoWindow = true }))
+                    using (var cp = Process.Start(new ProcessStartInfo(tool, $"{h.ToInt64()} \"{bmpFile}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
                     {
+                        var err = cp.StandardError.ReadToEndAsync();
                         if (cp.WaitForExit(6000) && cp.ExitCode == 0 && File.Exists(bmpFile))
                         {
                             using (var img = new Bitmap(bmpFile)) { var cut = ShotCrop.Cut(img, ZWin.ClientIn(h)); (cut ?? img).Save(path, ImageFormat.Jpeg); cut?.Dispose(); }
                             File.Delete(bmpFile); return;
                         }
                         try { if (!cp.HasExited) cp.Kill(); } catch { }
+                        why = cp.HasExited && err.Wait(1000) && err.Result.Trim() != "" ? err.Result.Trim() : "the capture tool did not answer in 6 s";
                     }
                     try { File.Delete(bmpFile); } catch { }
                 }
@@ -433,7 +437,7 @@ namespace Ltl
                     }
                     // (the screen is copied only while the game is the window in front: behind another window it would be a
                     //  picture of the person's own programs. Then there is no picture, and one line in the errors.)
-                    if (!printed) { if (h != IntPtr.Zero && ZWin.GetForegroundWindow() == h) g.CopyFromScreen(b.Location, Point.Empty, b.Size); else { Err($"screenshot {Path.GetFileName(path)}: the game's window could not be captured (black, white or not answering) and it is not in front: no picture"); return; } }
+                    if (!printed) { if (h != IntPtr.Zero && ZWin.GetForegroundWindow() == h) g.CopyFromScreen(b.Location, Point.Empty, b.Size); else { Err($"screenshot {Path.GetFileName(path)}: the game's window could not be captured ({why ?? "no game window"}; then black, white or not answering) and it is not in front: no picture"); return; } }
                     // (the game's picture alone here too: the window's title bar, borders and black bars cut, as from capture-window)
                     var cut = ShotCrop.Cut(bmp, ofWindow ? ZWin.ClientIn(h) : Rectangle.Empty);
                     (cut ?? bmp).Save(path, ImageFormat.Jpeg); cut?.Dispose();

@@ -5,6 +5,15 @@
 ### Warm-ups
 - Warm-ups no longer override a build's own memory limit for making shaders. They now lift only the in-world limit (IN_WORLD_PIPELINE_WORKERS, every thread but two) and leave PIPELINE_WORKERS to the build, which sizes it by the PC's installed and free RAM. Before, a warm-up made shaders on 10 threads even on a 16 GB PC, where VODKA allows 4, and the PC could run out of memory and swap to disk. On a 32 GB PC with 12 threads, VODKA warm-ups now use 8 threads, not 10.
 
+### Screenshots
+- The pictures taken during runs come from Windows' own window capture again (`Data\App\Capture\capture-window.exe`, now built from `tools/ltl-capture` with every release and the GitHub build). The program the Test Lab looked for had never been shipped, so it fell back to other ways that fail when another window covers the game: runs lost pictures. When no picture can be taken, the error now says why.
+
+### Closing games
+- Ending a run no longer logs "Access is denied" every time. Windows answers that for a game that is already closing; the Test Lab now waits up to 3 s for it to be gone and logs only a game that is really still there.
+
+### Play
+- While you play, the Test Lab warns (a toast, and a line in the events) when the PC is short of memory: under 2 GB of RAM free, or Windows over 90% of its memory limit. Then builds make their shaders more slowly and the game can stutter; closing other programs helps.
+
 ### Title bar
 - The runs counter ("420 runs", "tests waiting", "playing ...") sits on the right beside Update and is never cut off. The left part of the title bar fits by the widths it really needs, not by the window's width: on a narrower window the search box narrows first, then the tool names go (their icons stay), then the name "Leonida Test Lab" (the logo stays), and the window can't be made narrower than the title bar at its smallest. Both modes are fitted the same way, so the name and the Play/Benchmark switch stay in place when the mode changes.
 

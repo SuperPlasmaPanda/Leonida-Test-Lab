@@ -137,13 +137,32 @@ namespace Ltl
             }
         }
 
+        // While a game started with Play runs: is the PC short of memory? Told from Windows alone (free RAM, and committed
+        // memory against its limit), the same for every build. Under 2 GB of free RAM Windows starts moving memory to the
+        // disk, and builds that make shaders while playing make them more slowly (VODKA, for one, drops to 2 threads), so
+        // the game stutters and loads slowly. One toast says so and what helps, at most every 10 minutes; the events get
+        // the numbers.
+        DateTime playMemCheck, playMemWarned;
+        void PlayMemoryCheck()
+        {
+            if (playProc == null || playProc.HasExited || DateTime.Now - playMemCheck < TimeSpan.FromSeconds(10)) return;
+            playMemCheck = DateTime.Now;
+            if (!ZWin.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
+            bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
+            if (!lowRam && !lowCommit) return;
+            playMemWarned = DateTime.Now;
+            string what = lowRam ? $"Only {free / 1024:0.0} GB of RAM is free" : $"Windows has {cm / 1024:0.0} of its {lim / 1024:0.0} GB committed";
+            Runner.Event($"play: {playName}: the PC is short of memory ({what}; {free / 1024:0.0} GB of RAM free, {cm / 1024:0.0} of {lim / 1024:0.0} GB committed)");
+            Toast("Your PC is low on memory", what + ": the game makes its shaders more slowly and may stutter. Closing other programs (browser, Discord, music) helps.", WarnC, null);
+        }
+
         void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
 
         void Tick()
         {
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
-            PlayRequests(); ContinueToast();
+            PlayRequests(); ContinueToast(); PlayMemoryCheck();
             if (playProc != null && playProc.HasExited)
             {
                 playProc = null; Runner.PlayEnded();

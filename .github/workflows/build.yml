@@ -20,9 +20,13 @@ jobs:
       - name: Build the camera-flight benchmark (VISE pinned in tools/ltl-route-bench/third-party)
         shell: pwsh
         run: ./tools/ltl-route-bench/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+      - name: Build the window capture tool (tools/ltl-capture)
+        shell: pwsh
+        run: ./tools/ltl-capture/stage.ps1 -Into "$env:RUNNER_TEMP/App"
       - uses: actions/upload-artifact@v4
         with:
           name: leonida-test-lab
           path: |
             src/bin/Release/net48/Leonida Test Lab.exe
             ${{ runner.temp }}/App/RouteBench
+            ${{ runner.temp }}/App/Capture
