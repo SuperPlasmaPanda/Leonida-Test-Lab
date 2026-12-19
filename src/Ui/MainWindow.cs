@@ -447,10 +447,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
 
         // The title bar's left part (logo, name, modes, Benchmark's tools) in the room the right part (window buttons,
         // Update, the runs counter) leaves, worked out from the widths the last layout found, not guessed from the window's
-        // width, so it holds for any run count, status text or screen scaling. As room runs out: the search box narrows
-        // (to 110), then the quieter tools' names go (icons stay, the names are in their tooltips) and the search box may
-        // narrow to 90, then the name "Leonida Test Lab" goes (the LTL logo stays); and the window is kept from getting
-        // narrower than that. Hidden parts' widths come from their text or their last shown size, so nothing is shown,
+        // width, so it holds for any run count, status text or screen scaling. As room runs out: the search box narrows,
+        // never past the width its own hint ("Find a build") needs, then the quieter tools' names go (icons stay, the names
+        // are in their tooltips), then the name "Leonida Test Lab" goes (the LTL logo stays); and the window is kept from
+        // getting narrower than that. Hidden parts' widths come from their text or their last shown size, so nothing is shown,
         // measured and hidden again; it runs after layout, only when the window or the right part changes size (not when
         // this changes the left part), and a part comes back only with a few pixels to spare: no swinging. Both modes are
         // fitted as Benchmark needs (its tools' width is kept, also in Settings.txt for the next start), so the name and the
@@ -473,37 +473,38 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 foreach (UIElement c in left.Children) need += c.DesiredSize.Width;
                 bool namesOn = ui[HeadLabels[0]].Visibility == Visibility.Visible, wordOn = word.Visibility == Visibility.Visible;
                 if (wordOn && word.DesiredSize.Width > 0) headWordW = word.DesiredSize.Width;
-                double names = 0, dip = VisualTreeHelper.GetDpi(win).PixelsPerDip;
-                foreach (var n in HeadLabels)
-                {
-                    var tb = (TextBlock)ui[n];
-                    names += new FormattedText(tb.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace + tb.Margin.Left + tb.Margin.Right;
-                }
+                double dip = VisualTreeHelper.GetDpi(win).PixelsPerDip;
+                Func<TextBlock, double> textW = tb => new FormattedText(tb.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace + tb.Margin.Left + tb.Margin.Right;
+                double names = 0; foreach (var n in HeadLabels) names += textW((TextBlock)ui[n]);
+                // the search box's narrowest: its hint (after the magnifier, in the hint's margin) and the text box's right padding
+                const double searchFull = 170;
+                double searchMin = Math.Min(searchFull, Math.Ceiling(textW((TextBlock)ui["HeadSearchHint"]) + E<TextBox>("HeadSearch").Padding.Right));
                 // Benchmark's tools with every name and the full search box: read while they are shown, else as last seen
                 var bench = ui["BenchBar"]; bool benchOn = bench.Visibility == Visibility.Visible;
                 double benchNow = benchOn ? bench.DesiredSize.Width : 0;
                 if (headBenchW < 0) headBenchW = headBenchSaved = Lab.GetInt("HeadBenchWidth", 0, 0, 4000);
                 if (benchOn)
                 {
-                    headBenchW = benchNow + (namesOn ? 0 : names) + (170 - search.Width);
+                    headBenchW = benchNow + (namesOn ? 0 : names) + (searchFull - search.Width);
                     int keep = (int)Math.Ceiling(headBenchW); if (keep != headBenchSaved) { headBenchSaved = keep; Lab.Set("HeadBenchWidth", keep.ToString()); }
                 }
                 // what the left part needs with everything shown and the full search box, in Benchmark mode
                 double full = need - benchNow + headBenchW + (wordOn ? 0 : headWordW);
                 Func<double, bool, bool> fits = (w, more) => w + (more ? 6 : 0) <= room;   // (6 px to spare to bring a part back)
                 bool showNames, showWord = true; double width;
-                if (fits(full - 60, !namesOn)) { showNames = true; width = Math.Min(170, Math.Floor(170 - (full - room))); }
+                double give = searchFull - searchMin;   // (what the search box can give up)
+                if (fits(full - give, !namesOn)) { showNames = true; width = Math.Min(searchFull, Math.Floor(searchFull - (full - room))); }
                 else
                 {
                     showNames = false; double bare = full - names;
-                    if (fits(bare - 80, !wordOn)) width = Math.Min(170, Math.Floor(170 - (bare - room)));
-                    else { showWord = false; width = Math.Min(170, Math.Max(90, Math.Floor(170 - (bare - headWordW - room)))); }
+                    if (fits(bare - give, !wordOn)) width = Math.Min(searchFull, Math.Floor(searchFull - (bare - room)));
+                    else { showWord = false; width = Math.Min(searchFull, Math.Max(searchMin, Math.Floor(searchFull - (bare - headWordW - room)))); }
                 }
                 if (namesOn != showNames) foreach (var n in HeadLabels) ui[n].Visibility = showNames ? Visibility.Visible : Visibility.Collapsed;
                 if (wordOn != showWord) word.Visibility = showWord ? Visibility.Visible : Visibility.Collapsed;
                 if (search.Width != width) search.Width = width;
-                // the window no narrower than the title bar at its smallest (names and name gone, search box 90)
-                double smallest = full - names - headWordW - 80, minW = Math.Max(980, Math.Ceiling(win.ActualWidth - room + smallest));
+                // the window no narrower than the title bar at its smallest (names and name gone, search box at its narrowest)
+                double smallest = full - names - headWordW - give, minW = Math.Max(980, Math.Ceiling(win.ActualWidth - room + smallest));
                 if (win.MinWidth != minW) win.MinWidth = minW;
             }));
         }
