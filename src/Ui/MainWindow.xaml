@@ -645,13 +645,13 @@
       <Border Grid.Column="1">
         <DockPanel>
           <TextBlock x:Name="LibCount" Visibility="Collapsed"/><StackPanel x:Name="LibChips" Visibility="Collapsed"/><TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
-          <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
+          <ScrollViewer x:Name="CardsScroll" Margin="4,0,0,0" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
           <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource GutterBar}"/></ScrollViewer.Resources>
-          <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3" Margin="-6,-6,-6,0">
+          <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3" Margin="-4,-4,-4,0">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate><Grid>
               <!-- the last tile: add a build (a link, a folder or an exe) -->
-              <Button Visibility="{Binding AddVis}" Tag="add-build" Margin="6" Height="210" Width="300" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="Hand" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+              <Button Visibility="{Binding AddVis}" Tag="add-build" Margin="4" Height="210" Width="300" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="Hand" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
                 <Button.Template><ControlTemplate TargetType="Button">
                   <Grid Background="Transparent">
                     <Rectangle x:Name="r" RadiusX="12" RadiusY="12" Stroke="#3A3346" StrokeThickness="1.5" StrokeDashArray="5 4" Fill="#17141E"/>
@@ -662,7 +662,7 @@
                       <TextBlock Text="{Binding AddSub}" FontSize="12" Foreground="#8E86A0" HorizontalAlignment="Center" Margin="0,4,0,0"/></StackPanel></Grid>
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="r" Property="Stroke" Value="#FFA45C"/><Setter TargetName="r" Property="Fill" Value="#1C1824"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Button.Template></Button>
-              <Border Visibility="{Binding CardVis}" Margin="6" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}" Opacity="{Binding Dim}">
+              <Border Visibility="{Binding CardVis}" Margin="4" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}" Opacity="{Binding Dim}">
                 <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#221D2B"/><Setter Property="Background" Value="#1C1824"/>
                   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#231E2D"/><Setter Property="BorderBrush" Value="#3A3346"/></Trigger>
                     <DataTrigger Binding="{Binding Picked}" Value="True"><Setter Property="BorderBrush" Value="#FFA45C"/><Setter Property="Background" Value="#231E2D"/></DataTrigger></Style.Triggers></Style></Border.Style>
