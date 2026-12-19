@@ -180,7 +180,7 @@ namespace Ltl
             var never = list("Never in it", "\uE711", BadC, "Your name or your PC's name", "Your folders and files", "Saves, pictures, addresses");
             Grid.SetColumn(never, 2); g.Children.Add(inIt); g.Children.Add(never);
             sp.Children.Add(Gap(Card(g), 16));
-            sp.Children.Add(Gap(Meta($"At most {BugReport.MaxPerDay} a day. You can change this any time in Settings."), 16));
+            sp.Children.Add(Gap(Meta("You can change this any time in Settings."), 16));
             var example = LinkBtn("Show me an example"); var no = Act("No thanks"); var yes = Act("Yes, send reports", true);
             example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
             no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
@@ -260,7 +260,7 @@ namespace Ltl
             void chip(string text, string color) { var b = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 8, 0), Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush(color) } }; chips.Children.Add(b); }
             chip("Automatic reports " + (BugReport.On ? "on" : "off"), BugReport.On ? GoodC : Txt2C);
             chip($"{waiting.Count} waiting", waiting.Count > 0 ? WarnC : Txt2C);
-            chip($"Sent today {BugReport.SentToday()} of {BugReport.MaxPerDay}", Txt2C);
+            chip($"Automatic sent today {BugReport.SentToday()} of {BugReport.MaxPerDay}", Txt2C);
             if (!BugReport.RelayOk(BugReport.Relay)) chip("Sending is off (no relay)", BadC);
             DockPanel.SetDock(chips, Dock.Top); dock.Children.Add(chips);
 

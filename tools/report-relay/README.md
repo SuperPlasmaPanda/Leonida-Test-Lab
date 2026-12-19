@@ -8,7 +8,7 @@ What it does with a report:
 
 1. Refuses anything that is not a report: wrong shape, unknown kind, over 16 KB, more than 5 log lines.
 2. Scrubs it again (paths, emails, network and MAC addresses, Windows account ids), whatever the Lab already did.
-3. Limits one address to 20 reports a day. Only a salted hash of the address and the day is kept, for a day.
+3. Limits one address to 20 automatic reports and 30 written with the bug button a day, counted apart. Only a salted hash of the address and the day is kept, for a day.
 4. Looks for an open issue labelled `auto-report` whose body holds the report's fingerprint
    (Lab version + check + build name and version). Found: adds a "seen again" comment the first time a new PC sends it,
    with how many PCs have seen it (PCs are counted by a hash of the Lab's random id). Not found: opens a new issue

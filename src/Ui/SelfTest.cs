@@ -45,6 +45,19 @@ namespace Ltl
                 if (n == 0) throw new Exception("no saved reports were built in");
                 if (bad.Count > 0) throw new Exception(string.Join("; ", bad));
             });
+            step("bug report cap: automatic only", () =>
+            {
+                Directory.CreateDirectory(BugReport.Sent);
+                for (int i = 0; i < BugReport.MaxPerDay; i++) File.WriteAllText(Path.Combine(BugReport.Sent, $"settings-cap{i}.json"), "{}");
+                File.WriteAllText(Path.Combine(BugReport.Sent, "user-cap.json"), "{}");
+                try
+                {
+                    if (BugReport.SentToday() != BugReport.MaxPerDay) throw new Exception($"sent today counts {BugReport.SentToday()}, not the {BugReport.MaxPerDay} automatic ones");
+                    if (!BugReport.Capped(Path.Combine(BugReport.Outbox, "crash-x.json"))) throw new Exception("an automatic report past the cap was not held");
+                    if (BugReport.Capped(Path.Combine(BugReport.Outbox, "user-x.json"))) throw new Exception("a bug-button report was held by the cap");
+                }
+                finally { foreach (var f in Directory.GetFiles(BugReport.Sent, "*cap*.json")) File.Delete(f); }
+            });
             step("bug report scrubber", () =>
             {
                 var s = BugReport.Scrub(@"E:\Games\GTA 6\Leonida Test Lab\Data\My save\7952987A\settings.ini, C:\Users\maxp\AppData\x\_nvngx.dll on DESKTOP-ABC at 192.168.1.20 mac 00:1A:2B:3C:4D:5E maxp@example.com \\server\share\x S-1-5-21-1-2-3 driver 32.0.15.6614 at 05:08:26 maxp", "maxp", "DESKTOP-ABC");

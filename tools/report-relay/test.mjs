@@ -1,5 +1,5 @@
 // node test.mjs : checks the relay's pure parts (scrub, validate, title, body).
-import { scrub, validate, title, body } from "./worker.js";
+import { scrub, validate, title, body, PER_DAY, limitOf } from "./worker.js";
 import assert from "node:assert/strict";
 
 const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\settings.ini from C:\\Users\\max\\x.dll at 192.168.1.20 mac 00:1A:2B:3C:4D:5E max@example.com /Users/max/a S-1-5-21-1-2-3 build 2.14.16.0 driver 32.0.15.6614 at 05:08:26");
@@ -30,4 +30,7 @@ assert.equal(validate({ ...u, title: "" }), "no title");
 assert.equal(validate({ ...u, message: " " }), "no message");
 assert.equal(validate({ ...u, logs: Array(9).fill({ name: "a", text: "b" }) }), "bad logs");
 assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
+// limits: automatic and the person's own counted apart; the person's own more generous
+assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
+assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
 console.log("relay: all ok");

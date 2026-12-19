@@ -13,9 +13,9 @@
 - The leaderboard's "newest version" is the one released last, not the highest number (bandaid started again at 0.0.x).
 
 ### Report a bug from the Test Lab
-- A bug button in the title bar (both modes) opens a short form: Bug or Request, a title, what happened, and which logs go with it. It shows exactly what will be sent before you send it. Personal things (your user name, folders, PC name) are taken out first. Each one becomes its own issue on the Test Lab's GitHub page.
+- A bug button in the title bar (both modes) opens a short form: Bug or Request, a title, what happened, and which logs go with it. It shows exactly what will be sent before you send it. Personal things (your user name, folders, PC name) are taken out first. Each one becomes its own issue on the Test Lab's GitHub page. There is no daily limit on these: you only send one when you mean to.
 - Automatic bug reports, if you want them. The first time the Test Lab starts it asks once: "Help fix bugs?" (Yes / No thanks / Show me an example). You can change it any time in Settings, where See reports lists every report made on this PC. They are off unless you say yes.
-- With them on, the Test Lab sends a scrubbed report when a setting did not apply in the game (for example DLSS Quality asked but Balanced used), when a game crashed or froze, or when the window hit an error. At most 5 a day; the same problem from the same PC is sent once, and a problem already reported shows as "Known bug" or "fixed" from the GitHub issues.
+- With them on, the Test Lab sends a scrubbed report when a setting did not apply in the game (for example DLSS Quality asked but Balanced used), when a game crashed or froze, or when the window hit an error. At most 5 automatic reports go out a day, so a build that crashes over and over can't flood the issues page; the same problem from the same PC is sent once, and a problem already reported shows as "Known bug" or "fixed" from the GitHub issues.
 
 ### Better logs
 - After every benchmark run and Play session the Test Lab checks what the game really used against what it was asked for (DLSS mode read from the sizes it draws and shows, preset, Ray Reconstruction, HDR, DLSS missing, a mode changed in the game, an NVIDIA profile setting refused). The result is saved beside the run or the Play log.

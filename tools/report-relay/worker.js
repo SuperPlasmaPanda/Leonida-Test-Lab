@@ -9,7 +9,10 @@
 const MAX_BYTES = 64 * 1024;
 const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
 const KINDS = [...AUTO, ...USER];
-const PER_DAY = 20;   // reports a day from one address (the Lab itself sends at most 5)
+// reports a day from one address, counted apart: automatic ones (the Lab itself sends at most 5) and the person's own
+// (the bug button: no cap in the Lab, so only this generous one against abuse)
+export const PER_DAY = { auto: 20, user: 30 };
+export const limitOf = kind => USER.includes(kind) ? "user" : "auto";
 
 // ---------------- pure parts (tested by test.mjs) ----------------
 export function scrub(s) {
@@ -117,9 +120,10 @@ export default {
     const day = new Date().toISOString().slice(0, 10);
     const who = await sha((env.SALT || "ltl") + "|" + (req.headers.get("CF-Connecting-IP") || "") + "|" + day);
     if (env.REPORTS_KV) {
-      const n = Number(await env.REPORTS_KV.get("rate:" + who) || 0);
-      if (n >= PER_DAY) return json({ ok: false, error: "too many reports today" }, 429);
-      await env.REPORTS_KV.put("rate:" + who, String(n + 1), { expirationTtl: 86400 });
+      const lim = limitOf(v.kind), key = "rate:" + lim + ":" + who;
+      const n = Number(await env.REPORTS_KV.get(key) || 0);
+      if (n >= PER_DAY[lim]) return json({ ok: false, error: "too many reports today" }, 429);
+      await env.REPORTS_KV.put(key, String(n + 1), { expirationTtl: 86400 });
     }
 
     const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";

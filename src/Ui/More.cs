@@ -401,7 +401,7 @@ namespace Ltl
             ((Button)d.FindName("ReportsShow")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(ReportsWindow));
             ((Button)d.FindName("ReportsWrite")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(BugForm));
             int waits = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox, "*.json").Length : 0;
-            ((TextBlock)d.FindName("ReportsState")).Text = (waits > 0 ? $"{waits} waiting · " : "") + $"{BugReport.SentToday()} sent today";
+            ((TextBlock)d.FindName("ReportsState")).Text = (waits > 0 ? $"{waits} waiting · " : "") + $"{BugReport.SentToday()} automatic sent today";
             advMode.Click += (s, e) =>
             {
                                 Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();

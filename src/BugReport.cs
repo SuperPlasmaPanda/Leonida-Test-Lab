@@ -2,8 +2,8 @@
 //   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred.
 //   Make     builds the report (scrubbed: no user name, PC name, folders, network addresses or emails)
 //   Queue    puts it in Results\Internal\reports\outbox (one per fingerprint; it waits there while offline)
-//   SendPending  posts the outbox to the relay (DefaultRelay, or ReportRelay= in Settings.txt; empty: they stay), at most
-//            MaxPerDay a day; a sent report moves to reports\sent
+//   SendPending  posts the outbox to the relay (DefaultRelay, or ReportRelay= in Settings.txt; empty: they stay), automatic
+//            ones at most MaxPerDay a day (the person's own have no cap here); a sent report moves to reports\sent
 //   Issues   the public GitHub issues labelled auto-report (read without a token, cached, never on the window's thread):
 //            which of this PC's reports were fixed, and which builds have a confirmed build bug (label build-bug)
 //   MakeUser / QueueUser / SendNow  a bug or a request the person writes (the bug button in the title bar): sent even
@@ -22,7 +22,7 @@ namespace Ltl
 {
     static class BugReport
     {
-        public const int MaxPerDay = 5;
+        public const int MaxPerDay = 5;   // automatic reports only: a build crashing in a loop must not flood the issues
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         public static bool On => Lab.Get("SendBugReports", "0") == "1";
         public const string DefaultRelay = "https://ltl-report-relay.leonida-test-lab.workers.dev/";
@@ -117,7 +117,10 @@ namespace Ltl
         }
 
         // ---------------- sending ----------------
-        public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
+        // (automatic reports sent today: the person's own, from the bug button, are not counted)
+        public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => !IsUser(f) && File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
+        // Must this outbox file wait for tomorrow? Only an automatic one, once MaxPerDay went out today.
+        public static bool Capped(string file) => !IsUser(file) && SentToday() >= MaxPerDay;
         // Posts what waits in the outbox. Returns how many were sent.
         // (https only; plain http only to this PC itself, for a relay tested locally)
         public static bool RelayOk(string url) => url.StartsWith("https://") || Regex.IsMatch(url, @"^http://(127\.0\.0\.1|localhost)(:\d+)?/");
@@ -131,8 +134,8 @@ namespace Ltl
                 var url = Relay; if (!RelayOk(url) || !Directory.Exists(Outbox)) return 0;
                 foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(x => x))
                 {
-                    if (SentToday() >= MaxPerDay) break;
                     if (!File.Exists(f) || !On && !IsUser(f)) continue;   // (automatic ones only while reports are on; the person's own always)
+                    if (Capped(f)) continue;
                     Post(url, f); n++;
                 }
             }
@@ -147,7 +150,7 @@ namespace Ltl
             try
             {
                 if (!RelayOk(Relay)) { why = "no relay is set"; return 0; }
-                if (SentToday() >= MaxPerDay) { why = $"{MaxPerDay} reports went out today already"; return 0; }
+                if (Capped(file)) { why = $"{MaxPerDay} automatic reports went out today already"; return 0; }
                 var m = Regex.Match(Post(Relay, file), "\"issue\"\\s*:\\s*(\\d+)");
                 return m.Success ? int.Parse(m.Groups[1].Value) : -1;
             }
