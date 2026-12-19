@@ -180,12 +180,10 @@ namespace Ltl
             {
                 var times = t.Times();
                 var ms = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
-                var sec = new SortedDictionary<int, int>();
-                if (new[] { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" }.Any(t.Has))
-                    foreach (var x in times) { int k = (int)Math.Floor(x); sec[k] = (sec.TryGetValue(k, out var n) ? n : 0) + 1; }
+                var sec = new[] { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" }.Any(t.Has) ? PerSecond.Count(times) : new int[0];
                 var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), CardCsv(label));
                 var ram = tel.T.Select(x => U.TryD(x.Get("game_ram_mb"), out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
-                r = new RunFrames { Ms = ms, PerSec = sec.Values.ToArray(), Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
+                r = new RunFrames { Ms = ms, PerSec = sec, Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
             }
             if (r != null || Done(label)) lock (frameCache) frameCache[label] = r;
             return r;

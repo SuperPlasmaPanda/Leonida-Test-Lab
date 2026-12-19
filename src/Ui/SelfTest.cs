@@ -452,6 +452,7 @@ namespace Ltl
                 }
                 finally { Runner.Cleaning = false; }
             });
+            Report7Checks.Run(step);   // (GitHub issue #7: time alignment)
             step("measurement fingerprints", () =>
             {
                 var dir = Lab.R("selftest-input-" + Guid.NewGuid().ToString("N"));
