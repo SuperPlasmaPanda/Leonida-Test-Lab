@@ -97,7 +97,10 @@ namespace Ltl
         public void ShowBoard(string set)
         {
             set = set ?? ""; Lab.Set("BoardTools", set); Lab.Set(IsFlightBoard(set) ? "BoardFlight" : "BoardDeck", set);
-            refChanged = true; SafeRefresh();
+            refChanged = true; var sw = System.Diagnostics.Stopwatch.StartNew(); SafeRefresh();
+            long refreshMs = sw.ElapsedMilliseconds;
+            // (and once the window has laid out and drawn it)
+            win.Dispatcher.BeginInvoke(new Action(() => { try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} board switch to {BoardShown(set)}: refresh {refreshMs} ms, shown {sw.ElapsedMilliseconds} ms\r\n"); } catch { } }), System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
 
         // The two kinds of test have leaderboards of their own: a deck spin's (one per set of capture tools) and a camera
@@ -274,6 +277,7 @@ namespace Ltl
         // The leaderboards show one set of capture tools at a time (RunTools: "" = plain runs); Settings.txt BoardTools.
         static string BoardSet => Lab.Get("BoardTools", "");
         List<string> boardSets = new List<string>();
+        List<Row> cachedRows; long rowsStamp = long.MinValue;   // (the runs as last read, and the results they were read from)
 
         // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
         int refreshes; System.Diagnostics.Stopwatch rsw;
@@ -348,15 +352,22 @@ namespace Ltl
             Mark("queue and events"); FillBuildBox(); Mark("build list");
             // The results (leaderboards, recent): only read again when a file in Results\Internal changed.
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
-            foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
-            var chosenSet = BoardSet; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
+            foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt", "visual.csv" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
+            var chosenSet = BoardSet; long dataStamp = stamp; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
             if ((current == null && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
             {
-            resultsStamp = stamp; refChanged = false; Data.ResetIndex();
-            lock (readAsked) readAsked.Clear();   // (new results: runs not read in full before may be now)
+            resultsStamp = stamp; refChanged = false;
             refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
+            // The runs are read again only when the results changed: switching leaderboards (deck spin / camera flight,
+            // capture tools) or a note or archive changing reuses them, so a switch is instant.
+            List<Row> rows;
+            if (dataStamp == rowsStamp && cachedRows != null) rows = cachedRows;
+            else
+            {
+            Data.ResetIndex();
+            lock (readAsked) readAsked.Clear();   // (new results: runs not read in full before may be now)
             var vis = new Dictionary<string, string>(); foreach (var v in U.Csv(Lab.R("visual.csv"))) vis[v.Get("label")] = v.Get("verdict");
-            var rows = new List<Row>();
+            rows = new List<Row>();
             foreach (var r in SavedResult.Ranked())
             {
                 bool route = r.Method == "RouteBench";
@@ -376,10 +387,12 @@ namespace Ltl
                 return Regex.Replace(w, @"\bclaude-", "").Trim();
             };
             foreach (var r0 in rows) r0.Why = purpose(r0.Why);
+            cachedRows = rows; rowsStamp = dataStamp;
+            }
             runInfo = rows.GroupBy(r0 => r0.Label).ToDictionary(gr => gr.Key, gr => gr.Last()); runsRead = true;
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
-            var idx = Data.Index();
+            Mark("  runs"); var idx = Data.Index(); Mark("  picture index");
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
             var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
             boardSets = boardable.Select(r => r.Board).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
@@ -401,6 +414,7 @@ namespace Ltl
                     var lows = g.Where(x => x.Low != null).Select(x => x.Low.Value).ToList(); var methods = g.Select(x => x.Method).Distinct().ToList(); var first = g.First();
                     return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? U.Median(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, Key = Data.GroupKey(first.Label), first.Build, Med = U.Median(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
                 }).ToList();
+            Mark("  board groups");
             // Noise: how much a setup's own runs differ; the usual of all setups stands in for one with a single run.
             var notes = Data.Notes(); var arch = Data.Archived();
             var sds = board.Where(b => b.Sd != null).Select(b => b.Sd.Value).ToList(); typicalNoise = sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
@@ -442,7 +456,7 @@ namespace Ltl
                 }
                 // Only when something changed: refilling would remake the rows under the pointer.
                 var sig = chosenSet + ";" + refKey + ";" + string.Join(";", items.Select(x => $"{x.Key}|{x.Fps}|{x.Low}|{x.Runs}|{x.Bar}|{x.Picture}|{x.Detail}|{x.LowText}|{x.Dim}|{x.VsRef}|{x.Tick}"));
-                var lv = E<ItemsControl>(m == "S" ? "BoardS" : "BoardX");
+                Mark("  board rows " + m); var lv = E<ItemsControl>(m == "S" ? "BoardS" : "BoardX");
                 if (!(lv.Tag is string ts && ts == sig)) { lv.ItemsSource = items; lv.Tag = sig; remark = true; }
             }
             // Recent tests: runs of one setup made in a row are one line.
@@ -466,7 +480,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                         Picture = string.Join("|", withPic), PicVisible = withPic.Count > 0 ? Visibility.Visible : Visibility.Hidden
                 };
             }).Reverse().ToList();
-            E<ItemsControl>("Recent").ItemsSource = recent;
+            E<ItemsControl>("Recent").ItemsSource = recent; Mark("  recent");
             if (remark)
             {
                 // New results: A and B in Compare follow their setups.

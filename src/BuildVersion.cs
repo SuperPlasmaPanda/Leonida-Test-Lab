@@ -1,4 +1,4 @@
-// Versions of one build: "vodka-0.6.3" and "vodka-0.7.0" are the same build, the second newer. Read from the build's
+﻿// Versions of one build: "vodka-0.6.3" and "vodka-0.7.0" are the same build, the second newer. Read from the build's
 // folder name (a name, then a version of numbers and dots, "rc" allowed), the same for any build.
 // Newest means released last, not the highest number: a build whose numbering starts again ("bandaid-1.0.7", then the
 // restarted "bandaid-0.0.4") is ordered by when each version came out. The number decides only when the two dates are
@@ -17,7 +17,10 @@ namespace Ltl
         // "rc" follows. "frontier-rc12.1" is frontier 12.1; "dilih-1.3-rc4" is a release candidate, older than "dilih-1.3";
         // words after the version make a variant of its own ("larpception-1.2.0-rea-super2" is not a newer "larpception").
         static readonly Regex Named = new Regex(@"^(.*?)[-_ ](?:v|rc)?(\d.*)$", RegexOptions.IgnoreCase);
-        public static Tuple<string, int[]> Of(string folder)
+        // (read once per name: a leaderboard compares every build with every other one, on each refresh)
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<string, int[]>> parsed = new System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<string, int[]>>();
+        public static Tuple<string, int[]> Of(string folder) => parsed.GetOrAdd(folder ?? "", Parse);
+        static Tuple<string, int[]> Parse(string folder)
         {
             var m = Named.Match(folder ?? ""); if (!m.Success) return null;
             Func<string, int[]> nums = s => Regex.Matches(s, @"\d+").Cast<Match>().Select(x => int.TryParse(x.Value, out var n) ? n : 0).ToArray();

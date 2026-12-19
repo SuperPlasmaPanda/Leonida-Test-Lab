@@ -158,7 +158,8 @@ namespace Ltl
         {
             TB("BuildsTitle").Text = $"by Series {m} fps";
             var pick = ShowPlayView(rows, m); Mark(" play view");
-            FillBuildCards(rows); Mark(" cards");
+            // (the cards only in Play mode: switching to it refreshes them, so the Benchmark view does not wait on them)
+            if (playMode) FillBuildCards(rows); Mark(" cards");
             ShowSay(); ToastTick();
             ShowLive(); Mark(" say, toasts, live");
             FillSettingsCheck(playMode ? pick : cmp[0] ?? best); Mark(" settings check");
@@ -219,7 +220,7 @@ namespace Ltl
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null || (playPick == null && !loading);   // (no build yet: the button adds one)
             Mark("  play hero"); FillPlayMore(k, playPick); Mark("  play extras");
-            try { FillPlaySettings(playPick, k, mine); } catch { }
+            if (playMode) try { FillPlaySettings(playPick, k, mine); } catch { }   // (Play mode only, as the cards)
             Mark("  play settings");
             return mine;
         }
