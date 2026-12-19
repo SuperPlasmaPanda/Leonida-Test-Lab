@@ -317,7 +317,8 @@ namespace Ltl
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
             // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
-            SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
+            var check = SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
+            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
             {
                 foreach (var l in U.Lines(In("-route.txt")))

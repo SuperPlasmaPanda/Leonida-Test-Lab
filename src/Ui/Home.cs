@@ -317,6 +317,7 @@ namespace Ltl
                 ShaderSizeLater(k);
                 if (shaderSize.TryGetValue(k.Name, out var sz) && sz == 0 && WarmCmd(k.Exe) != null && warming != k.Name)
                 { c.Dim = 0.6; c.Tags.Add(Tag("Needs warm-up", WarnC, "#33261A", "No shaders made yet for this build: it stutters until they are. Right-click > Warm up makes them all first")); }
+                var bug = BugReport.BuildBug(k.Name, BugReport.Issues()); if (bug != null) c.Tags.Add(Tag("Known bug", WarnC, "#33261A", $"A confirmed bug in this build (GitHub issue #{bug.Number}): {bug.Title}"));
                 var up = UpdateOf(k); if (up != null) c.Tags.Add(Tag("Update available", "#7FB8FF", "#17263A", "A newer release is out: " + up.Item1 + (string.IsNullOrEmpty(up.Item2) ? "" : "\n" + up.Item2)));
             }
             var last = plays.Where(s => s.Build == build).OrderByDescending(s => s.Start).FirstOrDefault();

@@ -848,12 +848,14 @@ namespace Ltl
                 return (B(a, "resume") ? "resumed: " : "paused: ") + n + " tests";
             });
 
-            Add("settings_check", "The settings check on any game log: what was asked (KEY=value lines, or a switches/settings file) against what the log shows (upscaler, DLSS mode and preset, Ray Reconstruction, frame cap, blur, picture size, the NVIDIA profile). The same check runs after every run and Play session (settings-check.json).", new[] { "log:string:The game's log file", "settings:string:KEY=value pairs, space- or line-separated", "settings_file:string:A file of KEY=value lines (a run's -switches.txt or a Play session's settings.txt)", "skip:number:Header lines to leave out (3 for a Play log)" }, new[] { "log" }, a =>
+            Add("settings_check", "The settings check on any game log: what was asked (KEY=value lines, or a switches/settings file) against what the log shows (upscaler, DLSS mode and preset, Ray Reconstruction, frame cap, blur, picture size, the NVIDIA profile). The same check runs after every run and Play session (settings-check.json).", new[] { "log:string:The game's log file", "settings:string:KEY=value pairs, space- or line-separated", "settings_file:string:A file of KEY=value lines (a run's -switches.txt or a Play session's settings.txt)", "skip:number:Header lines to leave out (3 for a Play log)", "report:boolean:Also file a bug report for each setting that didn't apply (only when bug reports are on in Settings)", "build:string:The build the log is from (for the report)" }, new[] { "log" }, a =>
             {
                 var asked = S(a, "settings_file") != null ? U.Lines(S(a, "settings_file")).ToList() : (S(a, "settings") ?? "").Split(new[] { ' ', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                 var log = File.Exists(S(a, "log")) ? SettingsCheck.Window(File.ReadAllLines(S(a, "log")).Skip(I(a, "skip", 0)).ToArray()) : null;
                 if (log == null) return "No such log: " + S(a, "log");
-                return SettingsCheck.ToJson(SettingsCheck.Run(asked, log));
+                var r = SettingsCheck.Run(asked, log); var j = SettingsCheck.ToJson(r);
+                if (B(a, "report")) { var before = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0; BugReport.FromCheck(r, S(a, "build"), null); j["reports_queued"] = (Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0) - before; j["reports_on"] = BugReport.On; }
+                return j;
             });
             Add("skip_run", "Ends the run going on (its game is closed; the runner records it and moves on). Done by the Test Lab window, which must be open.", null, null,
                 a => WindowOpen() ? $"asked ({AskWindow("skip", new D())})" : "The Test Lab window is not open: it does this.");

@@ -370,6 +370,8 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"
                 + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
+                + row("BUG REPORTS", "Off unless you turn it on. When a setting you picked didn't apply, a game crashed or froze, or the Test Lab itself made a mistake, a short report goes to the Test Lab's GitHub page so it can be fixed. It never holds your name, your PC's name, your folders, saves or pictures. At most 5 a day.")
+                + "<StackPanel Orientation=\"Horizontal\"><CheckBox x:Name=\"Reports\" Content=\"Send bug reports\" VerticalAlignment=\"Center\"/><Button x:Name=\"ReportsShow\" Content=\"Show me…\" Style=\"{StaticResource Btn}\" Margin=\"16,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/></StackPanel>"
                 + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
@@ -383,6 +385,19 @@ namespace Ltl
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
+            var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
+            reports.Click += (s, e) =>
+            {
+                // (the first time: what a report holds, before anything is sent)
+                if (reports.IsChecked == true && Lab.Get("ReportsExplained", "0") != "1")
+                {
+                    if (!Box("A bug report holds only this (an example):\n\n" + BugReport.Sample() + "\n\nPaths become <path>, your user and PC names <user> and <pc>. Reports wait in Results\\Internal\\reports\\outbox while offline. Show me lists them all.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
+                    Lab.Set("ReportsExplained", "1");
+                }
+                Lab.Set("SendBugReports", reports.IsChecked == true ? "1" : "0");
+                if (reports.IsChecked == true) System.Threading.Tasks.Task.Run(() => BugReport.SendPending());
+            };
+            ((Button)d.FindName("ReportsShow")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => ShowLabText("Bug reports", ReportsText)));
             advMode.Click += (s, e) =>
             {
                                 Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();
