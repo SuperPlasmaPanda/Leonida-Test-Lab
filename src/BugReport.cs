@@ -2,10 +2,12 @@
 //   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred.
 //   Make     builds the report (scrubbed: no user name, PC name, folders, network addresses or emails)
 //   Queue    puts it in Results\Internal\reports\outbox (one per fingerprint; it waits there while offline)
-//   SendPending  posts the outbox to the relay (ReportRelay in Settings.txt; empty: reports stay in the outbox), at most
+//   SendPending  posts the outbox to the relay (DefaultRelay, or ReportRelay= in Settings.txt; empty: they stay), at most
 //            MaxPerDay a day; a sent report moves to reports\sent
 //   Issues   the public GitHub issues labelled auto-report (read without a token, cached, never on the window's thread):
 //            which of this PC's reports were fixed, and which builds have a confirmed build bug (label build-bug)
+//   MakeUser / QueueUser / SendNow  a bug or a request the person writes (the bug button in the title bar): sent even
+//            with automatic reports off (pressing Send is the consent), never merged with another, recent logs attached
 // The relay (tools\report-relay) files or merges the GitHub issue. Nothing here throws.
 using System;
 using System.Collections.Generic;
@@ -23,7 +25,8 @@ namespace Ltl
         public const int MaxPerDay = 5;
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         public static bool On => Lab.Get("SendBugReports", "0") == "1";
-        public static string Relay => Lab.Get("ReportRelay", "");
+        public const string DefaultRelay = "https://ltl-report-relay.leonida-test-lab.workers.dev/";
+        public static string Relay => Lab.Get("ReportRelay", DefaultRelay);   // (ReportRelay= in Settings.txt: another relay; empty: none)
         static string Dir => Lab.R("reports");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
@@ -125,21 +128,94 @@ namespace Ltl
             lock (sendGate)
             try
             {
-                var url = Relay; if (!On || !RelayOk(url) || !Directory.Exists(Outbox)) return 0;
+                var url = Relay; if (!RelayOk(url) || !Directory.Exists(Outbox)) return 0;
                 foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(x => x))
                 {
                     if (SentToday() >= MaxPerDay) break;
-                    if (!File.Exists(f)) continue;
-                    var body = Encoding.UTF8.GetBytes(U.Read(f));
-                    var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
-                    using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
-                    string answer; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd();
-                    Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); File.SetLastWriteTime(to, DateTime.Now); n++;
-                    U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} sent {Path.GetFileName(f)}: {(answer.Length > 200 ? answer.Substring(0, 200) : answer)}");
+                    if (!File.Exists(f) || !On && !IsUser(f)) continue;   // (automatic ones only while reports are on; the person's own always)
+                    Post(url, f); n++;
                 }
             }
             catch (Exception e) { U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); }
             return n;
+        }
+        // Sends one outbox file now. The issue's number (-1: sent, no number in the answer), or 0 when it waits: why says why.
+        public static int SendNow(string file, out string why)
+        {
+            why = "";
+            lock (sendGate)
+            try
+            {
+                if (!RelayOk(Relay)) { why = "no relay is set"; return 0; }
+                if (SentToday() >= MaxPerDay) { why = $"{MaxPerDay} reports went out today already"; return 0; }
+                var m = Regex.Match(Post(Relay, file), "\"issue\"\\s*:\\s*(\\d+)");
+                return m.Success ? int.Parse(m.Groups[1].Value) : -1;
+            }
+            catch (Exception e) { why = e.Message; U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); return 0; }
+        }
+        // Posts one outbox file and moves it to sent. The relay's answer; throws when it could not be sent.
+        static string Post(string url, string f)
+        {
+            var body = Encoding.UTF8.GetBytes(U.Read(f));
+            var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
+            using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+            string answer; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd();
+            Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); File.SetLastWriteTime(to, DateTime.Now);
+            U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} sent {Path.GetFileName(f)}: {(answer.Length > 200 ? answer.Substring(0, 200) : answer)}");
+            return answer;
+        }
+
+        // ---------------- a bug or request the person writes ----------------
+        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000;
+        static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
+        // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
+        // (its settings check and the end of the game's log), the start-up self-test, the PC's state, the last buttons pressed.
+        public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
+        {
+            var o = new List<KeyValuePair<string, string>>();
+            void add(string name, IEnumerable<string> lines)
+            {
+                var t = string.Join("\n", (lines ?? new string[0]).Where(l => l != null)).Trim(); if (t == "") return;
+                t = Scrub(t); if (t.Length > LogMax) t = "…" + t.Substring(t.Length - LogMax);
+                o.Add(new KeyValuePair<string, string>(name, t));
+            }
+            try
+            {
+                add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
+                add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
+                var play = Lab.R("play");
+                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();
+                if (last != null)
+                {
+                    add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
+                    add("Last Play: end of the game's log (60 lines)", U.Tail(last + ".log", 60));
+                }
+                add("Start-up self-test", U.Lines(Lab.R("startup-check.txt")));
+                add("PC state", U.Tail(Lab.R("pc-state.txt"), 1));
+                add("Last buttons pressed", new[] { clicks });
+            }
+            catch (Exception e) { Diagnostics.Log("bug report logs", e); }
+            return o;
+        }
+        public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
+        {
+            var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);
+            r["title"] = Scrub(Cut(title, TitleMax)); r["message"] = Scrub(Cut(message, MessageMax));
+            r["logs"] = (logs ?? new List<KeyValuePair<string, string>>()).Take(8).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList();
+            r["fingerprint"] = Hash(Guid.NewGuid().ToString());   // (each its own issue: never merged with another)
+            return r;
+        }
+        static string Cut(string s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s.Substring(0, max) : s; }
+        // The outbox file (user-*.json), or null. Whatever automatic reports are set to: pressing Send is the consent.
+        public static string QueueUser(Dictionary<string, object> r)
+        {
+            try
+            {
+                var f = Path.Combine(Outbox, $"user-{Json.S(r, "fingerprint")}-{DateTime.Now:yyyyMMdd-HHmmss}.json"); U.Write(f, Json.Write(r));
+                U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} queued {Path.GetFileName(f)}: {Json.S(r, "kind")} {Json.S(r, "title")}");
+                return f;
+            }
+            catch (Exception e) { Diagnostics.Log("bug report", e); return null; }
         }
 
         // ---------------- what GitHub knows ----------------

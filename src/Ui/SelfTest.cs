@@ -53,6 +53,11 @@ namespace Ltl
                 if (BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") != BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") || BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") == BugReport.Fingerprint("2.0.9", "DLSS mode", "a-1.0")) throw new Exception("fingerprint");
                 var issues = BugReport.Parse("[{\"number\":7,\"title\":\"[auto] bandaid-0.0.4: DLSS mode\",\"state\":\"open\",\"body\":\"fingerprint: x\",\"labels\":[{\"name\":\"auto-report\"},{\"name\":\"build-bug\"}]},{\"number\":8,\"title\":\"[auto] vodka-0.7.1: crash\",\"state\":\"closed\",\"body\":\"\",\"labels\":[{\"name\":\"fixed-in-2.0.9\"}]}]");
                 if (BugReport.BuildBug("bandaid-0.0.4", issues)?.Number != 7 || BugReport.BuildBug("bandaid-0.0.40", issues) != null || BugReport.BuildBug("vodka-0.7.1", issues) != null || issues[1].FixedIn != "2.0.9") throw new Exception("issues");
+                // the person's own bug or request: scrubbed too, its own fingerprint every time, never merged
+                var logs = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("Lab events", @"started E:\Games\GTA 6\Builds\x\victory.exe for maxp") };
+                var u1 = BugReport.MakeUser(true, "Play does nothing", @"Clicked Play, see C:\Users\maxp\x.txt", "a-1.0", null, logs); var u2 = BugReport.MakeUser(false, "Play does nothing", "x", "a-1.0", null, logs);
+                var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
+                if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
             });
             // A Play session's record (no game): its folder, the check, a crash record for an abnormal end, 5 kept per build.
             step("play session record", () =>

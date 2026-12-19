@@ -2,10 +2,13 @@
 // The Lab POSTs a scrubbed report (src/BugReport.cs); this checks its shape and size, scrubs it again, limits how often
 // one address may send (only a salted hash of the address is kept, for a day), then on GitHub either adds a
 // "seen again" comment to the open issue with the same fingerprint (once per PC) or opens a new issue labelled
-// auto-report. The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
+// auto-report. A bug or request the person wrote (kinds user-bug, user-request: the Lab's bug button) is always an issue
+// of its own, labelled user-bug or user-request, with their recent logs folded under it.
+// The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
-const MAX_BYTES = 16 * 1024;
-const KINDS = ["settings", "crash", "lab-error"];
+const MAX_BYTES = 64 * 1024;
+const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
+const KINDS = [...AUTO, ...USER];
 const PER_DAY = 20;   // reports a day from one address (the Lab itself sends at most 5)
 
 // ---------------- pure parts (tested by test.mjs) ----------------
@@ -35,6 +38,15 @@ export function validate(r) {
     const v = str(k, max); if (v === null) return "bad " + k; out[k] = scrub(v);
   }
   if (!out.check) return "no check";
+  if (USER.includes(r.kind)) {
+    const t = str("title", 120), m = str("message", 4000);
+    if (t === null) return "bad title"; if (m === null) return "bad message";
+    if (!t.trim()) return "no title"; if (!m.trim()) return "no message";
+    out.title = scrub(t.trim()); out.message = scrub(m);
+    const logs = r.logs == null ? [] : r.logs;
+    if (!Array.isArray(logs) || logs.length > 8 || logs.some(l => !l || typeof l.name !== "string" || l.name.length > 80 || typeof l.text !== "string" || l.text.length > 7000)) return "bad logs";
+    out.logs = logs.map(l => ({ name: scrub(l.name), text: scrub(l.text) }));
+  }
   const proof = r.proof == null ? [] : r.proof;
   if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string" || p.length > 400)) return "bad proof";
   out.proof = proof.map(scrub);
@@ -42,12 +54,25 @@ export function validate(r) {
 }
 
 export function title(r) {
+  if (USER.includes(r.kind)) return `[${r.kind === "user-bug" ? "bug" : "request"}] ${r.title}`.slice(0, 200);
   const who = r.build ? r.build : "Lab " + r.lab_version;
   return `[auto] ${who}: ${r.check}`.slice(0, 200);
 }
 
-const cell = s => String(s || "").replace(/\|/g, "/").replace(/\r?\n/g, " ");
+// (text from a PC: no @name that would notify someone on GitHub, no fence that would end the code block)
+const quiet = s => String(s || "").replace(/@(?=[\w-])/g, "@\u200b").replace(/`{3,}/g, "``");
+const cell = s => quiet(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
 export function body(r) {
+  if (USER.includes(r.kind)) return [
+    `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
+    ...quiet(r.message).split(/\r?\n/).map(l => "> " + l), "",
+    "| | |", "|---|---|",
+    ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)} (files ${cell(r.build_fingerprint)}) |`] : []),
+    `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
+    `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`, "",
+    ...(r.logs || []).flatMap(l => [`<details><summary>${cell(l.name).replace(/</g, "&lt;")}</summary>`, "", "```", quiet(l.text), "```", "</details>", ""]),
+    `fingerprint: ${r.fingerprint}`,
+  ].join("\n");
   return [
     `Automatic ${r.kind} report from the Leonida Test Lab.`, "",
     "| | |", "|---|---|",
@@ -56,7 +81,7 @@ export function body(r) {
     `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
     `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
     ...(r.note ? [`| Note | ${cell(r.note)} |`] : []), "",
-    "Log lines:", "```", ...r.proof, "```", "",
+    "Log lines:", "```", ...r.proof.map(quiet), "```", "",
     `fingerprint: ${r.fingerprint}`,
   ].join("\n");
 }
@@ -98,6 +123,10 @@ export default {
     }
 
     const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
+    if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
+      const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
+      return json({ ok: true, action: "new", issue: made.number });
+    }
     const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
     const found = await gh(env, `/search/issues?q=${q}&per_page=1`);
     const pc = await sha("pc|" + v.lab_id);
@@ -108,7 +137,7 @@ export default {
       if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
       if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
       pcs.push(pc); if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));
-      await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${v.note}` : "") }) });
+      await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
       return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
     }
     const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });

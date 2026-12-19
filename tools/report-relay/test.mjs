@@ -16,4 +16,18 @@ assert.equal(validate({ ...ok, proof: Array(6).fill("a") }), "bad proof");
 assert.equal(validate({ ...ok, note: "x".repeat(2000) }), "bad note");
 assert.equal(title(v), "[auto] bandaid-0.0.4: DLSS mode");
 assert(body(v).includes("fingerprint: 0123456789abcdef"));
+// the person's own bug or request
+const u = { ...ok, kind: "user-bug", check: "Play button does nothing", title: "Play button does nothing", message: "Clicked Play @someone\n```\nnothing in C:\\Users\\max\\x", logs: [{ name: "Lab events", text: "started E:\\Games\\GTA 6\\x.exe" }] };
+const uv = validate(u);
+assert.equal(typeof uv, "object", uv);
+assert(!uv.message.includes("max") && !uv.logs[0].text.includes("Games"), "user text not scrubbed");
+assert.equal(title(uv), "[bug] Play button does nothing");
+assert.equal(title({ ...uv, kind: "user-request" }), "[request] Play button does nothing");
+const ub = body(uv);
+assert(!ub.includes("@someone") && ub.includes("<details>") && ub.includes("> Clicked Play"), ub);
+assert.equal(ub.split("```").length - 1, 2, "a fence in the message was not defused: " + ub);
+assert.equal(validate({ ...u, title: "" }), "no title");
+assert.equal(validate({ ...u, message: " " }), "no message");
+assert.equal(validate({ ...u, logs: Array(9).fill({ name: "a", text: "b" }) }), "bad logs");
+assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
 console.log("relay: all ok");
