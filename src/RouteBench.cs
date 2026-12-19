@@ -6,6 +6,7 @@
 // A route is looked up in Tools first (a person's own edit wins), then App. The host DLL comes from App first, so it
 // always matches this version of the Test Lab; a DLL in Tools is used only when the Test Lab has none.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -26,6 +27,33 @@ namespace Ltl
             var own = Path.Combine(Own, Txt(spec)); if (File.Exists(own)) return own;
             var shipped = Path.Combine(Shipped, Txt(spec)); if (File.Exists(shipped)) return shipped;
             return own;
+        }
+
+        // The camera flights a benchmark can pick: every route file (its first line that is not a note starts with
+        // "route "), this PC's own and the Test Lab's, by name; a helper file such as route-menu-only.txt is not one.
+        public static List<string> Routes()
+        {
+            var names = new List<string>();
+            foreach (var dir in new[] { Own, Shipped })
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (var f in Directory.GetFiles(dir, "*.txt").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    string first;
+                    try { first = File.ReadLines(f).Select(l => l.Trim()).FirstOrDefault(l => l != "" && !l.StartsWith("#")); }
+                    catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
+                    var name = Path.GetFileNameWithoutExtension(f);
+                    if (first != null && first.StartsWith("route ", StringComparison.OrdinalIgnoreCase) && !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+                }
+            }
+            return names;
+        }
+
+        // A route's name as people read it: virage-downtown-60s is "Virage downtown 60s".
+        public static string Shown(string name)
+        {
+            var s = Path.GetFileNameWithoutExtension(name ?? "").Replace('-', ' ').Replace('_', ' ').Trim();
+            return s == "" ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
         }
 
         public static string Host()

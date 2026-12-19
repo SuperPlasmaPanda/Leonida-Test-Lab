@@ -206,15 +206,19 @@ namespace Ltl
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
             
-            var selected = BoardSet;
-            var picker = new Button { Content = (selected == "" ? "No capture tools" : selected) + "  ▼",
-                Style = (Style)win.FindResource("Tool"), MaxWidth = 460, ToolTip = "Choose a capture set or camera route" };
+            // Deck spin | Camera flight: two kinds of test, never on one leaderboard. The picker beside it chooses within
+            // the kind: the set of capture tools for the deck spin, the route for a camera flight.
+            var selected = BoardSet; bool flight = IsFlightBoard(selected);
+            var mine = boardSets.Where(set => IsFlightBoard(set) == flight && set != NoFlights).ToList();
+            var picker = new Button { Content = BoardPart(selected) + "  ▾", Style = (Style)win.FindResource("Tool"), MaxWidth = 320,
+                ToolTip = flight ? "Choose the camera flight's route" : "Choose the set of capture tools (each set has a leaderboard of its own)",
+                Visibility = mine.Count > 1 ? Visibility.Visible : Visibility.Collapsed };
             picker.Click += (s, e) =>
             {
                 var menu = new ContextMenu { PlacementTarget = picker };
-                foreach (var set in boardSets)
+                foreach (var set in mine)
                 {
-                    var item = new MenuItem { Header = RunTools.Shown(set), IsCheckable = true, IsChecked = set == BoardSet };
+                    var item = new MenuItem { Header = BoardPart(set), IsCheckable = true, IsChecked = set == BoardSet };
                     item.Click += (sender, args) => { benchSig = null; ShowBoard(set); };
                     menu.Items.Add(item);
                 }
@@ -222,7 +226,19 @@ namespace Ltl
             };
             DockPanel.SetDock(picker, Dock.Right);
             head.Children.Add(picker);
-            head.Children.Add(Tx(selected.StartsWith("Route / ") ? "Route leaderboard" : "Leaderboard", 20, TxtC, FontWeights.SemiBold));
+            var title = Tx("Leaderboard", 20, TxtC, FontWeights.SemiBold); title.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(title, Dock.Left); head.Children.Add(title);
+            var kinds = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var (label, isFlight) in new[] { ("Deck spin", false), ("Camera flight", true) })
+            {
+                var tab = new RadioButton { Content = label, GroupName = "boardkind", Style = (Style)win.FindResource("ModeTab"), IsChecked = flight == isFlight,
+                    ToolTip = isFlight ? "Camera flight: the camera flies a set route over the city. Run a test > Test > Camera flight"
+                                       : "Deck spin: the camera turns on the deck of Jason's house" };
+                tab.Checked += (s, e) => { if (isFlight != IsFlightBoard(BoardSet)) { benchSig = null; ShowKind(isFlight); } };
+                kinds.Children.Add(tab);
+            }
+            head.Children.Add(new Border { Background = Brush("#211B2B"), CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Height = 32,
+                Margin = new Thickness(16, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = kinds });
             if (BaselineWatch.Setup != "")
             {
                 var watch = Flat("Baseline watch", "\uE7BA", () => ShowLabText("Baseline watch", () =>
@@ -269,7 +285,7 @@ namespace Ltl
             foreach (var ln in lines) { list.Children.Add(BuildRowView(ln, top)); if (benchOpen.Contains(ln.Build)) list.Children.Add(RunsView(ln)); }
             if (lines.Count == 0) list.Children.Add(filters[Series] != ""
                 ? Empty("No build matches \"" + filters[Series] + "\".", "Clear the search", () => { var hs = E<TextBox>("HeadSearch"); if (hs != null) hs.Text = ""; filters[Series] = ""; SafeRefresh(); })
-                : Empty(board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet.", "Run a test", BenchmarkDialog));
+                : Empty(IsFlightBoard(BoardSet) ? "No camera flights on Series " + Series + " yet." : board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet.", "Run a test", BenchmarkDialog));
             dock.Children.Add(list); return dock;
         }
         UIElement BuildRowView(BuildLine ln, double top)

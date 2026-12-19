@@ -12,9 +12,13 @@
 - Play starts a build's game program, not its launcher window.
 - The leaderboard's "newest version" is the one released last, not the highest number (bandaid started again at 0.0.x).
 
+### Camera flight, picked in two clicks
+- Run a test has a Test choice: Deck spin or Camera flight. Camera flight lists the routes on this PC (Virage downtown 60s comes with the Test Lab); no more typing ROUTE= into Extra settings.
+- The Benchmark table has a Deck spin | Camera flight switch at the top. The two never share a leaderboard. The picker beside it chooses the capture tools for a deck spin and the route for a camera flight. Queueing a camera flight switches the table to its route once its first run is in, and Run a test opened from the camera flight side starts on Camera flight.
+
 ### Report a bug from the Test Lab
 - A bug button in the title bar (both modes) opens a short form: Bug or Request, a title, what happened, and which logs go with it. It shows exactly what will be sent before you send it. Personal things (your user name, folders, PC name) are taken out first. Each one becomes its own issue on the Test Lab's GitHub page. There is no daily limit on these: you only send one when you mean to.
-- Automatic bug reports, if you want them. The first time the Test Lab starts it asks once: "Help fix bugs?" (Yes / No thanks / Show me an example). You can change it any time in Settings, where See reports lists every report made on this PC. They are off unless you say yes.
+- Automatic bug reports, if you want them. The first time the Test Lab starts it asks once, in a small window: "Help fix bugs?" (Yes / No thanks / Example). You can change it any time in Settings, where See reports lists every report made on this PC. They are off unless you say yes.
 - With them on, the Test Lab sends a scrubbed report when a setting did not apply in the game (for example DLSS Quality asked but Balanced used), when a game crashed or froze, or when the window hit an error. At most 5 automatic reports go out a day, so a build that crashes over and over can't flood the issues page; the same problem from the same PC is sent once, and a problem already reported shows as "Known bug" or "fixed" from the GitHub issues.
 
 ### Better logs

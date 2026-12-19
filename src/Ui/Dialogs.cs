@@ -1,4 +1,4 @@
-// The + (add a build) and Benchmark dialogs, in the window's own look.
+﻿// The + (add a build) and Benchmark dialogs, in the window's own look.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -88,7 +88,7 @@ namespace Ltl
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv" });
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv", "TestDeck", "TestFlight", "Route" });
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
             // which build: every build on this PC by its clean name, one line each; the current pick chosen
             var pickBox = d.Get<ComboBox>("Build"); pickBox.Style = (Style)win.FindResource("Drop"); pickBox.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -126,7 +126,8 @@ namespace Ltl
             {
                 var lines = editor.Text.Replace("\r\n", "\n").Split('\n').ToList();
                 int i = lines.FindIndex(line => QueueCheck.Key(line.Trim()) == key);
-                if (i >= 0) lines[i] = key + "=" + value;
+                if (value == null) { if (i >= 0) lines.RemoveAt(i); }
+                else if (i >= 0) lines[i] = key + "=" + value;
                 else
                 {
                     if (lines.Count == 1 && lines[0] == "") lines.Clear();
@@ -134,7 +135,45 @@ namespace Ltl
                 }
                 editor.Text = string.Join("\r\n", lines);
             }
+            // The test: the deck spin (the leaderboard's own) or a camera flight, a route over the city (ROUTE= in the
+            // settings; the two never share a leaderboard). Picking one writes the line; a typed or preset line picks it.
+            var testDeck = d.Get<RadioButton>("TestDeck"); var testFlight = d.Get<RadioButton>("TestFlight"); var routeBox = d.Get<ComboBox>("Route");
+            routeBox.Style = (Style)win.FindResource("Drop"); routeBox.MinWidth = 220;
+            var routes = RouteBench.Routes();
+            foreach (var rt in routes) routeBox.Items.Add(new ComboBoxItem { Tag = rt, Content = RouteBench.Shown(rt), ToolTip = rt });
+            bool syncingTest = false;
+            void SyncTest()
+            {
+                syncingTest = true;
+                var route = (U.Key(editor.Text.Split('\n'), "ROUTE") ?? "").Trim();
+                testFlight.IsChecked = route != ""; testDeck.IsChecked = route == "";
+                if (route != "")
+                {
+                    var name = Path.GetFileNameWithoutExtension(route);
+                    var item = routeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(it => string.Equals((string)it.Tag, name, StringComparison.OrdinalIgnoreCase));
+                    if (item == null) { item = new ComboBoxItem { Tag = name, Content = RouteBench.Shown(name), ToolTip = route }; routeBox.Items.Add(item); }
+                    routeBox.SelectedItem = item;
+                }
+                routeBox.Visibility = route != "" ? Visibility.Visible : Visibility.Collapsed;
+                syncingTest = false;
+            }
+            void PickTest()
+            {
+                if (syncingTest) return;
+                if (testFlight.IsChecked == true)
+                {
+                    if (routeBox.SelectedIndex < 0 && routeBox.Items.Count > 0)
+                        routeBox.SelectedItem = routeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(it => (string)it.Tag == Lab.Get("LastRoute", "virage-downtown-60s")) ?? routeBox.Items[0];
+                    var rt = (routeBox.SelectedItem as ComboBoxItem)?.Tag as string;
+                    if (rt == null) { err.Text = "No camera flight route is on this PC (Data\\App\\RouteBench has none)."; testDeck.IsChecked = true; return; }
+                    SetWprOption("ROUTE", rt);
+                }
+                else SetWprOption("ROUTE", null);
+            }
+            testDeck.Checked += (s, e) => PickTest(); testFlight.Checked += (s, e) => PickTest();
+            routeBox.SelectionChanged += (s, e) => { if (!syncingTest && testFlight.IsChecked == true) PickTest(); };
             editor.TextChanged += (s, e) => SyncWprOptions();
+            editor.TextChanged += (s, e) => SyncTest();
             recordWpr.Click += (s, e) =>
             {
                 bool enabled = recordWpr.IsChecked == true;
@@ -142,7 +181,8 @@ namespace Ltl
                 if (!enabled && U.Key(editor.Text.Split('\n'), "WPR_CSV") == "1") SetWprOption("WPR_CSV", "0");
             };
             exportWprCsv.Click += (s, e) => SetWprOption("WPR_CSV", exportWprCsv.IsChecked == true ? "1" : "0");
-            SyncWprOptions();
+            SyncWprOptions(); SyncTest();
+            if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
             BenchmarkPreset chosen = null;
             string Mode() => d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x";
             presetBox.SelectionChanged += (s, e) =>
@@ -203,7 +243,8 @@ namespace Ltl
                 var preflight = Runner.CheckBenchmark(proposed);
                 if (!preflight.Ready) { err.Text = preflight.Message; return; }
                 if (preflight.Warnings.Count > 0 && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
-                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); SafeRefresh(); EnsureRunner(false); });
+                var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
+                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
             d.W.ShowDialog();
         }

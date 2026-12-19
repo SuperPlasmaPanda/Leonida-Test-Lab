@@ -94,7 +94,49 @@ namespace Ltl
             app.Run(win);
         }
         // Shows the leaderboards of one set of capture tools ("" = plain runs), remembered in Settings.txt.
-        public void ShowBoard(string set) { Lab.Set("BoardTools", set ?? ""); refChanged = true; SafeRefresh(); }
+        public void ShowBoard(string set)
+        {
+            set = set ?? ""; Lab.Set("BoardTools", set); Lab.Set(IsFlightBoard(set) ? "BoardFlight" : "BoardDeck", set);
+            refChanged = true; SafeRefresh();
+        }
+
+        // The two kinds of test have leaderboards of their own: a deck spin's (one per set of capture tools) and a camera
+        // flight's (one per route, and its tools). These name them for people and switch between them.
+        static bool IsFlightBoard(string set) => (set ?? "").StartsWith("Route / ");
+        const string NoFlights = "Route / none";   // (the camera flight side before any route has a run: an empty board)
+        static readonly Regex FlightBoardRx = new Regex(@"^Route / (.+?) / (legacy )?([0-9A-F]+)(?: / (.+))?$");
+        // The part a picker chooses within its kind: the capture tools of a deck spin, the route of a camera flight.
+        string BoardPart(string set)
+        {
+            if (!IsFlightBoard(set)) return RunTools.Shown(set);
+            if (set == NoFlights) return "no runs yet";
+            var m = FlightBoardRx.Match(set); if (!m.Success) return set;
+            var s = RouteBench.Shown(m.Groups[1].Value) + (m.Groups[2].Success ? " (older runs)" : "");
+            // (one route flown with two versions of its file: two boards of one name, told apart by their ids)
+            if (boardSets.Count(b => FlightBoardRx.Match(b) is var o && o.Success && o.Groups[1].Value == m.Groups[1].Value && o.Groups[2].Success == m.Groups[2].Success && o.Groups[4].Value == m.Groups[4].Value) > 1)
+                s += " " + m.Groups[3].Value.Substring(0, Math.Min(4, m.Groups[3].Value.Length));
+            return m.Groups[4].Success ? s + " · " + m.Groups[4].Value : s;
+        }
+        string BoardShown(string set) => (IsFlightBoard(set) ? "Camera flight · " : "Deck spin · ") + BoardPart(set);
+        void ShowKind(bool flight)
+        {
+            var mine = boardSets.Where(b => IsFlightBoard(b) == flight).ToList();
+            var last = Lab.Get(flight ? "BoardFlight" : "BoardDeck", "");
+            if (!flight) { ShowBoard(mine.Contains(last) ? last : ""); return; }
+            var real = mine.Where(b => b != NoFlights).ToList();
+            ShowBoard(real.Count == 0 ? NoFlights : real.Contains(last) ? last : real.FirstOrDefault(b => FlightBoardRx.Match(b).Groups[4].Value == "") ?? real[0]);
+        }
+        // After a test is queued: its kind's leaderboard, the route's own for a camera flight (as soon as it has a run).
+        void ShowBoardFor(string route)
+        {
+            if (string.IsNullOrWhiteSpace(route)) { Lab.Set("BoardRouteNext", ""); if (IsFlightBoard(BoardSet)) ShowKind(false); return; }
+            var name = Path.GetFileNameWithoutExtension(route.Trim());
+            var board = FlightBoardFor(name);
+            if (board != null) { Lab.Set("BoardRouteNext", ""); ShowBoard(board); } else Lab.Set("BoardRouteNext", name);
+        }
+        string FlightBoardFor(string name) =>
+            boardSets.Where(b => FlightBoardRx.Match(b) is var m && m.Success && m.Groups[1].Value.Equals(name, StringComparison.OrdinalIgnoreCase) && !m.Groups[2].Success)
+                .OrderBy(b => FlightBoardRx.Match(b).Groups[4].Value == "" ? 0 : 1).FirstOrDefault();
 
         void Build()
         {
@@ -341,11 +383,15 @@ namespace Ltl
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
             var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
             boardSets = boardable.Select(r => r.Board).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+            // (a camera flight queued from Run a test: its route's leaderboard once its first run is on it)
+            var nextRoute = Lab.Get("BoardRouteNext", "");
+            if (nextRoute != "" && FlightBoardFor(nextRoute) is string nb) { Lab.Set("BoardRouteNext", ""); if (nb != chosenSet) win.Dispatcher.BeginInvoke(new Action(() => ShowBoard(nb))); }
+            else if (chosenSet == NoFlights && boardSets.Any(b => IsFlightBoard(b) && b != NoFlights)) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(true)));
             foreach (var m0 in new[] { "S", "X" })
             {
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
                 // ("No tools", short: the Series S header is narrow)
-                sb0.Content = (chosenSet == "" ? "No tools" : chosenSet) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                sb0.Content = (chosenSet == "" ? "No tools" : BoardShown(chosenSet)) + "  \u25BE"; sb0.Visibility = boardSets.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
                 sb0.Foreground = Brush(chosenSet == "" ? "#A39AB3" : "#FFB36B");
             }
             var board = boardable.Where(r => r.Board == chosenSet)
@@ -623,7 +669,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     var menu = new ContextMenu { PlacementTarget = setBtn, Placement = PlacementMode.Bottom };
                     foreach (var ts in boardSets)
                     {
-                        var mi = new MenuItem { Header = RunTools.Shown(ts), IsCheckable = true, IsChecked = ts == BoardSet };
+                        var mi = new MenuItem { Header = BoardShown(ts), IsCheckable = true, IsChecked = ts == BoardSet };
                         mi.Click += (s2, e2) => ShowBoard(ts); menu.Items.Add(mi);
                     }
                     menu.IsOpen = true;

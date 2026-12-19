@@ -164,24 +164,22 @@ namespace Ltl
         // ---------------- the first-start question ----------------
         void AskReports()
         {
-            var w = LabFrame("Bug reports", 560, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
-            var sp = new StackPanel { Margin = new Thickness(24) };
-            sp.Children.Add(Badge("\uEBE8", AccC));
-            sp.Children.Add(Gap(Heading("Help fix bugs?"), 16));
-            sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes, so it gets fixed."), 8));
+            var w = LabFrame("Bug reports", 470, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+            sp.Children.Add(Heading("Help fix bugs?"));
+            sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
             StackPanel list(string head, string glyph, string color, params string[] items)
             {
                 var p = Stack(Caps(head));
-                foreach (var i in items) { var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) }; var t = new TextBlock { Text = i, FontSize = 13, Foreground = Brush(Txt2C), Margin = new Thickness(8, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 200 }; var gl = Glyph(glyph, 11, color); gl.VerticalAlignment = VerticalAlignment.Top; gl.Margin = new Thickness(0, 4, 0, 0); r.Children.Add(gl); r.Children.Add(t); p.Children.Add(r); }
+                foreach (var i in items) { var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) }; var t = new TextBlock { Text = i, FontSize = 12, Foreground = Brush(Txt2C), Margin = new Thickness(7, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 170 }; var gl = Glyph(glyph, 11, color); gl.VerticalAlignment = VerticalAlignment.Top; gl.Margin = new Thickness(0, 3, 0, 0); r.Children.Add(gl); r.Children.Add(t); p.Children.Add(r); }
                 return p;
             }
-            var inIt = list("In a report", "\uE73E", GoodC, "The build and its version", "The setting, and what the log says", "A few log lines", "Graphics card, driver, Windows");
-            var never = list("Never in it", "\uE711", BadC, "Your name or your PC's name", "Your folders and files", "Saves, pictures, addresses");
+            var inIt = list("In a report", "\uE73E", GoodC, "The build and setting", "A few log lines", "Card, driver, Windows");
+            var never = list("Never in it", "\uE711", BadC, "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses");
             Grid.SetColumn(never, 2); g.Children.Add(inIt); g.Children.Add(never);
-            sp.Children.Add(Gap(Card(g), 16));
-            sp.Children.Add(Gap(Meta("You can change this any time in Settings."), 16));
-            var example = LinkBtn("Show me an example"); var no = Act("No thanks"); var yes = Act("Yes, send reports", true);
+            var card = Card(g, 12); sp.Children.Add(Gap(card, 12));
+            var example = LinkBtn("Example"); var no = Act("No thanks"); var yes = Act("Yes, send reports", true);
             example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
             no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
             yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => BugReport.SendPending()); };
