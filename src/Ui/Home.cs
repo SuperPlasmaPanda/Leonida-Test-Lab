@@ -51,6 +51,14 @@ namespace Ltl
             var sort = (ComboBox)win.FindName("LibSort");
             var opts = new[] { new SortOpt("fps", "Best fps", "\uE9D9"), new SortOpt("name", "Name", "\uE8D2"), new SortOpt("new", "Newest", "\uE787") };
             sort.ItemsSource = opts;
+            // the box as wide as its longest choice: the text, its 10 px sides, and the arrow with its gap
+            sort.Loaded += (s, e) =>
+            {
+                double dip = VisualTreeHelper.GetDpi(sort).PixelsPerDip, text = 0;
+                foreach (var o in opts) text = Math.Max(text, new FormattedText(o.ToString(), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(sort.FontFamily, sort.FontStyle, sort.FontWeight, sort.FontStretch), sort.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace);
+                var arrow = new FormattedText("\uE70D", System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Segoe MDL2 Assets"), 8, Brushes.White, dip).Width;
+                sort.Width = Math.Ceiling(10 + text + 8 + arrow + 10 + 2);   // (+2: the border)
+            };
             libSort = Lab.Get("LibSort", "fps"); sort.SelectedIndex = Math.Max(0, Array.FindIndex(opts, o => o.Key == libSort));
             sort.SelectionChanged += (s, e) => { libSort = opts[Math.Max(0, sort.SelectedIndex)].Key; Lab.Set("LibSort", libSort); cardsSig = null; Refresh(); };
             ((Button)win.FindName("LibAdd")).Click += (s, e) => AddBuildDialog();
