@@ -1,4 +1,4 @@
-// What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns),
+﻿// What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns),
 // "Benchmark again", the check for busy background programs, notes, the settings that differ, and the
 // numbers as text.
 using System;
@@ -270,7 +270,7 @@ namespace Ltl
                 SafeRefresh();
                 ToolsDialog();
             }
-            catch (Exception e) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
+            catch (Exception e) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
         }
 
         // The tools: each one's maker, licence, what it is for, how it is got, and whether it is on this PC. Open-source

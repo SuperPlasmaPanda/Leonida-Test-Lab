@@ -1,4 +1,4 @@
-// The PC's state at the end of a run or Play session, one JSON line each in Results\Internal\pc-state.txt:
+﻿// The PC's state at the end of a run or Play session, one JSON line each in Results\Internal\pc-state.txt:
 // NVIDIA/AMD driver, Windows build, free space on the Lab's drive, the card the game drew on, the newest Windows update.
 // Take compares it with the line before and names what changed (a driver or Windows update moves results).
 using System;
@@ -25,7 +25,7 @@ namespace Ltl
                 try { var d = new DriveInfo(Path.GetPathRoot(Lab.Root)); s["free_gb"] = Math.Round(d.AvailableFreeSpace / 1073741824.0, 1); s["drive"] = d.Name.TrimEnd('\\'); } catch { }
                 var before = Last();
                 if (before != null) s["changed"] = Changes(before, s);
-                U.Append(File0, Json.Write(s, false));
+                U.Log(File0, Json.Write(s, false));
             }
             catch (Exception e) { s["error"] = e.Message; }
             return s;

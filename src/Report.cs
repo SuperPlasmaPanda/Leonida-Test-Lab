@@ -216,6 +216,7 @@ namespace Ltl
                 throw new InvalidDataException("Invalid report folder for " + label);
             string bdir = Path.Combine(Lab.Export, b);
             List<string> bmd = null;
+            if (x.Rejection != null) U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {x.Rejection}");   // (one list of runs not counted, with the rule that refused each)
             RunExport.Replace(Path.Combine(bdir, rn), label, dir => bmd = WriteRun(x, dir));
             WriteBuildReport(bdir, bmd);
             WriteLabReport();

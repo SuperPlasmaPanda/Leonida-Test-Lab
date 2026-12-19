@@ -81,13 +81,14 @@ namespace Ltl
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
             win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); };
-            win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
+            win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); ErrorsWarning(); System.Threading.Tasks.Task.Run(() => StartupCheck.Run()); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
+            try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
             // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.
-            app.DispatcherUnhandledException += (s, e) => { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + e.Exception); e.Handled = true; };
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " (fatal) " + e.ExceptionObject);
+            app.DispatcherUnhandledException += (s, e) => { WindowError(e.Exception.ToString()); e.Handled = true; };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => WindowError("(fatal) " + e.ExceptionObject);
+            TrackClicks();
             app.Run(win);
         }
         // Shows the leaderboards of one set of capture tools ("" = plain runs), remembered in Settings.txt.
@@ -993,7 +994,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                     win.Dispatcher.BeginInvoke(new Action(() =>
                                     {
                                         string showErr = null; if (show && b != "") ShowAnalysis(b, run0, cat0, m => showErr = m);   // (never a box that waits for a click)
-                                        U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {reqName}: analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""));
+                                        U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {reqName}: analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""));
                                     }));
                                 });
                                 note = "analysing in the background: a line saying how many runs follows when done"; break;
@@ -1066,7 +1067,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     }
                 }
                 catch (Exception ex) { note = "failed: " + (ex.InnerException ?? ex).Message + " " + (ex.InnerException ?? ex).StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
-                U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
+                U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
 
             }
             if (restarting)
@@ -1078,10 +1079,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     // (a running program's file can be renamed, not overwritten: it steps aside and the new one takes its name)
                     // (only the version before this one is kept: older ones go)
                     var err = SwapProgram(updateWith);
-                    if (err != null) U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
+                    if (err != null) U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
                 }
                 try { Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
-                catch (Exception ex) { restarting = false; U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
+                catch (Exception ex) { restarting = false; U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
             }
         }
     }

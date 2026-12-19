@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 
@@ -60,7 +60,7 @@ namespace Ltl
         }
 
         static void Warn(string path, Exception e) =>
-            U.Append(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} export {path}: {e.Message}");
+            U.Log(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} export {path}: {e.Message}");
 
         // Retain replaced reports, including any user-added files, outside the run index.
         static void Archive(string previous)

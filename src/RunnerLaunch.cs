@@ -78,6 +78,8 @@ namespace Ltl
         {
             Directory.CreateDirectory(Lab.R("launchers"));
             U.Write(LaunchFile(tree), string.Join("\r\n", new[] { l.From, l.Exe, l.Args, l.Dir }.Concat(l.Lines)) + "\r\n");
+            // (what was found for the build: the program picked, its kind, the launcher read, how many settings it sets)
+            U.Log(Lab.R("builds-found.txt"), $"{DateTime.Now:s} {Path.GetFileName(tree)}: program {l.Exe}, {(Engine.OfExe(l.Exe) ?? Engine.Victory).Shown}, launcher {(string.IsNullOrEmpty(l.From) ? "none" : l.From)}, {l.Lines.Count()} settings");
         }
         // The file that starts the game, among what the README names, the top folder and scripts\. Files that fetch, build
         // or warm things (Get-NVIDIA-DLSS.cmd, setup, install, build, warm, update...) are never it. A "play" file wins over

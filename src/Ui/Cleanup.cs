@@ -1,4 +1,4 @@
-// The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk
+﻿// The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk
 // that can be made again, to delete after a second confirmation.
 using System;
 using System.Collections.Generic;
@@ -163,10 +163,11 @@ namespace Ltl
                                 if (build != null && ProtectedBuild(build)) { failed.Add("Protected: " + target); continue; }
                                 if (!Directory.Exists(target) && !File.Exists(target)) continue;
                                 j.Plans[target].Delete();
+                                U.Log(Lab.R("cleanup-log.txt"), $"{DateTime.Now:s} deleted {target} ({Size(j.Plans[target].Bytes)}): {j.Name}");   // (what, how big, why)
                                 if (j.Dirs == otherBuilds && Path.GetDirectoryName(target) == Lab.Builds)
                                     removed.Add(target + Path.DirectorySeparatorChar);
                             }
-                            catch (Exception ex) { failed.Add(target + " - " + ex.Message); }
+                            catch (Exception ex) { failed.Add(target + " - " + ex.Message); U.Log(Lab.R("cleanup-log.txt"), $"{DateTime.Now:s} NOT deleted {target}: {ex.Message}"); }
                         }
                         // Only retire launchers belonging to a build removed by this operation.
                         if (removed.Count > 0 && Directory.Exists(Lab.R("launchers")))

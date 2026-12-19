@@ -1,4 +1,4 @@
-// The Lab menu's own windows: Events (the runner's log as one card per run) and This PC (the hardware, Windows settings
+﻿// The Lab menu's own windows: Events (the runner's log as one card per run) and This PC (the hardware, Windows settings
 // and folders a benchmark depends on). Both in the Analysis window's frame (Dialog.xaml).
 using System;
 using System.Collections.Generic;
@@ -70,7 +70,7 @@ namespace Ltl
             var byLabel = new Dictionary<string, EvRun>(); var order = new List<EvRun>();
             foreach (var l in lines)
             {
-                var m = Regex.Match(l, @"^\[(\d\d:\d\d:\d\d)\] (.*)$"); if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
+                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8) if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
                 string t = m.Groups[1].Value, x = m.Groups[2].Value;
                 var s = Regex.Match(x, @"^started: (\S+)$");
                 if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }

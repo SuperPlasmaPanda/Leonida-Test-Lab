@@ -24,6 +24,7 @@ namespace Ltl
             b.Click += (s, e) => UpdateLab(); b.MouseRightButtonUp += (s, e) => LabNotes();
             // the first start of a new version (after an update): its own patch notes, once
             var seen = Lab.Get("LabVersionSeen", ""); Lab.Set("LabVersionSeen", Report.Version);
+            if (seen != "" && seen != Report.Version) U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} now running {Report.Version} (was {seen}): ok");
             if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Task.Run(async () =>
             {
@@ -140,6 +141,7 @@ namespace Ltl
             Action<double> pct = p => w.Dispatcher.Invoke(() => { bar.IsIndeterminate = p < 0; if (p >= 0) bar.Value = p; });
             Action<string, bool> end = (text, good) => w.Dispatcher.Invoke(() =>
             {
+                U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version}: {(good ? "ok" : "FAILED")}: {text}");   // (the Lab's own update log)
                 over = true; msg.Text = text; msg.Foreground = Brush(good ? Txt2C : BadC); close.Content = "Close"; close.IsEnabled = true;
                 bar.IsIndeterminate = false; if (!good) { bar.Foreground = Brush(BadC); if (at >= 0) { marks[at].Item1.Text = ""; marks[at].Item1.Foreground = Brush(BadC); } }
             });
@@ -229,7 +231,7 @@ namespace Ltl
                         catch (Exception ex) { try { UnswapProgram(kept); } catch { } EnsureRunner(false); end("Could not install its files (" + ex.Message + "). The program in use was kept.", false); return; }
                         step(3, "ok");
                         // restart: the Test Lab swaps its program and opens again
-                        step(4, $"to {tm.Value}"); over = true; close.IsEnabled = false;
+                        step(4, $"to {tm.Value}"); over = true; close.IsEnabled = false; U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version} to {tm.Value}: installed, restarting");
                         updateWith = null; restarting = true; Directory.CreateDirectory(Lab.R("agent-requests"));   // (the window restarts on its next tick, already as the new program)
                     });
                 }

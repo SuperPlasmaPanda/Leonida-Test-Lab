@@ -32,7 +32,7 @@ namespace Ltl
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>
                 {
                     ["build"] = build, ["started"] = started.ToString("s"), ["seconds"] = secs, ["exit_code"] = code, ["end"] = end, ["normal_end"] = NormalEnd(code),
-                    ["settings_ok"] = check?.Ok, ["settings_why"] = check?.Why,
+                    ["build_fingerprint"] = BuildPrint.Of(exe), ["settings_ok"] = check?.Ok, ["settings_why"] = check?.Why,
                     ["shader_cache"] = cacheDir == null ? null : new Dictionary<string, object> { ["mb_before"] = cacheBefore < 0 ? (object)null : Math.Round(cacheBefore / 1048576.0, 1), ["mb_after"] = after < 0 ? (object)null : Math.Round(after / 1048576.0, 1) },
                     ["pc"] = PcState.Take("play " + build),
                 }));
