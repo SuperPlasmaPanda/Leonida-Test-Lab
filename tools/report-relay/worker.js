@@ -12,7 +12,7 @@ const PER_DAY = 20;   // reports a day from one address (the Lab itself sends at
 export function scrub(s) {
   if (typeof s !== "string") return s;
   return s
-    .replace(/(?:\b[A-Za-z]:|\\\\[^\\\s"']+)[\\/][^\s"'<>|,;()\[\]]*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+[\\/][^\s"'<>|,;()\[\]]*)*/g, "<path>")
+    .replace(/(?:\b[A-Za-z]:|\\\\[^\\\s"']+)[\\/][^\s"'<>|,;:()\[\]]*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+[\\/][^\s"'<>|,;:()\[\]]*)*/g, "<path>")
     .replace(/\/(?:Users|home)\/[^\s"'/]+[^\s"']*/g, "<path>")
     .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<email>")
     .replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, "<mac>")

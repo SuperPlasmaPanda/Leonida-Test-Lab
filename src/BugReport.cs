@@ -30,7 +30,7 @@ namespace Ltl
         static readonly object gate = new object();
 
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
-        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;()\[\]]*)*", RegexOptions.Compiled);
+        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*", RegexOptions.Compiled);
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
@@ -116,15 +116,20 @@ namespace Ltl
         // ---------------- sending ----------------
         public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
         // Posts what waits in the outbox. Returns how many were sent.
+        // (https only; plain http only to this PC itself, for a relay tested locally)
+        public static bool RelayOk(string url) => url.StartsWith("https://") || Regex.IsMatch(url, @"^http://(127\.0\.0\.1|localhost)(:\d+)?/");
+        static readonly object sendGate = new object();
         public static int SendPending()
         {
             int n = 0;
+            lock (sendGate)
             try
             {
-                var url = Relay; if (!On || url == "" || !url.StartsWith("https://") || !Directory.Exists(Outbox)) return 0;
+                var url = Relay; if (!On || !RelayOk(url) || !Directory.Exists(Outbox)) return 0;
                 foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(x => x))
                 {
                     if (SentToday() >= MaxPerDay) break;
+                    if (!File.Exists(f)) continue;
                     var body = Encoding.UTF8.GetBytes(U.Read(f));
                     var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                     using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);

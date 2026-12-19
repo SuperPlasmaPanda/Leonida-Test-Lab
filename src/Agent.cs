@@ -854,7 +854,7 @@ namespace Ltl
                 var log = File.Exists(S(a, "log")) ? SettingsCheck.Window(File.ReadAllLines(S(a, "log")).Skip(I(a, "skip", 0)).ToArray()) : null;
                 if (log == null) return "No such log: " + S(a, "log");
                 var r = SettingsCheck.Run(asked, log); var j = SettingsCheck.ToJson(r);
-                if (B(a, "report")) { var before = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0; BugReport.FromCheck(r, S(a, "build"), null); j["reports_queued"] = (Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0) - before; j["reports_on"] = BugReport.On; }
+                if (B(a, "report")) { var before = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0; BugReport.FromCheck(r, S(a, "build"), null); j["reports_queued"] = (Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0) - before; j["reports_sent"] = BugReport.SendPending(); j["reports_on"] = BugReport.On; }
                 return j;
             });
             Add("skip_run", "Ends the run going on (its game is closed; the runner records it and moves on). Done by the Test Lab window, which must be open.", null, null,

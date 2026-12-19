@@ -54,6 +54,27 @@ namespace Ltl
                 var issues = BugReport.Parse("[{\"number\":7,\"title\":\"[auto] bandaid-0.0.4: DLSS mode\",\"state\":\"open\",\"body\":\"fingerprint: x\",\"labels\":[{\"name\":\"auto-report\"},{\"name\":\"build-bug\"}]},{\"number\":8,\"title\":\"[auto] vodka-0.7.1: crash\",\"state\":\"closed\",\"body\":\"\",\"labels\":[{\"name\":\"fixed-in-2.0.9\"}]}]");
                 if (BugReport.BuildBug("bandaid-0.0.4", issues)?.Number != 7 || BugReport.BuildBug("bandaid-0.0.40", issues) != null || BugReport.BuildBug("vodka-0.7.1", issues) != null || issues[1].FixedIn != "2.0.9") throw new Exception("issues");
             });
+            // A Play session's record (no game): its folder, the check, a crash record for an abnormal end, 5 kept per build.
+            step("play session record", () =>
+            {
+                var dir = Lab.R("selftest-play-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    string log = null;
+                    for (int i = 0; i < 7; i++)
+                    {
+                        log = Path.Combine(dir, $"demo-1.0-2026121{i}-120000.log");
+                        File.WriteAllLines(log, new[] { "Play: demo-1.0", "Program: x", "Settings: VICTORY_UPSCALER_MODE=quality", "", "INFO dlss: feature made render=1485x835 output=2560x1440" });
+                        PlayRecord.Save("demo-1.0", log, new[] { "VICTORY_UPSCALER_MODE=quality" }, DateTime.Now, 60, i == 6 ? unchecked((int)0xC0000005) : 0, "ended", null, null, null, -1);
+                    }
+                    var rec = PlayRecord.DirOf(log);
+                    var check = Json.Parse(U.Read(Path.Combine(rec, "settings-check.json")));
+                    if (Json.B(check, "ok", true) || !U.Read(Path.Combine(rec, "settings-check.json")).Contains("mode balanced")) throw new Exception("the Balanced session passed as Quality");
+                    if (!File.Exists(Path.Combine(rec, "crash.txt")) || !File.Exists(Path.Combine(rec, "session.json")) || U.Read(Path.Combine(rec, "settings.txt")).Trim() != "VICTORY_UPSCALER_MODE=quality") throw new Exception("record incomplete");
+                    if (Directory.GetFiles(dir, "*.log").Length != PlayRecord.Keep || Directory.GetDirectories(dir).Length != PlayRecord.Keep) throw new Exception("not 5 kept");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             step("start-up self-test", () => { var r = StartupCheck.Run(); if (!r.StartsWith("ok ")) throw new Exception(r); });
             step("camera-flight files", () =>
             {

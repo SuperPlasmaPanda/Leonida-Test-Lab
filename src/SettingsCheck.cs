@@ -133,7 +133,9 @@ namespace Ltl
                 var a = a0.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log);
                 bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(Val(a), said.ToLowerInvariant());
                 if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name);
-                r.Items.Add(new Item { Name = c.Name, Asked = a, Said = said, Ok = ok, Proof = c.Lines(log, 3) });
+                var proof = c.Lines(log, 3); var core = Regex.Replace(said, @"^[^:]*not available: ", "").Trim('…');
+                if (said != "" && !proof.Any(x => x.Contains(core))) { proof.Insert(0, said); if (proof.Count > 3) proof.RemoveAt(3); }   // (the line that decided it comes first)
+                r.Items.Add(new Item { Name = c.Name, Asked = a, Said = said, Ok = ok, Proof = proof });
             }
             // the build's NVIDIA shader-heap setting (the Lab's driver profile) refused: always a finding, asked or not
             var heap = log.FirstOrDefault(NvHeap.LogSaysMissing);
