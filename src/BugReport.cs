@@ -103,10 +103,12 @@ namespace Ltl
             foreach (var i in c.Items.Where(x => x.Ok == false))
                 Queue(Make("settings", i.Name, build, exe, string.Join(", ", i.Asked), i.Said, i.Proof));
         }
+        // A crash record's likely cause; a record with none (or a blank one, from before 2.0.9) says it is not known.
+        public static string CrashCause(string[] lines) { var c = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14); return string.IsNullOrWhiteSpace(c) ? Crash.NoSign : c.Trim(); }
         public static void FromCrash(string crashFile, string build, string exe)
         {
             if (!On || !File.Exists(crashFile)) return;
-            var lines = U.Lines(crashFile); var cause = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14) ?? "unknown";
+            var lines = U.Lines(crashFile); var cause = CrashCause(lines);
             Queue(Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, lines.Skip(2).Take(5)));
         }
         public static void FromLabError(string what)
