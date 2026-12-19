@@ -1,4 +1,4 @@
-// Update, in the top bar: the newest Test Lab release on GitHub, downloaded and put in place with one click.
+﻿// Update, in the top bar: the newest Test Lab release on GitHub, downloaded and put in place with one click.
 //   Shows each step while it happens: checking, downloading (MB and %), verifying, installing, restarting.
 //   Only the Test Lab's own files are replaced (its program, its notes, Data\App); builds, results and settings stay.
 using System;
@@ -92,6 +92,7 @@ namespace Ltl
             if (win.FindName("BtnUpdateLbl") is TextBlock l) l.Text = newerLab != null ? "Update to " + newerLab : "Update";
             if (win.FindName("BtnUpdate") is Button ub)
             {
+                ub.Visibility = newerLab != null ? Visibility.Visible : Visibility.Collapsed;   // (only when there is one: More has "Check for updates")
                 if (newerLab != null) { ub.Foreground = Brush("#FFA45C"); ub.Background = Brush("#2E2219"); }
                 else { ub.ClearValue(Control.ForegroundProperty); ub.ClearValue(Control.BackgroundProperty); }
             }

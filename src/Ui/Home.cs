@@ -14,7 +14,7 @@ using Path = System.IO.Path;
 
 namespace Ltl
 {
-    public class SortOpt { public string Key { get; set; } public string Name { get; set; } public string Icon { get; set; } public SortOpt(string k, string n, string i) { Key = k; Name = n; Icon = i; } public override string ToString() => "Sort: " + Name; }
+    public class SortOpt { public string Key { get; set; } public string Name { get; set; } public string Icon { get; set; } public SortOpt(string k, string n, string i) { Key = k; Name = n; Icon = i; } public override string ToString() => "\u21C5  " + Name; }
     public class CardTag { public string Text { get; set; } public Brush Fg { get; set; } public Brush Bg { get; set; } public string Tip { get; set; } }
     public class BuildCard
     {
@@ -163,10 +163,10 @@ namespace Ltl
         {
             var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
-            ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible; if (win.FindName("PlayBar") is UIElement pb) pb.Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
+            ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible; if (win.FindName("PlayBar") is UIElement pb) pb.Visibility = playMode ? Visibility.Visible : Visibility.Collapsed; { var q = playMode ? "" : E<TextBox>("HeadSearch").Text; foreach (var sm in new[] { "S", "X" }) if (E<TextBox>("Search" + sm).Text != q) E<TextBox>("Search" + sm).Text = q; }   // (the boards take the search in Benchmark only)
             // (the runs counter is Benchmark's; in Play its place is kept, empty, so the title bar's right part, and with it
             //  the left, is the same width in both modes and nothing moves when the mode changes)
-            ui["HeaderInfo"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible;   // (Play has its own tools there)
+            ui["HeaderInfo"].Visibility = Visibility.Collapsed;   // (its text, the runs count, is shown at the top of More)
             // (the old leaderboards, Recent tests and Compare stay filled for agents, sharing and export; the Benchmark view shows them its own way)
             foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "SplitSX", "CardS", "CardX" }) if (win.FindName(n) is UIElement el) el.Visibility = Visibility.Collapsed;
             benchSig = null;
@@ -233,6 +233,10 @@ namespace Ltl
             var fam = kOf.ToDictionary(x => x.Key, x => x.Value == null || string.IsNullOrEmpty(x.Value.Exe) || !File.Exists(x.Value.Exe) ? "" : Family(x.Value.Exe));
             var libFam = "all";   // (no family filter: every build is shown)
             if (libFam != "all") { groups = groups.Where(g => fam[g.Build] == libFam).ToList(); fresh = fresh.Where(b => fam[b.Name] == libFam).ToList(); }
+            // the search in the title bar: cards whose name or version has it
+            var find = (win.FindName("HeadSearch") as TextBox)?.Text.Trim() ?? "";
+            if (find != "") { bool has(string s) => (s ?? "").IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0; groups = groups.Where(g => has(g.Build)).ToList(); fresh = fresh.Where(b => has(b.Name)).ToList(); }
+            cardsAll = kOf.Count;   // (columns are chosen for every build, so a search does not blow the cards up)
             bool list = Lab.Get("LibView", "grid") == "list";
             int shown = groups.Count + fresh.Count, all = kOf.Count;
             if (win.FindName("LibCount") is TextBlock lc) lc.Text = E<ComboBox>("BuildBox").ItemsSource == null && shown == 0 ? "reading builds..." : (shown < all ? $"{shown} of {all}" : shown.ToString()) + (all == 1 ? " build" : " builds");
@@ -245,7 +249,7 @@ namespace Ltl
                 var k = kOf.TryGetValue(b, out var kk) ? kk : null;
                 return (shaderSize.TryGetValue(k?.Name ?? b, out var sz) ? (sz > 0 ? "s" : "0") : "?") + (k == null ? "" : Lab.Get("UpdChk:" + UpdateRepo(k), "")) + CardPic(b);
             };
-            var sig = libSort + ";" + libFam + ";" + list + ";" + string.Join(",", pins) + ";" + playPick + ";" + plays.Count + ";" + Series + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N + "|" + live(g.Build) + "|" + (FairCached(NewestTimed(g.Best))?.Ok) + "|" + (sparks.ContainsKey(NewestTimed(g.Best) ?? "") ? 1 : 0)))
+            var sig = libSort + ";" + libFam + ";" + find + ";" + list + ";" + string.Join(",", pins) + ";" + playPick + ";" + plays.Count + ";" + Series + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N + "|" + live(g.Build) + "|" + (FairCached(NewestTimed(g.Best))?.Ok) + "|" + (sparks.ContainsKey(NewestTimed(g.Best) ?? "") ? 1 : 0)))
                 + ";" + string.Join(";", fresh.Select(b => b.Name + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0);
             Mark("   card sig"); if (sig == cardsSig) return; cardsSig = sig;
             ((RadioButton)win.FindName(list ? "LibList" : "LibGrid")).IsChecked = true;
@@ -364,9 +368,10 @@ namespace Ltl
 
         // The cards fill the library: as few columns as fit without scrolling (the biggest cards), never cards narrower than
         // 205 px (a narrow window gets fewer columns and scrolls; the pictures keep their shape). The list is one column.
+        int cardsAll;
         void LayoutCards()
         {
-            var sv = E<ScrollViewer>("CardsScroll"); var ic = E<ItemsControl>("BuildCards"); int n = (ic.ItemsSource as System.Collections.ICollection)?.Count ?? 0;
+            var sv = E<ScrollViewer>("CardsScroll"); var ic = E<ItemsControl>("BuildCards"); int n = Math.Max(cardsAll, (ic.ItemsSource as System.Collections.ICollection)?.Count ?? 0);
             double w = sv.ActualWidth - 2, h = sv.ActualHeight; if (w < 100 || n == 0) return;
             int cols;
             if (Lab.Get("LibView", "grid") == "list") cols = 1;

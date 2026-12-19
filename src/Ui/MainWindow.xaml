@@ -350,52 +350,32 @@
         <Button x:Name="WinClose" Style="{StaticResource WinBtn}" Content="&#xE8BB;" ToolTip="Close"/>
       </StackPanel>
       <StackPanel x:Name="HeadRight" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-        <!-- Play's tools, laid out like Benchmark's: Add build | the view switch and the order | (then Update and settings) -->
+        <!-- One shape in both modes: search, the mode's switch and actions; then Update (only when one is out), More and settings -->
+        <Grid x:Name="HeadSearchBox" Height="32" Width="170" Margin="0,0,8,0" VerticalAlignment="Center">
+            <Border Background="#1F1B28" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
+            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="HeadSearchHint" Text="Find a build" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBox x:Name="HeadSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Filters the leaderboard: a build's name, a run's name or a note"/>
+          </Grid>
         <StackPanel x:Name="PlayBar" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="LibAdd" Style="{StaticResource Tool}" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="8,0,12,0"/>
           <Border WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <RadioButton x:Name="LibGrid" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
               <RadioButton x:Name="LibList" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="A slim list"><TextBlock Text="&#xEA37;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
             </StackPanel></Border>
-            <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="172" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
+          <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="138" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="12,0,8,0"/>
+          <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,0,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
-        <!-- the runs counter (Benchmark mode only; hidden, its room kept, in Play): here, beside Update, so it is never cut off -->
-        <TextBlock x:Name="HeaderInfo" Margin="10,0,10,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-        <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
-        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock x:Name="BtnUpdateLbl" Text="Update" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
-<Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
-      </StackPanel>
-      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-        <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
-          <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <!-- the name: the last thing a narrow window gives up (the LTL logo stays) -->
-        <StackPanel x:Name="HeadWord" Orientation="Horizontal" VerticalAlignment="Center">
-        <TextBlock FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center" Text="Leonida" FontWeight="Bold"/>
-        <!-- (set a pixel lower than "Leonida": the lighter letters read as sitting higher otherwise) -->
-        <TextBlock FontSize="15" Margin="5,0,0,0" VerticalAlignment="Center" Text="Test Lab" Foreground="#FFA45C"><TextBlock.RenderTransform><TranslateTransform Y="1"/></TextBlock.RenderTransform></TextBlock>
-        </StackPanel>
-        <!-- the mode switch: the same place in both modes -->
-        <Border Background="#211B2B" CornerRadius="9" Padding="2" Margin="18,0,0,0" Height="32">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <RadioButton x:Name="ModePlay" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Play: your builds as a launcher, with Play on each">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Play" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="ModeBench" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Benchmark: leaderboards, tests, compare and the numbers">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Benchmark" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
-          </StackPanel></Border>
-        <!-- (the current pick, kept for Play, the Benchmark window and agents; never shown: a card or a leaderboard row picks it) -->
-        <ComboBox x:Name="BuildBox" Style="{StaticResource BuildBox}" Visibility="Collapsed">
-          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}"/></DataTemplate></ComboBox.ItemTemplate>
-        </ComboBox>
-        <!-- Benchmark's tools: run, add; which board and what's on it; dig in; the results -->
         <StackPanel x:Name="BenchBar" Orientation="Horizontal" VerticalAlignment="Center">
-          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="14,0,12,0"/>
-          <Button x:Name="BtnAdd" Height="32" Margin="0,0,4,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark a build: warm-up plus timed runs">
+          <Border WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32" ToolTip="Which leaderboard: Series X or Series S runs">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
+              <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
+            </StackPanel></Border>
+          <Button x:Name="BtnAdd" Height="32" Margin="8,0,4,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark a build: warm-up plus timed runs">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border x:Name="b" CornerRadius="8" Padding="12,0" Background="#FFA45C">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -406,19 +386,9 @@
           <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock x:Name="LblNewBuild" Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="8,0,12,0"/>
-          <Border Background="#211B2B" CornerRadius="8" Padding="2" Height="32" ToolTip="Which leaderboard: Series X or Series S runs">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
-              <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
-            </StackPanel></Border>
-          <Grid x:Name="HeadSearchBox" Height="32" Width="170" Margin="8,0,0,0">
-            <Border Background="#1F1B28" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
-            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBlock x:Name="HeadSearchHint" Text="Find a build" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBox x:Name="HeadSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Filters the leaderboard: a build's name, a run's name or a note"/>
-          </Grid>
-          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="12,0,8,0"/>
+        </StackPanel>
+        <!-- (Analysis, Results and Lab: kept for their menus and agents, reached from More) -->
+        <StackPanel x:Name="BenchHidden" Orientation="Horizontal" Visibility="Collapsed">
           <Button x:Name="BtnAnalysis" Style="{StaticResource Tool}" ToolTip="Charts and breakdowns of a run: frames, CPU, memory, graphics card, inside the frame. Opens the row picked last, or the newest test.">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/>
               <TextBlock x:Name="LblAnalysis" Text="Analysis" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
@@ -442,6 +412,35 @@
                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
               <TextBlock x:Name="LblLab" Text="Lab" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
+        <!-- the runs counter (Benchmark mode only; hidden, its room kept, in Play): here, beside Update, so it is never cut off -->
+        <TextBlock x:Name="HeaderInfo" Margin="10,0,10,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+        <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
+        <Button x:Name="BtnUpdate" Visibility="Collapsed" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock x:Name="BtnUpdateLbl" Text="Update" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
+<Button x:Name="BtnMore" Style="{StaticResource Tool}" Padding="9,0" ToolTip="More: analysis, results, the Lab's events, this PC, updates"><TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="16"/></Button>
+<Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
+      </StackPanel>
+      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+        <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
+          <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <!-- the name: the last thing a narrow window gives up (the LTL logo stays) -->
+        <StackPanel x:Name="HeadWord" Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center" Text="Leonida" FontWeight="Bold"/>
+        <!-- (set a pixel lower than "Leonida": the lighter letters read as sitting higher otherwise) -->
+        <TextBlock FontSize="15" Margin="5,0,0,0" VerticalAlignment="Center" Text="Test Lab" Foreground="#FFA45C"><TextBlock.RenderTransform><TranslateTransform Y="1"/></TextBlock.RenderTransform></TextBlock>
+        </StackPanel>
+        <!-- the mode switch: the same place in both modes -->
+        <Border Background="#211B2B" CornerRadius="9" Padding="2" Margin="18,0,0,0" Height="32">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <RadioButton x:Name="ModePlay" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Play: your builds as a launcher, with Play on each">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Play" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="ModeBench" Style="{StaticResource ModeTab}" GroupName="uimode" ToolTip="Benchmark: leaderboards, tests, compare and the numbers">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/><TextBlock Text="Benchmark" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></RadioButton>
+          </StackPanel></Border>
+        <!-- (the current pick, kept for Play, the Benchmark window and agents; never shown: a card or a leaderboard row picks it) -->
+        <ComboBox x:Name="BuildBox" Style="{StaticResource BuildBox}" Visibility="Collapsed">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+
       </StackPanel>
     </DockPanel>
 

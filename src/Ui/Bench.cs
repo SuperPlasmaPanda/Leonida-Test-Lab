@@ -832,6 +832,27 @@ namespace Ltl
                 var pc = new MenuItem { Header = "This PC", ToolTip = "The hardware and Windows settings the numbers come from" }; pc.Click += (s2, e2) => ThisPcWindow(); m.Items.Add(pc);
                 m.IsOpen = true;
             };
+            // More (⋯), in both modes: what used to be Analysis, Results and Lab in Benchmark's bar, and the updates
+            var more = (Button)win.FindName("BtnMore");
+            more.Click += (s, e) =>
+            {
+                var m = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
+                MenuItem item(string head, string tip, Action go) { var mi = new MenuItem { Header = head, ToolTip = tip }; mi.Click += (s2, e2) => go(); m.Items.Add(mi); return mi; }
+                var runs = TB("HeaderInfo").Text;
+                if (!playMode && !string.IsNullOrWhiteSpace(runs)) { m.Items.Add(new MenuItem { Header = runs, IsEnabled = false }); m.Items.Add(new Separator()); }
+                if (!playMode)
+                {
+                    item("Analysis", (string)E<Button>("BtnAnalysis").ToolTip, () => E<Button>("BtnAnalysis").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
+                    item("Results…", (string)E<Button>("BtnFolder").ToolTip, () => { var rm = E<Button>("BtnFolder").ContextMenu; rm.PlacementTarget = more; rm.Placement = PlacementMode.Bottom; rm.IsOpen = true; });
+                    m.Items.Add(new Separator());
+                }
+                item("Events", "The test runner's log: what it did and why", () => EventsWindow());
+                item("This PC", "The hardware and Windows settings the numbers come from", () => ThisPcWindow());
+                m.Items.Add(new Separator());
+                item("Check for updates", "Look for a newer Test Lab (this is " + Report.Version + ")", () => UpdateLab());
+                item("What's new in this version", "This version's patch notes", () => LabNotes());
+                m.IsOpen = true;
+            };
             win.SizeChanged += (s, e) => { if (!playMode) ShowBench(); };
             win.KeyDown += (s, e) => { if (e.Key == Key.Escape && benchDetail != null && !playMode) { benchDetail = null; benchSig = null; ShowBench(); } };
         }

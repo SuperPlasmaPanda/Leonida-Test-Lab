@@ -478,8 +478,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // this changes the left part), and a part comes back only with a few pixels to spare: no swinging. Both modes are
         // fitted as Benchmark needs (its tools' width is kept, also in Settings.txt for the next start), so the name and the
         // Play/Benchmark switch stay in the same place when the mode changes.
-        static readonly string[] HeadLabels = { "LblAnalysis", "LblResults", "LblNewBuild", "LblLab" };
-        bool headFitQueued; double headWordW, headBenchW = -1, headPlayW; int headBenchSaved;
+        bool headFitQueued; double headWordW, headRightPlay, headRightBench;
         void FitHeader()
         {
             if (headFitQueued) return; headFitQueued = true;
@@ -488,53 +487,21 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 headFitQueued = false;
                 var bar = (Panel)win.FindName("HeadBar"); var left = (Panel)win.FindName("HeadLeft"); var search = (FrameworkElement)win.FindName("HeadSearchBox"); var word = (FrameworkElement)win.FindName("HeadWord");
                 if (bar.ActualWidth <= 0 || !left.IsVisible) return;
-                // Read from the last layout, never measured here (a measure outside layout left stale sizes: overlaps). The right
-                // part is measured first with the whole width, and a horizontal StackPanel gives its children all they ask,
-                // so these are what each part really needs.
-                double room = bar.ActualWidth, need = left.Margin.Left + left.Margin.Right;
-                foreach (UIElement c in bar.Children) if (!ReferenceEquals(c, left)) room -= c.DesiredSize.Width;
-                // Play's tools (view, sort, Add build) sit on the right in Play only: Benchmark has their room, Play has Benchmark's tools' room
-                var playBar = win.FindName("PlayBar") as FrameworkElement; double playNow = playBar != null && playBar.Visibility == Visibility.Visible ? playBar.DesiredSize.Width : 0;
-                if (playNow > 0) headPlayW = playNow; double roomBench = room + playNow;
-                foreach (UIElement c in left.Children) need += c.DesiredSize.Width;
-                bool namesOn = ui[HeadLabels[0]].Visibility == Visibility.Visible, wordOn = word.Visibility == Visibility.Visible;
-                if (wordOn && word.DesiredSize.Width > 0) headWordW = word.DesiredSize.Width;
-                double dip = VisualTreeHelper.GetDpi(win).PixelsPerDip;
-                Func<TextBlock, double> textW = tb => new FormattedText(tb.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace + tb.Margin.Left + tb.Margin.Right;
-                double names = 0; foreach (var n in HeadLabels) names += textW((TextBlock)ui[n]);
-                // the search box's narrowest: its hint (after the magnifier, in the hint's margin) and the text box's right padding
-                const double searchFull = 170;
-                double searchMin = Math.Min(searchFull, Math.Ceiling(textW((TextBlock)ui["HeadSearchHint"]) + E<TextBox>("HeadSearch").Padding.Right));
-                // Benchmark's tools with every name and the full search box: read while they are shown, else as last seen
-                var bench = ui["BenchBar"]; bool benchOn = bench.Visibility == Visibility.Visible;
-                double benchNow = benchOn ? bench.DesiredSize.Width : 0;
-                if (headBenchW < 0) headBenchW = headBenchSaved = Lab.GetInt("HeadBenchWidth", 0, 0, 4000);
-                if (benchOn)
-                {
-                    headBenchW = benchNow + (namesOn ? 0 : names) + (searchFull - search.Width);
-                    int keep = (int)Math.Ceiling(headBenchW); if (keep != headBenchSaved) { headBenchSaved = keep; Lab.Set("HeadBenchWidth", keep.ToString()); }
-                }
-                // what the left part needs with everything shown and the full search box, in Benchmark mode
-                double full = need - benchNow + headBenchW + (wordOn ? 0 : headWordW);
-                double leftPlay = need - benchNow + (wordOn ? 0 : headWordW);   // (the left part in Play: logo, name, mode switch)
-                double namesAll = names; if (!benchOn) { full = leftPlay; names = 0; }
-                Func<double, bool, bool> fits = (w, more) => w + (more ? 6 : 0) <= room;   // (6 px to spare to bring a part back)
-                bool showNames, showWord = true; double width;
-                double give = searchFull - searchMin;   // (what the search box can give up)
-                if (fits(full - give, !namesOn)) { showNames = true; width = Math.Min(searchFull, Math.Floor(searchFull - (full - room))); }
-                else
-                {
-                    showNames = false; double bare = full - names;
-                    if (fits(bare - give, !wordOn)) width = Math.Min(searchFull, Math.Floor(searchFull - (bare - room)));
-                    else { showWord = false; width = Math.Min(searchFull, Math.Max(searchMin, Math.Floor(searchFull - (bare - headWordW - room)))); }
-                }
-                if (namesOn != showNames) foreach (var n in HeadLabels) ui[n].Visibility = showNames ? Visibility.Visible : Visibility.Collapsed;
+                // Read from the last layout (the right part is docked first and gets what it asks: these are its real needs).
+                const double searchFull = 170, searchMin = 110;
+                double right = 0; foreach (UIElement c in bar.Children) if (!ReferenceEquals(c, left)) right += c.DesiredSize.Width;
+                double rightFull = right + (searchFull - search.Width);   // (the right part with the full search box)
+                if (playMode) headRightPlay = rightFull; else headRightBench = rightFull;
+                bool wordOn = word.Visibility == Visibility.Visible; if (wordOn && word.DesiredSize.Width > 0) headWordW = word.DesiredSize.Width;
+                double leftNeed = left.Margin.Left + left.Margin.Right; foreach (UIElement c in left.Children) leftNeed += c.DesiredSize.Width;
+                double leftFull = leftNeed + (wordOn ? 0 : headWordW), leftBare = leftFull - headWordW;
+                double room = bar.ActualWidth - rightFull;
+                bool showWord = leftFull + (wordOn ? 0 : 6) <= room;   // (6 px to spare to bring the name back)
+                double width = Math.Max(searchMin, Math.Min(searchFull, Math.Floor(searchFull - ((showWord ? leftFull : leftBare) - room))));
                 if (wordOn != showWord) word.Visibility = showWord ? Visibility.Visible : Visibility.Collapsed;
                 if (search.Width != width) search.Width = width;
-                // the window no narrower than the title bar at its smallest (names and name gone, search box at its narrowest)
-                if (!benchOn) width = searchFull;   // (not shown in Play)
-                double benchSmallest = need - benchNow + headBenchW + (wordOn ? 0 : headWordW) - namesAll - headWordW - give;
-                double minW = Math.Max(980, Math.Ceiling(Math.Max(win.ActualWidth - roomBench + benchSmallest, win.ActualWidth - (roomBench - headPlayW) + leftPlay - headWordW)));
+                // the window no narrower than the title bar at its smallest, in either mode (name gone, search box at its narrowest)
+                double minW = Math.Max(980, Math.Ceiling(win.ActualWidth - bar.ActualWidth + Math.Max(headRightPlay, headRightBench) - (searchFull - searchMin) + leftBare));
                 if (win.MinWidth != minW) win.MinWidth = minW;
             }));
         }
@@ -615,7 +582,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
             // the header's search filters the leaderboard (the board's own box shows the same text)
             var headTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };   // (filtered once typing pauses)
-            headTimer.Tick += (s, e) => { headTimer.Stop(); var q = E<TextBox>("HeadSearch").Text; foreach (var m in new[] { "S", "X" }) if (E<TextBox>("Search" + m).Text != q) E<TextBox>("Search" + m).Text = q; };
+            headTimer.Tick += (s, e) => { headTimer.Stop(); var q = E<TextBox>("HeadSearch").Text; if (playMode) { cardsSig = null; SafeRefresh(); return; }   /* (in Play the search filters only the cards: the boards, which the big panel reads, stay whole) */ foreach (var m in new[] { "S", "X" }) if (E<TextBox>("Search" + m).Text != q) E<TextBox>("Search" + m).Text = q; };
             E<TextBox>("HeadSearch").TextChanged += (s, e) => { ui["HeadSearchHint"].Visibility = E<TextBox>("HeadSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; headTimer.Stop(); headTimer.Start(); };
             E<TextBox>("HeadSearch").KeyDown += (s, e) => { if (e.Key == Key.Escape) E<TextBox>("HeadSearch").Text = ""; };
             // narrow window: the left part of the title bar gives way (FitHeader); the runs counter, Update and the window
