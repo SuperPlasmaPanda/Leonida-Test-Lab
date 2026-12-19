@@ -69,7 +69,7 @@ namespace Ltl
         };
         // Is this one of the common settings a player picks (picture, frame cap, controller...), the same in every build,
         // rather than a build's own inner switch?
-        public static bool IsCommon(string key) => !string.IsNullOrEmpty(key) && Known.Any(k => Regex.IsMatch(key, k.rx));
+        public static bool IsCommon(string key) => !string.IsNullOrEmpty(key) && (key.StartsWith("LAB:") || Known.Any(k => Regex.IsMatch(key, k.rx)));   // (LAB: the Test Lab's own Play picks, as Picture shape)
 
         static readonly Dictionary<string, Dictionary<string, SetInfo>> cache = new Dictionary<string, Dictionary<string, SetInfo>>(StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

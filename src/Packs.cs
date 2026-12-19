@@ -56,6 +56,7 @@ namespace Ltl
                     case "needs": e.Needs = list(); break;
                     case "size": e.Size = v; break;
                     case "note": e.Note = v; break;
+                    case "ultrawide": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*$")) e.Ultrawide = v; break;   // (the switch of its built-in VI-Ultrawide add-on: PictureShape.cs)
                     case "step": steps.Add(v); break;
                 }
             }

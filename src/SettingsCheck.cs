@@ -41,6 +41,9 @@ namespace Ltl
                     if (Regex.IsMatch(lo, @"\b" + n.Value + @"\b")) return true;
                     return Regex.IsMatch(lo, @"(frame_?rate\s*=|made|capped (at|to)|cap (of|at))\s*\d+") ? false : (bool?)null;
                 } },
+            // Play's Picture shape (PictureShape.cs): the VI-Ultrawide add-on built into a build says when it patched the game
+            new CheckRule { Name = "Picture shape (ultrawide add-on)", KeyRx = @"ULTRAWIDE$", LogRx = @"^uw: (patched the game|game code differs)|ultrawide on res=",
+                Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : (bool?)null },
             new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
                 Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
             new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+", Prefer = @"ray_?reconstruction\s*=\s*true",

@@ -882,6 +882,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (eng.VictoryKin) foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!psi.EnvironmentVariables.ContainsKey(k2)) psi.EnvironmentVariables[k2] = psi.EnvironmentVariables[key]; }
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             foreach (var key in Engine.OwnPanelSwitches(psi.FileName)) psi.EnvironmentVariables[key] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
+            // Picture shape (PictureShape.cs): 4:3 or wider through the build's built-in ultrawide add-on
+            string shapeNote = null; try { shapeNote = ApplyShape(k, eng, psi, PlayOverrides(k.Name)); } catch (Exception ex) { shapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 5 of each build; PlayRecord), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
             string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object(); var passed = new List<string>();
@@ -892,7 +894,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 logFile = System.IO.Path.Combine(dir, $"{k.Name}-{started:yyyyMMdd-HHmmss}.log"); log = new System.IO.StreamWriter(logFile, false, new UTF8Encoding(false)) { AutoFlush = true };
                 log.WriteLine($"Play: {k.Name} ({mode}), started {started:s} by Test Lab {Report.Version}"); log.WriteLine("Program: " + psi.FileName + " " + psi.Arguments);
                 passed = psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]).ToList();
-                log.WriteLine("Settings: " + string.Join(" ", passed)); log.WriteLine();
+                log.WriteLine("Settings: " + string.Join(" ", passed)); if (shapeNote != null) log.WriteLine(shapeNote); log.WriteLine();
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
