@@ -1,0 +1,15 @@
+{
+  "about": "vodka 0.7.1, 14 Dec 2026: DLSS asked but the build found none (no LARP_DLSS_PATH). Before the fix the settings echo line passed it as in effect.",
+  "kind": "settings",
+  "check": "Upscaler / RR",
+  "build": "vodka-0.7.1",
+  "asked": "LARP_UPSCALER=dlss",
+  "proof": [
+    "settings       <path>\\settings.ini: 1 of 112 options set: first_person=off; fixed by the environment: resolution=2560x1440 (LARP_RESOLUTION), frame_rate=60 (LARP_FRAME_RATE), upscaler=dlss (LARP_UPSCALER), upscaler_mode=0.6667 (LARP_UPSCALER_SCALE)",
+    "dlss           DLSS not there: DLSS is not available (SuperSampling.Available Some(0), FeatureInitResult Some(-1160773628); model folder none: LARP_DLSS_PATH unset)",
+    "dlss           not used: none of DLSS, FSR and XeSS is there"
+  ],
+  "expect": {
+    "Upscaler / RR": false
+  }
+}
