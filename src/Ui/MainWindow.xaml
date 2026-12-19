@@ -224,7 +224,7 @@
           <Grid>
             <ToggleButton IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Focusable="False">
               <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-                <Border x:Name="bd" Background="#1F1B28" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="7"/>
+                <Border x:Name="bd" Background="#1F1B28" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="8"/>
                 <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#4A4157"/></Trigger></ControlTemplate.Triggers>
               </ControlTemplate></ToggleButton.Template></ToggleButton>
             <DockPanel IsHitTestVisible="False" Margin="10,0">
@@ -350,27 +350,25 @@
         <Button x:Name="WinClose" Style="{StaticResource WinBtn}" Content="&#xE8BB;" ToolTip="Close"/>
       </StackPanel>
       <StackPanel x:Name="HeadRight" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-        <StackPanel x:Name="PlayBar" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-            <Border WindowChrome.IsHitTestVisibleInChrome="True" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" Background="#1F1B28" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="8" Padding="2">
-              <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="LibGrid" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="34" Height="26" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
-                <RadioButton x:Name="LibList" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="34" Height="26" ToolTip="A slim list"><TextBlock Text="&#xEA37;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
-              </StackPanel></Border>
-            <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="172" MinWidth="0" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
+        <!-- Play's tools, laid out like Benchmark's: Add build | the view switch and the order | (then Update and settings) -->
+        <StackPanel x:Name="PlayBar" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="LibAdd" Style="{StaticResource Tool}" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="8,0,12,0"/>
+          <Border WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <RadioButton x:Name="LibGrid" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
+              <RadioButton x:Name="LibList" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="A slim list"><TextBlock Text="&#xEA37;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
+            </StackPanel></Border>
+            <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="172" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-            <Button x:Name="LibAdd" WindowChrome.IsHitTestVisibleInChrome="True" Height="32" Padding="12,0" Cursor="Hand" VerticalAlignment="Center" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
-              <Button.Template><ControlTemplate TargetType="Button">
-                <Border x:Name="b" Background="#2E2219" BorderBrush="#5A3F28" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
-                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#3A2A1C"/><Setter TargetName="b" Property="BorderBrush" Value="#FFA45C"/></Trigger></ControlTemplate.Triggers>
-              </ControlTemplate></Button.Template>
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center"/><TextBlock Text="Add build" FontSize="13" FontWeight="SemiBold" Foreground="#FFA45C" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
-            </Button>
+          <Rectangle Width="1" Height="20" Fill="#2A2533" Margin="12,0,8,0"/>
         </StackPanel>
         <!-- the runs counter (Benchmark mode only; hidden, its room kept, in Play): here, beside Update, so it is never cut off -->
         <TextBlock x:Name="HeaderInfo" Margin="10,0,10,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
         <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
-        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="BtnUpdateLbl" Text="Update" Margin="7,0,0,0" FontSize="12.5" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
+        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock x:Name="BtnUpdateLbl" Text="Update" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
 <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
       <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
@@ -415,7 +413,7 @@
               <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
             </StackPanel></Border>
           <Grid x:Name="HeadSearchBox" Height="32" Width="170" Margin="8,0,0,0">
-            <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
+            <Border Background="#1F1B28" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
             <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBlock x:Name="HeadSearchHint" Text="Find a build" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
             <TextBox x:Name="HeadSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Filters the leaderboard: a build's name, a run's name or a note"/>
@@ -600,7 +598,7 @@
             <StackPanel>
             <!-- search the build's settings by name, its own name or what it does -->
             <Grid Height="32" Margin="0,0,0,6">
-              <Border Background="#0F0D14" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
+              <Border Background="#1F1B28" CornerRadius="8" BorderBrush="#2A2533" BorderThickness="1"/>
               <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#7E7590" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
               <TextBlock x:Name="PlayAdvHint" Text="Search settings" Foreground="#7E7590" FontSize="12" Margin="32,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
               <TextBox x:Name="PlayAdvSearch" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="12" Padding="28,0,8,0" VerticalContentAlignment="Center"/>
