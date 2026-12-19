@@ -15,6 +15,8 @@
 ### Camera flight, picked in two clicks
 - Run a test has a Test choice: Deck spin or Camera flight. Camera flight lists the routes on this PC (Virage downtown 60s comes with the Test Lab); no more typing ROUTE= into Extra settings.
 - The Benchmark table has a Deck spin | Camera flight switch at the top. The two never share a leaderboard. The picker beside it chooses the capture tools for a deck spin and the route for a camera flight. Queueing a camera flight switches the table to its route once its first run is in, and Run a test opened from the camera flight side starts on Camera flight.
+- The camera flight runs on every build. It hooks into the game once the game's window is up, after a build has finished preparing the game's code (bandaid rewrote that code after the flight had hooked in, so the camera stayed on the deck), and it finds where a build keeps the game's script data instead of assuming one place. When it cannot start, its log says why.
+- A build's helper script whose name only contains "play" (LMB's display.ps1) is no longer taken for the build's launcher, which had left its runs with none of its settings.
 
 ### Report a bug from the Test Lab
 - A bug button in the title bar (both modes) opens a short form: Bug or Request, a title, what happened, and which logs go with it. It shows exactly what will be sent before you send it. Personal things (your user name, folders, PC name) are taken out first. Each one becomes its own issue on the Test Lab's GitHub page. There is no daily limit on these: you only send one when you mean to.
