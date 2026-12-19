@@ -23,8 +23,6 @@
 - The Test Lab checks itself at start-up and keeps a trail of the last clicks, so a report can say what led up to an error. Logs are capped at 5 MB each.
 
 ### Benchmark: no more "player was moved" when nobody touched anything (issue #1)
-
-### Benchmark: no more "player was moved" when nobody touched anything (issue #1)
 - A run is no longer thrown away because a screenshot taken while timed did not match the reference pictures of the porch. The benchmark's camera script turns the camera and the player idles, so most timed pictures match none of the few reference views even when nobody touches anything: runs were redone twice and discarded (seen at 4K windowed with DLSS Balanced, and on 1440p runs). Now a run counts as moved only when Windows sees a person's keyboard or mouse while the game's window is in front during the timing (controllers are already kept from the game). Such a run is still done again, up to twice.
 - When the porch is not recognised in the pictures (another window size or mode, other lighting, or the camera already turning when the game reaches its world), a run is no longer timed from a fixed 240 s and then not counted: it is timed once the game is in its world with nothing being compiled, the same signal `EXTERNAL=world` uses, and counted. While the Test Lab looks for the porch in the world it takes a picture every 2 s instead of every 5 s.
 
