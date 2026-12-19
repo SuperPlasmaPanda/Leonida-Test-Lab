@@ -275,8 +275,9 @@ namespace Ltl
                 // a ⚠ when that run's settings did not all take (the leaderboard's Fair column)
                 var f = label == null ? null : FairCached(label); if (f == null && label != null) ReadLater(label);
                 if (f?.Ok == false) { c.FairText = "\u26A0 Not at standard settings"; c.FairTip = f.Why + "\nSo its fps is not like for like with the others."; }
-                var mem = MemLineOf(g.Best); c.MetaLine = string.Join("  \u00B7  ", new[] { c.MetaLine, Regex.Replace(Regex.Replace(mem, @"([\d.]+) GB RAM", "RAM $1"), @"([\d.]+) GB VRAM", "VRAM $1 GB") }.Where(x => !string.IsNullOrEmpty(x)));
-                c.ListMeta = c.MetaLine; c.Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play, right-click for more";
+                var mem = MemLineOf(g.Best); var memLine = Regex.Replace(Regex.Replace(mem, @"([\d.]+) GB RAM", "RAM $1 GB"), @"([\d.]+) GB VRAM", "VRAM $1 GB");
+                var parts = new[] { c.MetaLine, memLine }.Where(x => !string.IsNullOrEmpty(x)).ToArray();
+                c.ListMeta = string.Join("  \u00B7  ", parts); c.MetaLine = string.Join("\n", parts);   /* (a card puts each on its own line, so nothing is cut off) */ c.Tip = $"{g.Build}\n{g.N} run{(g.N == 1 ? "" : "s")}, best: {g.Best.Name}\nClick to pick, double-click to play, right-click for more";
                 return c;
             }).Concat(fresh.Select(b =>
             {

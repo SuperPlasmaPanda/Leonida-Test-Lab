@@ -29,6 +29,18 @@
         </ControlTemplate></Setter.Value></Setter>
       </Trigger></Style.Triggers>
     </Style>
+    <Style x:Key="GutterBar" TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Margin" Value="4,0,4,0"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid><Border Background="#1C1825" CornerRadius="4"/>
+          <Track x:Name="PART_Track" IsDirectionReversed="True">
+            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+              <Border Background="#3A3048" CornerRadius="4"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          </Track></Grid>
+          <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="PART_Track" Property="Visibility" Value="Hidden"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="Background" Value="#17141E"/><Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="5"/>
@@ -341,10 +353,10 @@
         <!-- the runs counter (Benchmark mode only; hidden, its room kept, in Play): here, beside Update, so it is never cut off -->
         <TextBlock x:Name="HeaderInfo" Margin="10,0,10,0" Foreground="#A39AB3" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
         <Button x:Name="BtnPlay" Visibility="Collapsed" Style="{StaticResource Tool}" ToolTip="Play the picked build"><TextBlock Text="Play"/></Button>
-        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock Text="Update" Margin="7,0,0,0" FontSize="12.5" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
+        <Button x:Name="BtnUpdate" Style="{StaticResource Tool}" Padding="10,0" Margin="0,0,4,0" ToolTip="Look for a newer Test Lab"><Grid><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="BtnUpdateLbl" Text="Update" Margin="7,0,0,0" FontSize="12.5" VerticalAlignment="Center"/></StackPanel><Ellipse x:Name="BtnUpdateDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-7,0" Visibility="Collapsed"/></Grid></Button>
 <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
-      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="26,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
           <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <!-- the name: the last thing a narrow window gives up (the LTL logo stays) -->
@@ -510,10 +522,11 @@
       </Border>
     </Border>
     <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
-    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed">
+    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="16,12,0,16">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-      <Border Background="Transparent" Margin="0,0,14,0">
-        <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,8,8"><StackPanel>
+      <Border Background="Transparent">
+        <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Visible">
+          <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource GutterBar}"/></ScrollViewer.Resources><StackPanel>
           <Border x:Name="PlayRunningBox" Visibility="Collapsed" Background="#2A2218" CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
             <TextBlock x:Name="PlayRunning" Foreground="#FFB36B" TextWrapping="Wrap"/></Border>
           <!-- the hero: its picture (or its colours) full width, a dark scrim, and over it its name, numbers and Play -->
@@ -615,9 +628,9 @@
           </StackPanel></Border>
         </StackPanel></ScrollViewer>
       </Border>
-      <Border Grid.Column="1" Margin="6,0,0,0" Padding="0,0,0,6">
+      <Border Grid.Column="1">
         <DockPanel>
-          <DockPanel DockPanel.Dock="Top" Margin="6,0,6,6" Height="32">
+          <DockPanel x:Name="LibBar" DockPanel.Dock="Top" Margin="0,0,16,10" Height="32">
             <TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
             <!-- the toolbar: every control 32 high on one centre line -->
             <Button x:Name="LibAdd" DockPanel.Dock="Right" Height="32" Padding="12,0" Cursor="Hand" VerticalAlignment="Center" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
@@ -638,8 +651,9 @@
             <TextBlock x:Name="LibCount" DockPanel.Dock="Left" FontSize="12" Foreground="#7E7590" VerticalAlignment="Center" Margin="4,0,12,0"/>
             <StackPanel x:Name="LibChips" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed"/>
           </DockPanel>
-          <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
-          <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
+          <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
+          <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource GutterBar}"/></ScrollViewer.Resources>
+          <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3" Margin="-6,-6,-6,0">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate><Grid>
               <!-- the last tile: add a build (a link, a folder or an exe) -->
@@ -694,11 +708,11 @@
                       <ItemsControl ItemsSource="{Binding Tags}" Margin="0,7,0,0" Visibility="{Binding TagsVis}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate><DataTemplate><Border CornerRadius="5" Padding="6,1,6,2" Margin="0,0,5,3" Background="{Binding Bg}" ToolTip="{Binding Tip}"><TextBlock Text="{Binding Text}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding Fg}"/></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                      <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#7E7590" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" ToolTip="{Binding MetaLine}"/>
+                      <TextBlock Text="{Binding MetaLine}" FontSize="11" LineHeight="16" Foreground="#7E7590" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
                       <TextBlock Text="{Binding FairText}" FontSize="11" Foreground="#FFB36B" Margin="0,3,0,0" Visibility="{Binding FairVis}" ToolTip="{Binding FairTip}" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <Path Data="{Binding Spark}" Stretch="Fill" Height="16" Margin="12,6,12,10" Stroke="#6E6480" StrokeThickness="1.2" StrokeLineJoin="Round" Visibility="{Binding SparkVis}" ToolTip="{Binding SparkTip}"/>
-                    <Border Height="10" Visibility="{Binding NoSparkVis}"/>
+                    
+                    <Border Height="10"/>
                   </StackPanel>
                   <!-- list view: one slim row -->
                   <DockPanel Visibility="{Binding ListVis}" Margin="8,6" LastChildFill="True">

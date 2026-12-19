@@ -88,7 +88,14 @@ namespace Ltl
         void UpdateDot()
         {
             if (win.FindName("BtnUpdateDot") is UIElement d) d.Visibility = newerLab != null ? Visibility.Visible : Visibility.Collapsed;
-            if (win.FindName("BtnUpdate") is Button b) b.ToolTip = newerLab != null ? $"Version {newerLab} is out (this is {Report.Version}): click to update" : $"Look for a newer Test Lab (this is {Report.Version}). Right-click: what's new in this version";
+            // a newer Lab is out: the button turns orange and names it; up to date it stays plain
+            if (win.FindName("BtnUpdateLbl") is TextBlock l) l.Text = newerLab != null ? "Update to " + newerLab : "Update";
+            if (win.FindName("BtnUpdate") is Button ub)
+            {
+                if (newerLab != null) { ub.Foreground = Brush("#FFA45C"); ub.Background = Brush("#2E2219"); }
+                else { ub.ClearValue(Control.ForegroundProperty); ub.ClearValue(Control.BackgroundProperty); }
+            }
+            if (win.FindName("BtnUpdate") is Button b) b.ToolTip =newerLab != null ? $"Version {newerLab} is out (this is {Report.Version}): click to update" : $"Look for a newer Test Lab (this is {Report.Version}). Right-click: what's new in this version";
         }
 
         Window updating;   // (one update at a time: a second press brings its window forward)
