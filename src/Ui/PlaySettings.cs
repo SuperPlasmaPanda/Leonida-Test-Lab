@@ -216,7 +216,12 @@ namespace Ltl
                 blur = new PlaySet { Key = ik, Info = bi, Own = "", Name = "Motion blur", Dflt = "1", Value = mine.TryGetValue(ik, out var mv) ? mv : "", Tip = "Motion blur\nThe game's own motion blur (on in the game unless you turned it off). Play writes it into the game's settings file (settings.ini in the save) when it starts the game.", Last = "not played yet", LastColor = Brush("#7E7590") };
                 blur.Changed = SavePlaySets; rows.Add(blur);
             }
-            if (blur != null && blur.Key.StartsWith("INI:")) { blurKey = blur.Key; blur.Info.Kind = "bool"; }
+            if (blur != null && blur.Key.StartsWith("INI:"))
+            {
+                blurKey = blur.Key; blur.Info.Kind = "bool";
+                // (Play keeps blur off here too: the game's own default is on)
+                if (!mine.ContainsKey(blur.Key)) { blur.Value = "0"; blurForced = true; blur.Tip += "\nPlay turns motion blur off (the game's default is on)."; }
+            }
             else if (blur != null)
             {
                 blurKey = blur.Key; blur.Info.Kind = "bool";

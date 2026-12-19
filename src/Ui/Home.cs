@@ -22,7 +22,7 @@ namespace Ltl
         public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version; public string VersionGap => Version == "" ? "" : "   " + Version;
         public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
         public string MemLine { get; set; } public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
-        public bool IsAdd { get; set; } public bool List { get; set; }
+        public bool IsAdd { get; set; } public bool List { get; set; } public string AddTitle { get; set; } = "Add a build"; public string AddSub { get; set; } = "a link, a folder or an exe";
         public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
         public Visibility GridVis => List ? Visibility.Collapsed : Visibility.Visible; public Visibility ListVis => List ? Visibility.Visible : Visibility.Collapsed;
         // the fps bar (against #1), the change since the build's previous version, the frame-time line
@@ -298,7 +298,7 @@ namespace Ltl
                 c.Fps = ""; c.FpsUnit = ""; c.LowText = "Not benchmarked yet"; c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
                 c.Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play, right-click for more";
                 return c;
-            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true } } : new BuildCard[0]).ToList();
+            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = find != "" ? "Add one: a link, a folder or an exe" : "a link, a folder or an exe" } } : new BuildCard[0]).ToList();
             Mark("   card items");
             LayoutCards();
         }
@@ -382,7 +382,7 @@ namespace Ltl
             var sv = E<ScrollViewer>("CardsScroll"); var ic = E<ItemsControl>("BuildCards"); int n = Math.Max(cardsAll, (ic.ItemsSource as System.Collections.ICollection)?.Count ?? 0);
             double w = sv.ActualWidth - 2, h = sv.ActualHeight; if (w < 100 || n == 0) return;
             int cols;
-            if (Lab.Get("LibView", "grid") == "list") cols = 1;
+            if (Lab.Get("LibView", "grid") == "list" || (ic.ItemsSource as IEnumerable<BuildCard>)?.All(b => b.IsAdd) == true) cols = 1;   // (the add tile alone: one column, so it keeps its size)
             else
             {
                 int most = Math.Max(1, (int)(w / 205)); cols = Math.Max(1, Math.Min(most, (int)(w / 360)));
