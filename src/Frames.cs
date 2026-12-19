@@ -38,16 +38,34 @@ namespace Ltl
             var t = new double[Count];
             if (tc == null) return t;
             double scale = tc.EndsWith("Ms") ? 0.001 : 1.0;
-            // PresentMon now and then writes a start time that wrapped below zero (1.8e15 ms): such a value is taken as
-            // missing and filled in from its neighbours, so the times stay in order.
+            // PresentMon now and then writes a start time that wrapped below zero (1.8e15 ms), or none (NA, NaN): such a
+            // value is taken as missing. A gap between two good rows is filled in once, in a straight line between them by
+            // row distance, so the times stay in order; rows before the first or after the last good one carry on at the
+            // pace of their two nearest good rows.
             var raw = new double?[Count];
-            for (int i = 0; i < Count; i++) { var v = N(i, tc); raw[i] = v == null || v.Value < 0 || v.Value > 1e11 ? (double?)null : v.Value * scale; }
-            var good = raw.Where(v => v != null).Select(v => v.Value).ToArray(); if (good.Length == 0) return t;
-            double step = good.Length > 1 ? (good[good.Length - 1] - good[0]) / (good.Length - 1) : 0;
-            for (int i = 0; i < Count; i++) if (raw[i] == null) { int j = i + 1; while (j < Count && raw[j] == null) j++; raw[i] = j < Count ? raw[j].Value - step * (j - i) : (i > 0 ? raw[i - 1].Value + step : 0); }
+            for (int i = 0; i < Count; i++) { var v = N(i, tc); raw[i] = v == null || double.IsNaN(v.Value) || double.IsInfinity(v.Value) || v.Value < 0 || v.Value > 1e11 ? (double?)null : v.Value * scale; }
+            var good = Enumerable.Range(0, Count).Where(i => raw[i] != null).ToArray(); if (good.Length == 0) return t;
+            Func<int, int, double> pace = (a, b) => (raw[b].Value - raw[a].Value) / (b - a);
+            double head = good.Length > 1 ? pace(good[0], good[1]) : 0, tail = good.Length > 1 ? pace(good[good.Length - 2], good[good.Length - 1]) : 0;
+            for (int i = 0; i < good[0]; i++) raw[i] = raw[good[0]].Value - head * (good[0] - i);
+            for (int k = 0; k + 1 < good.Length; k++) for (int i = good[k] + 1; i < good[k + 1]; i++) raw[i] = raw[good[k]].Value + pace(good[k], good[k + 1]) * (i - good[k]);
+            for (int i = good[good.Length - 1] + 1; i < Count; i++) raw[i] = raw[good[good.Length - 1]].Value + tail * (i - good[good.Length - 1]);
             double first = raw.Min(v => v.Value);
             for (int i = 0; i < Count; i++) t[i] = raw[i].Value - first;
             return t;
+        }
+    }
+
+    public static class PerSecond
+    {
+        // Frames shown in each whole second from the first frame: index = the second. A second with no frame at all (the
+        // game froze) is a 0 in its place, so the seconds after it are not moved earlier.
+        public static int[] Count(double[] times)
+        {
+            if (times == null || times.Length == 0) return new int[0];
+            var o = new int[(int)Math.Floor(times.Max()) + 1];
+            foreach (var x in times) if (x >= 0) o[(int)Math.Floor(x)]++;
+            return o;
         }
     }
 
