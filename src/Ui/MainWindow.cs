@@ -81,6 +81,7 @@ namespace Ltl
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
             win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); ErrorsWarning(); System.Threading.Tasks.Task.Run(() => StartupCheck.Run()); ReportsOnStart(); AskReportsLater(); };   // (the start-up self-test, the error count, bug reports: on load too, not on first drawing)
+            AddBugButton();   // (the bug button in the title bar: Ui/ReportWindows.cs)
             MarkTestCopy();   // (only in a test copy: "LTL TEST COPY" in the title)
             win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
@@ -1015,8 +1016,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "open":
                             {
                                 var what = Json.S(data, "what") ?? ""; Action act = null;
-                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
-                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc or first-run, how-benchmark"; break; }
+                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "bug-form": act = BugForm; break; case "bug-reports-ask": act = AskReports; break; case "report-example": act = () => ReportView("An example bug report", "One report, exactly as it is sent.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) }); break; case "reports": act = ReportsWindow; break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
+                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc, first-run, how-benchmark, bug-form, bug-reports-ask, report-example or reports"; break; }
                                 win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }

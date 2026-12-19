@@ -45,18 +45,6 @@ namespace Ltl
             Toast($"{n} window error{(n == 1 ? "" : "s")} since last time", "Written to window-errors.txt. Click to read", WarnC, () => { Lab.Set("WindowErrorsSeen", size.ToString()); ShowLabText("Window errors", () => string.Join("\r\n", U.Tail(Lab.R("window-errors.txt"), 300))); });
         }
     
-        // Bug reports, for Settings > Show me: what waits, what was sent, where they go.
-        static string ReportsText()
-        {
-            var o = new List<string> { "Bug reports are " + (BugReport.On ? "ON" : "OFF") + ". Relay: " + (BugReport.Relay == "" ? "not set yet (reports wait in the outbox)" : BugReport.Relay) + $". Sent today: {BugReport.SentToday()} of {BugReport.MaxPerDay}.", "" };
-            foreach (var d in new[] { BugReport.Outbox, BugReport.Sent })
-            {
-                var files = Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(f => f).ToList() : new List<string>();
-                o.Add((d == BugReport.Outbox ? "WAITING TO BE SENT" : "SENT") + $" ({files.Count})"); o.Add("");
-                foreach (var f in files.Take(30)) { o.Add("--- " + Path.GetFileName(f)); o.Add(U.Read(f)); o.Add(""); }
-            }
-            return string.Join("\r\n", o);
-        }
         // On start, off the window's thread: send what waits, read GitHub's issues, and say which of this PC's reports were fixed.
         void ReportsOnStart() => System.Threading.Tasks.Task.Run(() =>
         {
@@ -86,20 +74,5 @@ namespace Ltl
             };
             t.Start();
         }
-        void AskReports()
-        {
-            var w = LabFrame("Bug reports", 460, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
-            var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
-            sp.Children.Add(new TextBlock { Text = "Help fix bugs?", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
-            sp.Children.Add(new TextBlock { Text = "Send short, anonymous reports when a setting doesn't apply or the game crashes. They never hold your name, your PC's name, your folders, saves or pictures. You can change this any time in Settings.", FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
-            Func<string, bool, Button> btn = (text, main) => { var b = new Button { Content = text, Style = (Style)win.TryFindResource("Tool"), Height = 32, Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(8, 0, 0, 0) }; if (main) { b.Background = Brush("#FFA45C"); b.Foreground = Brush("#120F18"); b.FontWeight = FontWeights.SemiBold; b.IsDefault = true; } return b; };
-            var example = btn("Show me an example", false); var no = btn("No thanks", false); var yes = btn("Yes", true);
-            example.Click += (s, e) => ShowLabText("An example bug report", BugReport.Sample);   // (the question stays open behind it)
-            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
-            yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => BugReport.SendPending()); };
-            row.Children.Add(example); row.Children.Add(no); row.Children.Add(yes); sp.Children.Add(row);
-            SetFrame(w, sp); w.Show(); yes.Focus();
-        }
-}
+    }
 }

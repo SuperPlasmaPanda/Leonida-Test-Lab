@@ -165,8 +165,9 @@ sections of runs made before Tracy was taken out. Window request `{"action":"ana
 for every run of a build and can open the window (a problem goes to `agent-log.txt`, never to a box on screen).
 
 **Seeing the window** (window requests, files in `Data\Results\Internal\agent-requests`): `{"action":"compare","data":{"a":"<setup>","b":"<setup>"}}`
-marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|events|thispc|first-run"}}`
-opens a window (`first-run`: the first-start question as a preview; its answer changes nothing); `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
+marks A and B; `{"action":"tab","data":{"index":"0|1|2"}}` picks the bottom tab; `{"action":"open","data":{"what":"add|benchmark|settings|cleanup|share|pictures|tools|events|thispc|first-run|bug-form|bug-reports-ask|report-example|reports"}}`
+opens a window (`first-run`: the first-start question as a preview; its answer changes nothing; `bug-form`: the bug button's form; `bug-reports-ask`: the
+first-start question about bug reports (its answer is kept); `report-example`: an example report; `reports`: every report on this PC); `{"action":"picture","data":{"name":"x"}}` saves every open window as a PNG in `Data\Results\Internal\ui-shots`
 (`x-main.png`, `x-1.png`, ...); `{"action":"slider","data":{"at":"0.5"}}` moves the Compare pictures divider (0 = left edge, 1 = right edge);
 `{"action":"click","data":{"window":"<its title>","x":<n>,"y":<n>}}` is a left click at a point of that window's picture (the PNG's pixels), raised inside the app so the person's mouse is not moved (for cards, rows and arrows; real buttons, tick boxes and menus answer Windows' UI Automation);
 `{"action":"close"}` closes everything but the main window.
