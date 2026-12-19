@@ -157,10 +157,10 @@ namespace Ltl
                 var lg = new Grid(); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var tv = TableView(board); lg.Children.Add(tv); var db = Dashboard(); Grid.SetColumn(db, 2); ((FrameworkElement)db).Margin = new Thickness(0, 46, 0, 12); lg.Children.Add(db); left = lg;
             }
-            else { var st = new StackPanel(); st.Children.Add(TableView(board)); st.Children.Add(Dashboard()); left = st; }
+            else { var st = new StackPanel(); st.Children.Add(TableView(board)); Mark("   table"); st.Children.Add(Dashboard()); Mark("   dashboard"); left = st; }
             var table = Plain(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Child = left, Padding = new Thickness(0, 0, 12, 0) } }); table.Margin = new Thickness(0, 0, h2h ? 20 : 12, 0); g.Children.Add(table);
             var side = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Padding = new Thickness(0, 0, h2h ? 12 : 6, 0), Child = h2h ? HeadToHead() : railShut ? RailStrip() : Timeline() } };
-            var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
+            Mark("   rail"); var sc = cmp[0] != null || cmp[1] != null ? Card(side) : Plain(side); Grid.SetColumn(sc, 1); g.Children.Add(sc);
             host.Child = g;
         }
         // Fewer boxes: only what groups something (head to head) gets a surface; the rest is set apart by space.
