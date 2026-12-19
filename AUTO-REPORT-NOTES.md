@@ -34,6 +34,17 @@ not pushed, not released, the installed Lab untouched. Plan: https://claude.ai/a
 - HDR at the Windows display level, page open times, build-update log, launch-to-menu times for Play, warm-up end
   reason: not added (benchmarks already record stage times and the warm-up in their events).
 - Lab version not bumped (still 2.0.7); `fixed-in-<version>` labels need a release to mean something.
-- Relay not deployed (Max signs in to Cloudflare once; see tools/report-relay/README.md); `ReportRelay` empty, so
-  reports wait in `Results\Internal\reports\outbox`.
 - The scheduled "Claude reads new auto-report issues and opens a PR" job is not set up.
+
+## Later (19 Dec, after the relay went live)
+- Relay live: https://ltl-report-relay.leonida-test-lab.workers.dev (worker ltl-report-relay, KV REPORTS_KV, secrets
+  GITHUB_TOKEN (Max) and SALT). Redeploy: `npx --yes wrangler@4 deploy` in tools/report-relay (npm cache on E:).
+  The Lab sends there by default (`BugReport.DefaultRelay`); `ReportRelay=` in Settings.txt overrides it.
+- Branch rebased onto the redesign (claude/project-thread-kic68o, 8844252).
+- First-start question "Help fix bugs?" (ReportsAsked=1 once answered; closing it asks again next start).
+- Bug button in the title bar (Ui/ReportWindows.cs, hooked by one line in MainWindow.cs): Bug | Request form, sent even
+  with automatic reports off, its own issue labelled user-bug / user-request. Test issues: #2 (automatic), #3 (form).
+- Report windows redone in the Lab's look; pictures at 1x in screens/.
+- Test copies: `dotnet build -c Release -p:TestCopy=true` puts "LTL TEST COPY" in the title. Copy in
+  `ltl-redesign-preview\autoreport-test`; scripts in `autoreport-tmp` (req-shots.ps1 pictures windows by window
+  request, form-send.ps1 sends a report through the form, ask-check.ps1 the first-start question).
