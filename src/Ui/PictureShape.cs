@@ -48,7 +48,7 @@ namespace Ltl
                 foreach (var s in sizes.OrderByDescending(x => x.Item1 * x.Item2))
                 {
                     var key = $"{s.Item1}x{s.Item2}"; if (ShapeOf(key) != shape || !seen.Add(key)) continue;
-                    l.Add(new KeyValuePair<string, string>(key, $"{s.Item1} × {s.Item2}" + (key == native ? " (your monitor)" : "")));
+                    l.Add(new KeyValuePair<string, string>(key, $"{s.Item1} × {s.Item2}"));   // (the monitor's own is first, marked Default)
                 }
             }
             catch { }
