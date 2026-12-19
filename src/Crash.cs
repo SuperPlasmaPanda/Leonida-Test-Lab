@@ -3,6 +3,7 @@
 // commit limit); a build's own log is quoted, and read only as a last resort.
 //   Collect  right after the game is gone: writes <run>-crash.txt (copied into the run's folder as crash.txt)
 //   Cause    the likely cause from that text. No side effects: tested by the self test.
+//   Watch    keeps a handle to the game while it runs, so its exit code can still be read once it is gone (ExitCode).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,12 +18,13 @@ namespace Ltl
         // exe: the game's program; tree: the build's folder; since: when the game was started; logs: the game's own
         // output files; last: the last reading of the game (card use, video memory); commitPct: Windows' committed
         // memory as a share of its limit at the end. Never throws: a crash record must not break the run.
-        public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct)
+        public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct, int? exitCode = null)
         {
             double vramTotalMb = CardMemoryMb();
             var o = new List<string> { "crash record of " + label, "game started: " + since.ToString("s"), "noticed: " + DateTime.Now.ToString("s") };
             try
             {
+                if (exitCode != null) o.Add(ExitLine(exitCode.Value));
                 if (last != null) o.Add($"card at the end: {last.Gpu:0}% busy, the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : ""));
                 if (commitPct > 0) o.Add($"windows memory at the end: {commitPct:0}% of the commit limit");
                 string name = Path.GetFileName(exe ?? "");
@@ -49,9 +51,16 @@ namespace Ltl
                 foreach (var lf in logs.Where(File.Exists)) foreach (var l in Tail(lf, 20)) o.Add("  " + (l.Length > 300 ? l.Substring(0, 300) + " …" : l));
             }
             catch (Exception ex) { o.Add("the record is incomplete: " + ex.Message); }
-            o.Insert(1, "likely cause: " + Cause(string.Join("\n", o)));
+            o.Insert(1, "likely cause: " + (Cause(string.Join("\n", o)) ?? NoSign));
             try { File.WriteAllLines(outFile, o); } catch { }
         }
+
+        // What the record says when nothing in it points anywhere (no exit code, no error from Windows, no dump, no line of
+        // the game's own): said plainly, never left blank.
+        public const string NoSign = "not known: the game left no sign (no exit code, no error from Windows, no crash dump, nothing in its own output)";
+        public static string ExitLine(int code) => $"exit code: 0x{code:x8} ({code})";
+        // What a program's exit code or exception code means, in plain words.
+        static string CodeWords(string code) => code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
 
         // The likely cause, most certain sign first. null when the record holds no sign at all.
         public static string Cause(string record)
@@ -71,14 +80,47 @@ namespace Ltl
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";
             if (exc.Success)
             {
-                string what = code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
+                string what = CodeWords(code);
                 string where = Regex.IsMatch(mod, @"(?i)^(nv|amd|ati|ig)\w*\.(dll|sys)$") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(d3d12|dxgi|d3d12core|dxil|dxcompiler)") ? "DirectX (" + mod + ")" : Regex.IsMatch(mod, @"(?i)nvngx|dlss|sl\.|ffx|fsr") ? "the upscaler (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(ntdll|kernelbase|ucrtbase|vcruntime)") ? "the build's own code (seen in " + mod + ")" : "the build's own code (" + mod + ")";
                 return where + " " + what;
             }
             if (Regex.IsMatch(tail, @"(?i)shader.*(failed|error|invalid)|(failed|error).*(shader|pipeline|PSO)|DXIL.*(error|invalid)")) return "a shader or pipeline could not be built (see the last lines)";
             if (Regex.IsMatch(tail, "(?i)out of memory|OUTOFMEMORY")) return "out of memory, by the build's own log";
             if (Regex.IsMatch(tail, "panicked")) return "the build's own code stopped (a panic; see the last lines)";
+            // Last: the exit code alone (every program has one). A Windows error code (0xC...) says how it crashed; 0 is a
+            // program that ended itself as if asked to quit; any other is the build's own code for why it stopped.
+            var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)");
+            if (exit.Success)
+            {
+                string hex = exit.Groups[1].Value; long n = Convert.ToInt64(hex, 16);
+                if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + ", with no error report from Windows";
+                if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from Windows and nothing in its own output";
+                return $"the game stopped with its own exit code {exit.Groups[2].Value} ({hex}) and no error from Windows";
+            }
             return null;
+        }
+
+        // ---------------- the exit code ----------------
+        // A process's exit code can be read only through a handle opened before it ended: Watch opens one (once per pid,
+        // with the least rights: wait and read its state), ExitCode reads it once the game is gone and lets it go.
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr h, out int code);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        static readonly Dictionary<int, IntPtr> watched = new Dictionary<int, IntPtr>();
+        public static void Watch(int pid)
+        {
+            if (pid <= 0) return;
+            lock (watched) { if (watched.ContainsKey(pid)) return; try { var h = OpenProcess(0x00100000 | 0x1000, false, pid); if (h != IntPtr.Zero) watched[pid] = h; } catch { } }
+        }
+        // null: not watched, or still running.
+        public static int? ExitCode(int pid)
+        {
+            lock (watched)
+            {
+                if (!watched.TryGetValue(pid, out var h)) return null;
+                try { if (!GetExitCodeProcess(h, out var code) || code == 259) return null; CloseHandle(h); watched.Remove(pid); return code; }   // (259: STILL_ACTIVE)
+                catch { return null; }
+            }
         }
 
         // The largest graphics card's own memory, from where Windows keeps it for every make of card. 0: not known.
