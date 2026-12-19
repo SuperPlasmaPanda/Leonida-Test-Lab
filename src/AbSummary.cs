@@ -75,8 +75,15 @@ namespace Ltl
         public static D Run(List<string> labels, ISet<string> refs, string switchCheck, double refTol, double lightTol, IList<string> changeKeys, bool detail)
         {
             var reads = new Reads { Going = File.Exists(Lab.R("current-run.txt")) };
-            var rows = labels.Select(l => One(l, refs.Contains(l) ? "ref" : "test", switchCheck, reads)).ToList();
             var setFlags = new List<string>();
+            // One row per run. A label given twice, or in another case (Windows' file names ignore case, so they are the
+            // same run's files), is counted once; one given as both a test and a reference run is left out of the means.
+            var given = labels.GroupBy(l => l, StringComparer.OrdinalIgnoreCase).ToList(); var both = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in given.Where(g => g.Count() > 1)) setFlags.Add($"set: {g.Key} was given {g.Count()} times ({string.Join(", ", g.Distinct())}): one run, counted once");
+            Func<string, bool> isRef = l => refs.Any(x => string.Equals(x, l, StringComparison.OrdinalIgnoreCase));
+            foreach (var g in given.Where(g => g.Select(refs.Contains).Distinct().Count() > 1)) { both.Add(g.Key); setFlags.Add($"set: {g.Key} is given as both a test and a reference run ({string.Join(", ", g.Distinct())}): left out of the means"); }
+            var rows = given.Select(g => One(g.Key, isRef(g.Key) ? "ref" : "test", switchCheck, reads)).ToList();
+            foreach (var r in rows.Where(r => both.Contains(r.Label))) r.Usable = false;
             // The picture's brightness against the references' (dim, flat lighting shows here first).
             var refLuma = Mean(rows.Where(r => r.Group == "ref" && r.Usable).Select(r => r.Luma));
             foreach (var r in rows.Where(r => r.Luma != null))
@@ -105,6 +112,14 @@ namespace Ltl
             var sets = rows.Where(r => r.Finished && r.Fps != null).GroupBy(r => r.ToolSet).ToList();
             if (sets.Count > 1) setFlags.Add("set: the runs used different capture tools, so their fps are not like for like: " + string.Join("; ", sets.Select(g => $"{RunTools.Shown(g.Key)} ({string.Join(", ", g.Select(r => r.Label).Take(4))}{(g.Count() > 4 ? ", ..." : "")})")) + ". Queue them again with the same tools (TOOLS=0 and the same WPR/PIX keys)");
 
+            // The same work measured: the route, timing and input of every usable run (Measurement). Runs that measured
+            // different work, or with different capture tools, get the table but no verdict.
+            var usable = rows.Where(r => r.Usable).ToList();
+            var work = usable.Select(r => Measurement.ForRun(r.Label)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            string notComparable = usable.Select(r => r.ToolSet).Distinct().Count() > 1 ? "the runs used different capture tools"
+                : work.Count > 1 ? "the runs measured different work (route, timing or input differ)" : null;
+            if (work.Count > 1) setFlags.Add("set: the runs measured different work (route, timing or input differ): " + string.Join("; ", usable.GroupBy(r => Measurement.ForRun(r.Label) ?? "(not recorded)", StringComparer.OrdinalIgnoreCase).Select(g => string.Join(", ", g.Select(r => r.Label).Take(4)))));
+
             // Means and the difference.
             Func<List<Row>, D> means = g =>
             {
@@ -124,9 +139,9 @@ namespace Ltl
                 double noise = Math.Max(0.5, Math.Max(spread(f), spread(t)));
                 // (real: both groups have 2 runs or more, the gap is larger than either group's own spread, and no run of one group is inside the other)
                 bool apart = t.Min(r => r.Fps.Value) > f.Max(r => r.Fps.Value) || t.Max(r => r.Fps.Value) < f.Min(r => r.Fps.Value);
-                string call = t.Count < 2 || f.Count < 2 ? "NOT ENOUGH RUNS to tell (2 of each are needed)" : Math.Abs(gap) > noise && apart ? "REAL" : "NOISE";
+                string call = notComparable != null ? "NOT COMPARABLE: " + notComparable + ", so no verdict" : t.Count < 2 || f.Count < 2 ? "NOT ENOUGH RUNS to tell (2 of each are needed)" : Math.Abs(gap) > noise && apart ? "REAL" : "NOISE";
                 diff["fps_pct"] = Math.Round(pct, 1);
-                diff["real_or_noise"] = call.Split(' ')[0] == "NOT" ? "not enough runs" : call.ToLowerInvariant();
+                diff["real_or_noise"] = notComparable != null ? "not comparable" : call.Split(' ')[0] == "NOT" ? "not enough runs" : call.ToLowerInvariant();
                 verdict = call + $": test {(gap >= 0 ? "+" : "")}{gap:0.00} fps ({pct:+0.0;-0.0}%) against the references; " + (Math.Abs(gap) > noise ? $"more than the noise (±{noise:0.00} fps)" : $"inside the noise (±{noise:0.00} fps)") +
                     $"; {t.Count} test and {f.Count} reference runs. Check the flags and the pictures before calling it.";
             }
@@ -197,8 +212,12 @@ namespace Ltl
                     : st.Contains("timed by PresentMon") ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
             // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
             // set that mixes them is flagged ("set: ... different capture tools").
-            r.ToolSet = SavedResult.FromReport(SavedResult.ReadReport(label))?.Tools ?? RunTools.Of(label);
-            r.Usable = r.Fps != null && deckTimed && !st.Contains("not counted");   // (frame generation on, a start screen: never in the means)
+            var saved = SavedResult.ReadReport(label);
+            r.ToolSet = SavedResult.FromReport(saved)?.Tools ?? RunTools.Of(label);
+            // (a run with a saved result says itself whether it counts: that wins over the words of its status)
+            bool savedSays = Json.S(saved, "result_schema") == "1", savedCounted = savedSays && Json.B(saved, "counted");
+            r.Usable = r.Fps != null && deckTimed && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)
+            if (r.Fps != null && savedSays && !savedCounted) r.Flags.Add("counted: its saved result says it is not counted: left out of the means");
             if (r.Fps == null) return r;
 
             // PC activity (the timed seconds), commit.

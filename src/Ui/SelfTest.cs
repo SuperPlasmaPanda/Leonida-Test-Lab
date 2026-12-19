@@ -303,6 +303,7 @@ namespace Ltl
                 if (BaselineWatch.Check("base", "candidate", source: runs).StartsWith("Regression detected."))
                     throw new Exception("Mismatched sample caused a regression alert.");
             });
+            Report5Checks.Run(step);   // (GitHub issue #5: A/B summary)
             step("integrity and confidence", () =>
             {
                 var good = Enumerable.Repeat(20.0, 1500).ToArray();
