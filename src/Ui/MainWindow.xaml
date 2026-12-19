@@ -366,7 +366,7 @@
           <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="138" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-          <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,0,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+          <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
         <StackPanel x:Name="BenchBar" Orientation="Horizontal" VerticalAlignment="Center">
@@ -375,7 +375,7 @@
               <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
               <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
             </StackPanel></Border>
-          <Button x:Name="BtnAdd" Height="32" Margin="8,0,4,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark a build: warm-up plus timed runs">
+          <Button x:Name="BtnAdd" Height="32" Margin="8,0,0,0" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Foreground="#17131F" FontWeight="SemiBold" ToolTip="Benchmark a build: warm-up plus timed runs">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border x:Name="b" CornerRadius="8" Padding="12,0" Background="#FFA45C">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -383,7 +383,7 @@
             </ControlTemplate></Button.Template>
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock Text="Run a test" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-          <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+          <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock x:Name="LblNewBuild" Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
