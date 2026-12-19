@@ -1,6 +1,28 @@
 # Changes
 
-## Unreleased
+## 2.0.8
+
+### New look for Play
+- Build cards have a new face: the build's picture with its name over it, a smaller rank, tags (RR, DualSense, New, Stutters, Needs warm-up, Update available), how it changed against its previous version, when you last played it, a pin star and the Play button. RAM and VRAM have their own place.
+- Play settings come in cards (Display, Picture, Controller, Overlay and effects), each with its own Reset. Every on/off is a switch, a changed row has a stripe, and "Default" is one grey label. Each card folds open and shut from its heading and remembers it; a folded card says how many settings it has and how many you changed. Hints sit under a name only where the name does not say it all; the rest are in the tooltip.
+- A Picture card for every build that has them: extra ray tracing, Ray Reconstruction (its own switch, with its preset when on), DLSS presets, frame generation and HDR. All start off.
+- Motion blur works for every build: a build without its own switch gets the game's own motion blur, written into the save's settings when Play starts. It starts off.
+- View, sort, search and Add build moved into the title bar, which now has one shape in both modes: search, the mode's switch and tools, More (Analysis, Results, Events, This PC, the runs count, updates, what's new) and settings. Update shows only when a newer Test Lab is out.
+- One 8 px spacing everywhere on the Play page: window edges, under the title bar, beside the scrollbars and between cards. Add build sits at the same spot in Play and Benchmark, and is a card-sized tile that says so when a search matches nothing.
+- Play starts a build's game program, not its launcher window.
+- The leaderboard's "newest version" is the one released last, not the highest number (bandaid started again at 0.0.x).
+
+### Report a bug from the Test Lab
+- A bug button in the title bar (both modes) opens a short form: Bug or Request, a title, what happened, and which logs go with it. It shows exactly what will be sent before you send it. Personal things (your user name, folders, PC name) are taken out first. Each one becomes its own issue on the Test Lab's GitHub page.
+- Automatic bug reports, if you want them. The first time the Test Lab starts it asks once: "Help fix bugs?" (Yes / No thanks / Show me an example). You can change it any time in Settings, where See reports lists every report made on this PC. They are off unless you say yes.
+- With them on, the Test Lab sends a scrubbed report when a setting did not apply in the game (for example DLSS Quality asked but Balanced used), when a game crashed or froze, or when the window hit an error. At most 5 a day; the same problem from the same PC is sent once, and a problem already reported shows as "Known bug" or "fixed" from the GitHub issues.
+
+### Better logs
+- After every benchmark run and Play session the Test Lab checks what the game really used against what it was asked for (DLSS mode read from the sizes it draws and shows, preset, Ray Reconstruction, HDR, DLSS missing, a mode changed in the game, an NVIDIA profile setting refused). The result is saved beside the run or the Play log.
+- Play sessions keep a small record: the settings handed to the game, that check, a crash note when the game did not close normally, the shader cache before and after, and the PC's state (driver, Windows, free space). The last 5 are kept per build.
+- The Test Lab checks itself at start-up and keeps a trail of the last clicks, so a report can say what led up to an error. Logs are capped at 5 MB each.
+
+### Benchmark: no more "player was moved" when nobody touched anything (issue #1)
 
 ### Benchmark: no more "player was moved" when nobody touched anything (issue #1)
 - A run is no longer thrown away because a screenshot taken while timed did not match the reference pictures of the porch. The benchmark's camera script turns the camera and the player idles, so most timed pictures match none of the few reference views even when nobody touches anything: runs were redone twice and discarded (seen at 4K windowed with DLSS Balanced, and on 1440p runs). Now a run counts as moved only when Windows sees a person's keyboard or mouse while the game's window is in front during the timing (controllers are already kept from the game). Such a run is still done again, up to twice.
