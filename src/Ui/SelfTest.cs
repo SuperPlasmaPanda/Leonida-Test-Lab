@@ -1,4 +1,4 @@
-// --selftest: automated self-checks for the Test Lab (see MainWindow.cs).
+﻿// --selftest: automated self-checks for the Test Lab (see MainWindow.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -25,6 +25,62 @@ namespace Ltl
         // findings go to Results\Internal\selftest.txt.
         static void RegressionChecks(Action<string, Action> step)
         {
+            // Every saved bug report (tests\reports): its asked settings and proof lines through the settings check.
+            step("saved bug reports", () =>
+            {
+                var asm = typeof(MainUi).Assembly; var bad = new List<string>(); int n = 0;
+                foreach (var name in asm.GetManifestResourceNames().Where(x => x.StartsWith("Ltl.report.")))
+                {
+                    string text; using (var rd = new StreamReader(asm.GetManifestResourceStream(name))) text = rd.ReadToEnd();
+                    var c = Json.Parse(text); n++;
+                    var r = SettingsCheck.Run((Json.S(c, "asked") ?? "").Split(',').Select(x => x.Trim()), Json.L(c, "proof").Select(x => x as string).ToList());
+                    if (Json.At(c, "expect") is Dictionary<string, object> want)
+                        foreach (var kv in want)
+                        {
+                            var item = r.Items.FirstOrDefault(i => i.Name == kv.Key); bool? got = item?.Ok, exp = kv.Value as bool?;
+                            if (got != exp) bad.Add($"{name}: {kv.Key} should say {(exp == null ? "can't tell" : exp.Value ? "took effect" : "not in effect")}, the check says {(got == null ? "can't tell" : got.Value ? "took effect" : "not in effect")} ({item?.Said})");
+                        }
+                    var said = Json.S(c, "expect_said"); if (said != null && !r.Items.Any(i => (i.Said ?? "").Contains(said))) bad.Add($"{name}: no reading says \"{said}\"");
+                }
+                if (n == 0) throw new Exception("no saved reports were built in");
+                if (bad.Count > 0) throw new Exception(string.Join("; ", bad));
+            });
+            step("bug report scrubber", () =>
+            {
+                var s = BugReport.Scrub(@"E:\Games\GTA 6\Leonida Test Lab\Data\My save\7952987A\settings.ini, C:\Users\maxp\AppData\x\_nvngx.dll on DESKTOP-ABC at 192.168.1.20 mac 00:1A:2B:3C:4D:5E maxp@example.com \\server\share\x S-1-5-21-1-2-3 driver 32.0.15.6614 at 05:08:26 maxp", "maxp", "DESKTOP-ABC");
+                foreach (var w in new[] { "Games", "Leonida", "My save", "7952987A", "AppData", "maxp", "DESKTOP-ABC", "192.168", "00:1A", "example.com", "server", "S-1-5" }) if (s.Contains(w)) throw new Exception($"left \"{w}\" in: {s}");
+                if (!s.Contains("<path>\\_nvngx.dll") || !s.Contains("32.0.15.6614") || !s.Contains("05:08:26")) throw new Exception("scrubbed too much: " + s);
+                if (BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") != BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") || BugReport.Fingerprint("2.0.8", "DLSS mode", "a-1.0") == BugReport.Fingerprint("2.0.9", "DLSS mode", "a-1.0")) throw new Exception("fingerprint");
+                var issues = BugReport.Parse("[{\"number\":7,\"title\":\"[auto] bandaid-0.0.4: DLSS mode\",\"state\":\"open\",\"body\":\"fingerprint: x\",\"labels\":[{\"name\":\"auto-report\"},{\"name\":\"build-bug\"}]},{\"number\":8,\"title\":\"[auto] vodka-0.7.1: crash\",\"state\":\"closed\",\"body\":\"\",\"labels\":[{\"name\":\"fixed-in-2.0.9\"}]}]");
+                if (BugReport.BuildBug("bandaid-0.0.4", issues)?.Number != 7 || BugReport.BuildBug("bandaid-0.0.40", issues) != null || BugReport.BuildBug("vodka-0.7.1", issues) != null || issues[1].FixedIn != "2.0.9") throw new Exception("issues");
+                // the person's own bug or request: scrubbed too, its own fingerprint every time, never merged
+                var logs = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("Lab events", @"started E:\Games\GTA 6\Builds\x\victory.exe for maxp") };
+                var u1 = BugReport.MakeUser(true, "Play does nothing", @"Clicked Play, see C:\Users\maxp\x.txt", "a-1.0", null, logs); var u2 = BugReport.MakeUser(false, "Play does nothing", "x", "a-1.0", null, logs);
+                var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
+                if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
+            });
+            // A Play session's record (no game): its folder, the check, a crash record for an abnormal end, 5 kept per build.
+            step("play session record", () =>
+            {
+                var dir = Lab.R("selftest-play-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    string log = null;
+                    for (int i = 0; i < 7; i++)
+                    {
+                        log = Path.Combine(dir, $"demo-1.0-2026121{i}-120000.log");
+                        File.WriteAllLines(log, new[] { "Play: demo-1.0", "Program: x", "Settings: VICTORY_UPSCALER_MODE=quality", "", "INFO dlss: feature made render=1485x835 output=2560x1440" });
+                        PlayRecord.Save("demo-1.0", log, new[] { "VICTORY_UPSCALER_MODE=quality" }, DateTime.Now, 60, i == 6 ? unchecked((int)0xC0000005) : 0, "ended", null, null, null, -1);
+                    }
+                    var rec = PlayRecord.DirOf(log);
+                    var check = Json.Parse(U.Read(Path.Combine(rec, "settings-check.json")));
+                    if (Json.B(check, "ok", true) || !U.Read(Path.Combine(rec, "settings-check.json")).Contains("mode balanced")) throw new Exception("the Balanced session passed as Quality");
+                    if (!File.Exists(Path.Combine(rec, "crash.txt")) || !File.Exists(Path.Combine(rec, "session.json")) || U.Read(Path.Combine(rec, "settings.txt")).Trim() != "VICTORY_UPSCALER_MODE=quality") throw new Exception("record incomplete");
+                    if (Directory.GetFiles(dir, "*.log").Length != PlayRecord.Keep || Directory.GetDirectories(dir).Length != PlayRecord.Keep) throw new Exception("not 5 kept");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+            step("start-up self-test", () => { var r = StartupCheck.Run(); if (!r.StartsWith("ok ")) throw new Exception(r); });
             step("camera-flight files", () =>
             {
                 var name = "selftest-route-" + Guid.NewGuid().ToString("N");

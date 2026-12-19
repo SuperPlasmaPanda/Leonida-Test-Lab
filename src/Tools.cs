@@ -1,4 +1,4 @@
-// The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC.
+﻿// The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC.
 // Open-source ones come with the Test Lab (PresentMon). The others are never shipped here: the Test Lab gets them straight from their maker. Microsoft's compiler
 // comes from Microsoft's servers; PIX: the newest installer is found on the maker's own download page,
 // downloaded from the maker's servers, its digital signature checked (valid, and signed by the maker), then run in its
@@ -115,7 +115,7 @@ namespace Ltl
                     var outText = p.StandardOutput.ReadToEndAsync(); var errText = p.StandardError.ReadToEndAsync();   // (both read alongside: the 30 minutes below really end the wait)
                     if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch { } }
                     if (t.Here) return "Installed.";
-                    U.Append(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " winget exit " + (p.HasExited ? p.ExitCode : -1) + "\r\n" + (outText.Wait(5000) ? outText.Result : "") + (errText.Wait(5000) ? errText.Result : ""));
+                    U.Log(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " winget exit " + (p.HasExited ? p.ExitCode : -1) + "\r\n" + (outText.Wait(5000) ? outText.Result : "") + (errText.Wait(5000) ? errText.Result : ""));
                     page = true; return "The Microsoft Store did not install it (details in tools-install.txt): its page opens instead.";
                 }
             }
@@ -143,7 +143,7 @@ namespace Ltl
                 using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = true, Verb = "runas" }))
                 {
                     p.WaitForExit();
-                    if (p.ExitCode != 0 && p.ExitCode != 3010) U.Append(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " installer exit " + p.ExitCode);
+                    if (p.ExitCode != 0 && p.ExitCode != 3010) U.Log(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " installer exit " + p.ExitCode);
                 }
                 // An installer that did not take its quiet switches: run once more with its own windows.
                 if (!t.Here && t.InstallExe == null)

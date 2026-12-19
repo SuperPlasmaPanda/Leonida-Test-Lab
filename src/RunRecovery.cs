@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Web.Script.Serialization;
@@ -10,7 +10,7 @@ namespace Ltl
         internal static void Log(string operation, Exception error, string label = null)
         {
             var text = $"{label ?? Runner.Current ?? "Lab"} / {operation}: {error.Message}";
-            U.Append(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} {text}\r\n{error.StackTrace}");
+            U.Log(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} {text}\r\n{error.StackTrace}");
             Runner.Event(text);
         }
     }

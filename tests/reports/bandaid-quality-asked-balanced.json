@@ -1,0 +1,14 @@
+{
+  "about": "Fake mismatch for the end-to-end test: Balanced (0.58) asked, the log draws at Quality (960 of 1440).",
+  "kind": "settings",
+  "check": "DLSS mode",
+  "build": "bandaid-0.0.4",
+  "asked": "LARP_UPSCALER=dlss-rr, LARP_UPSCALER_SCALE=0.58",
+  "proof": [
+    "2026-12-19T05:08:39.269434Z  INFO larp_gpu::dlss: upscaler: the title made its FidelityFX context upscaler=\"DLSS Ray Reconstruction\" flags=0x29 hdr=true depth_inverted=true auto_exposure=true max_render=1712x960 max_upscale=2560x1440"
+  ],
+  "expect": {
+    "DLSS mode": false,
+    "Upscaler / RR": true
+  }
+}

@@ -1,4 +1,4 @@
-// Results that people and AI tools can read (made again from the runs' own files after every run):
+﻿// Results that people and AI tools can read (made again from the runs' own files after every run):
 //   Results\Report.md   this PC, how runs are measured, every build and run, problems
 //   Results\results.csv one line per run
 //   Results\<build>\build.md, Results\<build>\<run>\ run.md, run.json, frames.md, charts, frametimes.csv,
@@ -216,6 +216,7 @@ namespace Ltl
                 throw new InvalidDataException("Invalid report folder for " + label);
             string bdir = Path.Combine(Lab.Export, b);
             List<string> bmd = null;
+            if (x.Rejection != null) U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {x.Rejection}");   // (one list of runs not counted, with the rule that refused each)
             RunExport.Replace(Path.Combine(bdir, rn), label, dir => bmd = WriteRun(x, dir));
             WriteBuildReport(bdir, bmd);
             WriteLabReport();
@@ -315,6 +316,9 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
+            // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
+            var check = SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
+            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
             {
                 foreach (var l in U.Lines(In("-route.txt")))

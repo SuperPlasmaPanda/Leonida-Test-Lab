@@ -1,4 +1,4 @@
-// What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns),
+﻿// What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns),
 // "Benchmark again", the check for busy background programs, notes, the settings that differ, and the
 // numbers as text.
 using System;
@@ -270,7 +270,7 @@ namespace Ltl
                 SafeRefresh();
                 ToolsDialog();
             }
-            catch (Exception e) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
+            catch (Exception e) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
         }
 
         // The tools: each one's maker, licence, what it is for, how it is got, and whether it is on this PC. Open-source
@@ -370,6 +370,9 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"
                 + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
+                + row("BUG REPORTS", "When a setting doesn't apply, a game crashes or the Test Lab errs, a short report goes to its GitHub page so it gets fixed. No names, folders, saves or pictures; at most 5 a day.")
+                + "<CheckBox x:Name=\"Reports\" Content=\"Send bug reports automatically\"/>"
+                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><Button x:Name=\"ReportsWrite\" Content=\"Report a bug or request…\" Style=\"{StaticResource Btn}\" ToolTip=\"Write one in your own words (the bug button in the title bar does the same)\"/><Button x:Name=\"ReportsShow\" Content=\"See reports…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/><TextBlock x:Name=\"ReportsState\" Foreground=\"#7E7590\" FontSize=\"11\" VerticalAlignment=\"Center\" Margin=\"12,0,0,0\"/></StackPanel>"
                 + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
@@ -383,6 +386,22 @@ namespace Ltl
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
+            var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
+            reports.Click += (s, e) =>
+            {
+                // (the first time: what a report holds, before anything is sent)
+                if (reports.IsChecked == true && Lab.Get("ReportsExplained", "0") != "1")
+                {
+                    if (!Box("A report holds the build and its version, the setting and what the game's log says about it, a few log lines, and your graphics card, driver and Windows version.\n\nNever your name or your PC's name, your folders, saves or pictures. See reports shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
+                    Lab.Set("ReportsExplained", "1");
+                }
+                Lab.SetMany(new Dictionary<string, string> { ["SendBugReports"] = reports.IsChecked == true ? "1" : "0", ["ReportsAsked"] = "1" });   // (an answer in Settings counts: the first-start question is not asked)
+                if (reports.IsChecked == true) System.Threading.Tasks.Task.Run(() => BugReport.SendPending());
+            };
+            ((Button)d.FindName("ReportsShow")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(ReportsWindow));
+            ((Button)d.FindName("ReportsWrite")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(BugForm));
+            int waits = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox, "*.json").Length : 0;
+            ((TextBlock)d.FindName("ReportsState")).Text = (waits > 0 ? $"{waits} waiting · " : "") + $"{BugReport.SentToday()} sent today";
             advMode.Click += (s, e) =>
             {
                                 Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();

@@ -1,0 +1,13 @@
+{
+  "about": "vodka 0.7.1: the NVIDIA shader-heap setting was refused (status -137).",
+  "kind": "settings",
+  "check": "NVIDIA profile",
+  "build": "vodka-0.7.1",
+  "asked": "",
+  "proof": [
+    "2026-12-14T09:39:31.097653Z  WARN larp_gpu::nvprofile: NVIDIA driver profile: the shader heap setting is not set, and writing it needs administrator rights setting=0x001abc0f bit=0x40000000 why=\"NvAPI_DRS_SetSetting: status -137\""
+  ],
+  "expect": {
+    "NVIDIA profile": false
+  }
+}

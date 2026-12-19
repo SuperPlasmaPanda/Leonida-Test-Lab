@@ -1,0 +1,15 @@
+{
+  "about": "A log whose upscaler size changes after the start (a menu change): the check judges the start, and says it changed.",
+  "kind": "settings",
+  "check": "DLSS mode",
+  "build": "example-1.0.0",
+  "asked": "VICTORY_UPSCALER_MODE=quality",
+  "proof": [
+    "INFO dlss: feature made render=1708x960 output=2560x1440",
+    "INFO dlss: feature made render=1280x720 output=2560x1440"
+  ],
+  "expect": {
+    "DLSS mode": true
+  },
+  "expect_said": "changed in the game"
+}

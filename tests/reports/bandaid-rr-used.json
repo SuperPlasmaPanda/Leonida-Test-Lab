@@ -1,0 +1,16 @@
+{
+  "about": "bandaid 0.0.4, 19 Dec 2026: DLSS RR asked and used. Before the fix the check read the settings echo line and said RR was NOT in effect (a false report).",
+  "kind": "settings",
+  "check": "Upscaler / RR",
+  "build": "bandaid-0.0.4",
+  "asked": "LARP_UPSCALER=dlss-rr, LARP_DLSS_PRESET=k",
+  "proof": [
+    "settings       <path>\\settings.ini: 4 of 130 options set: frame_rate=60, upscaler=dlss-rr, upscaler_mode=quality, first_person=off; fixed by the environment: resolution=2560x1440 (LARP_RESOLUTION)",
+    "dlss           DLSS: NGX core <path>\\_nvngx.dll, model folder <path>, preset K, parameter maps with overloads in reverse order; Ray Reconstruction available",
+    "2026-12-19T05:08:39.269434Z  INFO larp_gpu::dlss: upscaler: the title made its FidelityFX context upscaler=\"DLSS Ray Reconstruction\" flags=0x29 hdr=true depth_inverted=true auto_exposure=true max_render=1712x960 max_upscale=2560x1440"
+  ],
+  "expect": {
+    "Upscaler / RR": true,
+    "DLSS preset": true
+  }
+}

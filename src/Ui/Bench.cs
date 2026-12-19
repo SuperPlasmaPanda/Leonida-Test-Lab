@@ -93,22 +93,13 @@ namespace Ltl
             var f = new Fair(); var dir = RunDir(label); var logPath = dir == null ? null : Path.Combine(dir, "game-log.txt");
             if (logPath == null || !File.Exists(logPath)) { f.Why = "No game log was kept for this run, so its settings can't be checked."; return f; }
             f.RunDir = dir;
-            var asked = U.Lines(Lab.R(label + "-switches.txt")).Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
-            var whole = File.ReadAllLines(logPath); var log = whole.Length <= 5400 ? whole : whole.Take(5000).Concat(whole.Skip(whole.Length - 400)).ToArray(); var bad = new List<string>(); int checkedN = 0;
-            foreach (var c in CheckRule.All)
+            var r = SettingsCheck.Run(U.Lines(Lab.R(label + "-switches.txt")), SettingsCheck.Window(File.ReadAllLines(logPath)));
+            foreach (var i in r.Items)
             {
-                var a = asked.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log);
-                var v = string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
-                bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(v, said.ToLowerInvariant());
-                if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name); if (a.Count > 0) { f.State[c.Name] = ok; f.Said[c.Name] = said; }
-                f.Rows.Add(new CmpRow { Name = c.Name, A = a.Count > 0 ? string.Join(", ", a) : "not asked", B = said == "" ? "not in the log" : said, Diff = ok == true ? "took effect" : ok == false ? "NOT in effect" : a.Count == 0 ? "build's own" : "can't tell", DiffColor = Brush(ok == true ? GoodC : ok == false ? BadC : Txt3C) });
+                if (i.Asked.Count > 0) { f.State[i.Name] = i.Ok; f.Said[i.Name] = i.Said; }
+                f.Rows.Add(new CmpRow { Name = i.Name, A = i.Asked.Count > 0 ? string.Join(", ", i.Asked) : "not asked", B = i.Said == "" ? "not in the log" : i.Said, Diff = i.Ok == true ? "took effect" : i.Ok == false ? "NOT in effect" : i.Asked.Count == 0 ? "build's own" : "can't tell", DiffColor = Brush(i.Ok == true ? GoodC : i.Ok == false ? BadC : Txt3C) });
             }
-            var unsure = f.State.Where(x => x.Value == null).Select(x => x.Key).ToList();
-            f.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
-            var who = "this build";
-            f.Why = bad.Count > 0 ? "The game's log shows " + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
-                : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": " + who + "'s log doesn't report " + (unsure.Count == 1 ? "it" : "them") + "." + (checkedN > 0 ? " The rest show in the log." : "")
-                : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
+            f.Ok = r.Ok; f.Why = r.Why;
             return f;
         }
         Fair FairCached(string label) { lock (fairs) return fairs.TryGetValue(label, out var f) ? f : null; }

@@ -80,14 +80,17 @@ namespace Ltl
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
-            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); };
+            win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); ErrorsWarning(); System.Threading.Tasks.Task.Run(() => StartupCheck.Run()); ReportsOnStart(); AskReportsLater(); };   // (the start-up self-test, the error count, bug reports: on load too, not on first drawing)
+            AddBugButton();   // (the bug button in the title bar: Ui/ReportWindows.cs)
+            MarkTestCopy();   // (only in a test copy: "LTL TEST COPY" in the title)
             win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
+            try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
             // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.
-            app.DispatcherUnhandledException += (s, e) => { U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + e.Exception); e.Handled = true; };
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => U.Append(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " (fatal) " + e.ExceptionObject);
+            app.DispatcherUnhandledException += (s, e) => { WindowError(e.Exception.ToString()); e.Handled = true; };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => WindowError("(fatal) " + e.ExceptionObject);
+            TrackClicks();
             app.Run(win);
         }
         // Shows the leaderboards of one set of capture tools ("" = plain runs), remembered in Settings.txt.
@@ -807,25 +810,27 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 else if (!psi.EnvironmentVariables.ContainsKey("VICTORY_KEYS")) psi.EnvironmentVariables["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 19).Select(i => $"{i * 2}:Enter"));
             }
             // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
-            if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = eng.CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir)); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
+            string playCache = null; if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { var cache = playCache = eng.CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir)); psi.EnvironmentVariables["LOCALAPPDATA"] = cache; }
             // (a fork that renamed its settings, LARP_ or VCRR_: every VICTORY_ setting is passed under its own name too, as
             //  the runner does: the key presses through the intro videos, the intro skip)
             if (eng.VictoryKin) foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!psi.EnvironmentVariables.ContainsKey(k2)) psi.EnvironmentVariables[k2] = psi.EnvironmentVariables[key]; }
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
-            // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a
+            // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 5 of each build; PlayRecord), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
-            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object();
+            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object(); var passed = new List<string>();
             try
             {
                 var dir = Lab.R("play"); Directory.CreateDirectory(dir);
-                foreach (var old in new DirectoryInfo(dir).GetFiles("*.log").OrderByDescending(x => x.LastWriteTimeUtc).Skip(11)) { try { old.Delete(); } catch { } }
+                PlayRecord.Trim(dir, k.Name);   // (the newest sessions of each build are kept, with their records)
                 logFile = System.IO.Path.Combine(dir, $"{k.Name}-{started:yyyyMMdd-HHmmss}.log"); log = new System.IO.StreamWriter(logFile, false, new UTF8Encoding(false)) { AutoFlush = true };
                 log.WriteLine($"Play: {k.Name} ({mode}), started {started:s} by Test Lab {Report.Version}"); log.WriteLine("Program: " + psi.FileName + " " + psi.Arguments);
-                log.WriteLine("Settings: " + string.Join(" ", psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]))); log.WriteLine();
+                passed = psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]).ToList();
+                log.WriteLine("Settings: " + string.Join(" ", passed)); log.WriteLine();
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
             U.FastGpu(psi.FileName);
+            long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             playName = k.Name;
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
@@ -845,6 +850,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
+                        PlayRecord.Save(name, logFile, passed, started, secs, code, end, exe, tree, playCache, cacheBefore);
                         var lf = logFile; win.Dispatcher.BeginInvoke(new Action(() => PlayClosed(name, started, secs, code, end, lf)));
                     }
                     catch { }
@@ -990,7 +996,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                     win.Dispatcher.BeginInvoke(new Action(() =>
                                     {
                                         string showErr = null; if (show && b != "") ShowAnalysis(b, run0, cat0, m => showErr = m);   // (never a box that waits for a click)
-                                        U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {reqName}: analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""));
+                                        U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {reqName}: analysed {n} runs of {(b == "" ? "every build" : b)}" + (showErr != null ? "; not shown: " + showErr : "") + (errs.Count > 0 ? "; errors: " + string.Join(" | ", errs.Take(3)) : ""));
                                     }));
                                 });
                                 note = "analysing in the background: a line saying how many runs follows when done"; break;
@@ -1010,8 +1016,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "open":
                             {
                                 var what = Json.S(data, "what") ?? ""; Action act = null;
-                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
-                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc or first-run, how-benchmark"; break; }
+                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "bug-form": act = BugForm; break; case "bug-reports-ask": act = AskReports; break; case "report-example": act = () => ReportView("An example bug report", "One report, exactly as it is sent.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) }); break; case "reports": act = ReportsWindow; break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
+                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc, first-run, how-benchmark, bug-form, bug-reports-ask, report-example or reports"; break; }
                                 win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }
@@ -1063,7 +1069,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     }
                 }
                 catch (Exception ex) { note = "failed: " + (ex.InnerException ?? ex).Message + " " + (ex.InnerException ?? ex).StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
-                U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
+                U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} {System.IO.Path.GetFileName(f)}: {note}");
 
             }
             if (restarting)
@@ -1075,10 +1081,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     // (a running program's file can be renamed, not overwritten: it steps aside and the new one takes its name)
                     // (only the version before this one is kept: older ones go)
                     var err = SwapProgram(updateWith);
-                    if (err != null) U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
+                    if (err != null) U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
                 }
                 try { Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
-                catch (Exception ex) { restarting = false; U.Append(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
+                catch (Exception ex) { restarting = false; U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
             }
         }
     }

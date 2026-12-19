@@ -1,4 +1,4 @@
-// The test runner: a background worker inside the window. It takes the tests in Results\Internal\queue
+﻿// The test runner: a background worker inside the window. It takes the tests in Results\Internal\queue
 // one at a time, each down one straight path: get the build, build it, read how its launcher starts
 // the game, start the game from the benchmark save, find the benchmark's spot (the deck), time 30 s
 // (the helper runs PresentMon), write the results. Nothing here has administrator rights.
@@ -244,8 +244,8 @@ namespace Ltl
         public static void AllowAdmin() { NeedsAdmin = false; }
         public static void Skip() { Interlocked.Increment(ref skipAsked); U.KillGame(); }
 
-        static void Err(string s) => U.Append(Lab.R("runner-errors.txt"), DateTime.Now.ToString("s") + " " + s);
-        public static void Event(string text) => U.Append(Lab.R("runner-events.txt"), $"[{DateTime.Now:HH:mm:ss}] {text}");
+        static void Err(string s) => U.Log(Lab.R("runner-errors.txt"), DateTime.Now.ToString("s") + " " + s);
+        public static void Event(string text) => U.Log(Lab.R("runner-events.txt"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}");
         static void Check() { if (stop) throw new StopRunner(); }
         static void Sleep(int ms) { var end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Check(); Thread.Sleep((int)Math.Min(200, Math.Max(1, (end - DateTime.Now).TotalMilliseconds))); } }
         static void StopChildren()

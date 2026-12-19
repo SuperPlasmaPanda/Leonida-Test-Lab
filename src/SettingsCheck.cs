@@ -1,0 +1,170 @@
+﻿// The settings check: what a run or a Play session asked the game for, against what the game's own log shows.
+// No window code here: the benchmark runner, Play, the agent and the window all use it.
+//   CheckRule      one setting worth checking: its names, the log line that shows it, and a judge
+//   SettingsCheck  Run (pure: asked lines + log lines -> result), Save (settings-check.json beside the run or session)
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    // The settings worth checking in the game's log: name, setting names (regex), log line to find, lines to skip,
+    // lines to prefer, and whether the line shows the value took effect (null: can't tell).
+    class CheckRule
+    {
+        public string Name, KeyRx, LogRx, Not, Prefer; public Func<string, string, bool?> Judge;
+        public static readonly CheckRule[] All =
+        {
+            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
+                Read = log => { var u = Upscale.Read(log); return u?.Rr == true ? "DLSS Ray Reconstruction in use (ray reconstruction = true)" : u?.NoDlss != null ? "DLSS not available: " + u.NoDlss.Trim() : null; },   // (else the first line that names it)
+                Judge = (v, lo) => lo.StartsWith("dlss not available") ? (v.Contains("dlss") || v.Contains("rr") ? false : (bool?)null) : v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? Regex.IsMatch(lo, @"dlss|perf_quality\s*=|ray_?reconstruction\s*=\s*true|preset\s*=") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null },
+            new CheckRule { Name = "Frame cap", KeyRx = @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
+                // (true: the log names this cap; false: it names another; null: it says nothing about the cap's value)
+                Judge = (v, lo) =>
+                {
+                    var n = Regex.Match(v, @"\d+"); if (!n.Success) return null;
+                    if (Regex.IsMatch(lo, @"\b" + n.Value + @"\b")) return true;
+                    return Regex.IsMatch(lo, @"(frame_?rate\s*=|made|capped (at|to)|cap (of|at))\s*\d+") ? false : (bool?)null;
+                } },
+            new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
+                Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
+            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+", Prefer = @"ray_?reconstruction\s*=\s*true",
+                Judge = (v, lo) =>
+                {
+                    var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
+                    var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
+                    if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
+                    return sc.Success || sizes.Count == 0 ? (bool?)null : true;
+                } },
+            // The upscaler's quality mode, from the size it really draws at against the size it shows (any build that logs
+            // both sizes), else the mode its log names. Asked as a name (quality, balanced, ...) or a share (0.58).
+            new CheckRule { Name = "DLSS mode", KeyRx = @"(UPSCALER|UPSCALE|DLSS|SR)_?(MODE|QUALITY|SCALE)$|PERF_?QUALITY", LogRx = Upscale.LineRx, Read = log => Upscale.Read(log)?.Text ?? "",
+                Judge = (v, said) =>
+                {
+                    double want = Upscale.RatioOf(v); if (want <= 0) return null;
+                    var r = Regex.Match(said, @"×(\d\.\d+)"); if (r.Success) return Math.Abs(double.Parse(r.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - want) < 0.02;
+                    var n = Regex.Match(said, @"mode ([a-z-]+)"); return n.Success && Upscale.RatioOf(n.Groups[1].Value) > 0 ? Math.Abs(Upscale.RatioOf(n.Groups[1].Value) - want) < 0.02 : (bool?)null;
+                } },
+            new CheckRule { Name = "DLSS preset", KeyRx = @"(DLSS|DLSSD|RR|SR)_?PRESET$", LogRx = Upscale.PresetRx, Read = log => Upscale.Read(log)?.Preset is string p ? "preset " + p : "",
+                Judge = (v, said) => Regex.IsMatch(v, @"^[a-z]$") ? said.EndsWith(" " + v) : (bool?)null },
+        };
+        public Func<IList<string>, string> Read;   // (a rule that reads the log its own way; null from it: Find's first line)
+        static string Clean(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
+        // The first log line for this rule, quoted around the match (about 110 characters, from a little before it).
+        public string Find(IList<string> log)
+        {
+            if (Read != null) { var said = Read(log); if (said != null) return said; }
+            Func<string, bool> ok = x => Regex.IsMatch(x, LogRx, RegexOptions.IgnoreCase) && (Not == null || !Regex.IsMatch(x, Not, RegexOptions.IgnoreCase));
+            var l = (Prefer == null ? null : log.FirstOrDefault(x => ok(x) && Regex.IsMatch(x, Prefer, RegexOptions.IgnoreCase))) ?? log.FirstOrDefault(ok); if (l == null) return "";
+            var t = Clean(l); var m = Regex.Match(t, LogRx, RegexOptions.IgnoreCase); if (t.Length <= 110 || !m.Success) return t;
+            int a = Math.Max(0, m.Index - 25); a = Math.Max(0, t.LastIndexOf(' ', Math.Max(0, a)) + 1);
+            return (a > 0 ? "…" : "") + t.Substring(a, Math.Min(110, t.Length - a)) + (a + 110 < t.Length ? "…" : "");
+        }
+        // Up to n whole log lines this rule reads (the proof a report carries), trimmed to 300 characters.
+        public List<string> Lines(IList<string> log, int n) => log.Where(x => Regex.IsMatch(x, LogRx, RegexOptions.IgnoreCase) && (Not == null || !Regex.IsMatch(x, Not, RegexOptions.IgnoreCase))).Take(n).Select(x => x.Length > 300 ? x.Substring(0, 300) + "…" : x).ToList();
+    }
+
+
+    // What the upscaler really did, read from the game's log by shape (no build names): the size it draws at against the size
+    // it shows (the quality mode), the DLSS preset, Ray Reconstruction, HDR. Text is what a check quotes.
+    static class Upscale
+    {
+        public class Seen { public double Ratio; public string Mode, Preset, Line, Changed, NoDlss; public bool? Rr, Hdr; public string Text => (Ratio > 0 ? $"draws at ×{Ratio.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} of the shown size" + (Mode != null ? $": mode {Mode}" : "") : Mode != null ? "mode " + Mode : "") + (Changed != null ? $" (later {Changed}: changed in the game)" : ""); }
+        public static readonly Dictionary<string, double> Modes = new Dictionary<string, double> { ["dlaa"] = 1, ["native"] = 1, ["ultra-quality"] = 0.77, ["quality"] = 0.6667, ["balanced"] = 0.58, ["performance"] = 0.5, ["ultra-performance"] = 0.3333 };
+        const string Ctx = @"dlss|upscal|ngx|super ?sampl|ray reconstruction|fsr|xess|render";
+        static readonly Regex sizes = new Regex(@"\b(?:max_?)?(render|input|in)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:max_?)?(output|display|upscale|out|target)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
+        static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
+        public const string LineRx = @"(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
+        public const string PresetRx = @"(dlss|ngx|dlssd|ray reconstruction|super ?resolution)[^\r\n]*\bpreset\b\s*[=:]?\s*""?[A-Z]\b";
+        // A mode's share of the shown size (0: not a mode). "0.58" and "balanced" both give 0.58.
+        public static double RatioOf(string v)
+        {
+            v = (v ?? "").Trim().ToLowerInvariant().Replace('_', '-').Replace("maxquality", "quality").Replace("maxperf", "performance").Replace("ultraperformance", "ultra-performance").Replace("ultraquality", "ultra-quality");
+            foreach (var w in v.Split(' ')) { if (Modes.TryGetValue(w, out var r)) return r; if (U.TryD(w, out var d) && d > 0.2 && d <= 1) return d; }
+            return 0;
+        }
+        public static string ModeOf(double ratio) => Modes.Where(m => m.Key != "native").Select(m => (KeyValuePair<string, double>?)m).FirstOrDefault(m => Math.Abs(m.Value.Value - ratio) < 0.02)?.Key;
+        // Pure. null when the log shows nothing of the upscaler.
+        public static Seen Read(IList<string> log)
+        {
+            var s = new Seen(); string first = null;
+            foreach (var l in log)
+            {
+                if (!Regex.IsMatch(l, Ctx, RegexOptions.IgnoreCase)) continue;
+                var m = sizes.Match(l);
+                if (m.Success && double.TryParse(m.Groups[6].Value, out var oh) && oh > 0)
+                {
+                    var r = Math.Round(double.Parse(m.Groups[3].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                    if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; } else if (key != first && s.Changed == null) s.Changed = "×" + key;
+                }
+                if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; } }
+                if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
+                if (s.Rr == null) { if (Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*true|upscaler=""?dlss ray reconstruction", RegexOptions.IgnoreCase)) s.Rr = true; else if (Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*false", RegexOptions.IgnoreCase)) s.Rr = false; }
+                if (s.NoDlss == null && Regex.IsMatch(l, @"\bDLSS\b.{0,30}\b(not there|not available|unavailable|not supported)\b|none of DLSS", RegexOptions.IgnoreCase)) s.NoDlss = l.Length > 300 ? l.Substring(0, 300) + "…" : l;
+                if (s.Hdr == null) { var h = Regex.Match(l, @"\bhdr\s*[=:]\s*(true|false|on|off)", RegexOptions.IgnoreCase); if (h.Success) s.Hdr = Regex.IsMatch(h.Groups[1].Value, "true|on", RegexOptions.IgnoreCase); }
+            }
+            if (s.Ratio > 0 || s.Rr == true) s.NoDlss = null;   // (it said so, then made one after all)
+            return s.Ratio == 0 && s.Mode == null && s.Preset == null && s.Rr == null && s.Hdr == null && s.NoDlss == null ? null : s;
+        }
+        public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["line"] = s.Line };
+    }
+
+    static class SettingsCheck
+    {
+        public class Item { public string Name, Said = ""; public List<string> Asked = new List<string>(); public bool? Ok; public List<string> Proof = new List<string>(); }
+        public class Result { public List<Item> Items = new List<Item>(); public bool? Ok; public string Why = ""; public string Source = ""; public Upscale.Seen Upscaler; }
+
+        // A switches file's lines as KEY=value, without paths and the launcher note (what a check compares).
+        public static List<string> Asked(IEnumerable<string> lines) => lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
+            .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
+        // The part of a log a check reads: its first 5000 lines and its last 400.
+        public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole : whole.Take(5000).Concat(whole.Skip(whole.Length - 400)).ToArray();
+        static string Val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
+
+        // Pure: every rule against the log. Ok: false when any asked setting shows it didn't apply, true when all asked ones show,
+        // null when some can't be told (or nothing was checked).
+        public static Result Run(IEnumerable<string> asked, IList<string> log)
+        {
+            var r = new Result(); var a0 = Asked(asked); var bad = new List<string>(); int checkedN = 0;
+            foreach (var c in CheckRule.All)
+            {
+                var a = a0.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log);
+                bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(Val(a), said.ToLowerInvariant());
+                if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name);
+                var proof = c.Lines(log, 3); var core = Regex.Replace(said, @"^[^:]*not available: ", "").Trim('…');
+                if (said != "" && !proof.Any(x => x.Contains(core))) { proof.Insert(0, said); if (proof.Count > 3) proof.RemoveAt(3); }   // (the line that decided it comes first)
+                r.Items.Add(new Item { Name = c.Name, Asked = a, Said = said, Ok = ok, Proof = proof });
+            }
+            // the build's NVIDIA shader-heap setting (the Lab's driver profile) refused: always a finding, asked or not
+            var heap = log.FirstOrDefault(NvHeap.LogSaysMissing);
+            if (heap != null) { bad.Add("NVIDIA profile"); r.Items.Add(new Item { Name = "NVIDIA profile", Asked = { "the build's shader-heap setting" }, Said = heap.Trim(), Ok = false, Proof = { heap.Length > 300 ? heap.Substring(0, 300) + "…" : heap } }); }
+            r.Upscaler = Upscale.Read(log);
+            var unsure = r.Items.Where(x => x.Asked.Count > 0 && x.Ok == null).Select(x => x.Name).ToList();
+            r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
+            r.Why = bad.Count > 0 ? "The game's log shows " + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
+                : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + "." + (checkedN > 0 ? " The rest show in the log." : "")
+                : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
+            return r;
+        }
+        public static Dictionary<string, object> ToJson(Result r) => new Dictionary<string, object>
+        {
+            ["ok"] = r.Ok, ["why"] = r.Why, ["source"] = r.Source, ["checked_at"] = DateTime.Now.ToString("s"), ["upscaler"] = Upscale.ToJson(r.Upscaler),
+            ["items"] = r.Items.Select(i => (object)new Dictionary<string, object> { ["name"] = i.Name, ["asked"] = i.Asked.Cast<object>().ToList(), ["log_says"] = i.Said, ["ok"] = i.Ok, ["proof"] = i.Proof.Cast<object>().ToList() }).ToList(),
+        };
+        // Checks a log file against a switches list and writes settings-check.json into dir. Never throws (a check must not break a run).
+        // skip: header lines that are not the game's (a Play log starts with the Lab's own three lines, its Settings line among them).
+        public static Result Save(string dir, IEnumerable<string> asked, string logFile, string source, int skip = 0)
+        {
+            try
+            {
+                var log = File.Exists(logFile) ? Window(File.ReadAllLines(logFile).Skip(skip).ToArray()) : new string[0];
+                var r = log.Length == 0 ? new Result { Why = "No game log was kept, so its settings can't be checked." } : Run(asked, log); r.Source = source;
+                U.Write(Path.Combine(dir, "settings-check.json"), Json.Write(ToJson(r)));
+                return r;
+            }
+            catch (Exception e) { Diagnostics.Log("settings check", e, source); return null; }
+        }
+    }
+}

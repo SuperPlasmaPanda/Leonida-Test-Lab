@@ -317,6 +317,7 @@ namespace Ltl
                 ShaderSizeLater(k);
                 if (shaderSize.TryGetValue(k.Name, out var sz) && sz == 0 && WarmCmd(k.Exe) != null && warming != k.Name)
                 { c.Dim = 0.6; c.Tags.Add(Tag("Needs warm-up", WarnC, "#33261A", "No shaders made yet for this build: it stutters until they are. Right-click > Warm up makes them all first")); }
+                var bug = BugReport.BuildBug(k.Name, BugReport.Issues()); if (bug != null) c.Tags.Add(Tag("Known bug", WarnC, "#33261A", $"A confirmed bug in this build (GitHub issue #{bug.Number}): {bug.Title}"));
                 var up = UpdateOf(k); if (up != null) c.Tags.Add(Tag("Update available", "#7FB8FF", "#17263A", "A newer release is out: " + up.Item1 + (string.IsNullOrEmpty(up.Item2) ? "" : "\n" + up.Item2)));
             }
             var last = plays.Where(s => s.Build == build).OrderByDescending(s => s.Start).FirstOrDefault();
@@ -572,7 +573,7 @@ namespace Ltl
             var own = label == "" ? null : RunDir(label); var runDir = own != null && File.Exists(Path.Combine(own, "game-log.txt")) ? own : Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
             var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
             if (key == checkFor) return; checkFor = key;
-            var asked = U.Lines(sw).Select(l => Regex.Replace(l.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", "")).Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
+            var asked = SettingsCheck.Asked(U.Lines(sw));
             var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(5000).ToArray();
             string val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
             var rows = new List<CmpRow>();

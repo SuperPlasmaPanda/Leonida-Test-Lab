@@ -1,4 +1,4 @@
-// Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes.
+﻿// Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -31,6 +31,14 @@ namespace Ltl
         public static void Append(string path, string line)
         {
             try { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.AppendAllText(path, line + "\r\n", new UTF8Encoding(false)); } catch { }
+        }
+        // A line on one of the Lab's own logs (events, errors, agent calls, updates...): at LogCap bytes the log moves to
+        // <name>.old<ext> (one older copy kept) and starts again, so no log grows without end. Not for data files.
+        public const long LogCap = 5L << 20;
+        public static void Log(string path, string line)
+        {
+            try { var f = new FileInfo(path); if (f.Exists && f.Length > LogCap) { var old = Path.Combine(f.DirectoryName, Path.GetFileNameWithoutExtension(path) + ".old" + f.Extension); File.Copy(path, old, true); File.Delete(path); } } catch { }
+            Append(path, line);
         }
         public static void Ascii(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text, Encoding.ASCII); }
 

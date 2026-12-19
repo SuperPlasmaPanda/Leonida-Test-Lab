@@ -1,0 +1,280 @@
+﻿// The bug-report windows, in the window's own look (DESIGN.md: 20 title, 13 body, 11 meta and labels; 8 px steps;
+// the accent only on the one main action):
+//   AddBugButton  the bug button in the title bar (both modes): opens BugForm
+//   BugForm       a bug or a request in the person's own words, recent logs attached (BugReport.MakeUser)
+//   AskReports    the first-start question: may the Lab send automatic reports? (asked by AskReportsLater, Trail.cs)
+//   ReportView    one report, or several, as folding sections: a summary, the log lines, every log, the JSON as sent
+//   ReportsWindow every report on this PC: waiting and sent (Settings > See reports)
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+
+namespace Ltl
+{
+    public partial class MainUi
+    {
+        // ---------------- pieces ----------------
+        static TextBlock Heading(string t) => new TextBlock { Text = t, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), TextWrapping = TextWrapping.Wrap };
+        static TextBlock Para(string t, string color = Txt2C) => new TextBlock { Text = t, FontSize = 13, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
+        static TextBlock Meta(string t, string color = Txt3C) => new TextBlock { Text = t, FontSize = 11, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap };
+        static TextBlock Glyph(string g, double size, string color) => new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center };
+        static Border Card(UIElement child, double pad = 16) => new Border { Background = Brush(SurfC), CornerRadius = new CornerRadius(10), Padding = new Thickness(pad), Child = child };
+        // A round badge with a glyph: the window's subject at a glance.
+        static Border Badge(string g, string color) => new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) { Opacity = 0.16 }, HorizontalAlignment = HorizontalAlignment.Left, Child = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 18, Foreground = Brush(color), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        static ControlTemplate actTpl;
+        // A dialog button: the main one in the accent (one per window), the others raised.
+        static Button Act(string text, bool main = false)
+        {
+            actTpl = actTpl ?? (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"{TemplateBinding Background}\" CornerRadius=\"8\" Padding=\"{TemplateBinding Padding}\"><ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Opacity\" Value=\"0.86\"/></Trigger><Trigger Property=\"IsEnabled\" Value=\"False\"><Setter TargetName=\"b\" Property=\"Opacity\" Value=\"0.4\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+            return new Button { Content = text, Template = actTpl, Height = 32, Padding = new Thickness(16, 0, 16, 0), Margin = new Thickness(8, 0, 0, 0), FontSize = 13, Cursor = Cursors.Hand,
+                Background = Brush(main ? AccC : RaisedC), Foreground = Brush(main ? "#17131F" : TxtC), FontWeight = main ? FontWeights.SemiBold : FontWeights.Normal, IsDefault = main };
+        }
+        // A text button with no box (a link inside a dialog).
+        static Button LinkBtn(string text)
+        {
+            var b = Act(text); b.Background = Brushes.Transparent; b.Foreground = Brush(Txt2C); b.Padding = new Thickness(0); b.Margin = new Thickness(0);
+            b.MouseEnter += (s, e) => b.Foreground = Brush(TxtC); b.MouseLeave += (s, e) => b.Foreground = Brush(Txt2C); return b;
+        }
+        static UIElement Footer(UIElement left, params Button[] right)
+        {
+            var d = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 24, 0, 0) };
+            if (left != null) { DockPanel.SetDock(left, Dock.Left); d.Children.Add(left); }
+            foreach (var b in right.Reverse()) { DockPanel.SetDock(b, Dock.Right); d.Children.Add(b); }
+            return d;
+        }
+        // A text field in the Lab's look, with a hint while empty.
+        static (Border box, TextBox text) Field(string hint, int max, double height = 0)
+        {
+            var t = new TextBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), FontSize = 13, Padding = new Thickness(10, 8, 10, 8), MaxLength = max, VerticalContentAlignment = height > 0 ? VerticalAlignment.Top : VerticalAlignment.Center };
+            if (height > 0) { t.AcceptsReturn = true; t.TextWrapping = TextWrapping.Wrap; t.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
+            var h = new TextBlock { Text = hint, Foreground = Brush(Txt3C), FontSize = 13, Margin = new Thickness(13, 9, 10, 0), VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, TextWrapping = TextWrapping.Wrap };
+            t.TextChanged += (s, e) => h.Visibility = t.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+            var g = new Grid(); g.Children.Add(t); g.Children.Add(h);
+            var box = new Border { Background = Brush(RaisedC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = g };
+            if (height > 0) box.Height = height; else box.MinHeight = 36;
+            t.GotKeyboardFocus += (s, e) => box.BorderBrush = Brush("#5A4F6A"); t.LostKeyboardFocus += (s, e) => box.BorderBrush = Brush(LineC);
+            return (box, t);
+        }
+        static StackPanel Stack(params UIElement[] items) { var p = new StackPanel(); foreach (var i in items) p.Children.Add(i); return p; }
+        static T Gap<T>(T e, double top) where T : FrameworkElement { e.Margin = new Thickness(e.Margin.Left, top, e.Margin.Right, e.Margin.Bottom); return e; }
+
+        // ---------------- the bug button (title bar, both modes) ----------------
+        void AddBugButton()
+        {
+            var bar = (Panel)win.FindName("HeadRight"); var more = (UIElement)win.FindName("BtnMore");
+            var b = new Button { Style = (Style)win.FindResource("Tool"), Padding = new Thickness(9, 0, 9, 0), Content = Glyph("\uEBE8", 16, "#D9CFE3"), ToolTip = "Report a bug or ask for something" };
+            System.Windows.Automation.AutomationProperties.SetName(b, "Report a bug");
+            b.Click += (s, e) => BugForm();
+            bar.Children.Insert(bar.Children.IndexOf(more), b);
+        }
+
+        // ---------------- a bug or a request, in the person's words ----------------
+        Window bugForm;
+        void BugForm()
+        {
+            if (bugForm != null) { bugForm.Activate(); return; }
+            var w = LabFrame("Report a bug or request", 560, 0, false); bugForm = w; w.Closed += (s, e) => bugForm = null;
+            var build = playPick; var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
+            var sp = new StackPanel { Margin = new Thickness(24) };
+
+            // Bug | Request
+            var seg = new StackPanel { Orientation = Orientation.Horizontal };
+            RadioButton segBtn(string t, string g) { var r = new RadioButton { Style = (Style)win.FindResource("Seg"), GroupName = "bugkind", Height = 32, MinWidth = 104, Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Glyph(g, 12, Txt2C), new TextBlock { Text = t, FontSize = 13, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center } } } }; seg.Children.Add(r); return r; }
+            var isBug = segBtn("Bug", "\uEBE8"); var isReq = segBtn("Request", "\uE82F"); isBug.IsChecked = true;
+            var segBox = new Border { Background = Brush("#211B2B"), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, Child = seg };
+            var top = new DockPanel(); top.Children.Add(segBox);
+            if (pretty != null) { var about = Meta($"About {pretty[0]} {pretty[1]}".Trim()); about.VerticalAlignment = VerticalAlignment.Center; about.HorizontalAlignment = HorizontalAlignment.Right; about.ToolTip = "The build picked in the window"; top.Children.Add(about); }
+            sp.Children.Add(top);
+
+            var titleLbl = Gap(Caps("Title"), 24); var (titleBox, title) = Field("", BugReport.TitleMax);
+            var msgLbl = Gap(Caps(""), 16); var (msgBox, msg) = Field("", BugReport.MessageMax, 148);
+            var count = Meta(""); count.HorizontalAlignment = HorizontalAlignment.Right; count.Margin = new Thickness(0, 4, 0, 0);
+            sp.Children.Add(titleLbl); sp.Children.Add(Gap(titleBox, 8)); sp.Children.Add(msgLbl); sp.Children.Add(Gap(msgBox, 8)); sp.Children.Add(count);
+
+            // the logs: always with a bug, a switch with a request
+            var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
+            var logsMark = Glyph("\uE73E", 14, GoodC);
+            var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and Windows. Your name, PC name and folders are taken out."), 8);
+            var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
+            logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
+            sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));
+
+            var pub = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 16, 0, 0) };
+            pub.Children.Add(Glyph("\uE774", 12, Txt3C)); var pubText = Meta("Reports are public on GitHub, so leave out anything private."); pubText.Margin = new Thickness(8, 0, 0, 0); pub.Children.Add(pubText);
+            sp.Children.Add(pub);
+
+            var peek = LinkBtn("Show what gets sent"); var cancel = Act("Cancel"); var send = Act("Send", true);
+            sp.Children.Add(Footer(peek, cancel, send));
+
+            void kind()
+            {
+                bool bug = isBug.IsChecked == true;
+                titleLbl.Text = "TITLE"; ((TextBlock)((Grid)titleBox.Child).Children[1]).Text = bug ? "The Play button does nothing" : "A dark and light switch for Play";
+                msgLbl.Text = bug ? "WHAT HAPPENED" : "WHAT YOU'D LIKE";
+                ((TextBlock)((Grid)msgBox.Child).Children[1]).Text = bug ? "What did you do, what did you expect, and what happened instead?" : "What should the Lab do, and how would it help you?";
+                logsMark.Visibility = bug ? Visibility.Visible : Visibility.Collapsed; logsOn.Visibility = bug ? Visibility.Collapsed : Visibility.Visible;
+                logsHead.Text = bug ? "Recent logs are attached" : "Attach recent logs";
+            }
+            void ready() { send.IsEnabled = title.Text.Trim() != "" && msg.Text.Trim() != ""; count.Text = $"{msg.Text.Length} / {BugReport.MessageMax}"; }
+            isBug.Checked += (s, e) => kind(); isReq.Checked += (s, e) => kind(); title.TextChanged += (s, e) => ready(); msg.TextChanged += (s, e) => ready();
+            kind(); ready();
+
+            bool withLogs() => isBug.IsChecked == true || logsOn.IsChecked == true;
+            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, null, withLogs() ? BugReport.RecentLogs(build, Trail()) : null);
+            peek.Click += (s, e) => ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { make() });
+            cancel.Click += (s, e) => w.Close();
+            send.Click += (s, e) =>
+            {
+                send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
+                var r = make(); string why = ""; int issue = 0;
+                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); if (f != null) issue = BugReport.SendNow(f, out why); else why = "it could not be saved"; })
+                    .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() => SetFrameContent(w, BugSent(w, issue, why)))));
+            };
+            SetFrame(w, sp); w.Show(); title.Focus();
+        }
+        static void SetFrameContent(Window w, UIElement content) { var d = (DockPanel)w.Content; d.Children.RemoveAt(d.Children.Count - 1); d.Children.Add(content); }
+        UIElement BugSent(Window w, int issue, string why)
+        {
+            var sp = new StackPanel { Margin = new Thickness(24) };
+            var done = Act("Done", true); done.Click += (s, e) => w.Close();
+            if (issue != 0)
+            {
+                sp.Children.Add(Badge("\uE73E", GoodC)); sp.Children.Add(Gap(Heading("Thanks, it's sent"), 16));
+                sp.Children.Add(Gap(Para(issue > 0 ? $"It is issue #{issue} on the Test Lab's GitHub page. You can follow it there." : "It is on the Test Lab's GitHub page."), 8));
+                Button open = null; if (issue > 0) { open = Act("Open on GitHub"); open.Click += (s, e) => U.Open($"https://github.com/{BugReport.Repo}/issues/{issue}", ""); }
+                sp.Children.Add(open == null ? Footer(null, done) : Footer(null, open, done));
+            }
+            else
+            {
+                sp.Children.Add(Badge("\uE823", WarnC)); sp.Children.Add(Gap(Heading("Saved for later"), 16));
+                sp.Children.Add(Gap(Para("It goes out by itself the next time the Test Lab can send it."), 8));
+                sp.Children.Add(Gap(Meta("Why it waits: " + why), 8));
+                sp.Children.Add(Footer(null, done));
+            }
+            return sp;
+        }
+
+        // ---------------- the first-start question ----------------
+        void AskReports()
+        {
+            var w = LabFrame("Bug reports", 560, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(24) };
+            sp.Children.Add(Badge("\uEBE8", AccC));
+            sp.Children.Add(Gap(Heading("Help fix bugs?"), 16));
+            sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes, so it gets fixed."), 8));
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            StackPanel list(string head, string glyph, string color, params string[] items)
+            {
+                var p = Stack(Caps(head));
+                foreach (var i in items) { var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) }; var t = new TextBlock { Text = i, FontSize = 13, Foreground = Brush(Txt2C), Margin = new Thickness(8, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 200 }; var gl = Glyph(glyph, 11, color); gl.VerticalAlignment = VerticalAlignment.Top; gl.Margin = new Thickness(0, 4, 0, 0); r.Children.Add(gl); r.Children.Add(t); p.Children.Add(r); }
+                return p;
+            }
+            var inIt = list("In a report", "\uE73E", GoodC, "The build and its version", "The setting, and what the log says", "A few log lines", "Graphics card, driver, Windows");
+            var never = list("Never in it", "\uE711", BadC, "Your name or your PC's name", "Your folders and files", "Saves, pictures, addresses");
+            Grid.SetColumn(never, 2); g.Children.Add(inIt); g.Children.Add(never);
+            sp.Children.Add(Gap(Card(g), 16));
+            sp.Children.Add(Gap(Meta($"At most {BugReport.MaxPerDay} a day. You can change this any time in Settings."), 16));
+            var example = LinkBtn("Show me an example"); var no = Act("No thanks"); var yes = Act("Yes, send reports", true);
+            example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
+            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
+            yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => BugReport.SendPending()); };
+            sp.Children.Add(Footer(example, no, yes));
+            SetFrame(w, sp); w.Show(); yes.Focus();
+        }
+
+        // ---------------- a report, readable ----------------
+        // A folding section: a header row (chevron, name, a note on the right) and its body.
+        static Border Section(string name, string note, string noteColor, UIElement body, bool open)
+        {
+            var chev = Glyph(open ? "\uE70D" : "\uE76C", 10, Txt3C); chev.Width = 16;
+            var head = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            var n = Meta(note ?? "", noteColor ?? Txt3C); n.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(n, Dock.Right); head.Children.Add(n);
+            var left = new StackPanel { Orientation = Orientation.Horizontal }; left.Children.Add(chev); left.Children.Add(new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            head.Children.Add(left);
+            var holder = new Border { Margin = new Thickness(0, 12, 0, 0), Child = body, Visibility = open ? Visibility.Visible : Visibility.Collapsed };
+            head.MouseLeftButtonUp += (s, e) => { bool o = holder.Visibility != Visibility.Visible; holder.Visibility = o ? Visibility.Visible : Visibility.Collapsed; chev.Text = o ? "\uE70D" : "\uE76C"; };
+            var c = Card(Stack(head, holder), 16); c.Margin = new Thickness(0, 0, 0, 8); return c;
+        }
+        static TextBox Mono(string text) => new TextBox { Text = text, IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(12, 10, 12, 10), TextWrapping = TextWrapping.Wrap, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // The summary: label and value rows, only the fields the report has.
+        static UIElement Facts(IEnumerable<(string k, string v)> rows)
+        {
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            foreach (var (k, v) in rows.Where(r => !string.IsNullOrWhiteSpace(r.v)))
+            {
+                g.RowDefinitions.Add(new RowDefinition()); int i = g.RowDefinitions.Count - 1;
+                var kt = Caps(k); kt.Margin = new Thickness(0, i == 0 ? 2 : 10, 8, 0); var vt = new TextBlock { Text = v, FontSize = 13, Foreground = Brush(TxtC), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, i == 0 ? 0 : 8, 0, 0) };
+                Grid.SetRow(kt, i); Grid.SetRow(vt, i); Grid.SetColumn(vt, 1); g.Children.Add(kt); g.Children.Add(vt);
+            }
+            return g;
+        }
+        static string KindName(string k) => k == "user-bug" ? "Bug, in your words" : k == "user-request" ? "Request" : k == "settings" ? "A setting didn't apply" : k == "crash" ? "Crash or freeze" : k == "lab-error" ? "The Test Lab erred" : k;
+        static List<Border> Sections(Dictionary<string, object> r, bool openFirst = true)
+        {
+            var o = new List<Border>(); string S(string k) => Json.S(r, k);
+            var user = (S("kind") ?? "").StartsWith("user-");
+            var build = $"{S("build_name")} {S("build_version")}".Trim();
+            o.Add(Section("Summary", KindName(S("kind")), null, Facts(new[] {
+                (user ? "Title" : "Check", user ? S("title") : S("check")), ("Asked", S("asked")), ("Log says", S("log_says")),
+                ("Build", build), ("Test Lab", $"{S("lab_version")}" + (string.IsNullOrEmpty(S("self_test")) ? "" : $"  ·  self-test {S("self_test")}")),
+                ("PC", string.Join(", ", new[] { S("gpu"), S("driver") == null ? null : "driver " + S("driver"), S("windows") }.Where(x => !string.IsNullOrEmpty(x)))), ("Note", S("note")) }), openFirst));
+            if (user) o.Add(Section("Your message", null, null, Para(S("message") ?? "", TxtC), true));
+            var proof = Json.L(r, "proof").Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
+            if (proof.Count > 0) o.Add(Section("Log lines", $"{proof.Count} line{(proof.Count == 1 ? "" : "s")}", null, Mono(string.Join("\n", proof)), true));
+            foreach (var l in Json.L(r, "logs")) { var t = Json.S(l, "text") ?? ""; int n = t.Split('\n').Length; o.Add(Section(Json.S(l, "name") ?? "Log", $"{n} line{(n == 1 ? "" : "s")}", null, Mono(t), false)); }
+            o.Add(Section("Everything, as sent", "JSON", null, Mono(Json.Write(r)), false));
+            return o;
+        }
+        void ReportView(string title, string intro, IEnumerable<Dictionary<string, object>> reports)
+        {
+            var w = LabFrame(title, 720, 640);
+            var dock = new DockPanel();
+            var close = Act("Close", true); close.Click += (s, e) => w.Close();
+            var foot = (FrameworkElement)Footer(null, close); foot.Margin = new Thickness(24, 16, 24, 24); DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
+            var head = Para(intro); head.Margin = new Thickness(24, 20, 24, 16); DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head);
+            var list = new StackPanel { Margin = new Thickness(24, 0, 24, 0) };
+            foreach (var r in reports) foreach (var s in Sections(r)) list.Children.Add(s);
+            dock.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            SetFrame(w, dock); w.Show();
+        }
+
+        // ---------------- every report on this PC ----------------
+        void ReportsWindow()
+        {
+            var w = LabFrame("Bug reports", 720, 640);
+            var dock = new DockPanel();
+            var close = Act("Close", true); close.Click += (s, e) => w.Close();
+            var write = Act("Report a bug or request…"); write.Click += (s, e) => { w.Close(); BugForm(); };
+            var foot = (FrameworkElement)Footer(null, write, close); foot.Margin = new Thickness(24, 16, 24, 24); DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
+
+            List<string> files(string d) => Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(File.GetLastWriteTime).Take(30).ToList() : new List<string>();
+            var waiting = files(BugReport.Outbox); var sent = files(BugReport.Sent);
+            var chips = new WrapPanel { Margin = new Thickness(24, 20, 24, 16) };
+            void chip(string text, string color) { var b = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 8, 0), Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush(color) } }; chips.Children.Add(b); }
+            chip("Automatic reports " + (BugReport.On ? "on" : "off"), BugReport.On ? GoodC : Txt2C);
+            chip($"{waiting.Count} waiting", waiting.Count > 0 ? WarnC : Txt2C);
+            chip($"Sent today {BugReport.SentToday()} of {BugReport.MaxPerDay}", Txt2C);
+            if (!BugReport.RelayOk(BugReport.Relay)) chip("Sending is off (no relay)", BadC);
+            DockPanel.SetDock(chips, Dock.Top); dock.Children.Add(chips);
+
+            var list = new StackPanel { Margin = new Thickness(24, 0, 24, 0) };
+            foreach (var (f, isSent) in waiting.Select(f => (f, false)).Concat(sent.Select(f => (f, true))))
+            {
+                if (!(Json.Parse(U.Read(f)) is Dictionary<string, object> r)) continue;
+                var name = Json.S(r, "title") ?? Json.S(r, "check") ?? Path.GetFileName(f); var b = Json.S(r, "build");
+                var inner = new StackPanel(); foreach (var s in Sections(r, true).Skip(0)) { s.Background = Brush("#1A1623"); inner.Children.Add(s); }
+                list.Children.Add(Section(name + (string.IsNullOrEmpty(b) ? "" : "  ·  " + b), isSent ? "sent " + File.GetLastWriteTime(f).ToString("d MMM HH:mm") : "waiting", isSent ? Txt3C : WarnC, inner, false));
+            }
+            if (list.Children.Count == 0) list.Children.Add(Para("No reports yet. Automatic ones show up here, and so do the bugs and requests you send."));
+            dock.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            SetFrame(w, dock); w.Show();
+        }
+    }
+}
