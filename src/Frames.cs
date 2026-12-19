@@ -51,22 +51,6 @@ namespace Ltl
         }
     }
 
-    // The latency PresentMon measured, the best kind it has: input to screen, PC latency (the game's Reflex markers), else
-    // only present to screen. PresentMon's render-present latency and until-displayed both start at the present call
-    // (its README-ConsoleApplication.md), so they overlap and are never added; without input timing, input latency is not
-    // known. col: a column's readings; frames: the frames counted.
-    public static class PmLatency
-    {
-        public static double? Of(Func<string, List<double>> col, int frames, out string kind)
-        {
-            kind = null;
-            foreach (var c in new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency", "MsPCLatency" })
-            { var v = col(c).Where(x => x > 0).ToList(); if (v.Count > frames / 10) { kind = c == "MsPCLatency" ? "PC latency" : "input to screen"; return U.Median(v); } }
-            var ud = col("MsUntilDisplayed").Where(x => x > 0).ToList(); if (ud.Count > 10) { kind = "present to screen"; return U.Median(ud); }
-            return null;
-        }
-    }
-
     public class Telemetry
     {
         public List<Dictionary<string, string>> T = new List<Dictionary<string, string>>();
@@ -343,6 +327,22 @@ namespace Ltl
                 Txt(g, legend, x0, 8, "#EEE8F2", 11);
                 b.Save(path, ImageFormat.Png);
             }
+        }
+    }
+
+    // The latency PresentMon measured, the best kind it has: input to screen, PC latency (the game's Reflex markers), else
+    // only present to screen. PresentMon's render-present latency and until-displayed both start at the present call
+    // (its README-ConsoleApplication.md), so they overlap and are never added; without input timing, input latency is not
+    // known. col: a column's readings; frames: the frames counted.
+    public static class PmLatency
+    {
+        public static double? Of(Func<string, List<double>> col, int frames, out string kind)
+        {
+            kind = null;
+            foreach (var c in new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency", "MsPCLatency" })
+            { var v = col(c).Where(x => x > 0).ToList(); if (v.Count > frames / 10) { kind = c == "MsPCLatency" ? "PC latency" : "input to screen"; return U.Median(v); } }
+            var ud = col("MsUntilDisplayed").Where(x => x > 0).ToList(); if (ud.Count > 10) { kind = "present to screen"; return U.Median(ud); }
+            return null;
         }
     }
 }
