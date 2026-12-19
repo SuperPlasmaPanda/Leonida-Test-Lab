@@ -69,5 +69,37 @@ namespace Ltl
             }
             catch { }
         });
+
+        // Once, the first time this Lab starts: may it send bug reports? (ReportsAsked=1 once Yes or No thanks is picked;
+        // closing the window answers nothing, so it asks again next start.) Waits while a test, a warm-up or a game runs,
+        // and while another of the Lab's windows is open; never in the way of the window coming up.
+        Window reportsAsk;
+        void AskReportsLater()
+        {
+            if (Lab.Get("ReportsAsked", "0") == "1" || BugReport.On) return;
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            t.Tick += (s, e) =>
+            {
+                if (Lab.Get("ReportsAsked", "0") == "1" || BugReport.On) { t.Stop(); return; }
+                if (reportsAsk != null || Runner.Current != null || Runner.Warming != null || (playProc != null && !playProc.HasExited) || U.PlayingNow() || win.OwnedWindows.Count > 0 || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
+                t.Stop(); AskReports();
+            };
+            t.Start();
+        }
+        void AskReports()
+        {
+            var w = LabFrame("Bug reports", 460, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
+            sp.Children.Add(new TextBlock { Text = "Help fix bugs?", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
+            sp.Children.Add(new TextBlock { Text = "Send short, anonymous reports when a setting doesn't apply or the game crashes. They never hold your name, your PC's name, your folders, saves or pictures. You can change this any time in Settings.", FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+            Func<string, bool, Button> btn = (text, main) => { var b = new Button { Content = text, Style = (Style)win.TryFindResource("Tool"), Height = 32, Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(8, 0, 0, 0) }; if (main) { b.Background = Brush("#FFA45C"); b.Foreground = Brush("#120F18"); b.FontWeight = FontWeights.SemiBold; b.IsDefault = true; } return b; };
+            var example = btn("Show me an example", false); var no = btn("No thanks", false); var yes = btn("Yes", true);
+            example.Click += (s, e) => ShowLabText("An example bug report", BugReport.Sample);   // (the question stays open behind it)
+            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
+            yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => BugReport.SendPending()); };
+            row.Children.Add(example); row.Children.Add(no); row.Children.Add(yes); sp.Children.Add(row);
+            SetFrame(w, sp); w.Show(); yes.Focus();
+        }
 }
 }

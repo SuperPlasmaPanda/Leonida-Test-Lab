@@ -394,7 +394,7 @@ namespace Ltl
                     if (!Box("A bug report holds only this (an example):\n\n" + BugReport.Sample() + "\n\nPaths become <path>, your user and PC names <user> and <pc>. Reports wait in Results\\Internal\\reports\\outbox while offline. Show me lists them all.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
                     Lab.Set("ReportsExplained", "1");
                 }
-                Lab.Set("SendBugReports", reports.IsChecked == true ? "1" : "0");
+                Lab.SetMany(new Dictionary<string, string> { ["SendBugReports"] = reports.IsChecked == true ? "1" : "0", ["ReportsAsked"] = "1" });   // (an answer in Settings counts: the first-start question is not asked)
                 if (reports.IsChecked == true) System.Threading.Tasks.Task.Run(() => BugReport.SendPending());
             };
             ((Button)d.FindName("ReportsShow")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => ShowLabText("Bug reports", ReportsText)));
