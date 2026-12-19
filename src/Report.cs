@@ -454,7 +454,7 @@ namespace Ltl
                 "The default deck test starts the build the way its own launcher does (same settings, arguments and folder), from the same benchmark save,",
                 "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with Intel PresentMon from",
                 "outside the game, starting when the game is recognised to be on the benchmark's spot (the deck, close view; pictures are checked against reference pictures of it). The first run of a build is a warm-up (its shaders and pipelines get made) and is not counted. No controller",
-                "reaches the game; a run is done again if the player was moved (a picture taken during the timing is not one of the views of the idle game). fps = median;",
+                "reaches the game; a run is done again if a person's keyboard or mouse reached the game's window while it was timed (the pictures are not used for this: the camera turns). fps = median;",
                 "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",
                 "Alongside PresentMon, Windows' own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
                 "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; AMD's display library and Windows on others)",

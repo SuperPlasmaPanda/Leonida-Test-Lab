@@ -281,6 +281,13 @@ namespace Ltl
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Tick; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput li);
+        // When a person last pressed a key or moved or clicked the mouse, anywhere (Windows' tick count). Keys the Test Lab
+        // posts to a window (PressEnter, PressKey) and a build's input script are not counted: neither goes through Windows' input.
+        public static uint LastInputTick() { var li = new LastInput { Size = 8 }; return GetLastInputInfo(ref li) ? li.Tick : 0; }
+        // The process whose window has the keyboard (0: none).
+        public static uint FrontProcess() { GetWindowThreadProcessId(GetForegroundWindow(), out var p); return p; }
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
         [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();

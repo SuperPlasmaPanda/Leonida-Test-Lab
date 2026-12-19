@@ -413,11 +413,11 @@ namespace Ltl
             var ext = routeMode ? null : r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
             // EXTERNAL=world[:N]: for any engine. The world is told by GameWatch.CheckWorld; timing starts when nothing is
             // being compiled any more, min(N, 30) s after the world at the earliest, max(N, 180) s at the latest.
-            bool byWorld = false; int worldWait = 30; double? worldSeen = null;
+            bool byWorld = false; int worldWait = 30; double? worldSeen = null; bool worldTimed = false;   // (worldTimed: a deck run timed from the world, its deck not recognised)
             if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
-            double? deckSeen = null; int timedFrom = -1; bool touched = false, focusBack = false; double timingStart = 0; bool pixOn = false;
+            double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0; bool pixOn = false;
             Thread tele = null, cardRec = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
@@ -443,6 +443,19 @@ namespace Ltl
             Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
             var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch (Exception ex) { Err($"{r.Label}: could not save state.csv: {ex.Message}"); } };
+            // Was the player moved while timed? Only a person can move them: the Test Lab's own key presses stop before the
+            // timing, a build's input script is the benchmark itself, and controllers are kept from the game (GUARD). A person's
+            // keyboard and mouse reach the game only while its window has the keyboard. So: Windows saw a key or the mouse
+            // while the game's window was in front. What the pictures show is not used: the camera turns and the player idles,
+            // so a picture can fail to match the reference views of the spot with nobody touching anything (issue #1).
+            uint inputTick = 0; double? inputAt = null;
+            void WatchInput(double secs)
+            {
+                if (inputAt != null || secs > timingStart + timedSecs) return;
+                uint now = ZWin.LastInputTick();
+                if (now != inputTick && ZWin.FrontProcess() == (uint)pid) { inputAt = secs; Event($"{r.Label}: a person's keyboard or mouse reached the game's window at {(int)secs} s, while timed: not counted"); }
+                inputTick = now;
+            }
             void ObserveScene(double secs, IntPtr gw)
             {
                 if ((int)secs - memTick >= 5)
@@ -475,6 +488,7 @@ namespace Ltl
             {
                 if (byDeck) SaveShot(pid, Lab.R(r.Label + "-deck.jpg"));
                 File.Delete(doneFile);
+                inputTick = ZWin.LastInputTick();
                 // PIX's timing capture starts just before PresentMon (pixtool attaches to the game; a few seconds more
                 // than the timed seconds, as attaching takes a moment).
                 if (plan.Pix && Captures.MakeRoom(40L * (timedSecs + 5), r.Label, Event) is string noPix) { Event($"{r.Label}: no PIX capture: {noPix}"); plan.Pix = false; }
@@ -486,7 +500,7 @@ namespace Ltl
                 var a = Helper.Request("time", new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                 if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); return false; }
                 double secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
-                facts.Measurement.Trigger = byWorld ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
+                facts.Measurement.Trigger = byWorld || worldTimed ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
                 facts.Measurement.Seconds = timedSecs;
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
@@ -524,21 +538,22 @@ namespace Ltl
                 Volatile.Write(ref cardStop, true); cardRec?.Join(3000);
                 tele?.Join(8000); waitsT?.Join(3000);
                 facts.Background = Background(cpuA, timedSecs);
+                WatchInput(timingStart + timedSecs);   // (the last second of the timing)
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
-                try { if (byDeck && deckSeen != null && deckOk && !touched && File.Exists(endShot) && !LabDeck.InScene(endShot, 0)) { touched = true; Event($"{r.Label}: the game was not at the benchmark's spot when the timing ended (the player was moved): this run will be done again"); } } catch { }
-                why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
+                why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by PresentMon from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
                 var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                 if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
+                if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
                 if (completion != "done") facts.Rejection = completion == "" ? "capture timed out" : completion;
                 var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                 ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
-                if (touched)
+                if (inputAt != null)
                 {
                     int redo = int.TryParse(r.Key("REDO"), out var rd) ? rd : 0;
                     if (redo < 2) Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) }));
-                    why = "not counted: the player was moved during the timing" + (redo < 2 ? ", run again" : ""); ms = null;
+                    why = $"not counted: the game's window had a person's keyboard or mouse while timed ({(int)inputAt.Value} s)" + (redo < 2 ? ", run again" : ""); ms = null;
                 }
                 else if (ms.Length == 0 && captionMs.Count >= Math.Max(8, timedSecs / 2))
                 {
@@ -593,7 +608,7 @@ namespace Ltl
             {
                 // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
                 // times have compile hitches in them. Not counted, and run once more; a second time it is kept, with a note.
-                if (ms != null && ms.Length > 0 && byWorld && timedFrom >= 0)
+                if (ms != null && ms.Length > 0 && (byWorld || worldTimed) && timedFrom >= 0)
                 {
                     double wr = watch.MedianWrite(timingStart, timingStart + timedSecs);
                     if (unsettled) why += $" (still writing to disk when timed, {wr:0.0} MB/s: shaders may have been compiled)";
@@ -631,11 +646,13 @@ namespace Ltl
                     if ((int)secs - watchTick >= 2)
                     {
                         watchTick = (int)secs; var ww = ZWin.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0), cacheWatch.Changes));   // (light while timed: see GameWatch.Take)
-                        if (byWorld && timedFrom < 0 && worldSeen == null)
+                        // (a deck run watches for the world too: when its pictures never match the deck's, at another size, window
+                        //  mode or lighting, or with the camera already turning, it is timed from the world instead of a fixed time)
+                        if ((byWorld || byDeck) && timedFrom < 0 && worldSeen == null)
                         {
                             var capW = Regex.Match(ZWin.Caption(ww), @"(\d+)\s*draws/frame");   // (a bonus sign, for builds whose window title has it)
                             watch.CheckWorld(capW.Success, capW.Success && int.Parse(capW.Groups[1].Value) >= 1000);
-                            if (watch.WorldAt != null) { worldSeen = secs; Event($"{r.Label}: in the world at {(int)secs} s ({watch.WorldWhy}); timing when nothing is being compiled any more, {Math.Min(worldWait, 30)} s at the earliest"); }
+                            if (watch.WorldAt != null) { worldSeen = secs; Event($"{r.Label}: in the world at {(int)secs} s ({watch.WorldWhy}); timing " + (byDeck ? "5 s after the deck is recognised, else " : "") + $"when nothing is being compiled any more, {Math.Min(worldWait, 30)} s at the earliest"); }
                         }
                         watchSame = watch.State == watchLast ? watchSame + 1 : 1; watchLast = watch.State;
                         if (watch.State != watchTold && (watchSame >= 3 || watch.State == "closed")) { watchTold = watch.State; Event($"{r.Label}: the game is {watchTold} ({(int)secs} s)"); watchSave(); }
@@ -661,6 +678,7 @@ namespace Ltl
                     else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                     var gw = ZWin.Largest((uint)pid);
                     ObserveScene(secs, gw);
+                    if (timedFrom >= 0) WatchInput(secs);
                     // A build whose program is a launcher (AnyXboxX builds and starts a VIctory of its own): the game is then
                     // another process. The one with a window, started after this run began, from the Builds folder, is followed instead.
                     if (gw == IntPtr.Zero && timedFrom < 0 && secs >= 6 && !adopted)
@@ -703,17 +721,15 @@ namespace Ltl
                     // (the keyboard goes back to the person's window, but the game stays visible above it: covered, 96% of its
                     //  frames never reached the screen and the recording showed one-second gaps, 12 Dec 2026. ONTOP=0: not kept above.)
                     if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) ZWin.KeepOnTop(ZWin.Largest((uint)pid));   // (asked again each time: a build can open its game window after a first one)
-                    int every = byDeck && timedFrom < 0 ? 5 : 15;
+                    int every = byDeck && timedFrom < 0 ? (worldSeen != null && deckSeen == null ? 2 : 5) : 15;   // (in the world: the close view of the deck lasts only a few seconds once the camera turns)
                     int tick = (int)(Math.Floor(secs / every) * every);
                     if (tick >= 10 && shots.Add(tick))
                     {
                         var sp = Lab.R($"{r.Label}-shot-t{tick:D4}.jpg"); SaveShot(pid, sp); if (File.Exists(sp)) watch.Shot(sp);
                         if (File.Exists(sp) && deckOk)
                         {
-                            // While timed: still a view of the idle game? If not, the player was moved.
                             try
                             {
-                                if (byDeck && timedFrom >= 0 && deckSeen != null && !touched && !LabDeck.InScene(sp, 0)) { touched = true; Event($"{r.Label}: the game left the benchmark's spot at {(int)secs} s (the player was moved): this run will be done again"); }
                                 if (byDeck && deckSeen == null && timedFrom < 0 && LabDeck.IsDeck(sp, 0)) { deckSeen = secs; Event($"{r.Label}: on the deck at {(int)secs} s; timing in 5 s"); }
                             }
                             catch { }
@@ -723,14 +739,15 @@ namespace Ltl
                     // In the world: ready when nothing is being compiled any more (30 s in the world at least, so a full turn has been
                     // seen). Still writing after 3 min: timed anyway, and the result says so.
                     bool worldReady = false;
-                    if (worldSeen != null && timedFrom < 0)
+                    if (worldSeen != null && timedFrom < 0 && deckSeen == null)
                     {
                         double inWorld = secs - worldSeen.Value; bool settled = watch.Settled(worldSeen.Value);
                         if (inWorld >= Math.Min(worldWait, 30) && settled) { worldReady = true; Event($"{r.Label}: nothing is being compiled {(int)inWorld} s after reaching the world: timing starts"); }
                         else if (inWorld >= Math.Max(worldWait, 180)) { worldReady = unsettled = true; Event($"{r.Label}: still writing to disk {(int)inWorld} s after reaching the world ({watch.MedianWrite(secs - 20, secs):0.0} MB/s): timed anyway"); }
                     }
-                    if (timedFrom < 0 && (secs >= extAt || (deckSeen != null && secs >= deckSeen + 5) || worldReady))
+                    if (timedFrom < 0 && ((secs >= extAt && worldSeen == null) || (deckSeen != null && secs >= deckSeen + 5) || worldReady))
                     {
+                        worldTimed = byDeck && deckSeen == null && worldReady;
                         if (!StartTiming()) break;
                         secs = timingStart;
                     }

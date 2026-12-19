@@ -76,7 +76,6 @@ namespace Ltl
                     if (Directory.Exists(dir))
                     {
                         foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) { try { LabDeck.AddReference(f); } catch { } }   // (one unreadable picture leaves the others)
-                        foreach (var f in Directory.GetFiles(dir, "idle-*.jpg")) { try { LabDeck.AddScene(f); } catch { } }
                     }
                     deckOk = LabDeck.References > 0;
                 }

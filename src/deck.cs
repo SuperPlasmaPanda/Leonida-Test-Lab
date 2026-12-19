@@ -4,17 +4,15 @@
 //  - the picture's shape in grey (48x27, each brightness normalised), and
 //  - where its edges are (64x36).
 // The right sixth of the screen (money, phone messages) is left out. Both must match.
-// Also: is a picture taken while the run is timed still one of the views the game shows when nobody
-// plays (the deck, then the camera pulling back: deck\idle-*.jpg)? If not, the player was moved.
+// (Not used to tell whether the player was moved: the camera turns and the player idles, so a picture of an
+// untouched game can match none of the references. That is told from a person's input: RunnerSteps, WatchInput.)
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging;
 public static class LabDeck {
-    static List<double[]> refGray = new List<double[]>(), refEdge = new List<double[]>(), sceneGray = new List<double[]>(), sceneEdge = new List<double[]>();
-    public const double SceneGrayMin = 0.70, SceneEdgeMin = 0.36;
+    static List<double[]> refGray = new List<double[]>(), refEdge = new List<double[]>();
     public const double GrayMin = 0.78, EdgeMin = 0.34;
     public static int References { get { return refGray.Count; } }
     // cropTop: the share of the picture's height to leave out at the top (a window's title bar).
-    public static void AddReference(string path) { refGray.Add(Gray(path, 0)); refEdge.Add(Edges(path, 0)); AddScene(path); }
-    public static void AddScene(string path) { sceneGray.Add(Gray(path, 0)); sceneEdge.Add(Edges(path, 0)); }
+    public static void AddReference(string path) { refGray.Add(Gray(path, 0)); refEdge.Add(Edges(path, 0)); }
     static double[,] Small(string path, double cropTop, int w, int h) {
         using (var src = new Bitmap(path)) {
             int top = (int)(src.Height * cropTop);
@@ -53,7 +51,4 @@ public static class LabDeck {
     // [grey match, edge match], each -1..1.
     public static double[] Score(string path, double cropTop) { return new double[] { Best(Gray(path, cropTop), refGray), Best(Edges(path, cropTop), refEdge) }; }
     public static bool IsDeck(string path, double cropTop) { var s = Score(path, cropTop); return s[0] >= GrayMin && s[1] >= EdgeMin; }
-    // [grey, edge] against every view of the idle game (the deck and the camera pulling back).
-    public static double[] SceneScore(string path, double cropTop) { return new double[] { Best(Gray(path, cropTop), sceneGray), Best(Edges(path, cropTop), sceneEdge) }; }
-    public static bool InScene(string path, double cropTop) { var s = SceneScore(path, cropTop); return s[0] >= SceneGrayMin && s[1] >= SceneEdgeMin; }
 }

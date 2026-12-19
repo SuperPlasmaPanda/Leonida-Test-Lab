@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Benchmark: no more "player was moved" when nobody touched anything (issue #1)
+- A run is no longer thrown away because a screenshot taken while timed did not match the reference pictures of the porch. The benchmark's camera script turns the camera and the player idles, so most timed pictures match none of the few reference views even when nobody touches anything: runs were redone twice and discarded (seen at 4K windowed with DLSS Balanced, and on 1440p runs). Now a run counts as moved only when Windows sees a person's keyboard or mouse while the game's window is in front during the timing (controllers are already kept from the game). Such a run is still done again, up to twice.
+- When the porch is not recognised in the pictures (another window size or mode, other lighting, or the camera already turning when the game reaches its world), a run is no longer timed from a fixed 240 s and then not counted: it is timed once the game is in its world with nothing being compiled, the same signal `EXTERNAL=world` uses, and counted. While the Test Lab looks for the porch in the world it takes a picture every 2 s instead of every 5 s.
+
 ### Warm-ups
 - Warm-ups no longer override a build's own memory limit for making shaders. They now lift only the in-world limit (IN_WORLD_PIPELINE_WORKERS, every thread but two) and leave PIPELINE_WORKERS to the build, which sizes it by the PC's installed and free RAM. Before, a warm-up made shaders on 10 threads even on a 16 GB PC, where VODKA allows 4, and the PC could run out of memory and swap to disk. On a 32 GB PC with 12 threads, VODKA warm-ups now use 8 threads, not 10.
 

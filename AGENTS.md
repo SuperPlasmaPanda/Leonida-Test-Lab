@@ -123,11 +123,12 @@ Codex (`~/.codex/config.toml`):
    Enter through the start screens. No controller reaches the game (SDL is told to skip every device, which covers a DualSense in the larp forks, and a stand-in `xinput1_4.dll`
    beside the exe for the run); the person can keep using the PC.
 4. Screenshots every 5 s are compared with reference pictures of the benchmark's spot (the deck,
-   close view). 5 s after the deck is first seen (or at 240 s if it is not), Intel PresentMon times the game from the
+   close view). 5 s after the deck is first seen (if it is not, once the game is in its world with nothing being compiled, or at 240 s when neither is seen), Intel PresentMon times the game from the
    outside for 30 s (every frame, every PresentMon column), with Windows' counters and the readings of the card the
    game draws on once a second: nvidia-smi on an NVIDIA card, AMD's display library and Windows on an AMD card, Windows
-   on any other (unless it is turned off: `NVSMI=0`, or `ToolOn.nvidia-smi=0`). If the view leaves the spot (the player was moved),
-   the run is not counted and is done again.
+   on any other (unless it is turned off: `NVSMI=0`, or `ToolOn.nvidia-smi=0`). If a person's keyboard or mouse
+   reaches the game's window while it is timed, the run is not counted and is done again (up to twice). The pictures are
+   not used for this: the camera turns and the player idles, so a picture of an untouched game can match no reference.
 5. fps = median of the 30 s (1000 / median frame time). The 1% low is from the 99th percentile
    frame time. A warm-up run (shaders and pipelines made) is never counted.
 
