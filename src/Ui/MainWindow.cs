@@ -81,6 +81,7 @@ namespace Ltl
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
             win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); ErrorsWarning(); System.Threading.Tasks.Task.Run(() => StartupCheck.Run()); ReportsOnStart(); AskReportsLater(); };   // (the start-up self-test, the error count, bug reports: on load too, not on first drawing)
+            MarkTestCopy();   // (only in a test copy: "LTL TEST COPY" in the title)
             win.ContentRendered += (s, e) => { win.Activate(); FirstRunOffer(); };
             win.Closing += Closing;
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };

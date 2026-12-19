@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <StartupObject>Ltl.Program</StartupObject>
@@ -19,6 +19,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <DebugType>none</DebugType>
+    <!-- a test copy (dotnet build -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
+    <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
