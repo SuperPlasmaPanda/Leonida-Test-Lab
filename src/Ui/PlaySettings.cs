@@ -447,11 +447,7 @@ namespace Ltl
             switches(new[] { @"DS_TRIGGERS?$", "DualSense triggers" }, new[] { @"DS_LIGHT(BAR)?$", "DualSense light bar" });
             card("Overlay and effects");
             switches(new[] { @"PERF_OVERLAY$", "Performance overlay" }, new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" });
-            if (blurKey == null)
-            {
-                var off = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = false, IsEnabled = false, ToolTip = "This build has no motion blur setting" };
-                cards[cards.Count - 1].Value.Add(new FriendlyRow { Label = "Motion blur", Hint = "This build has no motion blur setting.", Tip = "This build has no motion blur setting", Control = off });
-            }
+            // (a build without a motion blur setting gets no row: nothing to set)
             foreach (var c in cards.Where(c => c.Value.Count > 0)) host.Children.Add(FriendlyCard(c.Key, c.Value));
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. Hover a name to see whether the last Play's log shows it took effect.";
             return used;
@@ -477,7 +473,7 @@ namespace Ltl
             var bar = new Border { Child = head, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = open ? "Click to fold " + title : "Click to open " + title };
             bar.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is TextBlock t0 && t0.Text == "Reset") return; Lab.Set("PlayCard." + title, open ? "0" : "1"); setsFor = null; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
             sp.Children.Add(bar);
-            if (!open) return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 12) };
+            if (!open) return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(0, 0, 0, 8) };
             for (int n = 0; n < items.Count; n++)
             {
                 var it = items[n];
@@ -495,9 +491,9 @@ namespace Ltl
                 g.Children.Add(text);
                 if (it.AtDefault) { var d = new TextBlock { Text = "Default", FontSize = 10, Foreground = Brush("#6E667E"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }; Grid.SetColumn(d, 2); g.Children.Add(d); }
                 it.Control.VerticalAlignment = VerticalAlignment.Center; it.Control.Margin = new Thickness(0); Grid.SetColumn(it.Control, 3); g.Children.Add(it.Control);
-                sp.Children.Add(new Border { Child = g, MinHeight = 52, Padding = new Thickness(0, 7, 0, 7), BorderBrush = Brush("#241F2E"), BorderThickness = new Thickness(0, 0, 0, n == items.Count - 1 ? 0 : 1) });
+                sp.Children.Add(new Border { Child = g, MinHeight = 42, Padding = new Thickness(0, 4, 0, 4), BorderBrush = Brush("#241F2E"), BorderThickness = new Thickness(0, 0, 0, n == items.Count - 1 ? 0 : 1) });
             }
-            return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 4), Margin = new Thickness(0, 0, 0, 12) };
+            return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 14, 2), Margin = new Thickness(0, 0, 0, 8) };
         }
 
         // Picture: the settings that change the look the most (Ray Reconstruction, ray tracing, the DLSS models, frame
