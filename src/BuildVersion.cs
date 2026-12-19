@@ -1,6 +1,11 @@
 // Versions of one build: "vodka-0.6.3" and "vodka-0.7.0" are the same build, the second newer. Read from the build's
 // folder name (a name, then a version of numbers and dots, "rc" allowed), the same for any build.
+// Newest means released last, not the highest number: a build whose numbering starts again ("bandaid-1.0.7", then the
+// restarted "bandaid-0.0.4") is ordered by when each version came out. The number decides only when the two dates are
+// not known or are within a day of each other (a hotfix the same day).
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -22,12 +27,63 @@ namespace Ltl
             if (rc.Success) v = v.Concat(new[] { -1, int.Parse(rc.Groups[1].Value) }).ToArray();   // (-1: before the release itself, whose next part is 0)
             else if (rest != "") { name += "-" + Regex.Replace(rest.ToLowerInvariant(), @"\d+", ""); v = v.Concat(nums(rest)).ToArray(); }
             return Tuple.Create(name, v);
-        }        // Is a a newer version of the same build as b?
-        public static bool Newer(string a, string b)
+        }
+
+        // Is a a newer version of the same build as b? By release date (Released) where both are known, else by number.
+        public static bool Newer(string a, string b) => Newer(a, b, Released);
+        public static bool Newer(string a, string b, Func<string, DateTime?> released)
         {
             var x = Of(a); var y = Of(b); if (x == null || y == null || x.Item1 != y.Item1) return false;
+            var da = released?.Invoke(a); var db = released?.Invoke(b);
+            if (da != null && db != null && Math.Abs((da.Value - db.Value).TotalHours) > 24) return da.Value > db.Value;
             for (int i = 0; i < Math.Max(x.Item2.Length, y.Item2.Length); i++) { int p = i < x.Item2.Length ? x.Item2[i] : 0, q = i < y.Item2.Length ? y.Item2[i] : 0; if (p != q) return p > q; }
             return false;
+        }
+
+        // When a build's version came out: the newest program (.exe) in its folder in Builds\ (a release's files keep the
+        // times they were made when unpacked); for a build whose folder is gone, when the Test Lab first ran it (its
+        // earliest run's settings file), as each version is tested once it is out. Null when neither is known.
+        static readonly Dictionary<string, DateTime?> releasedCache = new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
+        static Dictionary<string, DateTime> firstRun; static DateTime firstRunAt;
+        public static DateTime? Released(string build)
+        {
+            if (string.IsNullOrEmpty(build)) return null;
+            lock (releasedCache)
+            {
+                if (releasedCache.TryGetValue(build, out var c)) return c;
+                DateTime? d = null;
+                try
+                {
+                    var dir = string.IsNullOrEmpty(Lab.Builds) ? null : Path.Combine(Lab.Builds, build);
+                    if (dir != null && Directory.Exists(dir))
+                    {
+                        var exes = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).Where(f => f.IndexOf("\\target\\debug\\", StringComparison.OrdinalIgnoreCase) < 0).Take(200).ToList();
+                        if (exes.Count > 0) d = exes.Max(f => File.GetLastWriteTimeUtc(f));
+                    }
+                }
+                catch { }
+                if (d == null)
+                {
+                    if (firstRun == null || (DateTime.UtcNow - firstRunAt).TotalMinutes > 5)
+                    {
+                        firstRun = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase); firstRunAt = DateTime.UtcNow;
+                        try
+                        {
+                            foreach (var f in Directory.EnumerateFiles(Lab.Results, "*-switches.txt"))
+                            {
+                                var label = Path.GetFileName(f); label = label.Substring(0, label.Length - "-switches.txt".Length);
+                                var b = Data.Info(label).Build; if (string.IsNullOrEmpty(b)) continue;
+                                var t = File.GetLastWriteTimeUtc(f); if (!firstRun.TryGetValue(b, out var o) || t < o) firstRun[b] = t;
+                            }
+                        }
+                        catch { }
+                    }
+                    if (firstRun.TryGetValue(build, out var fr)) d = fr;
+                }
+                // (a folder's date can change when a build is rebuilt or added: kept for this window's life only when found)
+                if (d != null) releasedCache[build] = d;
+                return d;
+            }
         }
     }
 }
