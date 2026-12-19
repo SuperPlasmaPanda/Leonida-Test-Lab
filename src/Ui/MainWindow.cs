@@ -1,4 +1,4 @@
-// The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results,
+﻿// The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results,
 // Compare, events, this PC; Play, Benchmark, adding builds; AI agents' requests. It starts the test
 // runner (this program with --runner, with administrator rights: PresentMon needs them) when there are
 // tests to run, and the runner stops when the window closes.
@@ -55,7 +55,7 @@ namespace Ltl
 
         T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) ? e as T : null;
         TextBlock TB(string n) => E<TextBlock>(n);
-        static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        internal static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
         static Brush Grad(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 0.0); g.Freeze(); return g; }
         static string Res(string name)
         {
@@ -156,13 +156,35 @@ namespace Ltl
             Toast("Your PC is low on memory", what + ": the game makes its shaders more slowly and may stutter. Closing other programs (browser, Discord, music) helps.", WarnC, null);
         }
 
+        // A moment of the game being played, as its card's picture: 4 minutes in (past the start screens and loading), then
+        // every 15 minutes while it is played (the newest wins). Taken from the game's own window, on a worker.
+        DateTime playShotAt; int playShotPid;
+        void PlayPicture()
+        {
+            if (playProc == null || playProc.HasExited || playName == null) return;
+            int pid; DateTime started; try { pid = playProc.Id; started = playProc.StartTime; } catch { return; }
+            if (pid != playShotPid) { playShotPid = pid; playShotAt = started.AddMinutes(4); }
+            if (DateTime.Now < playShotAt) return;
+            playShotAt = DateTime.Now.AddMinutes(15); var build = playName;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var tmp = CardPicFile(build) + ".new.jpg"; Directory.CreateDirectory(CardPicDir); Runner.SaveShot(pid, tmp);
+                    if (File.Exists(tmp) && new FileInfo(tmp).Length > 20000) { File.Copy(tmp, CardPicFile(build), true); win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; })); }
+                    if (File.Exists(tmp)) File.Delete(tmp);
+                }
+                catch (Exception ex) { Diagnostics.Log("play picture", ex, build); }
+            });
+        }
+
         void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
 
         void Tick()
         {
             try { DoAgentRequests(); } catch { }
             if (restarting) return;
-            PlayRequests(); ContinueToast(); PlayMemoryCheck();
+            PlayRequests(); ContinueToast(); PlayMemoryCheck(); PlayPicture();
             if (playProc != null && playProc.HasExited)
             {
                 playProc = null; Runner.PlayEnded();
@@ -337,6 +359,7 @@ namespace Ltl
             foreach (var m in new[] { "S", "X" })
             {
                 var every = board.Where(b => b.Mode == m).OrderByDescending(b => b.Med).ToList();
+                boardEvery[m] = every.Select(b => Tuple.Create(b.Build, b.Med)).ToList();
                 // (only the newest version of each build is shown: an older one goes with the archived, kept, not deleted)
                 var older = new HashSet<string>(every.Where(b => every.Any(o => BuildVersion.Newer(o.Build, b.Build))).Select(b => b.Key));
                 int nArch = every.Count(b => arch.Contains(m + "|" + b.Key) || older.Contains(b.Key));

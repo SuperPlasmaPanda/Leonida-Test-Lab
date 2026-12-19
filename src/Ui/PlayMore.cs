@@ -1,4 +1,4 @@
-// Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list).
+﻿// Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list).
 //   last played, total time, how the last sessions ended; a summary after each session
 //   a check before Play (warnings only); pin and notes; shader cache; desktop shortcut; changelog; update; controller
 using System;
@@ -294,7 +294,7 @@ namespace Ltl
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 long n = 0; try { if (Directory.Exists(dir)) n = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
-                win.Dispatcher.BeginInvoke(new Action(() => { if (!shaderSize.TryGetValue(k.Name, out var o) || o != n) { shaderSize[k.Name] = n; playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); } }));
+                win.Dispatcher.BeginInvoke(new Action(() => { if (!shaderSize.TryGetValue(k.Name, out var o) || o != n) { shaderSize[k.Name] = n; playMoreSig = null; cardsSig = null; FillPlayMore(FindBuild(playPick), playPick); } }));
             });
         }
         string ShaderTip(KnownBuild k)
@@ -554,21 +554,32 @@ namespace Ltl
         }
 
         // ---------------- update: only for a build downloaded from a GitHub or Forgejo/Gitea link, checked at most once a day ----------------
-        Tuple<string, string> UpdateFor(KnownBuild k)
+        Tuple<string, string> UpdateFor(KnownBuild k) { var u = UpdateOf(k); if (u != null) updateNote = u.Item1; return u; }
+        // The repo a build was downloaded from (downloaded-from.txt), or null.
+        static string UpdateRepo(KnownBuild k)
         {
             try
             {
-                string link = null; DateTime got = DateTime.MinValue;
-                foreach (var l in U.Lines(Path.Combine(Data.TreeOf(k.Dir), "downloaded-from.txt"))) { if (l.StartsWith("link: ")) link = l.Substring(6).Trim(); if (l.StartsWith("downloaded: ")) DateTime.TryParse(l.Substring(12), out got); }
-                if (link == null) return null;
-                var m = Regex.Match(link, @"^(?:https?://)?([^/]+)/([^/]+)/([^/#?]+)"); if (!m.Success) return null;
-                var repo = $"https://{m.Groups[1].Value}/{m.Groups[2].Value}/{Regex.Replace(m.Groups[3].Value, @"\.git$", "")}";
+                string link = null; foreach (var l in U.Lines(Path.Combine(Data.TreeOf(k.Dir), "downloaded-from.txt"))) if (l.StartsWith("link: ")) link = l.Substring(6).Trim();
+                var m = link == null ? Match.Empty : Regex.Match(link, @"^(?:https?://)?([^/]+)/([^/]+)/([^/#?]+)"); if (!m.Success) return null;
+                return $"https://{m.Groups[1].Value}/{m.Groups[2].Value}/{Regex.Replace(m.Groups[3].Value, @"\.git$", "")}";
+            }
+            catch { return null; }
+        }
+        // A newer release of the build than the one on this PC (its name, its page), or null; asked at most once a day.
+        Tuple<string, string> UpdateOf(KnownBuild k)
+        {
+            try
+            {
+                DateTime got = DateTime.MinValue;
+                foreach (var l in U.Lines(Path.Combine(Data.TreeOf(k.Dir), "downloaded-from.txt"))) if (l.StartsWith("downloaded: ")) DateTime.TryParse(l.Substring(12), out got);
+                var repo = UpdateRepo(k); if (repo == null) return null;
                 var key = "UpdChk:" + repo; var known = Lab.Get(key, null)?.Split('|');
                 if (known == null || known.Length < 4 || !DateTime.TryParse(known[0], out var when) || (DateTime.Now - when).TotalHours >= 24) { CheckReleasesLater(repo, key); if (known == null || known.Length < 4) return null; }
                 DateTime.TryParse(known[2], out var rel);
                 if (rel <= got || got == DateTime.MinValue) return null;
                 var ver = U.Pretty(k.Name)[1]; if (ver != "" && known[1].IndexOf(ver, StringComparison.OrdinalIgnoreCase) >= 0) return null;
-                updateNote = known[1]; return Tuple.Create(known[1], known[3]);
+                return Tuple.Create(known[1], known[3]);
             }
             catch { return null; }
         }
@@ -586,7 +597,7 @@ namespace Ltl
                         Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e.Success ? System.Net.WebUtility.HtmlDecode(e.Groups[3].Value).Replace("|", "/") + "|" + e.Groups[1].Value + "|" + e.Groups[2].Value : "|||")); }
                 }
                 catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
-                win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; }));   // (asked again when its answer is a day old)
+                win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; cardsSig = null; }));   // (asked again when its answer is a day old)
             });
         }
     

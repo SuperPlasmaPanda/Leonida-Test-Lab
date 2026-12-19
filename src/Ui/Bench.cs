@@ -1,4 +1,4 @@
-// Benchmark mode: one sortable table (a row per build, its runs on a chevron), a fair badge per setup, head-to-head
+﻿// Benchmark mode: one sortable table (a row per build, its runs on a chevron), a fair badge per setup, head-to-head
 // for A and B (with C on a ctrl-click) and their frame times, recent tests by day, and a page per test.
 // The old leaderboards, Recent tests and the Compare tabs are still filled (agents, sharing and export read them): they are only hidden.
 using System;
@@ -338,6 +338,23 @@ namespace Ltl
         }
         ContextMenu RowMenu(BoardRow r) => BuildMenu(r.Build, r);
         // One menu for a build, the same on a library card and a leaderboard row: Play, Run a test, Compare with,
+        // Delete a build's files (to the Recycle Bin, so it can be brought back) after asking; its results stay, hidden with the archived.
+        void DeleteBuild(string build, KnownBuild k, List<Tuple<string, string>> setups)
+        {
+            var dir = k?.Dir; if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            if (playProc != null && !playProc.HasExited && playName == k.Name) { Msg("Close the game first: it is being played.", "Delete build"); return; }
+            if (warming == k.Name || Runner.Current != null) { Msg("Wait until the warm-up or the test going on is over.", "Delete build"); return; }
+            long size = 0; try { size = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
+            if (!Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the Recycle Bin, where you can restore it. Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)) return;
+            try
+            {
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                foreach (var a in setups) Data.ToggleArchived(a.Item1, a.Item2);
+                if (playPick == build) playPicked = false; cardsSig = null; buildsStamp = null; refChanged = true; SafeRefresh();
+                Toast("Build deleted", U.Pretty(build)[0] + " is in the Recycle Bin", Txt2C, null);
+            }
+            catch (Exception e) { Msg("Could not delete it: " + e.Message, "Delete build"); }
+        }
         // Open folder, Rename, Archive; a row adds what is about that setup.
         ContextMenu BuildMenu(string build, BoardRow r)
         {
@@ -359,13 +376,20 @@ namespace Ltl
                 with.Items.Add(oi);
             }
             m.Items.Add(new Separator());
+            if (playMode && k != null)
+            {
+                // (Play's own: the shader warm-up and the build's release notes, as beside the Play button)
+                if (!string.IsNullOrEmpty(k.Exe) && WarmCmd(k.Exe) != null) add(warming == k.Name ? "Stop the warm-up" : "Warm up shaders", () => { if (warming == null) WarmShaders(k); else if (warming == k.Name) StopWarm(); }, warming == null || warming == k.Name);
+                var log = Changelog(k); add("What's new", () => { if (log != null) ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)); }, log != null);
+            }
             add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); }, !string.IsNullOrEmpty(k?.Dir));
             add(Pins().Contains(build) ? "Unpin" : "Pin to the top", () => TogglePin(build), true);
             add("Desktop shortcut", () => DesktopShortcut(build), k != null);
             add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
             var all = new[] { "X", "S" }.SelectMany(s => (E<ItemsControl>("Board" + s).ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
-            add(isArch ? "Bring back" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
+            add(isArch ? "Bring back" : playMode ? "Hide" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
+            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), k != null && Directory.Exists(k.Dir ?? ""));
             if (r == null) return m;
             // about this setup
             m.Items.Add(new Separator());

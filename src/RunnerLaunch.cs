@@ -1,4 +1,4 @@
-// Tool planning, launcher setup, screenshots, and post-run helpers (see RunnerSteps.cs).
+﻿// Tool planning, launcher setup, screenshots, and post-run helpers (see RunnerSteps.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -432,7 +432,7 @@ namespace Ltl
             catch { return -1; }
         }
 
-        static void SaveShot(int pid, string path)
+        internal static void SaveShot(int pid, string path)
         {
             try
             {

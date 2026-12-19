@@ -1,4 +1,4 @@
-// Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows
+﻿// Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows
 // turns animations off).
 using System;
 using System.Collections.Generic;
@@ -53,6 +53,11 @@ namespace Ltl
 
         // Library cards lift 3 px with a soft shadow under the pointer.
         Border lifted;
+        static T Down<T>(DependencyObject d, Func<T, bool> ok) where T : DependencyObject
+        {
+            for (int i = 0; d != null && i < VisualTreeHelper.GetChildrenCount(d); i++) { var c = VisualTreeHelper.GetChild(d, i); if (c is T t && ok(t)) return t; var r = Down(c, ok); if (r != null) return r; }
+            return null;
+        }
         void WireCardLift()
         {
             var ic = (UIElement)ui["BuildCards"];
@@ -62,6 +67,9 @@ namespace Ltl
                 var t = b.RenderTransform as TranslateTransform; if (t == null) b.RenderTransform = t = new TranslateTransform();
                 var sh = b.Effect as DropShadowEffect; if (sh == null) b.Effect = sh = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Direction = 270, Color = Colors.Black, Opacity = 0 };
                 Animate(t, TranslateTransform.YProperty, t.Y, up ? -3 : 0, 150); Animate(sh, DropShadowEffect.OpacityProperty, sh.Opacity, up ? 0.45 : 0, 150);
+                // (and its picture zooms in a little, inside its frame)
+                var pic = Down<Image>(b, x => x.Tag as string == "zoom"); if (pic != null && (!(pic.RenderTransform is ScaleTransform) || pic.RenderTransform.IsFrozen)) pic.RenderTransform = new ScaleTransform(); if (pic?.RenderTransform is ScaleTransform z)
+                { Animate(z, ScaleTransform.ScaleXProperty, z.ScaleX, up ? 1.05 : 1, 200); Animate(z, ScaleTransform.ScaleYProperty, z.ScaleY, up ? 1.05 : 1, 200); }
             };
             ic.MouseMove += (s, e) =>
             {

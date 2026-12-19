@@ -619,11 +619,24 @@
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="6,0,6,6" Height="32">
             <TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
-            <Button x:Name="LibAdd" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="30" Padding="10,0" Background="Transparent" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Add build" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+            <!-- the toolbar: every control 32 high on one centre line -->
+            <Button x:Name="LibAdd" DockPanel.Dock="Right" Height="32" Padding="12,0" Cursor="Hand" VerticalAlignment="Center" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+              <Button.Template><ControlTemplate TargetType="Button">
+                <Border x:Name="b" Background="#2E2219" BorderBrush="#5A3F28" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
+                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#3A2A1C"/><Setter TargetName="b" Property="BorderBrush" Value="#FFA45C"/></Trigger></ControlTemplate.Triggers>
+              </ControlTemplate></Button.Template>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center"/><TextBlock Text="Add build" FontSize="13" FontWeight="SemiBold" Foreground="#FFA45C" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
             </Button>
-            <ComboBox x:Name="LibSort" Style="{StaticResource Drop}" DockPanel.Dock="Right" Width="118" Height="30" Margin="0,0,8,0" ToolTip="Order of the cards (the # badges stay the fps rank)"/>
-            <TextBlock x:Name="LibCount" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center"/>
+            <ComboBox x:Name="LibSort" Style="{StaticResource Drop}" DockPanel.Dock="Right" Width="172" MinWidth="0" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
+              <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <Border DockPanel.Dock="Right" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" Background="#1F1B28" BorderBrush="#2A2533" BorderThickness="1" CornerRadius="8" Padding="2">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="LibGrid" GroupName="LibView" Style="{StaticResource Seg}" Width="34" Height="26" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
+                <RadioButton x:Name="LibList" GroupName="LibView" Style="{StaticResource Seg}" Width="34" Height="26" ToolTip="A slim list"><TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
+              </StackPanel></Border>
+            <TextBlock x:Name="LibCount" DockPanel.Dock="Left" FontSize="12" Foreground="#7E7590" VerticalAlignment="Center" Margin="4,0,12,0"/>
+            <StackPanel x:Name="LibChips" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed"/>
           </DockPanel>
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3">
@@ -641,29 +654,77 @@
                       <TextBlock Text="a link, a folder or an exe" FontSize="12" Foreground="#7E7590" HorizontalAlignment="Center" Margin="0,3,0,0"/></StackPanel></Grid>
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="r" Property="Stroke" Value="#FFA45C"/><Setter TargetName="r" Property="Fill" Value="#1C1824"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Button.Template></Button>
-              <Border Visibility="{Binding CardVis}" Margin="6" Padding="6" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}">
-                <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Background" Value="#1C1824"/>
+              <Border Visibility="{Binding CardVis}" Margin="6" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}" Opacity="{Binding Dim}">
+                <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#221D2B"/><Setter Property="Background" Value="#1C1824"/>
                   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#231E2D"/><Setter Property="BorderBrush" Value="#3A3346"/></Trigger>
                     <DataTrigger Binding="{Binding Picked}" Value="True"><Setter Property="BorderBrush" Value="#FFA45C"/><Setter Property="Background" Value="#231E2D"/></DataTrigger></Style.Triggers></Style></Border.Style>
-                <StackPanel>
-                  <Viewbox Stretch="Uniform">
-                    <Grid Width="320" Height="180">
-                      <Grid.Clip><RectangleGeometry Rect="0,0,320,180" RadiusX="10" RadiusY="10"/></Grid.Clip>
-                      <Border Background="{Binding Placeholder}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18,0">
-                          <TextBlock Text="{Binding Title}" FontSize="34" FontWeight="Bold" Foreground="#F5FFFFFF" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Version}" FontSize="16" Foreground="#B3FFFFFF" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
-                      <Image Source="{Binding Pic}" Stretch="UniformToFill"/>
-                      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="8" Padding="10,3" Background="{Binding RankBg}">
-                        <TextBlock Text="{Binding RankText}" FontWeight="Bold" FontSize="17" Foreground="{Binding RankFg}"/></Border>
-                    </Grid></Viewbox>
-                  <StackPanel Margin="6,10,6,4">
-                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" Foreground="#EEE8F2" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding VersionLine}" FontSize="12" Foreground="#7E7590" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-                    <TextBlock Margin="0,6,0,0" Typography.NumeralAlignment="Tabular"><Run Text="{Binding Fps, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{Binding FpsColor, Mode=OneWay}"/><Run Text="{Binding FpsUnit, Mode=OneWay}" FontSize="12" Foreground="#B5ACC4"/><Run Text="{Binding LowText, Mode=OneWay}" FontSize="12" Foreground="#7E7590"/></TextBlock>
-                    <TextBlock Text="{Binding MemLine}" FontSize="11" Foreground="#7E7590" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
+                <Grid>
+                  <!-- grid view: the picture with the name over it, then the numbers -->
+                  <StackPanel Visibility="{Binding GridVis}">
+                    <Viewbox Stretch="Uniform">
+                      <Grid Width="320" Height="180">
+                        <Grid.Clip><RectangleGeometry Rect="0,0,320,180" RadiusX="10" RadiusY="10"/></Grid.Clip>
+                        <Border Background="{Binding Placeholder}"/>
+                        <Image Source="{Binding Pic}" Stretch="UniformToFill" Tag="zoom" RenderTransformOrigin="0.5,0.5"><Image.RenderTransform><ScaleTransform/></Image.RenderTransform></Image>
+                        <Border VerticalAlignment="Bottom" Height="96"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#C0100D16" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+                        <StackPanel VerticalAlignment="Bottom" Margin="14,0,14,10">
+                          <TextBlock Text="{Binding Title}" FontSize="27" FontWeight="Bold" Foreground="#FFFFFFFF" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Version}" FontSize="15" Foreground="#C8FFFFFF" TextTrimming="CharacterEllipsis" Margin="0,-1,0,0"/></StackPanel>
+                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="7,1,7,2" Background="{Binding RankBg}">
+                          <TextBlock Text="{Binding RankText}" FontWeight="SemiBold" FontSize="15" Foreground="{Binding RankFg}"/></Border>
+                        <Button Tag="{Binding PinTag}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Width="30" Height="30" Cursor="Hand" ToolTip="{Binding PinTip}">
+                          <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="15" Background="#99120F18"><TextBlock Text="{Binding StarText}" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{Binding StarFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#E6120F18"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
+                          <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="{Binding StarVis}"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                        <Button Tag="{Binding PlayTag}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,24" Width="56" Height="56" Cursor="Hand" ToolTip="Play">
+                          <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="28" Background="#E6FFA45C"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#17141E" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0"/></Border>
+                            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFFFB57A"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
+                          <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="Hidden"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="True"><Setter Property="Visibility" Value="{Binding PlayVis}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                      </Grid></Viewbox>
+                    <StackPanel Margin="12,9,12,0">
+                      <DockPanel>
+
+                        <TextBlock Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis"><Run Text="{Binding Fps, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{Binding FpsColor, Mode=OneWay}"/><Run Text="{Binding FpsUnit, Mode=OneWay}" FontSize="12" Foreground="#B5ACC4"/><Run Text="{Binding LowText, Mode=OneWay}" FontSize="12" Foreground="#7E7590"/></TextBlock>
+                      </DockPanel>
+                      <TextBlock Text="{Binding DeltaText}" Foreground="{Binding DeltaColor}" FontSize="11" FontWeight="SemiBold" Margin="0,1,0,0" ToolTip="{Binding DeltaTip}" Visibility="{Binding DeltaVis}"/>
+                      <Grid Height="3" Margin="0,7,0,0" Visibility="{Binding BarVis}" ToolTip="{Binding BarTip}"><Border Background="#2A2433" CornerRadius="1.5"/>
+                        <Border Background="{Binding FpsColor}" CornerRadius="1.5" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding BarFrac}"/></Border.RenderTransform></Border></Grid>
+                      <ItemsControl ItemsSource="{Binding Tags}" Margin="0,7,0,0" Visibility="{Binding TagsVis}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate><Border CornerRadius="5" Padding="6,1,6,2" Margin="0,0,5,3" Background="{Binding Bg}" ToolTip="{Binding Tip}"><TextBlock Text="{Binding Text}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding Fg}"/></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                      <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#7E7590" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" ToolTip="{Binding MetaLine}"/>
+                      <TextBlock Text="{Binding FairText}" FontSize="11" Foreground="#FFB36B" Margin="0,3,0,0" Visibility="{Binding FairVis}" ToolTip="{Binding FairTip}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Path Data="{Binding Spark}" Stretch="Fill" Height="16" Margin="12,6,12,10" Stroke="#6E6480" StrokeThickness="1.2" StrokeLineJoin="Round" Visibility="{Binding SparkVis}" ToolTip="{Binding SparkTip}"/>
+                    <Border Height="10" Visibility="{Binding NoSparkVis}"/>
                   </StackPanel>
-                </StackPanel>
+                  <!-- list view: one slim row -->
+                  <DockPanel Visibility="{Binding ListVis}" Margin="8,6" LastChildFill="True">
+                    <Grid DockPanel.Dock="Left" Width="96" Height="54">
+                      <Grid.Clip><RectangleGeometry Rect="0,0,96,54" RadiusX="6" RadiusY="6"/></Grid.Clip>
+                      <Border Background="{Binding Placeholder}"/><Image Source="{Binding Pic}" Stretch="UniformToFill"/></Grid>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding RankText}" Width="40" Margin="12,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="#8E86A0" VerticalAlignment="Center"/>
+                    <Button DockPanel.Dock="Right" Tag="{Binding PlayTag}" Visibility="{Binding PlayVis}" Width="34" Height="34" Margin="10,0,4,0" Cursor="Hand" ToolTip="Play" VerticalAlignment="Center">
+                      <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="17" Background="#2C2538"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#FFA45C" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/></Border>
+                        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#3A3346"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
+                    <StackPanel DockPanel.Dock="Right" Width="150" VerticalAlignment="Center" Margin="12,0,0,0">
+                      <TextBlock Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right"><Run Text="{Binding Fps, Mode=OneWay}" FontSize="16" FontWeight="SemiBold" Foreground="{Binding FpsColor, Mode=OneWay}"/><Run Text="{Binding FpsUnit, Mode=OneWay}" FontSize="11" Foreground="#B5ACC4"/></TextBlock>
+                      <TextBlock Text="{Binding DeltaText}" Foreground="{Binding DeltaColor}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                      <Grid Height="3" Margin="0,4,0,0" Visibility="{Binding BarVis}"><Border Background="#2A2433" CornerRadius="1.5"/>
+                        <Border Background="{Binding FpsColor}" CornerRadius="1.5" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding BarFrac}"/></Border.RenderTransform></Border></Grid>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
+                      <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding StarInline, Mode=OneWay}" FontSize="13" Foreground="#FFD24A"/><Run Text="{Binding Title, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" Foreground="#EEE8F2"/><Run Text="{Binding VersionGap, Mode=OneWay}" FontSize="12" Foreground="#7E7590"/></TextBlock>
+                      <DockPanel Margin="0,3,0,0">
+                        <ItemsControl ItemsSource="{Binding Tags}" Visibility="{Binding TagsVis}" VerticalAlignment="Center">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate><DataTemplate><Border CornerRadius="5" Padding="6,0,6,1" Margin="0,0,5,0" Background="{Binding Bg}" ToolTip="{Binding Tip}"><TextBlock Text="{Binding Text}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding Fg}"/></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                        <TextBlock Text="{Binding ListMeta}" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis"/></DockPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Grid>
               </Border></Grid>
             </DataTemplate></ItemsControl.ItemTemplate>
           </ItemsControl>
