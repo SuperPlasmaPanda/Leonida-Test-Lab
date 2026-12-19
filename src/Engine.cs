@@ -13,7 +13,7 @@ namespace Ltl
 {
     class Engine
     {
-        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "";
+        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide;
         public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0];
         public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter;
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments

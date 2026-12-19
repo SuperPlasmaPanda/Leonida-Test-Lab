@@ -393,8 +393,12 @@ namespace Ltl
             if (sc != null && !(upVal == "dlaa" || upVal == "off"))
                 add("Render scale", tipOf(sc), sc, SegsFor(sc, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("0.6667", "Quality"), new KeyValuePair<string, string>("0.58", "Balanced"), new KeyValuePair<string, string>("0.5", "Performance") }, false));
             else if (sc != null) used.Remove(sc.Key);
+            // Picture shape (PictureShape.cs): 4:3 and wider through the build's built-in ultrawide add-on; then the size is the
+            // add-on's and the build's own Resolution is not shown (Play leaves it unset)
+            used.Add(ShapeKey); used.Add(ShapeResKey);
+            bool ownRes = AddShapeRows(rows, k, PlayOverrides(k.Name), add);
             var res = find(@"(^|_)RESOLUTION$");
-            if (res != null)
+            if (res != null && ownRes)
             {
                 var modes = Win32Modes().Select(m => new KeyValuePair<string, string>(m.Key, m.Value.Replace(" (native)", ""))).ToList();
                 foreach (var v in new[] { res.Value, res.Dflt }) { var cur = Regex.Replace(v ?? "", @"\s*[x×]\s*", "x"); if (cur != "" && !modes.Any(o => o.Key == cur)) modes.Add(new KeyValuePair<string, string>(cur, cur.Replace("x", " × "))); }

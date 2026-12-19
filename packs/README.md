@@ -29,6 +29,7 @@ Lines of `key=value`:
 | `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
 | `needs` | tools: `rust`, `git` |
 | `note` | shown to the user before the download |
+| `ultrawide` | the switch that turns on the build's built-in VI-Ultrawide add-on (e.g. `LARP_ULTRAWIDE`): Play's Picture shape offers 4:3 and wider for it, and writes the size into `ultrawide\uw-options.ini` beside the exe |
 | `step` | extra build steps, in order (below) |
 
 ## Steps
