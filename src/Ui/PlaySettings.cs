@@ -410,8 +410,55 @@ namespace Ltl
                 var off = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = false, IsEnabled = false, ToolTip = "This build has no motion blur setting" };
                 add("Motion blur", "This build has no motion blur setting", null, off);
             }
+            FillPicture(rows, k, used, find, add, upVal, up != null);
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. The dot turns green when the game's log shows a setting took effect.";
             return used;
+        }
+
+        // Picture: the settings that change the look the most (ray tracing, the DLSS and Ray Reconstruction models, frame
+        // generation, HDR), for every build that has them: found by name in its settings, its source, or its program.
+        // A setting that only goes with another (an upscaler's model, HDR's brightness) shows while that one is on,
+        // and is in Advanced otherwise.
+        void FillPicture(List<PlaySet> rows, KnownBuild k, HashSet<string> used, Func<string, PlaySet> find, Action<string, string, PlaySet, FrameworkElement> add, string upVal, bool hasUp)
+        {
+            var host = E<StackPanel>("PlayFriendly"); int at = host.Children.Count;
+            var env = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
+            PlaySet get(string rx, params string[] names)
+            {
+                var r = find(rx); if (r != null) return r;
+                var key = srcInfo.Keys.FirstOrDefault(x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && (x.StartsWith("VICTORY_") || x.StartsWith(env)) && !rows.Any(y => string.Equals(y.Key, x, StringComparison.OrdinalIgnoreCase)))
+                          ?? names.Select(n => env + n).FirstOrDefault(x => !rows.Any(y => string.Equals(y.Key, x, StringComparison.OrdinalIgnoreCase)) && ExeHas(k.Exe, x));
+                if (key == null) return null;
+                var info = SettingsInfo.Of(key, srcInfo);
+                r = new PlaySet { Key = key, Info = info, Own = "", Name = info.Label, Dflt = info.Default, Value = "", Tip = info.Label + (info.Hint != "" ? "\n" + info.Hint : "") + "\n\n" + key + "\nNot set by the build", Last = "not played yet", LastColor = Brush("#7E7590") };
+                r.Changed = SavePlaySets; rows.Add(r); used.Add(key); return r;
+            }
+            // a choice from the small table: only the values this build's program knows (all of them until it is read)
+            FrameworkElement ctl(PlaySet r)
+            {
+                var i = r.Info;
+                if (i.Kind == "choice" && i.Choices.Count > 0 && !i.FromSource)
+                {
+                    var have = i.Choices.Where(c => ExeHas(k.Exe, c.Key)).ToList();
+                    if (have.Count >= 2 && have.Count < i.Choices.Count) { var n = new SetInfo { Key = i.Key, Label = i.Label, Hint = i.Hint, Group = i.Group, Kind = i.Kind, Default = i.Default, Where = i.Where, FromSource = i.FromSource }; n.Choices.AddRange(have); r.Info = n; }
+                }
+                return ControlFor(r);
+            }
+            string eff(PlaySet r) => (r.Value != "" ? r.Value : r.Dflt ?? "").Trim().ToLowerInvariant();
+            void show(PlaySet r) { if (r != null) add(r.Info.Label, r.Tip, r, ctl(r)); }
+            void hide(PlaySet r) { if (r != null) used.Remove(r.Key); }
+
+            show(get(@"(^|_)RT_ULTRA$", "RT_ULTRA"));
+            show(get(@"(^|_)RT_EXPERIMENTAL$", "RT_EXPERIMENTAL"));
+            var rr = get(@"DLSS_RR_PRESET$", "DLSS_RR_PRESET"); if (!hasUp || upVal == "" || upVal == "dlss-rr") show(rr); else hide(rr);
+            var dp = get(@"(^|_)DLSS_PRESET$", "DLSS_PRESET"); if (!hasUp || upVal == "" || upVal == "dlss" || upVal == "dlaa") show(dp); else hide(dp);
+            var fg = get(@"(^|_)FRAME_GEN(ERATION)?$", "FRAME_GENERATION"); show(fg);
+            var gen = get(@"(^|_)FRAME_GENERATOR$", "FRAME_GENERATOR"); if (fg != null && !Regex.IsMatch(eff(fg), "^(|0|off|false|no)$")) show(gen); else hide(gen);
+            var hdr = get(@"(^|_)HDR$", "HDR"); if (hdr != null) hdr.Info.Kind = "bool"; show(hdr);
+            bool hdrOn = hdr != null && Regex.IsMatch(eff(hdr), "^(1|on|true|yes)$");
+            foreach (var r in new[] { get(@"HDR_(MAX|PEAK)_NITS$", "HDR_PEAK_NITS", "HDR_MAX_NITS"), get(@"HDR_PAPER_WHITE$", "HDR_PAPER_WHITE") }) if (hdrOn) show(r); else hide(r);
+            if (host.Children.Count > at)
+                host.Children.Insert(at, new TextBlock { Text = "PICTURE", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#7E7590"), Margin = new Thickness(4, 18, 0, 2) });
         }
 
         // Advanced: every other setting the build has, grouped, each with a plain name, a hint only where the name is not enough,
