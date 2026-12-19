@@ -339,6 +339,7 @@ namespace Ltl
         // one-line hint and the control; shown only when the build has that setting. A row changed from the build's own has an
         // accent stripe, and each card a Reset.
         class FriendlyRow { public string Label, Hint, Tip; public PlaySet Row; public FrameworkElement Control; public bool Changed, AtDefault; public Action Reset; }
+        static readonly HashSet<string> keptHints = new HashSet<string> { "Extra ray tracing (RT Ultra)", "Experimental ray tracing", "HDR" };
         static readonly Dictionary<string, string> friendlyHints = new Dictionary<string, string>
         {
             ["Console profile"] = "Series X is the full console; Series S the lighter one.",
@@ -487,7 +488,10 @@ namespace Ltl
                 var tip = it.Tip + (it.Row == null ? "" : "\n\n" + (played ? "The last Play: " + it.Row.Last.Replace("last play: ", "") : "Not played with this yet") + string.Concat((it.Row.Tip ?? "").Split('\n').Where(x => x.StartsWith("Its newest test used") || x.StartsWith("The game's log") || x.StartsWith("Play turns")).Select(x => "\n" + x)));
                 var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 12, 0), ToolTip = tip, Background = Brushes.Transparent }; Grid.SetColumn(text, 1);
                 text.Children.Add(new TextBlock { Text = it.Label, FontSize = 13, Foreground = Brush("#EEE8F2"), TextTrimming = TextTrimming.CharacterEllipsis });
-                if (!string.IsNullOrEmpty(it.Hint)) text.Children.Add(new TextBlock { Text = it.Hint, FontSize = 11, Foreground = Brush("#8E86A0"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+                // (most names say enough: their hint goes in the tooltip; it stays under the name only where the name does not say it all, or it tells about this build)
+                bool hintShown = !string.IsNullOrEmpty(it.Hint) && (keptHints.Contains(it.Label) || !friendlyHints.TryGetValue(it.Label, out var stock) || stock != it.Hint);
+                if (!hintShown && !string.IsNullOrEmpty(it.Hint)) text.ToolTip = it.Hint + "\n\n" + tip;
+                if (hintShown) text.Children.Add(new TextBlock { Text = it.Hint, FontSize = 11, Foreground = Brush("#8E86A0"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
                 g.Children.Add(text);
                 if (it.AtDefault) { var d = new TextBlock { Text = "Default", FontSize = 10, Foreground = Brush("#6E667E"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }; Grid.SetColumn(d, 2); g.Children.Add(d); }
                 it.Control.VerticalAlignment = VerticalAlignment.Center; it.Control.Margin = new Thickness(0); Grid.SetColumn(it.Control, 3); g.Children.Add(it.Control);
