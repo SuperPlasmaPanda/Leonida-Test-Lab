@@ -208,7 +208,16 @@ namespace Ltl
             var blurRx = new Regex(@"MOTION_BLUR$|(^|_)BLUR$", RegexOptions.IgnoreCase);
             var blur = rows.FirstOrDefault(r => blurRx.IsMatch(r.Key));
             if (blur == null) { var sk = srcInfo.Keys.FirstOrDefault(x => blurRx.IsMatch(x) && (x.StartsWith("VICTORY_") || x.StartsWith(env))); if (sk != null) { var bi = SettingsInfo.Of(sk, srcInfo); blur = new PlaySet { Key = sk, Info = bi, Own = "", Name = bi.Label, Dflt = bi.Default, Value = "", Tip = bi.Label + (bi.Hint != "" ? "\n" + bi.Hint : "") + "\n\n" + sk + "\nNot set by the build", Last = "not played yet", LastColor = Brush("#7E7590") }; blur.Changed = SavePlaySets; rows.Add(blur); } }
-            if (blur != null)
+            // No switch of the build's own: the game's own motion blur, in its settings file (settings.ini in the save, every build).
+            // INI:<key> rows are written into that file when Play starts, never passed as a switch.
+            if (blur == null)
+            {
+                const string ik = "INI:MOTION_BLUR"; var bi = SettingsInfo.Of("MOTION_BLUR", srcInfo);
+                blur = new PlaySet { Key = ik, Info = bi, Own = "", Name = "Motion blur", Dflt = "1", Value = mine.TryGetValue(ik, out var mv) ? mv : "", Tip = "Motion blur\nThe game's own motion blur (on in the game unless you turned it off). Play writes it into the game's settings file (settings.ini in the save) when it starts the game.", Last = "not played yet", LastColor = Brush("#7E7590") };
+                blur.Changed = SavePlaySets; rows.Add(blur);
+            }
+            if (blur != null && blur.Key.StartsWith("INI:")) { blurKey = blur.Key; blur.Info.Kind = "bool"; }
+            else if (blur != null)
             {
                 blurKey = blur.Key; blur.Info.Kind = "bool";
                 var eff = blur.Value != "" ? blur.Value : blur.Dflt ?? "";

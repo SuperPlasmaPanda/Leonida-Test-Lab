@@ -784,6 +784,20 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             string playDir = null; foreach (var kv in PlayOverrides(k.Name)) if (kv.Key == ownDir && kv.Value != "") playDir = kv.Value;
             if (playDir == null) playDir = mySave;
             psi.EnvironmentVariables["VICTORY_DATA_DIR"] = playDir; psi.EnvironmentVariables[ownDir] = playDir;
+            // The game's own settings that Play sets (INI:<key>, e.g. motion blur): written into the game's settings file in that save.
+            // A key Play wrote before and no longer sets goes back to the game's default.
+            try
+            {
+                var gameIni = System.IO.Path.Combine(playDir, "7952987A", "settings.ini"); var over = PlayOverrides(k.Name); var spec = new List<string>();
+                foreach (var key in over.Keys.Where(x => x.StartsWith("INI:", StringComparison.OrdinalIgnoreCase)).Concat(Lab.Get("PlayIniKeys." + k.Name, "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    var v = over.TryGetValue(key, out var ov) ? ov : ""; v = Regex.IsMatch(v, "^(1|on|true|yes)$", RegexOptions.IgnoreCase) ? "on" : Regex.IsMatch(v, "^(0|off|false|no)$", RegexOptions.IgnoreCase) ? "off" : v == "" ? "default" : v;
+                    spec.Add(key.Substring(4).ToLowerInvariant() + " = " + v);
+                }
+                if (spec.Count > 0) Ini.Set(gameIni, string.Join("; ", spec), null);
+                Lab.Set("PlayIniKeys." + k.Name, string.Join(",", over.Keys.Where(x => x.StartsWith("INI:", StringComparison.OrdinalIgnoreCase))));
+            }
+            catch { }
             // (the cog's "Skip the intro videos")
             if (Lab.Get("SkipIntros", "0") == "1")
             {
