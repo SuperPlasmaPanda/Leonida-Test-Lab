@@ -30,7 +30,7 @@
       </Trigger></Style.Triggers>
     </Style>
     <Style x:Key="GutterBar" TargetType="ScrollBar">
-      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Margin" Value="4,0,4,0"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Margin" Value="8,0,8,0"/><Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
           <Grid><Border Background="#1C1825" CornerRadius="4"/>
@@ -419,7 +419,7 @@
 <Button x:Name="BtnMore" Style="{StaticResource Tool}" Padding="9,0" ToolTip="More: analysis, results, the Lab's events, this PC, updates"><TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="16"/></Button>
 <Button x:Name="BtnSettings" Style="{StaticResource Tool}" Padding="9,0" ToolTip="Settings"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17"/></Button>
       </StackPanel>
-      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+      <StackPanel x:Name="HeadLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
         <Border Width="30" Height="30" CornerRadius="8" Background="#FFA45C">
           <TextBlock Text="LTL" FontSize="11" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <!-- the name: the last thing a narrow window gives up (the LTL logo stays) -->
@@ -536,7 +536,7 @@
       </Border>
     </Border>
     <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
-    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="6,12,-10,6">
+    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="-2,4,-10,-2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
       <Border Background="Transparent">
         <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Visible">
@@ -645,7 +645,7 @@
       <Border Grid.Column="1">
         <DockPanel>
           <TextBlock x:Name="LibCount" Visibility="Collapsed"/><StackPanel x:Name="LibChips" Visibility="Collapsed"/><TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
-          <ScrollViewer x:Name="CardsScroll" Margin="4,0,0,0" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
+          <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
           <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource GutterBar}"/></ScrollViewer.Resources>
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3" Margin="-4,-4,-4,0">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
