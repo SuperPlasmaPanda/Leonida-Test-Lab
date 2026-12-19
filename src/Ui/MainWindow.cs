@@ -814,14 +814,15 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 12), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
-            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object();
+            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object(); var passed = new List<string>();
             try
             {
                 var dir = Lab.R("play"); Directory.CreateDirectory(dir);
                 foreach (var old in new DirectoryInfo(dir).GetFiles("*.log").OrderByDescending(x => x.LastWriteTimeUtc).Skip(11)) { try { old.Delete(); } catch { } }
                 logFile = System.IO.Path.Combine(dir, $"{k.Name}-{started:yyyyMMdd-HHmmss}.log"); log = new System.IO.StreamWriter(logFile, false, new UTF8Encoding(false)) { AutoFlush = true };
                 log.WriteLine($"Play: {k.Name} ({mode}), started {started:s} by Test Lab {Report.Version}"); log.WriteLine("Program: " + psi.FileName + " " + psi.Arguments);
-                log.WriteLine("Settings: " + string.Join(" ", psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]))); log.WriteLine();
+                passed = psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase) || x.StartsWith(eng.Env)).OrderBy(x => x).Select(x => x + "=" + psi.EnvironmentVariables[x]).ToList();
+                log.WriteLine("Settings: " + string.Join(" ", passed)); log.WriteLine();
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
@@ -845,6 +846,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
+                        PlayRecord.Save(name, logFile, passed);
                         var lf = logFile; win.Dispatcher.BeginInvoke(new Action(() => PlayClosed(name, started, secs, code, end, lf)));
                     }
                     catch { }

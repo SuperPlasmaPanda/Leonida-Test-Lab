@@ -1,4 +1,4 @@
-// Results that people and AI tools can read (made again from the runs' own files after every run):
+﻿// Results that people and AI tools can read (made again from the runs' own files after every run):
 //   Results\Report.md   this PC, how runs are measured, every build and run, problems
 //   Results\results.csv one line per run
 //   Results\<build>\build.md, Results\<build>\<run>\ run.md, run.json, frames.md, charts, frametimes.csv,
@@ -315,6 +315,8 @@ namespace Ltl
                     .GroupBy(t => t).OrderByDescending(g => g.Count()).Take(60).Select(g => string.Format("{0,6}x  {1}", g.Count(), g.Key)).ToList();
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
+            // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
+            SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
             {
                 foreach (var l in U.Lines(In("-route.txt")))
