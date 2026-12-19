@@ -409,7 +409,10 @@
             </Button.ContextMenu>
           </Button>
           <Button x:Name="BtnLab" Style="{StaticResource Tool}" ToolTip="The Lab: the test runner's events and this PC's details">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal">
+              <!-- (a 4:3 monitor drawn here, as tall as the other tools' icons: the font's monitor is a wide screen and sits lower and shorter) -->
+              <Path Width="12" Height="11.5" VerticalAlignment="Center" StrokeThickness="1" SnapsToDevicePixels="True" Data="M0.5,0.5 H11.5 V8.5 H0.5 Z M6,8.5 V11 M3.5,11 H8.5"
+                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
               <TextBlock x:Name="LblLab" Text="Lab" Margin="7,0,0,0" VerticalAlignment="Center"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
       </StackPanel>

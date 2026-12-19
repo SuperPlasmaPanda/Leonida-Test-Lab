@@ -15,7 +15,7 @@
 - While you play, the Test Lab warns (a toast, and a line in the events) when the PC is short of memory: under 2 GB of RAM free, or Windows over 90% of its memory limit. Then builds make their shaders more slowly and the game can stutter; closing other programs helps.
 
 ### Title bar
-- The runs counter ("420 runs", "tests waiting", "playing ...") sits on the right beside Update and is never cut off. The left part of the title bar fits by the widths it really needs, not by the window's width: on a narrower window the search box narrows first, then the tool names go (their icons stay), then the name "Leonida Test Lab" (the logo stays), and the window can't be made narrower than the title bar at its smallest. Both modes are fitted the same way, so the name and the Play/Benchmark switch stay in place when the mode changes. The search box narrows only as far as its "Find a build" hint still fits (it used to go down to a fixed 90 px, which cut the hint off).
+- The runs counter ("420 runs", "tests waiting", "playing ...") sits on the right beside Update and is never cut off. The left part of the title bar fits by the widths it really needs, not by the window's width: on a narrower window the search box narrows first, then the tool names go (their icons stay), then the name "Leonida Test Lab" (the logo stays), and the window can't be made narrower than the title bar at its smallest. Both modes are fitted the same way, so the name and the Play/Benchmark switch stay in place when the mode changes. The search box narrows only as far as its "Find a build" hint still fits (it used to go down to a fixed 90 px, which cut the hint off). The Lab button's monitor icon is now a 4:3 screen, as tall as the other tools' icons.
 
 ## 2.0.7
 
