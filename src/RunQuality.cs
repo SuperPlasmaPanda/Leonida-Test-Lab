@@ -36,6 +36,11 @@ namespace Ltl
             return new[] { 0, 12.707, 4.303, 3.183, 2.777, 2.571, 2.447, 2.365, 2.307, 2.263 }[df];
         }
 
+        // The words under A against B on a shared picture, from the comparison's own verdict (VerdictOf): a winner only
+        // when it is real; "not comparable" when the runs measured different things.
+        internal static string WinnerWords(string verdict, bool real) => real ? ((verdict ?? "").StartsWith("B faster") ? "B is faster" : "B is slower")
+            : (verdict ?? "").Contains("No performance verdict") ? "not comparable" : "no clear winner";
+
         internal static string Verdict(double[] a, double[] b, out bool real)
         {
             real = false;

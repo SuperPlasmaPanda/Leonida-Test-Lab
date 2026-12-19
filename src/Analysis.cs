@@ -127,12 +127,12 @@ namespace Ltl
                 // How frames reach the screen, in plain words (from PresentMon's own columns).
                 {
                     Func<string, string> most = c => pm.Has(c) ? Enumerable.Range(0, pm.Count).Select(i => pm.S(i, c) ?? "").GroupBy(v => v).OrderByDescending(gp => gp.Count()).First().Key : null;
-                    string mode = most("PresentMode"), tear = most("AllowsTearing"), sync = most("SyncInterval"), ftype = most("FrameType");
-                    var shown = new List<string> { "| | |", "|---|---|" }; bool fast = mode != null && (mode.Contains("Independent Flip") || mode.Contains("Hardware Composed") || mode.Contains("Legacy Flip")); bool gen = ftype != null && ftype != "" && !Regex.IsMatch(ftype, "(?i)application|not ?set|^0$");
+                    string mode = most("PresentMode"), tear = most("AllowsTearing"), sync = most("SyncInterval");
+                    var shown = new List<string> { "| | |", "|---|---|" }; bool fast = mode != null && (mode.Contains("Independent Flip") || mode.Contains("Hardware Composed") || mode.Contains("Legacy Flip")); var ftypes = pm.Has("FrameType") ? FrameGen.Classify(Enumerable.Range(0, pm.Count).Select(i => pm.S(i, "FrameType"))) : null; var genWhy = FrameGen.Find(pm); bool gen = genWhy != null;   // (FrameGen: the same reading as the frame-generation check)
                     if (mode != null) shown.Add($"| Path to the screen | {(fast ? "Direct (fast)" : "Through Windows' compositor (slower)")} |");
                     if (sync != null) shown.Add($"| V-sync | {(sync == "0" ? "Off" : "On, every " + sync + " refresh" + (sync == "1" ? "" : "es"))} |");
                     if (tear != null) shown.Add($"| Tearing allowed | {(tear == "1" ? "Yes" : "No")} |");
-                    if (ftype != null) shown.Add($"| Generated frames counted | {(gen ? "Yes (" + ftype + ")" : "No")} |");
+                    if (ftypes != null || gen) shown.Add($"| Generated frames counted | {(gen ? "Yes: " + genWhy : ftypes.Unknown > 0 ? $"No ({ftypes.Unknown} frames of a type PresentMon did not know)" : "No")} |");
                     if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : "Frames pass through Windows' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.") + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;

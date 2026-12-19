@@ -22,7 +22,7 @@ namespace Ltl
         public int CompileEvents; public List<string> CompileLines = new List<string>();      // shader/pipeline work while timed (warm-up)
         public double? ThrottlePct; public string ThrottleWhy;                                    // % of timed seconds the card slowed itself
         public double? SharedMb, SharedPeakMb, DedicatedMb;                                       // the game's own GPU memory: in the card, and spilled to shared
-        public double? LatencyMs; public string LatencyKind;                                     // input to screen when recorded, else render-present (approx)
+        public double? LatencyMs; public string LatencyKind;                                     // PmLatency: input to screen, PC latency, else present to screen
         public string PresentMode, Tearing, Sync; public bool SlowMode;                          // Composed flip is slower than Independent flip
         public double? CpuWaitMs, GpuWaitMs, CpuBusyMs, GpuBusyMs, FrameMs;
         public double? SmoothPct, AnimErrMs;                                                      // frames within ±10% of the median; animation error
@@ -68,9 +68,7 @@ namespace Ltl
             Func<string, List<double>> col = c => t.Has(c) ? rows.Select(i => t.N(i, c)).Where(v => v != null).Select(v => v.Value).ToList() : new List<double>();
             d.PresentMode = most("PresentMode"); d.Tearing = most("AllowsTearing"); d.Sync = most("SyncInterval");
             d.SlowMode = d.PresentMode != null && Regex.IsMatch(d.PresentMode, "Composed|Copy", RegexOptions.IgnoreCase);
-            foreach (var c in new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency", "MsPCLatency" })
-            { var v = col(c).Where(x => x > 0).ToList(); if (v.Count > ms.Length / 10) { d.LatencyMs = U.Median(v.ToArray()); d.LatencyKind = c == "MsPCLatency" ? "PC latency" : "input to screen"; break; } }
-            if (d.LatencyMs == null) { var rp = col("MsRenderPresentLatency"); var ud = col("MsUntilDisplayed"); if (rp.Count > 10) { d.LatencyMs = U.Median(rp.ToArray()) + (ud.Count > 10 ? U.Median(ud.ToArray()) : 0); d.LatencyKind = "PC latency (approx)"; } }
+            d.LatencyMs = PmLatency.Of(col, ms.Length, out d.LatencyKind);
             var cw = col("MsCPUWait"); var gw = col("MsGPUWait"); var cb = col("MsCPUBusy"); var gb = col("MsGPUBusy");
             if (cw.Count > 10) d.CpuWaitMs = U.Median(cw.ToArray()); if (gw.Count > 10) d.GpuWaitMs = U.Median(gw.ToArray());
             if (cb.Count > 10) d.CpuBusyMs = U.Median(cb.ToArray()); if (gb.Count > 10) d.GpuBusyMs = U.Median(gb.ToArray());
@@ -85,8 +83,9 @@ namespace Ltl
 
             if (t.Has("FrameType"))
             {
-                var ft = rows.Select(i => t.S(i, "FrameType") ?? "").ToList(); int genN = ft.Count(s => s != "" && s != "NA" && !s.StartsWith("Application", StringComparison.OrdinalIgnoreCase));
-                if (genN > 0) { d.GenPct = 100.0 * genN / ft.Count; var app = rows.Where((r0, k) => ft[k] == "" || ft[k] == "NA" || ft[k].StartsWith("Application", StringComparison.OrdinalIgnoreCase)).Count(); if (d.Secs > 0) d.RealFps = app / d.Secs; }
+                // (FrameGen: the same reading as the frame-generation check and the analysis; an unknown type is not generated)
+                var ft = FrameGen.Classify(rows.Select(i => t.S(i, "FrameType")));
+                if (ft.Generated > 0 && ft.Typed > 0) { d.GenPct = ft.GeneratedPct; if (d.Secs > 0) d.RealFps = (rows.Count - ft.Generated) / d.Secs; }
             }
             // ---- per second: PC counters and nvidia-smi ----
             var tel = U.Csv(Lab.R(label + "-telemetry.csv")); if (tel.Count == 0 && dir != null) tel = U.Csv(Path.Combine(dir, "pc-activity.csv"));

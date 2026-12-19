@@ -26,6 +26,42 @@ namespace Ltl
                 if (Regex.IsMatch(l, @"(?i)frame.?gen") && Regex.IsMatch(l, @"(?i)\b[1-5] generated to each frame\b|\bgenerating\b|\bgenerated frames? (are |is )?(on|shown)\b") && !Regex.IsMatch(l, @"(?i)available|at most|not there|=\s*false|\boff\b")) { var t = l.Trim(); return "its log says: " + (t.Length > 160 ? t.Substring(0, 160) : t); }
             return null;
         }
+        // PresentMon's FrameType column (PresentMon/CsvOutput.cpp, FrameTypeToString): "Application" for a frame the game
+        // drew (a release PresentMon also writes it for NotSet and Repeated), a generator's name for a generated frame
+        // ("Intel XeSS-FG", "AMD AFMF", "AMD FSR-FG", and any newer name), "Unknown" for a type PresentMon itself did not
+        // know. One reading for every place that shows frame generation: the share is counted, never the most common type.
+        public class Types
+        {
+            public int Real, Generated, Unknown; public Dictionary<string, int> Generators = new Dictionary<string, int>();
+            public int Typed => Real + Generated + Unknown;
+            public double GeneratedPct => Typed > 0 ? 100.0 * Generated / Typed : 0;
+            public string Names => string.Join(", ", Generators.OrderByDescending(kv => kv.Value).Select(kv => kv.Key));
+        }
+        public static Types Classify(IEnumerable<string> frameTypes)
+        {
+            var t = new Types();
+            foreach (var s0 in frameTypes)
+            {
+                var s = (s0 ?? "").Trim(); if (s == "" || s == "NA") continue;
+                if (Regex.IsMatch(s, "(?i)^(application|notset|not set|repeated|0)$")) t.Real++;
+                else if (Regex.IsMatch(s, "(?i)^unknown$")) t.Unknown++;
+                else { t.Generated++; t.Generators[s] = (t.Generators.TryGetValue(s, out var n) ? n : 0) + 1; }
+            }
+            return t;
+        }
+        // (a tenth of the frames shown or more: a run with a stray generated frame is not called a frame-generation run)
+        public static string FromTypes(Types t) => t != null && t.Generated > 0 && t.GeneratedPct >= 10
+            ? $"PresentMon marked {t.GeneratedPct:0}% of the frames shown as generated ({t.Names})" : null;
+        // Frame generation by PresentMon: its frame types first, then the frame-start timing (for generators PresentMon
+        // does not name). null: nothing in PresentMon's record says so.
+        public static string Find(PmTable t)
+        {
+            if (t == null || t.Count == 0) return null;
+            var why = t.Has("FrameType") ? FromTypes(Classify(Enumerable.Range(0, t.Count).Select(i => t.S(i, "FrameType")))) : null;
+            if (why != null) return why;
+            Func<string, List<double>> col = c => Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null && v > 0).Select(v => v.Value).ToList();
+            return FromPresents(col("MsBetweenPresents"), col("MsBetweenSimulationStart"), t.Count);
+        }
         public static string Marker(string label) => Lab.R(label + "-framegen.txt");
         // Checks one run and keeps the finding beside it; null when its frames were real (or nothing says otherwise).
         public static string Check(string label)
@@ -35,7 +71,7 @@ namespace Ltl
             {
                 var t = PmTable.Load(Lab.R(label + "-presentmon.csv"));
                 bool told = false;
-                if (t != null && t.Count > 0) { Func<string, List<double>> col = c => Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null && v > 0).Select(v => v.Value).ToList(); var sim = col("MsBetweenSimulationStart"); told = sim.Count >= 0.2 * t.Count; why = FromPresents(col("MsBetweenPresents"), sim, t.Count); }
+                if (t != null && t.Count > 0) { told = Enumerable.Range(0, t.Count).Count(i => t.N(i, "MsBetweenSimulationStart") > 0) >= 0.2 * t.Count; why = Find(t); }
                 // (PresentMon tells when the game reports its frame starts; then the log's word does not overrule it)
                 if (why == null && !told) foreach (var f in new[] { "-ztrx.log", "-ztrx.err" }) if (why == null && File.Exists(Lab.R(label + f))) why = FromLog(File.ReadLines(Lab.R(label + f)));
                 if (why != null) U.Write(Marker(label), why + "\r\n"); else if (File.Exists(Marker(label))) File.Delete(Marker(label));
