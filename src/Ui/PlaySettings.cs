@@ -463,11 +463,20 @@ namespace Ltl
             if (items.Any(i => i.Changed && i.Reset != null))
             {
                 var reset = new TextBlock { Text = "Reset", FontSize = 11, Foreground = Brush("#FFA45C"), Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Back to the build's own for everything in " + title };
-                reset.MouseLeftButtonUp += (s, e) => { foreach (var i in items.Where(i => i.Changed && i.Reset != null)) i.Reset(); win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
+                reset.MouseLeftButtonUp += (s, e) => { e.Handled = true; foreach (var i in items.Where(i => i.Changed && i.Reset != null)) i.Reset(); win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
                 DockPanel.SetDock(reset, Dock.Right); head.Children.Add(reset);
             }
-            head.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center });
-            sp.Children.Add(head);
+            // the heading folds the card open and closed (remembered per card)
+            bool open = Lab.Get("PlayCard." + title, "1") != "0";
+            var chev = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
+            head.Children.Add(chev);
+            var tt = new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center };
+            if (!open) { var ch = items.Count(i => i.Changed); tt.Inlines.Add(new System.Windows.Documents.Run("   " + items.Count + " setting" + (items.Count == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
+            head.Children.Add(tt);
+            var bar = new Border { Child = head, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = open ? "Click to fold " + title : "Click to open " + title };
+            bar.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is TextBlock t0 && t0.Text == "Reset") return; Lab.Set("PlayCard." + title, open ? "0" : "1"); setsFor = null; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
+            sp.Children.Add(bar);
+            if (!open) return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 12) };
             for (int n = 0; n < items.Count; n++)
             {
                 var it = items[n];
