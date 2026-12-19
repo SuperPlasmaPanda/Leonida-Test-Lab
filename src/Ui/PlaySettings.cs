@@ -89,7 +89,10 @@ namespace Ltl
                 var older = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.txt").Where(f => string.Equals(U.Pretty(Path.GetFileNameWithoutExtension(f.Name))[0], mine, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
                 if (older != null) { file = older.FullName; inherited = true; }
             }
-            foreach (var l in U.Lines(file)) { if (inherited && Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=")) continue; var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
+            // (only the player's own picks carry over: the common settings, as the frame cap, resolution and upscaler. A build's
+            //  inner switches belong to that version: a new one, or one whose numbering started again on a new base (bandaid
+            //  1.0.7, then 0.0.4), sets its own, and an old version's would be written over them)
+            foreach (var l in U.Lines(file)) { if (inherited && (Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=") || !SettingsInfo.IsCommon(l.Split('=')[0].Trim()))) continue; var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
             return d;
         }
         static string Friendly(string key)

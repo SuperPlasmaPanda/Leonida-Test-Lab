@@ -49,6 +49,9 @@ namespace Ltl
             var best = Regex.Matches(s, @"(?<![A-Z0-9_])([A-Z][A-Z0-9]{2,14})_GAME_DIR(?![A-Z0-9_])").Cast<Match>().GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).FirstOrDefault();
             return best == null ? "" : best.Key + "_";
         }
+        // Does this program run the game (`run <game> --execute`, its settings named <PREFIX>_GAME_DIR), as every VIctory
+        // fork's does? A launcher window that only starts such a program does not.
+        public static bool RunsGame(string exe) => Probe(exe) != null;
         public static Engine Probe(string exe)
         {
             try
@@ -100,7 +103,10 @@ namespace Ltl
             if (!Directory.Exists(tree ?? "")) return null;
             // (one walk of the folder for every name, not one per name: a source tree with its build output is big)
             var exes = ExesIn(tree);
-            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = exes.FirstOrDefault(p => string.Equals(Path.GetFileName(p), x, StringComparison.OrdinalIgnoreCase)); if (f != null) return f; }
+            // (a VIctory fork's pack names its program, but a build may ship a launcher window of the same name beside the
+            //  program: bandaid 1.0.7's game was bandaid.exe, 0.0.4's Bandaid.exe is its launcher and bin\larp.exe the game.
+            //  A fork's program is the one that runs the game, `run <game> --execute`: a file of that name that does not is passed over.)
+            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = exes.FirstOrDefault(p => string.Equals(Path.GetFileName(p), x, StringComparison.OrdinalIgnoreCase) && (!e.VictoryKin || RunsGame(p))); if (f != null) return f; }
             if (only != null) return null;
             // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first)
             try { return exes.FirstOrDefault(p => Probe(p) != null); } catch { return null; }
@@ -171,7 +177,14 @@ namespace Ltl
         public string Missing => Ps5 ? "the PS5 game folder is not set (the cog, \"PS5 game folder\": the folder with eboot.bin in it)" : "the game folder is not set (the folder with game_scarlett_master.exe in it)";
         public string Args(string template, IEnumerable<string> extra)
         {
-            var t = string.IsNullOrWhiteSpace(template) ? Run : template; var a = string.Join(" ", extra ?? new string[0]);
+            var t = string.IsNullOrWhiteSpace(template) ? Run : template; var x = (extra ?? new string[0]).ToList();
+            // (a launcher's own arguments may end with the game's, after "--" (bandaid: `-- -skipToIIS`): the program's
+            //  --console goes before that "--", or the game, not the program, would get it)
+            int sep = x.IndexOf("--");
+            if (sep >= 0)
+                for (int i = sep + 1; i < x.Count - 1; i++)
+                    if (x[i] == "--console") { var v = x[i + 1]; x.RemoveRange(i, 2); x.InsertRange(sep, new[] { "--console", v }); sep += 2; i++; }
+            var a = string.Join(" ", x);
             bool had = t.Contains("{args}");
             t = t.Replace("{gamefile}", Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")).Replace("{game}", Lab.GameDir ?? "")
                  .Replace("{eboot}", Path.Combine(Lab.Ps5Dir ?? "", "eboot.bin")).Replace("{ps5}", Lab.Ps5Dir ?? "").Replace("{args}", a);

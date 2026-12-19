@@ -87,6 +87,8 @@ namespace Ltl
         static string PickLauncher(string tree)
         {
             if (!Directory.Exists(tree)) return null;
+            // (a release unpacked into a folder of its own, Builds\x\X-1.0\...: nothing at the top but that one folder, the launcher is in it)
+            try { if (Directory.GetFiles(tree).Length == 0) { var subs = Directory.GetDirectories(tree); if (subs.Length == 1) return PickLauncher(subs[0]); } } catch { }
             var c = new List<string>();
             var readme = Directory.GetFiles(tree, "README*").FirstOrDefault();
             if (readme != null)
@@ -174,6 +176,36 @@ namespace Ltl
             }
             return order.Where(k => k != "VICTORY_GAME_DIR").Select(k => k + "=" + Environment.ExpandEnvironmentVariables(set[k].Replace("%~dp0", dir))).ToArray();
         }
+        // The .cmd (or .bat) a player clicks that hands a PowerShell launcher over to (powershell -File "%~dp0bin\launch.ps1"):
+        // in the script's folder, the one above it and the build's top folder. A "play" file first, then the plainest
+        // (shortest) name: Play.cmd before "Play Series S.cmd". Null when there is none.
+        static string CmdFor(string ps1, string tree)
+        {
+            var dirs = new[] { Path.GetDirectoryName(ps1), Path.GetDirectoryName(Path.GetDirectoryName(ps1)), tree }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase);
+            var name = Regex.Escape(Path.GetFileName(ps1));
+            return dirs.SelectMany(d => Directory.GetFiles(d).Where(x => Regex.IsMatch(x, @"(?i)\.(cmd|bat)$")))
+                .Where(x => Regex.IsMatch(U.Read(x), @"(?i)-File\s+""?[^""\r\n]*\b" + name))
+                .Where(x => File.Exists(ResolvedScript(x)) && string.Equals(Path.GetFullPath(ResolvedScript(x)), Path.GetFullPath(ps1), StringComparison.OrdinalIgnoreCase))
+                .OrderBy(x => Path.GetFileNameWithoutExtension(x).IndexOf("play", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1).ThenBy(x => Path.GetFileName(x).Length).FirstOrDefault();
+        }
+        static string ResolvedScript(string cmd)
+        {
+            var m = Regex.Match(U.Read(cmd), @"(?i)-File\s+""?(?:%~dp0)?([^""\r\n]+?\.ps1)"); if (!m.Success) return "";
+            try { return Path.Combine(Path.GetDirectoryName(cmd), m.Groups[1].Value.Replace('/', '\\')); } catch { return ""; }
+        }
+        // A larp-family release reads the game's place from game-dir.txt beside its start file (or the folder above its
+        // script) and stops when the file names no game. Before its launcher is read, a game-dir.txt whose first line is not
+        // an existing file or folder gets this PC's game folder: what its player does once before the first start.
+        static void GameDirFile(params string[] starts)
+        {
+            foreach (var d in starts.Where(s => !string.IsNullOrEmpty(s)).SelectMany(s => new[] { Path.GetDirectoryName(s), Path.GetDirectoryName(Path.GetDirectoryName(s)) }).Where(d => d != null).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var g = Path.Combine(d, "game-dir.txt"); if (!File.Exists(g) || string.IsNullOrEmpty(Lab.GameDir)) continue;
+                var first = U.Lines(g).Select(l => l.Trim().Trim('\uFEFF')).FirstOrDefault(l => l != "" && !l.StartsWith("#"));
+                if (first != null && (File.Exists(first) || Directory.Exists(first))) continue;
+                try { var game = Path.Combine(Lab.GameDir, "game_scarlett_master.exe"); if (!File.Exists(game)) game = Lab.GameDir; File.WriteAllLines(g, U.Lines(g).Where(l => l.Trim().StartsWith("#")).Concat(new[] { game }), new UTF8Encoding(false)); Event($"{Path.GetFileName(d)}: game-dir.txt named no game; it now names {game}"); } catch (Exception e) { Err($"game-dir.txt in {d}: {e.Message}"); }
+            }
+        }
         // The build's own launcher is started once for real; when it has started victory.exe, that
         // process's settings, exe, extra arguments and folder are read and the game is closed. Kept in
         // Results\Internal\launchers for the build's next runs. If that fails, its text is read instead.
@@ -229,9 +261,14 @@ namespace Ltl
                 WaitForThePlayer(r, 6); U.KillGame();
                 var env = LabProc.EnvBlock(OwnSave(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir }));
                 var win = Environment.GetEnvironmentVariable("windir"); var dir = Path.GetDirectoryName(f);
-                // (A launcher written as a PowerShell script is not run: the Test Lab starts no PowerShell. Its text is read instead.)
-                if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("a .ps1 launcher is read, not run");
-                lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{f}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
+                // (A PowerShell script is not started by the Test Lab itself. When the build ships a .cmd that players click and
+                // that hands over to it (Play.cmd -> bin\launch.ps1), that .cmd is run, as a player would: the script then works
+                // out every setting from its own files (play-set.txt, options.ini, env.ini...), and they are read from the game it
+                // starts. A script with no such .cmd has its text read instead.)
+                var run = f;
+                if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) { run = CmdFor(f, r.Tree); if (run == null) throw new NotSupportedException("a .ps1 launcher with no .cmd is read, not run"); dir = Path.GetDirectoryName(run); }
+                GameDirFile(run, f);
+                lid = LabProc.Start(Path.Combine(win, @"System32\cmd.exe"), $"/c \"\"{run}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
                 Process g = null; var t0 = DateTime.Now;
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {
@@ -248,7 +285,8 @@ namespace Ltl
                     var rest = mm.Success ? Regex.Replace(Regex.Replace(mm.Groups[1].Value, @"(?i)--console\s+\S+", ""), "(?i)--execute", "").Trim() : "";
                     if (envs != null)
                         res = new Launch { From = Path.GetFileName(f) + " (as it ran)", Exe = cl.Length > 1 ? cl[1].Trim() : "", Args = rest, Dir = envs[0],
-                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^" + Pfx + "[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^" + Pfx + "(GAME_DIR|DATA_DIR)=")).ToArray() };
+                            // (the save and the shader cache are the Test Lab's own, as in every run: a launcher's choice of them is left out)
+                            Lines = envs.Skip(1).Where(x => Regex.IsMatch(x, "^" + Pfx + "[A-Za-z0-9_]+=") && !Regex.IsMatch(x, "^" + Pfx + "(GAME_DIR|DATA_DIR|CACHE_DIR)=")).ToArray() };
                 }
             }
             catch (StopRunner) { throw; }

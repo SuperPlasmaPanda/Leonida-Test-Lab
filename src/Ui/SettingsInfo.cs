@@ -63,6 +63,9 @@ namespace Ltl
             (@"MOUSE_INVERT_Y$", "Invert mouse up/down", "-", "bool", null, null),
             (@"(^|_)LOG$", "Log detail", "How much the game writes to its log.", "choice", "error=Errors|warn=Warnings|info=Info|debug=Debug|trace=Everything", null),
         };
+        // Is this one of the common settings a player picks (picture, frame cap, controller...), the same in every build,
+        // rather than a build's own inner switch?
+        public static bool IsCommon(string key) => !string.IsNullOrEmpty(key) && Known.Any(k => Regex.IsMatch(key, k.rx));
 
         static readonly Dictionary<string, Dictionary<string, SetInfo>> cache = new Dictionary<string, Dictionary<string, SetInfo>>(StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> busy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
