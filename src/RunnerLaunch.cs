@@ -86,6 +86,9 @@ namespace Ltl
         // "launch / start / run", a plain one over a frame-generation or debug variant, then the README's order.
         // The settings names a launcher may set: VICTORY_ and every known fork's or pack's own (LARP_, VCRR_, XCL_...).
         static string Pfx => "(?:" + string.Join("|", Engine.Prefixes.Concat(new[] { "VICTORY_", "XCL_", "KYTY_", "ANYPS5_" }).Distinct().Select(Regex.Escape)) + ")";
+        // A start file named for playing: "play" as a word of its own (Play.cmd, play-x.ps1, "Play Series S.cmd"), not inside
+        // another word (display.ps1, a screen helper, was taken for LMB 0.6.3's launcher and its runs got no settings).
+        internal static bool IsPlayName(string name) => Regex.IsMatch(name ?? "", "(?i)(^|[^a-z])play");
         static string PickLauncher(string tree)
         {
             if (!Directory.Exists(tree)) return null;
@@ -106,7 +109,7 @@ namespace Ltl
             Func<string, int> rank = p =>
             {
                 var n = Path.GetFileNameWithoutExtension(p).ToLowerInvariant();
-                int r = n.Contains("play") ? 0 : Regex.IsMatch(n, "launch|start|run") ? 10 : 100;
+                int r = IsPlayName(n) ? 0 : Regex.IsMatch(n, "(^|[^a-z])(launch|start|run)") ? 10 : 100;
                 if (Regex.IsMatch(n, "framegen|frame-gen|fg|debug|diag|trace|profile|safe")) r += 5;
                 var txt = U.Read(p);   // a file that only opens another program (a launcher window) sets nothing itself: the one that sets the game's settings or starts it wins
                 if (txt.IndexOf("--execute", StringComparison.OrdinalIgnoreCase) < 0 && Regex.Matches(txt, "(?i)" + Pfx + "[A-Z0-9_]+\\s*=").Count < 2) r += 4;
@@ -188,7 +191,7 @@ namespace Ltl
             return dirs.SelectMany(d => Directory.GetFiles(d).Where(x => Regex.IsMatch(x, @"(?i)\.(cmd|bat)$")))
                 .Where(x => Regex.IsMatch(U.Read(x), @"(?i)-File\s+""?[^""\r\n]*\b" + name))
                 .Where(x => File.Exists(ResolvedScript(x)) && string.Equals(Path.GetFullPath(ResolvedScript(x)), Path.GetFullPath(ps1), StringComparison.OrdinalIgnoreCase))
-                .OrderBy(x => Path.GetFileNameWithoutExtension(x).IndexOf("play", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1).ThenBy(x => Path.GetFileName(x).Length).FirstOrDefault();
+                .OrderBy(x => IsPlayName(Path.GetFileNameWithoutExtension(x)) ? 0 : 1).ThenBy(x => Path.GetFileName(x).Length).FirstOrDefault();
         }
         static string ResolvedScript(string cmd)
         {

@@ -196,6 +196,17 @@ struct ReadTitleTlsContext {
 bool is_readable_addr(uintptr_t addr, std::size_t bytes) noexcept;
 std::size_t readable_run_from(uint64_t address, std::size_t max) noexcept;
 
+// Which slot of the thread's static TLS array holds the title's block. Not always 0:
+// it is whatever index the host gave the title's _tls_index (a host whose own program
+// has static TLS may keep it at 0 and give the title 1 or more, bandaid 0.0.4 does).
+// Learnt on each script thread from the interpreter's own argument (the block whose
+// +0x1478 is the running scrThread, see learn_title_tls_slot); 0 until then.
+thread_local int32_t t_title_tls_slot = -1;
+int32_t title_tls_slot() noexcept
+{
+    return t_title_tls_slot >= 0 ? t_title_tls_slot : 0;
+}
+
 void read_title_tls_thunk(void* user)
 {
     auto& ctx = *static_cast<ReadTitleTlsContext*>(user);
@@ -203,7 +214,7 @@ void read_title_tls_thunk(void* user)
     const auto* tls_array = reinterpret_cast<const uintptr_t*>(__readgsqword(0x58u));
     if (!tls_array)
         return;
-    const uintptr_t slot0 = tls_array[0];
+    const uintptr_t slot0 = tls_array[title_tls_slot()];
     if (slot0 == 0u)
         return;
     // On some threads that run game scripts, TLS slot 0 holds a smaller block with no
@@ -246,9 +257,10 @@ void script_handler_probe_thunk(void* user)
     auto& probe = *static_cast<ScriptHandlerProbe*>(user);
 #if defined(_WIN64) && defined(_MSC_VER)
     const auto* tls_array = reinterpret_cast<const uintptr_t*>(__readgsqword(0x58u));
-    if (!tls_array || tls_array[0] == 0u)
+    const int32_t title_slot = title_tls_slot();
+    if (!tls_array || tls_array[title_slot] == 0u)
         return;
-    const auto* const slot0 = reinterpret_cast<const uint8_t*>(tls_array[0]);
+    const auto* const slot0 = reinterpret_cast<const uint8_t*>(tls_array[title_slot]);
     uintptr_t read_machine = 0u;
     std::memcpy(&read_machine, slot0 + 0x1478u, sizeof(read_machine));
     if (read_machine == 0u)
@@ -1042,6 +1054,40 @@ uintptr_t read_tls_block(int32_t slot) noexcept
 #endif
 }
 
+// On entry to the interpreter (the script-tick detour) the title's TLS block has the
+// running scrThread at +0x1478. The slot whose block says so is the title's on this
+// thread: kept, and checked again with one compare on later ticks. False when no slot
+// holds it (the script ticks then wait, and say so once).
+bool learn_title_tls_slot(const void* script_thread) noexcept
+{
+    const auto expected = reinterpret_cast<uintptr_t>(script_thread);
+    auto holds = [expected](int32_t slot) noexcept {
+        const uintptr_t block = read_tls_block(slot);
+        if (block == 0u || !is_readable_addr(block + 0x1478u, sizeof(uintptr_t)))
+            return false;
+        uintptr_t value = 0u;
+        std::memcpy(&value, reinterpret_cast<const void*>(block + 0x1478u), sizeof(value));
+        return value == expected;
+    };
+    if (t_title_tls_slot >= 0 && holds(t_title_tls_slot))
+        return true;
+    static std::atomic<bool> logged_slot{false};
+    for (int32_t slot = 0; slot < 128; ++slot) {
+        if (!holds(slot))
+            continue;
+        t_title_tls_slot = slot;
+        if (!logged_slot.exchange(true, std::memory_order_acq_rel)) {
+            try {
+                log_runtime_info("script-thread bridge: the title's TLS block is in slot " +
+                                 std::to_string(slot) + " of the thread's TLS array");
+            } catch (...) {
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 struct ProgramGetterCall {
     uintptr_t fn = 0u;
     uintptr_t ctx = 0u;
@@ -1645,8 +1691,11 @@ void report_script_context_window(std::chrono::steady_clock::time_point now) noe
     g_script_bridge.window_passed = 0u;
 }
 
+std::atomic<uint64_t> g_script_detour_calls{0u};
+
 void script_tick_detour(void* script_thread)
 {
+    g_script_detour_calls.fetch_add(1u, std::memory_order_relaxed);
     auto* orig = reinterpret_cast<Gta6ScriptInterpFn>(g_script_bridge.original_interp.load(std::memory_order_acquire));
 
     // Dispatch VISE plugins BEFORE orig(script_thread) executes.
@@ -1685,7 +1734,15 @@ void script_tick_detour(void* script_thread)
                 // the rich gameplay script among them. The pinned thread is always
                 // among those that get checked, so a reused scrThread* cannot stay pinned.
                 if (pin_gate == vise::core::RichThreadPin::Gate::proceed && due) {
-                    if (!has_valid_title_thread_tls() || !script_context_ready(now)) {
+                    const bool slot_known = learn_title_tls_slot(script_thread);
+                    if (!slot_known) {
+                        static std::atomic<bool> logged_no_slot{false};
+                        if (!logged_no_slot.exchange(true, std::memory_order_acq_rel))
+                            log_runtime_message(VISE_LOG_WARN,
+                                                "script ticks wait: no slot of the thread's TLS array holds the "
+                                                "running script thread (+0x1478)");
+                    }
+                    if (!slot_known || !has_valid_title_thread_tls() || !script_context_ready(now)) {
                         g_script_bridge.scheduler.rich_pin.note_context_blocked(
                             now, g_script_bridge.scheduler.tick_interval, thread_key);
                     } else {
@@ -3899,6 +3956,22 @@ private:
                             format_hex_u64(matched_base + hook_cfg.rva) +
                             " (rva=" + format_hex_u32(hook_cfg.rva) +
                             ", patch_len=" + std::to_string(hook_cfg.patch_len) + ")");
+                    // A hook that is never called is said once, with why: the host wrote the
+                    // title's original code back over it, or the code is in place and not run.
+                    {
+                        const auto first_bytes = hook_cfg.prologue;
+                        const uintptr_t hook_at = static_cast<uintptr_t>(matched_base + hook_cfg.rva);
+                        std::thread([first_bytes, hook_at]() {
+                            std::this_thread::sleep_for(std::chrono::seconds(90));
+                            if (g_script_detour_calls.load(std::memory_order_relaxed) != 0u)
+                                return;
+                            const bool original_back = code_bytes_match(reinterpret_cast<const void*>(hook_at), first_bytes);
+                            log_runtime_message(VISE_LOG_WARN,
+                                std::string("script-thread hook not called in 90 s: ") +
+                                    (original_back ? "the title's original code is back over it (the host rewrote the code after the hook)"
+                                                   : "it is in place, but the game has not run that code"));
+                        }).detach();
+                    }
                 } else {
                     g_script_bridge.core = nullptr;
                     g_script_bridge.text_labels = nullptr;

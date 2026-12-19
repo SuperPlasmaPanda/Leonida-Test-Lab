@@ -72,7 +72,27 @@ const RealXInput& real_xinput() {
     return g_real;
 }
 
+BOOL CALLBACK find_own_window(HWND hwnd, LPARAM found) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != nullptr)
+        return TRUE;
+    *reinterpret_cast<bool*>(found) = true;
+    return FALSE;
+}
+
+// VISE hooks the title's code, so it starts only once the host has finished preparing that code.
+// A host may still rewrite the title's code after this DLL is loaded (bandaid 0.0.4's static-TLS
+// commit writes its staged copy of the code back, which took out a hook placed earlier), and every
+// host has done that before the title runs. The title running is told by its window: hosts load and
+// patch the title first, then start it, and the title makes the window.
 DWORD WINAPI bootstrap_thread(LPVOID) {
+    for (;;) {
+        bool found = false;
+        EnumWindows(find_own_window, reinterpret_cast<LPARAM>(&found));
+        if (found) break;
+        Sleep(250);
+    }
     ltl_route_start_from_thread();
     return 0;
 }

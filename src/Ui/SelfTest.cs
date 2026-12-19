@@ -152,6 +152,12 @@ namespace Ltl
                 }
                 finally { File.Delete(file); File.Delete(done); }
             });
+            step("launcher names: play as a word", () =>
+            {
+                if (!Runner.IsPlayName("Play") || !Runner.IsPlayName("play-x") || !Runner.IsPlayName("Play Series S") ||
+                    !Runner.IsPlayName("ltl_play") || Runner.IsPlayName("display") || Runner.IsPlayName("replay"))
+                    throw new Exception("A helper such as display.ps1 is taken for a play file.");
+            });
             step("optional WPR CSV", () =>
             {
                 if (Runner.WprStopArguments("test", false)[2] != "etl-only" ||

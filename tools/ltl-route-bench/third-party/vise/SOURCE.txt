@@ -1,1 +1,3 @@
 VISE (letilav0, MIT) at 4d43b071dc22fdd2a0ecc2e04ffb71a490cf17bc, core and SDK only (no menu, no Luau, no DX12 overlay).
+
+Changed here: src/core_dll.cpp finds the title's TLS slot on each script thread (the block whose +0x1478 is the running scrThread) instead of taking slot 0, which is not the title's when the host keeps static TLS of its own (bandaid 0.0.4).
