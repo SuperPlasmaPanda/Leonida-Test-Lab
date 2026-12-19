@@ -1,4 +1,4 @@
-// Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt
+﻿// Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt
 // (KEY=value lines, on top of the build's launcher settings). Benchmarks never read them.
 using System;
 using System.Collections.Generic;
@@ -239,6 +239,7 @@ namespace Ltl
             ui["PlaySetsNote"].Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             ui["PlaySetsReset"].Visibility = rows.Any(r => r.IsChanged) ? Visibility.Visible : Visibility.Collapsed;
         }
+        bool rrInUpscaler;   // (the upscaler has DLSS + Ray Reconstruction: Picture shows it as a switch)
         List<PlaySet> allSets;   // (every row, the ones shown as controls above included: what is saved)
 
         // ---- the controls (both the main settings and Advanced) ----
@@ -369,6 +370,7 @@ namespace Ltl
                 }
                 add("Console profile", "Which console's settings the game runs with: Series X (the default) or the lighter Series S.", null, bar);
             }
+            rrInUpscaler = false;
             var up = find(@"(^|_)UPSCALER$");
             string upVal = up == null ? "" : (up.Value != "" ? up.Value : up.Dflt ?? "").ToLowerInvariant();
             if (up != null)
@@ -380,7 +382,17 @@ namespace Ltl
                 string mk = ""; try { mk = Gpu.Main()?.Vendor ?? ""; } catch { } bool nvidia = mk == "" || mk == "nvidia";   // (the card games draw on, by its PCI id)
                 var opts = names.Where(n => have.Contains(n) || n == "off" || ExeHas(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
-                add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));
+                rrInUpscaler = opts.Any(o => o.Key == "dlss-rr") && opts.Any(o => o.Key == "dlss");
+                if (!rrInUpscaler) add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));
+                else
+                {
+                    // Ray Reconstruction is a switch of its own (Picture): the list shows DLSS for both, and keeps the switch when DLSS is picked
+                    string map(string v) => v != null && v.Equals("dlss-rr", StringComparison.OrdinalIgnoreCase) ? "dlss" : v;
+                    var view = new PlaySet { Key = up.Key, Info = up.Info, Name = up.Name, Tip = up.Tip, Own = map(up.Own), Dflt = map(up.Dflt), Value = map(up.Value), Last = up.Last, LastColor = up.LastColor };
+                    bool rrOn = upVal == "dlss-rr";
+                    view.Changed = p => { var v = p.Value; up.Value = rrOn && v.Equals("dlss", StringComparison.OrdinalIgnoreCase) ? "dlss-rr" : v; };
+                    add("Upscaler", tipOf(up), up, DropFor(view, opts.Where(o => o.Key != "dlss-rr").ToList(), 230));
+                }
             }
             var sc = find(@"(UPSCALER_SCALE|RENDER_SCALE|RESOLUTION_SCALE)$");
             if (sc != null && !(upVal == "dlaa" || upVal == "off"))
@@ -410,7 +422,7 @@ namespace Ltl
                 var off = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = false, IsEnabled = false, ToolTip = "This build has no motion blur setting" };
                 add("Motion blur", "This build has no motion blur setting", null, off);
             }
-            FillPicture(rows, k, used, find, add, upVal, up != null);
+            FillPicture(rows, k, used, find, add, up, upVal);
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. The dot turns green when the game's log shows a setting took effect.";
             return used;
         }
@@ -419,7 +431,7 @@ namespace Ltl
         // generation, HDR), for every build that has them: found by name in its settings, its source, or its program.
         // A setting that only goes with another (an upscaler's model, HDR's brightness) shows while that one is on,
         // and is in Advanced otherwise.
-        void FillPicture(List<PlaySet> rows, KnownBuild k, HashSet<string> used, Func<string, PlaySet> find, Action<string, string, PlaySet, FrameworkElement> add, string upVal, bool hasUp)
+        void FillPicture(List<PlaySet> rows, KnownBuild k, HashSet<string> used, Func<string, PlaySet> find, Action<string, string, PlaySet, FrameworkElement> add, PlaySet up, string upVal)
         {
             var host = E<StackPanel>("PlayFriendly"); int at = host.Children.Count;
             var env = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
@@ -450,7 +462,19 @@ namespace Ltl
 
             show(get(@"(^|_)RT_ULTRA$", "RT_ULTRA"));
             show(get(@"(^|_)RT_EXPERIMENTAL$", "RT_EXPERIMENTAL"));
-            var rr = get(@"DLSS_RR_PRESET$", "DLSS_RR_PRESET"); if (!hasUp || upVal == "" || upVal == "dlss-rr") show(rr); else hide(rr);
+            bool hasUp = up != null, rrOn;
+            // Ray Reconstruction, a switch of its own: the build's own setting for it, or the upscaler's "DLSS + Ray Reconstruction"
+            var rrSet = get(@"(^|_)RAY_RECONSTRUCTION$", "RAY_RECONSTRUCTION");
+            if (rrSet != null) { rrSet.Info.Kind = "bool"; show(rrSet); rrOn = Regex.IsMatch(eff(rrSet), "^(1|on|true|yes)$"); }
+            else if (rrInUpscaler)
+            {
+                rrOn = upVal == "dlss-rr";
+                var sw = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = rrOn, ToolTip = rrOn ? "On: DLSS with Ray Reconstruction" : "Off: plain DLSS" };
+                sw.Checked += (s, e) => SetValue(up, "dlss-rr"); sw.Unchecked += (s, e) => SetValue(up, "dlss");
+                add("Ray Reconstruction", "NVIDIA's denoiser for the ray tracing, with DLSS (NVIDIA cards). Turning it on picks DLSS as the upscaler.", up, sw);
+            }
+            else rrOn = !hasUp || upVal == "" || upVal == "dlss-rr";
+            var rr = get(@"DLSS_RR_PRESET$", "DLSS_RR_PRESET"); if (rrOn) show(rr); else hide(rr);
             var dp = get(@"(^|_)DLSS_PRESET$", "DLSS_PRESET"); if (!hasUp || upVal == "" || upVal == "dlss" || upVal == "dlaa") show(dp); else hide(dp);
             var fg = get(@"(^|_)FRAME_GEN(ERATION)?$", "FRAME_GENERATION"); show(fg);
             var gen = get(@"(^|_)FRAME_GENERATOR$", "FRAME_GENERATOR"); if (fg != null && !Regex.IsMatch(eff(fg), "^(|0|off|false|no)$")) show(gen); else hide(gen);
