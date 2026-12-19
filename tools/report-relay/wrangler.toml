@@ -10,6 +10,6 @@ REPO = "SuperPlasmaPanda/Leonida-Test-Lab"
 # and put the id it prints here.
 [[kv_namespaces]]
 binding = "REPORTS_KV"
-id = "PUT-THE-KV-ID-HERE"
+id = "f77b0b7957d84ba1a79c40d023d3804e"
 
 # Secrets (never in this file): `wrangler secret put GITHUB_TOKEN` and `wrangler secret put SALT`.
