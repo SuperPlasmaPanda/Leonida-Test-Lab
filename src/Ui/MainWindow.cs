@@ -479,7 +479,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // fitted as Benchmark needs (its tools' width is kept, also in Settings.txt for the next start), so the name and the
         // Play/Benchmark switch stay in the same place when the mode changes.
         static readonly string[] HeadLabels = { "LblAnalysis", "LblResults", "LblNewBuild", "LblLab" };
-        bool headFitQueued; double headWordW, headBenchW = -1; int headBenchSaved;
+        bool headFitQueued; double headWordW, headBenchW = -1, headPlayW; int headBenchSaved;
         void FitHeader()
         {
             if (headFitQueued) return; headFitQueued = true;
@@ -493,6 +493,9 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 // so these are what each part really needs.
                 double room = bar.ActualWidth, need = left.Margin.Left + left.Margin.Right;
                 foreach (UIElement c in bar.Children) if (!ReferenceEquals(c, left)) room -= c.DesiredSize.Width;
+                // Play's tools (view, sort, Add build) sit on the right in Play only: Benchmark has their room, Play has Benchmark's tools' room
+                var playBar = win.FindName("PlayBar") as FrameworkElement; double playNow = playBar != null && playBar.Visibility == Visibility.Visible ? playBar.DesiredSize.Width : 0;
+                if (playNow > 0) headPlayW = playNow; double roomBench = room + playNow;
                 foreach (UIElement c in left.Children) need += c.DesiredSize.Width;
                 bool namesOn = ui[HeadLabels[0]].Visibility == Visibility.Visible, wordOn = word.Visibility == Visibility.Visible;
                 if (wordOn && word.DesiredSize.Width > 0) headWordW = word.DesiredSize.Width;
@@ -513,6 +516,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 }
                 // what the left part needs with everything shown and the full search box, in Benchmark mode
                 double full = need - benchNow + headBenchW + (wordOn ? 0 : headWordW);
+                double leftPlay = need - benchNow + (wordOn ? 0 : headWordW);   // (the left part in Play: logo, name, mode switch)
+                double namesAll = names; if (!benchOn) { full = leftPlay; names = 0; }
                 Func<double, bool, bool> fits = (w, more) => w + (more ? 6 : 0) <= room;   // (6 px to spare to bring a part back)
                 bool showNames, showWord = true; double width;
                 double give = searchFull - searchMin;   // (what the search box can give up)
@@ -527,7 +532,9 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 if (wordOn != showWord) word.Visibility = showWord ? Visibility.Visible : Visibility.Collapsed;
                 if (search.Width != width) search.Width = width;
                 // the window no narrower than the title bar at its smallest (names and name gone, search box at its narrowest)
-                double smallest = full - names - headWordW - give, minW = Math.Max(980, Math.Ceiling(win.ActualWidth - room + smallest));
+                if (!benchOn) width = searchFull;   // (not shown in Play)
+                double benchSmallest = need - benchNow + headBenchW + (wordOn ? 0 : headWordW) - namesAll - headWordW - give;
+                double minW = Math.Max(980, Math.Ceiling(Math.Max(win.ActualWidth - roomBench + benchSmallest, win.ActualWidth - (roomBench - headPlayW) + leftPlay - headWordW)));
                 if (win.MinWidth != minW) win.MinWidth = minW;
             }));
         }
@@ -558,11 +565,25 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("WinClose").Click += (s, e) => win.Close();
             // (no title bar of Windows' own: kept off the taskbar when maximized)
             win.MaxHeight = SystemParameters.MaximizedPrimaryScreenHeight; win.MaxWidth = SystemParameters.MaximizedPrimaryScreenWidth;
+            // HiddenFrame: how far past the screen's work area Windows put the maximized window, in the window's own units (measured, not assumed)
+            Func<double> HiddenFrame = () =>
+            {
+                try
+                {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle; if (hwnd == IntPtr.Zero || !FrameApi.GetWindowRect(hwnd, out var r)) return 7;
+                    var mi = new FrameApi.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(FrameApi.MONITORINFO)) };
+                    if (!FrameApi.GetMonitorInfo(FrameApi.MonitorFromWindow(hwnd, 2), ref mi)) return 7;
+                    double scale = VisualTreeHelper.GetDpi(win).DpiScaleX; return Math.Max(0, (mi.rcWork.Left - r.Left) / scale);
+                }
+                catch { return 7; }
+            };
             win.StateChanged += (s, e) =>
             {
-                ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 17 : 10);
+                ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 10 + HiddenFrame() : 10);
                 E<Button>("WinMax").Content = win.WindowState == WindowState.Maximized ? "" : "";
             };
+            // (a window that opens maximized gets no StateChanged: the same step-in at start)
+            win.Loaded += (s, e) => { if (win.WindowState == WindowState.Maximized) ((FrameworkElement)win.Content).Margin = new Thickness(10 + HiddenFrame()); };
             RoutedEventHandler openPic = (s, e) =>
             {
                 DependencyObject d = e.OriginalSource as DependencyObject;
