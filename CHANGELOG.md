@@ -1,5 +1,31 @@
 # Changes
 
+## 2.0.9 (hotfix)
+
+Fixes for four bug reports (issues #4 to #7). No new features.
+
+### Crash reports (issue #4)
+- A crash record now keeps the game's exit code, the one sign every program leaves when it closes. When nothing else points to a cause, the record says what that code means: a Windows crash code, 0 (the game quit by itself), or the build's own code.
+- A crash with no sign at all says "not known" in plain words. Before, such a report was sent with an empty cause.
+
+### A/B summary (issue #5)
+- A run listed twice (or with its name in other capital letters) counts once. Before, two runs listed twice could look like four and give a "REAL" result.
+- A run listed as both a test and a reference is left out and flagged.
+- A run whose saved result says it is not counted stays out of the means.
+- Runs that measured different work (route, timing or input) or used different capture tools get "NOT COMPARABLE" instead of REAL or NOISE. The table is still shown.
+
+### Frame generation, latency and comparisons (issue #6)
+- One reading of PresentMon's frame types for the frame-generation check, the analysis and the run details. They now agree, the order of the rows no longer changes the answer, and frames of an unknown type are not called generated.
+- Latency without input timing shows "present to screen" alone. Before, two overlapping times were added, so it read too high.
+- The Compare table takes the middle of the runs the same way as the leaderboard, so the two can no longer disagree on which setup is faster.
+- The shared A-vs-B picture names a winner only when the comparison's own verdict says the gap is real. Otherwise it says "no clear winner" or "not comparable".
+
+### Frame times (issue #7)
+- When PresentMon misses a frame's time, it is filled in between the frames on each side, so frames never go backwards in time. Stutters and PC readings stay in the right second on the charts.
+- A second with no frames at all (a freeze) keeps its place on the per-second charts.
+- Card-time reports cut off mid-line no longer count, and a report without queue times is no longer taken as 0.
+- The card-time section says when it used the whole log because no report fell in the timed seconds.
+
 ## 2.0.8
 
 ### New look for Play
