@@ -21,6 +21,8 @@
 - Automatic bug reports, if you want them. The first time the Test Lab starts it asks once, in a small window: "Help fix bugs?" (Yes / No thanks / Example). You can change it any time in Settings, where See reports lists every report made on this PC. They are off unless you say yes.
 - With them on, the Test Lab sends a scrubbed report when a setting did not apply in the game (for example DLSS Quality asked but Balanced used), when a game crashed or froze, or when the window hit an error. At most 5 automatic reports go out a day, so a build that crashes over and over can't flood the issues page; the same problem from the same PC is sent once, and a problem already reported shows as "Known bug" or "fixed" from the GitHub issues.
 
+- A report's sections (log lines, logs, everything as sent) are shown in full in a taller window that scrolls as one page, instead of in small boxes cut off at a few lines.
+
 ### Better logs
 - After every benchmark run and Play session the Test Lab checks what the game really used against what it was asked for (DLSS mode read from the sizes it draws and shows, preset, Ray Reconstruction, HDR, DLSS missing, a mode changed in the game, an NVIDIA profile setting refused). The result is saved beside the run or the Play log.
 - Play sessions keep a small record: the settings handed to the game, that check, a crash note when the game did not close normally, the shader cache before and after, and the PC's state (driver, Windows, free space). The last 5 are kept per build.

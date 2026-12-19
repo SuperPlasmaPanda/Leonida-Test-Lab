@@ -197,10 +197,12 @@ namespace Ltl
             var left = new StackPanel { Orientation = Orientation.Horizontal }; left.Children.Add(chev); left.Children.Add(new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             head.Children.Add(left);
             var holder = new Border { Margin = new Thickness(0, 12, 0, 0), Child = body, Visibility = open ? Visibility.Visible : Visibility.Collapsed };
-            head.MouseLeftButtonUp += (s, e) => { bool o = holder.Visibility != Visibility.Visible; holder.Visibility = o ? Visibility.Visible : Visibility.Collapsed; chev.Text = o ? "\uE70D" : "\uE76C"; };
+            head.MouseUp += (s, e) => { if (e.ChangedButton != MouseButton.Left) return; bool o = holder.Visibility != Visibility.Visible; holder.Visibility = o ? Visibility.Visible : Visibility.Collapsed; chev.Text = o ? "\uE70D" : "\uE76C";
+                // (opened: as much of it as the window holds comes into view, its top first)
+                if (o) holder.Dispatcher.BeginInvoke(new Action(() => { var c0 = (FrameworkElement)holder.Parent; while (c0 != null && !(c0 is Border)) c0 = c0.Parent as FrameworkElement; (c0 ?? holder).BringIntoView(); }), System.Windows.Threading.DispatcherPriority.Loaded); };
             var c = Card(Stack(head, holder), 16); c.Margin = new Thickness(0, 0, 0, 8); return c;
         }
-        static TextBox Mono(string text) => new TextBox { Text = text, IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(12, 10, 12, 10), TextWrapping = TextWrapping.Wrap, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        static TextBox Mono(string text) => new TextBox { Text = text, IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(12, 10, 12, 10), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };   // (no box of its own to scroll: the window scrolls, and the wheel works anywhere)
         // The summary: label and value rows, only the fields the report has.
         static UIElement Facts(IEnumerable<(string k, string v)> rows)
         {
@@ -232,7 +234,7 @@ namespace Ltl
         }
         void ReportView(string title, string intro, IEnumerable<Dictionary<string, object>> reports)
         {
-            var w = LabFrame(title, 720, 640);
+            var w = LabFrame(title, 720, Math.Max(640, Math.Min(900, SystemParameters.WorkArea.Height - 80)));
             var dock = new DockPanel();
             var close = Act("Close", true); close.Click += (s, e) => w.Close();
             var foot = (FrameworkElement)Footer(null, close); foot.Margin = new Thickness(24, 16, 24, 24); DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
