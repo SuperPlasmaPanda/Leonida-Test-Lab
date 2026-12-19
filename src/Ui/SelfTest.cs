@@ -494,6 +494,7 @@ namespace Ltl
                 }
                 finally { File.Delete(file); File.Delete(fallback); }
             });
+            Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });

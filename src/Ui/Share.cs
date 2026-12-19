@@ -155,10 +155,12 @@ namespace Ltl
                     // The two results, with the difference between them.
                     var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition()); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) }); hg.ColumnDefinitions.Add(new ColumnDefinition());
                     var ha = hero(a, ColA, 112); var hb = hero(b, ColB, 112); Grid.SetColumn(hb, 2); hb.HorizontalAlignment = HorizontalAlignment.Right; hg.Children.Add(ha); hg.Children.Add(hb);
-                    double d = (b.Med - a.Med) / Math.Max(a.Med, 0.1) * 100; string dcol = Math.Abs(d) < 2 ? "#EEE8F2" : d >= 0 ? "#4FD1C5" : "#FF8A8A";
+                    // (the winner only when the comparison's own verdict says so: comparable runs and a gap beyond their noise)
+                    var verdict = VerdictOf(a, b, out var real); bool faster = verdict.StartsWith("B faster");
+                    double d = (b.Med - a.Med) / Math.Max(a.Med, 0.1) * 100; string dcol = !real ? "#EEE8F2" : faster ? "#4FD1C5" : "#FF8A8A";
                     var pill = new Border { CornerRadius = new CornerRadius(16), Background = Brush("#D01A1623"), BorderBrush = Brush(dcol), BorderThickness = new Thickness(1.5), Padding = new Thickness(18, 8, 18, 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                     var mid = new StackPanel(); var dt = T(d.ToString("+0;-0;0", U.Inv) + "%", 44, dcol, FontWeights.Bold); dt.HorizontalAlignment = HorizontalAlignment.Center;
-                    var dl = T(Math.Abs(d) < 2 ? "within noise" : d >= 0 ? "B is faster" : "B is slower", 13, "#ADA4BC"); dl.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(dt); mid.Children.Add(dl); pill.Child = mid;
+                    var dl = T(RunQuality.WinnerWords(verdict, real), 13, "#ADA4BC"); dl.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(dt); mid.Children.Add(dl); pill.Child = mid;
                     Grid.SetColumn(pill, 1); hg.Children.Add(pill); grid.Children.Add(hg);
                     // Every number of both in one card: A in its colour, B in its; the better one bright.
                     var la = StatList(sa, a, true); var lb = StatList(sb, b, true);
