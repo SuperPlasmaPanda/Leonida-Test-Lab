@@ -184,7 +184,7 @@
       <Setter Property="Foreground" Value="#ADA4BC"/><Setter Property="Cursor" Value="Hand"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="s" Background="Transparent" CornerRadius="6" Padding="9,4"><ContentPresenter/></Border>
+          <Border x:Name="s" Background="Transparent" CornerRadius="6" Padding="9,0" MinHeight="28"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="s" Property="Background" Value="#3A3048"/><Setter Property="Foreground" Value="#EEE8F2"/></Trigger>
           </ControlTemplate.Triggers>
@@ -360,8 +360,8 @@
         <StackPanel x:Name="PlayBar" Orientation="Horizontal" VerticalAlignment="Center">
           <Border WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <RadioButton x:Name="LibGrid" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
-              <RadioButton x:Name="LibList" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="32" ToolTip="A slim list"><TextBlock Text="&#xEA37;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,1,0,0"/></RadioButton>
+              <RadioButton x:Name="LibGrid" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="34" ToolTip="Cards"><TextBlock Text="&#xF0E2;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="1,0,0,0"/></RadioButton>
+              <RadioButton x:Name="LibList" WindowChrome.IsHitTestVisibleInChrome="True" GroupName="LibView" Style="{StaticResource Seg}" Width="34" ToolTip="A slim list"><TextBlock Text="&#xEA37;" FontFamily="Segoe MDL2 Assets" FontSize="13"/></RadioButton>
             </StackPanel></Border>
           <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="138" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
