@@ -1,0 +1,15 @@
+# Leonida Test Lab bug-report relay. Not deployed yet: see README.md.
+name = "ltl-report-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPO = "SuperPlasmaPanda/Leonida-Test-Lab"
+
+# Rate limits and the per-bug PC count (hashed ids only). Make it with `wrangler kv namespace create REPORTS_KV`
+# and put the id it prints here.
+[[kv_namespaces]]
+binding = "REPORTS_KV"
+id = "PUT-THE-KV-ID-HERE"
+
+# Secrets (never in this file): `wrangler secret put GITHUB_TOKEN` and `wrangler secret put SALT`.
