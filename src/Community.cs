@@ -77,7 +77,7 @@ namespace Ltl
             if (Upscale(check) == null) return "can't tell the upscaler's mode from the game's log";
             var asked = Asked(run); var u = Json.At(check, "upscaler"); int lw = (int)(Json.N(u, "output_width") ?? 0), lh = (int)(Json.N(u, "output_height") ?? 0);
             if (asked != null && lw > 0 && (asked.Item1 != lw || asked.Item2 != lh)) return $"the game's log shows {lw}x{lh}, not the {asked.Item1}x{asked.Item2} it was set to";
-            if (Size(run, check) == null) return "can't tell the picture size (not in the game's log or the run's settings)";
+            if (Size(run, check) == null) return "can't tell the picture size from the game's log";
             foreach (var l in Json.L(run, "extra_settings").Select(Convert.ToString))
             {
                 var m = Regex.Match(l, CapRx + @"(\d+)$", RegexOptions.IgnoreCase);
@@ -92,12 +92,12 @@ namespace Ltl
         // The Lab's card timer was in the game (run.json tools: card-timer=on ..., written when it was put in; TIMER=0 leaves it out).
         public static bool TimerOn(object run) => (Convert.ToString(Json.At(Json.At(run, "tools"), "card-timer")) ?? "").StartsWith("on");
 
-        // The picture size the game drew at: the game's log, else the size the run set (a ...RESOLUTION=WxH line). Never the
-        // monitor's size: the game window is often smaller. null: neither shows one.
+        // The picture size the game drew at, from the game's own log only: what a run asked for proves nothing (a build can
+        // ignore its switches, as CNF 1.0.9 ignores its LARP_ ones), nor does the monitor's size. null: the log doesn't show it.
         public static Tuple<int, int> Size(object run, object check)
         {
             var u = Json.At(check, "upscaler"); int w = (int)(Json.N(u, "output_width") ?? 0), h = (int)(Json.N(u, "output_height") ?? 0);
-            return w > 0 && h > 0 ? Tuple.Create(w, h) : Asked(run);
+            return w > 0 && h > 0 ? Tuple.Create(w, h) : null;
         }
         public static Tuple<int, int> Asked(object run)
         {

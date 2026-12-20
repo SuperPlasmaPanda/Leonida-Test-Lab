@@ -39,10 +39,23 @@ namespace Ltl
                 var noLog = D("upscaler", D("mode", "quality", "ratio", 0.667, "ray_reconstruction", true), "items", new List<object>());
                 var r = RunOf(41.2); if (Community.Why(r, noLog, Spread(41.2), 144) == null) throw new Exception("a run with no size in the log or its settings was shared (the monitor's size is not the game's)");
                 ((List<object>)r["extra_settings"]).Add("LARP_RESOLUTION=2560x1440");
-                if (Community.Why(r, noLog, Spread(41.2), 144) != null) throw new Exception("the size the run set was not used");
-                var s = Community.Size(r, noLog); if (s.Item1 != 2560 || s.Item2 != 1440) throw new Exception("size " + s);
+                if (Community.Why(r, noLog, Spread(41.2), 144) == null) throw new Exception("a size the run only asked for was taken as proof");
+                if (Community.Size(r, noLog) != null) throw new Exception("the size the run asked for was used for a log that shows none");
                 var r2 = RunOf(41.2); ((List<object>)r2["extra_settings"]).Add("LARP_RESOLUTION=1920x1080");
                 if (Community.Why(r2, Check(), Spread(41.2), 144) == null) throw new Exception("a log size unlike the size the run set was shared");
+            });
+            step("community: a build that ignores its switches (CNF 1.0.9) is refused, and labels come from the game's log", () =>
+            {
+                // asked: 1440p, DLSS Quality + RR; the game's log: Performance (half size inside, 1280x720), no RR
+                var r = RunOf(30.5); foreach (var l in new[] { "LARP_RESOLUTION=2560x1440", "LARP_UPSCALER=dlss", "LARP_RR=on", "UPSCALER_SCALE=0.6667" }) ((List<object>)r["extra_settings"]).Add(l);
+                var log = D("mode", "performance", "ratio", 0.5, "ray_reconstruction", false, "output_width", 2560.0, "output_height", 1440.0, "render_width", 1280.0, "render_height", 720.0);
+                var check = D("upscaler", log, "items", new List<object> { D("name", "Upscaler / RR", "ok", false), D("name", "Picture size", "ok", false), D("name", "Upscaler mode", "ok", false) });
+                var why = Community.Why(r, check, Spread(30.5), 144);
+                if (why == null || !why.Contains("didn't apply")) throw new Exception("a run whose settings didn't apply was shared: " + why);
+                // even with no verdicts in the check, what goes up is what the game did, never what was asked
+                var up = Community.Make(r, D("upscaler", log, "items", new List<object>()), "0123456789abcdef", "save");
+                if ((string)up["dlss_mode"] != "performance" || (bool)up["rr"]) throw new Exception($"labels from the queue, not the game: {up["dlss_mode"]} rr={up["rr"]}");
+                if (Community.Why(r, D("upscaler", null, "items", new List<object>()), Spread(30.5), 144) == null) throw new Exception("a run whose log shows no upscaler was shared on what it asked for");
             });
             step("community: a run with the Lab's card timer in it is not shared", () =>
             {
