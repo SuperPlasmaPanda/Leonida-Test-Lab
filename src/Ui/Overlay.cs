@@ -231,7 +231,7 @@ namespace Ltl
                     return IntPtr.Zero;
                 });
             };
-            Closed += (s, e) => { closing = true; try { if (keyOn) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotId); } catch { } if (liveAsked) try { Helper.Request("live_stop", new string[0], 5000); } catch { } };
+            Closed += (s, e) => { closing = true; shownHwnd = null; try { if (keyOn) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotId); } catch { } if (liveAsked) try { Helper.Request("live_stop", new string[0], 5000); } catch { } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
             tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
             tick.Tick += (s, e) => Place(); tick.Start();
@@ -266,7 +266,7 @@ namespace Ltl
             string why = Mode == "off" ? null : gw == IntPtr.Zero ? "the game has no window yet" : IsIconic(gw) ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
             if (why != hiddenWhy) { if (Mode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
             bool show = Mode != "off" && why == null;
-            if (!show) { if (IsVisible) Hide(); return; }
+            if (!show) { if (IsVisible) Hide(); shownHwnd = null; return; }
             var t = text; if (shown == null || !shown.SequenceEqual(t)) { Fill(t); shown = t; }
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
             // Below the game's health and stamina bars, placed against the game's picture, not its window: a 16:9 picture in
@@ -287,6 +287,7 @@ namespace Ltl
             }
             Opacity = 1;
             if (!IsVisible) Show();
+            shownHwnd = new WindowInteropHelper(this).Handle;
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
 
@@ -443,6 +444,9 @@ namespace Ltl
         // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
         // "R|left|right", "B|left|right|fill 0-1|colour 0 CPU 1 card", "W|warning", "G" (the frame-time graph: graph[]).
         volatile double[] graph = new double[0], graphCpu = new double[0]; volatile KeyValuePair<int, string>[] graphMarks = new KeyValuePair<int, string>[0];
+        // The overlay window on screen now (the runner keeps a benchmark's game on top just below it), or zero.
+        public static IntPtr Shown { get { var h = shownHwnd; return h != null ? (IntPtr)h : IntPtr.Zero; } }
+        static volatile object shownHwnd;
         volatile float outAspect;   // (the game's picture shape, from the card timer's output size; 0 until read)
         volatile Dictionary<string, double[]> spark = new Dictionary<string, double[]>();
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
