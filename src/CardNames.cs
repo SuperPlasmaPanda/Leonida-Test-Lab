@@ -81,7 +81,15 @@ namespace Ltl
             // By program: "compute <hash>", "draws + vertex <hash> + pixel <hash>", or a name the build already gave.
             var hashes = Regex.Matches(raw, @"\b([0-9a-f]{16})\b").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
             foreach (var h in hashes) if (Shader(h) is string named) return named;
+            if (raw == "async compute") return "Async compute (alongside the frame)";
+            if (raw.StartsWith("compute after "))
+            {
+                var after = raw.Substring(14); if (after.StartsWith("draws ")) after = Work(after, renderW, renderH);
+                after = after.StartsWith("Probably ") ? Cap(after.Substring(9)) + " (a guess)" : after;
+                return "Compute after " + (after.Length > 0 ? char.ToLowerInvariant(after[0]) + after.Substring(1) : after);
+            }
             if (raw.StartsWith("compute ")) return phase != null ? $"Compute in {phase}" : "Compute work";
+            if (raw.StartsWith("draws ") && LearnedPass(raw) is string learned) return learned;
             var d = Regex.Match(raw, @"^draws (\d+)x(\d+), (?:(\d+) targets?|depth only)( and depth)?");
             if (d.Success)
             {
@@ -121,6 +129,47 @@ namespace Ltl
                     shaders = d; shadersAt = at;
                 }
                 return shaders.TryGetValue(hash, out var n) ? n : null;
+            }
+            catch { return null; }
+        }
+
+        // ---- pass names learned from builds that say them (Data\Names\passes.txt: work, a tab, the game's pass, a tab,
+        // its share of that work's time). Work that looks the same in every build (what it draws into) is then named by
+        // its pass in builds that do not say.
+        public static string PassFile => Path.Combine(Lab.Data, "Names", "passes.txt");
+        static Dictionary<string, string> passes; static DateTime passesAt;
+        public static void Learn(Dictionary<string, Dictionary<string, double>> workPhases)
+        {
+            try
+            {
+                if (workPhases == null || workPhases.Count == 0) return;
+                var lines = new List<string> { "# Learned from runs of builds with the Lab hook: work, the game's pass it ran in, its share of that work's time." };
+                var have = new Dictionary<string, string>();
+                if (File.Exists(PassFile)) foreach (var l in File.ReadAllLines(PassFile)) { var p = l.Split('\t'); if (p.Length >= 3 && !l.StartsWith("#")) have[p[0]] = l; }
+                foreach (var kv in workPhases)
+                {
+                    if (!kv.Key.StartsWith("draws ")) continue;   // (only work that looks the same in every build)
+                    double all = kv.Value.Values.Sum(); if (all <= 0) continue;
+                    var top = kv.Value.OrderByDescending(x => x.Value).First();
+                    have[kv.Key] = $"{kv.Key}\t{top.Key}\t{top.Value / all:0.00}";
+                }
+                lines.AddRange(have.Values.OrderBy(x => x));
+                Directory.CreateDirectory(Path.GetDirectoryName(PassFile)); File.WriteAllLines(PassFile, lines);
+            }
+            catch { }
+        }
+        public static string LearnedPass(string work)
+        {
+            try
+            {
+                var f = PassFile; var at = File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue;
+                if (passes == null || at != passesAt)
+                {
+                    var d = new Dictionary<string, string>();
+                    if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var p = l.Split('\t'); if (p.Length >= 3 && !l.StartsWith("#") && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share >= 0.5) d[p[0]] = Phase(p[1]); }
+                    passes = d; passesAt = at;
+                }
+                return passes.TryGetValue(work, out var n) ? n : null;
             }
             catch { return null; }
         }

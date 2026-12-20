@@ -19,6 +19,8 @@ namespace Ltl
         {
             public int Readings; public double Seconds, Presents, GameFrames; public string Build;
             public List<Avg> Phases = new List<Avg>(), Works = new List<Avg>(), Cpu = new List<Avg>(), Rows = new List<Avg>();
+            // Each kind of work by the game's pass it ran in (builds that say: what the Lab learns pass names from).
+            public Dictionary<string, Dictionary<string, double>> WorkPhases = new Dictionary<string, Dictionary<string, double>>();
         }
 
         // Starts reading the game's block for the timed seconds (null when the game has none).
@@ -28,7 +30,8 @@ namespace Ltl
         {
             var r = HookReader.Open(gamePid, level); if (r == null) return null;
             Recording = gamePid;
-            say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
+            if (r.Outside) say?.Invoke($"{label}: the Lab's card timer is in the game: the card's work is recorded" + (level == HookReader.Detail ? ", timed on one frame in four" : " (not timed: the run does not read it in detail)"));
+            else say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
             var t = new Thread(() =>
             {
                 var snaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
@@ -50,6 +53,7 @@ namespace Ltl
                         }
                     }
                     var sum = Summarize(snaps); sum.Build = r.Build;
+                    if (!r.Outside) CardNames.Learn(sum.WorkPhases);   // (a build that says its passes teaches the Lab their names)
                     U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
                 }
                 catch (Exception ex) { say?.Invoke($"{label}: Lab hook recording stopped: {ex.Message}"); }
@@ -90,6 +94,16 @@ namespace Ltl
                 }
             }
             foreach (var a in rows.Values) a.Ms /= Math.Max(rw, 1);
+            foreach (var s in snaps)
+            {
+                double w = s.GameFrames > 0 ? s.GameFrames : s.Presents; if (w <= 0) continue;
+                var ph = s.Entries.Where(e => e.Kind == HookReader.Phase).ToList();
+                foreach (var e in s.Entries.Where(e => e.Kind == HookReader.Work && e.Extra >= 0 && e.Extra < ph.Count))
+                {
+                    if (!sum.WorkPhases.TryGetValue(e.Name, out var by)) sum.WorkPhases[e.Name] = by = new Dictionary<string, double>();
+                    var p = ph[e.Extra].Name; by[p] = (by.TryGetValue(p, out var v) ? v : 0) + e.A * w;
+                }
+            }
             sum.Rows = rows.Values.OrderByDescending(a => a.Ms).ToList();
             Func<int, int, List<Avg>> top = (kind, n) => acc.Values.Where(a => a.Kind == kind).OrderByDescending(a => a.Ms).Take(n).ToList();
             sum.Phases = top(HookReader.Phase, 64); sum.Works = top(HookReader.Work, 30); sum.Cpu = top(HookReader.CpuZone, 30);
