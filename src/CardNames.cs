@@ -195,16 +195,50 @@ namespace Ltl
             catch { }
         }
         public static string LearnedPass(string work, int rw, int rh) => LearnedPassKey(LearnKey(work, rw, rh));
+        // The shared list: the same lines, kept in the repo (app\Names\passes.txt) and fetched once a day, so names learned
+        // from reports reach every Lab without a new version. This PC's own learned lines win over it.
+        public static string SharedFile => Path.Combine(Lab.Data, "Names", "shared-passes.txt");
+        public static string SharedUrl => "https://raw.githubusercontent.com/" + Report.Repo + "/main/app/Names/passes.txt";
+        static int fetching;
+        static void FetchShared()
+        {
+            try
+            {
+                var f = SharedFile;
+                if (File.Exists(f) && DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < TimeSpan.FromDays(1)) return;
+                if (System.Threading.Interlocked.Exchange(ref fetching, 1) == 1) return;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        var text = Net.Get(SharedUrl);
+                        if (text != null && text.Split('\n').Any(l => l.StartsWith("draws "))) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, text); }
+                        else if (File.Exists(f)) File.SetLastWriteTimeUtc(f, DateTime.UtcNow);
+                    }
+                    catch { }
+                    finally { fetching = 0; }
+                });
+            }
+            catch { }
+        }
+        static DateTime sharedAt;
+        static void Read(string f, Dictionary<string, string> d)
+        {
+            if (!File.Exists(f)) return;
+            foreach (var l in File.ReadAllLines(f)) { var p = l.TrimEnd('\r').Split('\t'); if (p.Length >= 3 && !l.StartsWith("#") && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share >= 0.5) d[p[0]] = Phase(p[1]); }
+        }
         static string LearnedPassKey(string work)
         {
             try
             {
+                FetchShared();
                 var f = PassFile; var at = File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue;
-                if (passes == null || at != passesAt)
+                var sat = File.Exists(SharedFile) ? File.GetLastWriteTimeUtc(SharedFile) : DateTime.MinValue;
+                if (passes == null || at != passesAt || sat != sharedAt)
                 {
                     var d = new Dictionary<string, string>();
-                    if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var p = l.Split('\t'); if (p.Length >= 3 && !l.StartsWith("#") && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share >= 0.5) d[p[0]] = Phase(p[1]); }
-                    passes = d; passesAt = at;
+                    Read(SharedFile, d); Read(f, d);   // (this PC's own last: they win)
+                    passes = d; passesAt = at; sharedAt = sat;
                 }
                 return passes.TryGetValue(work, out var n) ? n : null;
             }

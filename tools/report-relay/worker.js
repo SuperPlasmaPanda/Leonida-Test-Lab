@@ -9,7 +9,7 @@
 import { validateResult, pcRows, vet, RESULTS_PER_DAY } from "./results.js";
 
 const MAX_BYTES = 64 * 1024;
-const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
+const AUTO = ["settings", "crash", "lab-error", "card-names"], USER = ["user-bug", "user-request"];
 const KINDS = [...AUTO, ...USER];
 // reports a day from one address, counted apart: automatic ones (the Lab itself sends at most 5) and the person's own
 // (the bug button: no cap in the Lab, so only this generous one against abuse)
@@ -55,6 +55,12 @@ export function validate(r) {
   const proof = r.proof == null ? [] : r.proof;
   if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string" || p.length > 400)) return "bad proof";
   out.proof = proof.map(scrub);
+  if (r.kind === "card-names") {   // (the card's work the Lab could not name: what it drew into and how long it took)
+    const work = r.work == null ? [] : r.work;
+    if (!Array.isArray(work) || work.length > 60 || work.some(w => !w || typeof w.name !== "string" || w.name.length > 120 || typeof w.key !== "string" || w.key.length > 120
+      || typeof w.ms !== "number" || !(w.ms >= 0 && w.ms < 1000) || (w.pass != null && (typeof w.pass !== "string" || w.pass.length > 80)))) return "bad work";
+    out.work = work.map(w => ({ name: scrub(w.name), key: scrub(w.key), ms: w.ms, pass: scrub(w.pass || "") }));
+  }
   return out;
 }
 
@@ -87,6 +93,8 @@ export function body(r) {
     `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
     ...(r.note ? [`| Note | ${cell(r.note)} |`] : []), "",
     "Log lines:", "```", ...r.proof.map(quiet), "```", "",
+    ...(r.work && r.work.length ? ["The card's work (ms a frame), as the Lab saw it:", "", "| ms | Work | Key | Named as |", "|---:|---|---|---|",
+      ...r.work.map(w => `| ${w.ms.toFixed(2)} | ${cell(w.name)} | ${cell(w.key)} | ${cell(w.pass)} |`), ""] : []),
     `fingerprint: ${r.fingerprint}`,
   ].join("\n");
 }

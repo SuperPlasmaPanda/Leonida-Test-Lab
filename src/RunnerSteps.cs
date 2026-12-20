@@ -1023,8 +1023,9 @@ namespace Ltl
             }
             else
             {
-                // TIMER=1: the Lab's card timer goes into the game (timer\cardtimer.cpp): the card's work timed in any build.
-                string timer = r.Has("TIMER=1") ? CardTimer.Dll() : null;
+                // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
+                // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
+                string timer = r.Has("TIMER=0") ? null : CardTimer.Dll();
                 if (timer != null) env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log");
                 try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }

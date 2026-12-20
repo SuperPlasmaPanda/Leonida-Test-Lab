@@ -33,6 +33,26 @@ namespace Ltl
             var load = GetProcAddress(GetModuleHandleW("kernel32.dll"), "LoadLibraryW");
             return load != IntPtr.Zero && QueueUserAPC(load, thread, at) != 0;
         }
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateRemoteThread(IntPtr process, IntPtr attrs, UIntPtr stack, IntPtr start, IntPtr arg, uint flags, out uint id);
+        [DllImport("kernel32.dll", EntryPoint = "OpenProcess")] static extern IntPtr OpenProc(int access, bool inherit, int pid);
+        // A DLL loaded into a game that is already running (Play starts it itself): right after its start, long before it
+        // makes its graphics device, so the card timer still sees it.
+        public static bool LoadInto(int pid, string dll)
+        {
+            var h = OpenProc(0x043A, false, pid);   // (create thread, query, VM operation, VM write, VM read)
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                var bytes = Encoding.Unicode.GetBytes(dll + "\0");
+                var at = VirtualAllocEx(h, IntPtr.Zero, (UIntPtr)bytes.Length, 0x3000, 0x04);
+                if (at == IntPtr.Zero || !WriteProcessMemory(h, at, bytes, (UIntPtr)bytes.Length, out _)) return false;
+                var load = GetProcAddress(GetModuleHandleW("kernel32.dll"), "LoadLibraryW");
+                var t = load == IntPtr.Zero ? IntPtr.Zero : CreateRemoteThread(h, IntPtr.Zero, UIntPtr.Zero, load, at, 0, out _);
+                if (t == IntPtr.Zero) return false;
+                CloseHandle(t); return true;
+            }
+            finally { CloseHandle(h); }
+        }
         static IntPtr Open(string path, bool write)
         {
             var sa = new SECURITY_ATTRIBUTES(); sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = true;
