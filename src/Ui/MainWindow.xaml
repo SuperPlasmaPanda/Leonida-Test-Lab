@@ -574,6 +574,8 @@
                     <Ellipse x:Name="PlayWarmDot" Width="7" Height="7" Fill="#FFA45C" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-10,0" Visibility="Collapsed"/></Grid>
                 </Button>
               </Grid>
+              <!-- the overlay's key in Play, said once and quietly (its text: PlayKeyHint, from the OverlayKey setting) -->
+              <TextBlock x:Name="PlayKeyHint" Margin="2,8,0,0" FontSize="11.5" Foreground="#8E85A0"/>
               <!-- the warm-up going on: the step and its numbers, a bar (only moving until the total is known) -->
               <StackPanel x:Name="PlayWarmBox" Margin="2,10,2,0" Visibility="Collapsed" Background="Transparent">
                 <DockPanel>

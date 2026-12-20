@@ -195,6 +195,7 @@ namespace Ltl
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             var pretty = U.Pretty(playPick ?? "");
             bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read)
+            TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.Shown()} in the game shows live readings";
             TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
             if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#B5ACC4") }); }

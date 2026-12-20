@@ -480,7 +480,7 @@ namespace Ltl
                     }
                     // (the screen is copied only while the game is the window in front: behind another window it would be a
                     //  picture of the person's own programs. Then there is no picture, and one line in the errors.)
-                    if (!printed) { if (h != IntPtr.Zero && ZWin.GetForegroundWindow() == h) g.CopyFromScreen(b.Location, Point.Empty, b.Size); else { Err($"screenshot {Path.GetFileName(path)}: the game's window could not be captured ({why ?? "no game window"}; then black, white or not answering) and it is not in front: no picture"); return; } }
+                    if (!printed) { if (h != IntPtr.Zero && ZWin.GetForegroundWindow() == h) MainUi.WithoutOverlay(() => g.CopyFromScreen(b.Location, Point.Empty, b.Size)); else { Err($"screenshot {Path.GetFileName(path)}: the game's window could not be captured ({why ?? "no game window"}; then black, white or not answering) and it is not in front: no picture"); return; } }
                     // (the game's picture alone here too: the window's title bar, borders and black bars cut, as from capture-window)
                     var cut = ShotCrop.Cut(bmp, ofWindow ? ZWin.ClientIn(h) : Rectangle.Empty);
                     (cut ?? bmp).Save(path, ImageFormat.Jpeg); cut?.Dispose();

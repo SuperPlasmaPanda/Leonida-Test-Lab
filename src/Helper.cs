@@ -75,6 +75,18 @@ namespace Ltl
         // PresentMon: the copy that comes with the Test Lab (App\PresentMon), else one in Tools.
         // Ends the Play overlay's PresentMon capture (Ui\Overlay.cs) and its trace session. Killing PresentMon leaves the
         // session running in Windows with nothing reading it, and a later capture then gets no frames.
+        // PresentMon's standard output is UTF-16 (with its mark); every reader of a run's CSV expects the UTF-8 its own file was.
+        internal static void Utf8Csv(string csv)
+        {
+            try
+            {
+                if (!File.Exists(csv)) return; byte[] head = new byte[2];
+                using (var f = File.OpenRead(csv)) if (f.Read(head, 0, 2) < 2 || head[0] != 0xFF || head[1] != 0xFE) return;
+                var tmp = csv + ".utf8"; File.WriteAllText(tmp, File.ReadAllText(csv, System.Text.Encoding.Unicode), new System.Text.UTF8Encoding(false));
+                File.Copy(tmp, csv, true); File.Delete(tmp);
+            }
+            catch (Exception e) { Diagnostics.Log("PresentMon CSV to UTF-8", e); }
+        }
         static void EndLiveSession()
         {
             var pm = PresentMon(); if (pm == null) return;
@@ -132,6 +144,7 @@ namespace Ltl
                             try
                             {
                                 int code = k.Item1.ExitCode;
+                                if (k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase)) Utf8Csv(k.Item2.Substring(0, k.Item2.Length - 5) + ".csv");
                                 RunExport.WriteIndex(k.Item2, code == 0 ? "done" : "Capture process exited with code " + code);
                             }
                             catch (Exception e) { Diagnostics.Log("finish " + k.Item2, e); }
@@ -218,7 +231,9 @@ namespace Ltl
                         // No benchmark runs during Play: a Play overlay's capture still there was left behind, and it takes the
                         // graphics events this one needs (it then sees no frames at all).
                         EndLiveSession();
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
+                        // (its CSV through its standard output, into a file others may read while it is written: the overlay over
+                        //  the run reads it live; PresentMon's own --output_file is held shut. Made UTF-8 when it ends: Utf8Csv)
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, csv, Lab.R(l[2] + "-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
