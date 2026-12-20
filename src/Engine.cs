@@ -24,6 +24,17 @@ namespace Ltl
         public static Engine[] All { get { return all ?? (all = new[] { Victory }.Concat(Packs.Installed()).ToArray()); } }
         public static void Reload() { all = null; }
 
+        // Only the Test Lab's overlay on screen, in tests and in Play: every build's own fps/stats panel is turned off by its
+        // own switch. The switch names are the family's (every larp-family build reads <prefix>PERF_OVERLAY; some also show
+        // a specs line or performance alerts), set to 0 under the program's own prefix (OfExe, so a renamed fork's too) and
+        // VICTORY_'s. A build that reads none of them is not changed (a name nobody reads does nothing). Set last, over the
+        // launcher's and the person's own Play settings.
+        public static readonly string[] OwnPanels = { "PERF_OVERLAY", "HUD_SPECS", "PERF_ALERTS" };
+        public static IEnumerable<string> OwnPanelSwitches(string exe)
+        {
+            var pre = new[] { "VICTORY_", OfExe(exe)?.Env }.Concat(Prefixes).Where(x => !string.IsNullOrEmpty(x)).Distinct();
+            return pre.SelectMany(p => OwnPanels.Select(n => p + n));
+        }
         public static Engine Named(string n) => All.FirstOrDefault(e => string.Equals(e.Name, (n ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
         public static Engine OfExe(string exe) { var f = Path.GetFileName(exe ?? ""); return All.FirstOrDefault(e => e.Exes.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))) ?? Probe(exe); }
         public static bool IsGameExe(string exe) => OfExe(exe) != null;
