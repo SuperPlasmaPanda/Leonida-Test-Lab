@@ -56,7 +56,7 @@ namespace Ltl
     sealed class LiveFrames
     {
         public struct F { public double T, Ms, Cpu, Gpu; }
-        readonly string path; long pos; string partial = ""; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1;
+        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1;
         public readonly List<F> Frames = new List<F>();   // (the last 60 s)
         public LiveFrames(string path) { this.path = path; }
 
@@ -67,8 +67,13 @@ namespace Ltl
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; }
-                fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length); pos += got;
-                var text = partial + Encoding.UTF8.GetString(buf, 0, got); int last = text.LastIndexOf('\n');
+                fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length);
+                // PresentMon writes its standard output as UTF-16 (with its mark): whole characters only, then
+                int skip = 0;
+                if (pos == 0 && got >= 2 && buf[0] == 0xFF && buf[1] == 0xFE) { enc = Encoding.Unicode; skip = 2; }
+                if (enc == Encoding.Unicode) got -= (got - skip) % 2;
+                pos += got;
+                var text = partial + enc.GetString(buf, skip, got - skip); int last = text.LastIndexOf('\n');
                 partial = last < 0 ? text : text.Substring(last + 1); if (last < 0) return true;
                 foreach (var raw in text.Substring(0, last).Split('\n'))
                 {
@@ -105,6 +110,7 @@ namespace Ltl
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
@@ -113,7 +119,7 @@ namespace Ltl
 
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel();
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
-        bool liveAsked;
+        bool liveAsked; string hiddenWhy = "";
 
         public Overlay(Process game)
         {
@@ -150,8 +156,13 @@ namespace Ltl
         {
             if (closing) { tick.Stop(); return; }
             IntPtr gw = IntPtr.Zero; try { game.Refresh(); if (game.HasExited) { Close(); return; } gw = game.MainWindowHandle; } catch { }
+            // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
+            // with a chat on another): never over another window on the game's own screen.
             var fg = GetForegroundWindow(); GetWindowThreadProcessId(fg, out int fgPid);
-            bool show = MainUi.OverlayMode != "off" && gw != IntPtr.Zero && !IsIconic(gw) && fgPid == pid && text.Length > 0;
+            bool front = fgPid == pid || (fg != IntPtr.Zero && gw != IntPtr.Zero && MonitorFromWindow(fg, 2) != MonitorFromWindow(gw, 2));
+            string why = MainUi.OverlayMode == "off" ? null : gw == IntPtr.Zero ? "the game has no window yet" : IsIconic(gw) ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
+            if (why != hiddenWhy) { if (MainUi.OverlayMode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
+            bool show = MainUi.OverlayMode != "off" && why == null;
             if (!show) { if (IsVisible) Hide(); return; }
             var t = text; if (lines.Children.Count != t.Length || !lines.Children.OfType<TextBlock>().Select(b => b.Text).SequenceEqual(t)) Fill(t);
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
