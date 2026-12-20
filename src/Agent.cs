@@ -1,4 +1,4 @@
-﻿// The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout)
+// The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout)
 //                         "Leonida Test Lab.exe" agent <tool> [json]   (one tool, the answer printed)
 //                         "Leonida Test Lab.exe" agent tools   (every tool with its inputs)
 // It reads the same files the window does and queues tests the same way; what only the window can do
@@ -464,6 +464,8 @@ namespace Ltl
                     if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
                     lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
                     if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
+                    // (a frame cap, V-sync or pacing asked for here is meant, as in the settings explorer: kept, where other runs are uncapped)
+                    if (set.Any(l => Runner.CapKey(l.Split('=')[0]))) lines.Add("CAP=keep");
                     lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "compile")) lines.Add("COMPILE=1");
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
@@ -1005,16 +1007,21 @@ namespace Ltl
                 var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard).";
                 Data.SetNote(r.Mode, r.Key, S(a, "note") ?? ""); return new D { ["setup"] = r.Key, ["note"] = Data.Note(r.Mode, r.Key) };
             });
-            Add("community_share", "Sends saved timed runs to the community board (runs from before Share my benchmark results was on). Only fair runs go: the same rules as after each run. Leaves out archived setups unless archived=true.", new[] { "dry_run:boolean:Only list what would go and why the rest wouldn't", "archived:boolean:Also runs of archived setups", "build:string:Only this build" }, null, a =>
+            Add("community_share", "Sends saved timed runs to the community board (runs from before Share my benchmark results was on). Only fair runs go: the same rules as after each run. Leaves out archived setups unless archived=true.", new[] { "dry_run:boolean:Only list what would go and why the rest wouldn't", "archived:boolean:Also runs of archived setups", "build:string:Only this build", "runs:strings:Only these runs (labels)", "board_why:string:Why the runs' changed settings were changed, as a BOARD_WHY line: <SETTING>: <reason>; ... (shown with the * on the board)" }, null, a =>
             {
                 if (!Community.On) return "Share my benchmark results is off (Settings, or ShareResults=1 in Settings.txt).";
                 var arch = Data.Archived(); bool dry = B(a, "dry_run", false);
                 var runs = RunsTable().Where(r => !r.Warm && (B(a, "archived", false) || !arch.Contains((r.Console == "series-s" ? "S" : "X") + "|" + r.Setup)) && (S(a, "build") == null || r.Build == S(a, "build"))).ToList();
+                var only = Json.L(a, "runs").Select(Convert.ToString).ToList(); if (only.Count > 0) runs = runs.Where(r => only.Contains(r.Label)).ToList();
                 var sent = new List<object>(); var skipped = new List<object>();
                 foreach (var r in runs)
                 {
-                    var why = Community.Share(Path.Combine(Lab.Export, Report.BuildName(r.Label), Report.RunName(r.Label)), r.Label, dry);
-                    if (why == null) sent.Add(new D { ["run"] = r.Label, ["fps"] = r.Fps }); else skipped.Add(new D { ["run"] = r.Label, ["why"] = why });
+                    var dir = Path.Combine(Lab.Export, Report.BuildName(r.Label), Report.RunName(r.Label));
+                    var why = Community.Share(dir, r.Label, dry, S(a, "board_why"));
+                    if (why != null) { skipped.Add(new D { ["run"] = r.Label, ["why"] = why }); continue; }
+                    // (what the board's * will list for it: its changes from the build's defaults)
+                    object changes = null; try { var rj = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); if (S(a, "board_why") != null && rj is D rd) rd["board_why"] = S(a, "board_why"); changes = Community.Changes(rj, Community.LauncherDefaults(Json.S(rj, "exe"))); } catch { }
+                    sent.Add(new D { ["run"] = r.Label, ["fps"] = r.Fps, ["changes"] = changes });
                 }
                 if (!dry) Community.SendPending();
                 return new D { [dry ? "would_share" : "shared"] = sent, ["not_shared"] = skipped };

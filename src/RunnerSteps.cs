@@ -252,6 +252,11 @@ namespace Ltl
                 }
                 catch { }
             }
+            // Every timed benchmark runs uncapped (Max, 20 Dec 2026): the build's no-cap lines (Community.NoCapLines: frame rate
+            // unlimited, V-sync and frame pacing off, by what its program knows) over its launcher's, and a launcher's other cap
+            // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). Not for a warm-up (<setup>-warm),
+            // which is there to make shaders.
+            var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env);
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
             if (!env.ContainsKey("LARP_GAMERTAG")) env["LARP_GAMERTAG"] = "Benchmark";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
@@ -261,6 +266,8 @@ namespace Ltl
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));
             if (!userHome) env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
+            // (the uncapped lines in a file of their own: a settings file's lines are read back as the test's own or its launcher's)
+            U.Write(Lab.R(r.Label + "-uncapped.txt"), string.Join("\r\n", uncapped) + (uncapped.Count > 0 ? "\r\n" : ""));
 
             var exe = eng.Built(r.Tree, target);
             if (exeLine != "") exe = exeLine;
@@ -1154,6 +1161,30 @@ namespace Ltl
             var spin = Path.Combine(Lab.Data, "Presets", "world-spin.txt");
             if (!File.Exists(spin)) spin = Path.Combine(Lab.AppDir, "world-spin.txt");
             if (File.Exists(spin)) env[prefix + "INPUT_SCRIPT"] = spin;
+        }
+
+        // A frame cap, V-sync or frame pacing setting, by its name (any prefix)
+        internal static bool CapKey(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*_(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|FRAME_PACING)$", RegexOptions.IgnoreCase);
+
+        // Uncapped: the build's no-cap lines put into env (prefix: the build's own, exe: its program, for what it knows), and a
+        // launcher's or test's other cap keys (FRAME_CAP, FPS_LIMIT, ...) taken out of it; with CAP=keep the test's own stay.
+        // Answers what it did, as lines (KEY=value, or KEY= for one taken out). Nothing for a warm-up (<setup>-warm).
+        static List<string> Uncapped(Run r, string prefix, string exe, Dictionary<string, string> env)
+        {
+            var did = new List<string>();
+            if (r.Label.EndsWith("-warm", StringComparison.OrdinalIgnoreCase)) return did;
+            // (CAP=keep: the test's own cap lines are meant, as the settings explorer's are, and kept; else they are replaced too)
+            var mine = new HashSet<string>(r.Has("CAP=keep") ? r.Lines.Skip(1).Where(l => l.Contains("=")).Select(l => l.Split('=')[0].Trim()) : new string[0], StringComparer.OrdinalIgnoreCase);
+            Func<string, bool> has = w => !string.IsNullOrEmpty(exe) && File.Exists(exe) && MainUi.ExeHas(exe, w, true);
+            foreach (var l in Community.NoCapLines(prefix, has))
+            {
+                var kv = l.Split(new[] { '=' }, 2);
+                if (mine.Contains(kv[0])) continue;
+                env[kv[0]] = kv[1]; did.Add(l);
+            }
+            foreach (var k in env.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(k.Substring(prefix.Length), "^(FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$", RegexOptions.IgnoreCase) && !mine.Contains(k)).ToList())
+            { env.Remove(k); did.Add(k + "="); }
+            return did;
         }
 
         // A setting that caps a game whose window is in the background (LARP_UNFOCUSED_FPS, ..._BACKGROUND_FPS), any prefix.

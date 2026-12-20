@@ -264,6 +264,10 @@ namespace Ltl
                 ["route_bench"] = flightPm ? result?.Stats() : null,
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
+                // (COMMUNITY=1: a Community test, shared on its own; BOARD_WHY: why its changed settings were changed, for the board;
+                //  uncapped: the no-cap lines the runner put over the launcher's, as every timed benchmark gets them)
+                ["community"] = U.Key(x.Lines, "COMMUNITY") == "1", ["board_why"] = U.Key(x.Lines, "BOARD_WHY"),
+                ["uncapped"] = U.Lines(Lab.R(label + "-uncapped.txt")).Where(l => l.Trim() != "").ToArray(),
                 ["background"] = x.Background ?? "", ["pc"] = Hardware(),
                 // (was the game the window in front while timed: the Test Lab gives the keyboard back to the person, and some
                 //  builds slow down in the background. RunQuality.Focus refuses a run that was also held at a rate not asked for)

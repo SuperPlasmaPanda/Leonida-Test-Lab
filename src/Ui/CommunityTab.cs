@@ -37,7 +37,7 @@ namespace Ltl
         }
 
         static bool Same(object a, string k, string v) => string.Equals(Json.S(a, k) ?? "", v ?? "", StringComparison.OrdinalIgnoreCase);
-        static string SetupKey(object r) => string.Join("\u0001", Community.Setup.Select(k => Json.S(r, k) ?? ""));
+        static string SetupKey(object r) => string.Join("\u0001", Community.Setup.Select(k => Json.S(r, k) ?? "").Concat(new[] { Community.ChangeKey(r) }));
 
         void FillCommunity(StackPanel box)
         {
@@ -113,6 +113,7 @@ namespace Ltl
                 grid.RowDefinitions.Add(new RowDefinition()); ri++;
                 bool you = mineKeys.Contains(SetupKey(r.Key));
                 cell(0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version") + (you ? "  · you" : ""), you ? AccC : TxtC, true);
+                if (Community.ChangesText(r.Key) is string changed) ChangesMark(grid, ri, changed);
                 cell(1, Json.S(r.Key, "gpu")); cell(2, Json.S(r.Key, "cpu"));
                 cell(3, double.IsNaN(r.Ram) ? "" : r.Ram.ToString("0", U.Inv), Txt2C);
                 var ups = Upscale.Name(Json.S(r.Key, "upscaler") ?? "dlss");
@@ -122,6 +123,21 @@ namespace Ltl
             }
             box.Children.Add(grid);
             box.Children.Add(Note("One row per build and PC setup (graphics card and processor). Each number is the middle PC, never the best one. Only fair, uncapped runs are on the board."));
+        }
+
+        // The * after a build that ran with settings changed from its defaults: a click (or Enter) opens the list of them.
+        void ChangesMark(Grid grid, int row, string text)
+        {
+            var name = grid.Children.OfType<TextBlock>().Last(); grid.Children.Remove(name);
+            var star = Tx(" *", 12.5, AccC, FontWeights.Bold); star.Cursor = Cursors.Hand; star.ToolTip = "Changed from the build's defaults: click to see what"; star.Focusable = true;
+            var list = new TextBlock { Text = text.Replace(": ", ":\n").Replace("; ", "\n"), FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, MaxWidth = 360 };
+            var pop = new System.Windows.Controls.Primitives.Popup { PlacementTarget = star, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
+                Child = new Border { Background = Brush(RaisedC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Child = list } };
+            star.MouseLeftButtonUp += (s, e) => pop.IsOpen = !pop.IsOpen;
+            star.KeyUp += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Space) pop.IsOpen = !pop.IsOpen; };
+            name.ToolTip = text;
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = name.Margin }; name.Margin = new Thickness(0); line.Children.Add(name); line.Children.Add(star); line.Children.Add(pop);
+            Grid.SetRow(line, row); Grid.SetColumn(line, 0); grid.Children.Add(line);
         }
 
         static TextBlock Note(string text, string color = Txt2C) => new TextBlock { Text = text, FontSize = 13, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };

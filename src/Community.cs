@@ -46,16 +46,23 @@ namespace Ltl
             return frameMs.Count(m => Math.Abs(m - med) <= med * 0.03) > frameMs.Length / 2 ? near : null;
         }
 
-        // The lines a community test adds: no frame cap and V-sync off, by the build's own setting names (env: its prefix,
-        // has: does its program know this word). "unlimited" where the build takes it, else a cap no card reaches (VODKA
-        // takes 1 to 1000, and 0 does not remove its cap). Whatever a build does with them, Why refuses a run held at a rate.
+        // No frame cap, by the build's own setting names (env: its prefix, has: does its program know this word): the frame
+        // rate "unlimited" where the build takes it, else a cap no card reaches (VODKA takes 1 to 1000, and 0 does not remove
+        // its cap); V-sync off; and its frame pacing off where it has one (Beer's default pacing is its cap; the larp family
+        // reads any value but smooth and static as its default, which follows the frame rate). Every timed benchmark runs
+        // with these (Runner: Uncapped), Community tests too. Whatever a build does with them, Why refuses a run held at a rate.
         public static List<string> NoCapLines(string env, Func<string, bool> has)
         {
             var l = new List<string> { env + "FRAME_RATE=" + (has("unlimited") ? "unlimited" : "1000") };
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
-            l.Add("TIMER=0");   // (the Lab's card timer costs about 1% fps: board runs are timed without it, as they always were)
+            if (has(env + "FRAME_PACING")) l.Add(env + "FRAME_PACING=off");
             return l;
         }
+
+        // The lines the "Community test" tick adds: the no-cap lines, the Lab's card timer out (it costs about 1% fps: board
+        // runs are timed without it, as they always were), and COMMUNITY=1, the mark FromRun shares a run by on its own.
+        public static List<string> CommunityLines(string env, Func<string, bool> has) =>
+            NoCapLines(env, has).Concat(new[] { "TIMER=0", "COMMUNITY=1" }).ToList();
 
         // run: run.json; check: settings-check.json; frameMs: its frame times (a camera flight's cut to the flight: FlightTrim).
         public static string Why(object run, object check, double[] frameMs, double refreshHz)
@@ -102,10 +109,10 @@ namespace Ltl
             return null;
         }
 
-        // A Community test: the run had the build's no-cap line (Run a test > Community test). Only these go out on their own;
-        // other runs (experiments, capped tests) only when the person sends them (agent community_share).
-        public static bool IsCommunityTest(object run) =>
-            Json.L(run, "extra_settings").Select(Convert.ToString).Any(l => Regex.IsMatch(l ?? "", @"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)\s*=\s*(unlimited|1000)\s*$", RegexOptions.IgnoreCase));
+        // A Community test: the run had COMMUNITY=1 (Run a test > Community test; run.json "community"). Only these go out on their own; other runs
+        // (experiments, hook tests, capped tests) only when the person sends them (agent community_share). Not the no-cap line:
+        // every timed benchmark has that now.
+        public static bool IsCommunityTest(object run) => Json.B(run, "community");
 
         // which upscaler made the picture, as the relay names it (dlss, xess, fsr), from the game's log; a log that doesn't say
         // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did
@@ -129,7 +136,7 @@ namespace Ltl
             var p = U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "");
             var size = Size(run, check); int w = size?.Item1 ?? 0, h = size?.Item2 ?? 0;
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
-            return new Dictionary<string, object>
+            var up = new Dictionary<string, object>
             {
                 ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
@@ -145,6 +152,56 @@ namespace Ltl
                 // (the frame times themselves, as counts per half millisecond: the relay works the summary out again from them)
                 ["frame_hist"] = Hist(frameMs),
             };
+            // (what the run changed from its build's defaults: only when it changed something, so a base run's upload is as it was)
+            var changes = Changes(run, LauncherDefaults(Json.S(run, "exe"))); if (changes.Count > 0) up["changes"] = changes;
+            return up;
+        }
+
+        // Settings that every board run sets its own way, whatever the build: they are the benchmark itself (no frame cap,
+        // V-sync or pacing cap; the picture size and shape; the upscaler, its mode and ray reconstruction; motion blur; no frame
+        // generation; no controller or overlay), or where things are on this PC (folders, files, which card). Keys after the prefix.
+        const string StandardRx = @"^(FRAME_RATE|FRAME_CAP|FRAME_CAP_SHOWN|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|NO_TEARING|FRAME_PACING|FRAME_PACING_FPS|"
+            + @"RESOLUTION|WIDTH|HEIGHT|ULTRAWIDE|DISPLAY|FULLSCREEN|WINDOWED|UPSCALER|UPSCALER_SCALE|RENDER_SCALE|DLSS|DLSS_MODE|DLSS_PRESET|RR|RAY_RECONSTRUCTION|"
+            + @"MOTION_BLUR|FRAME_GENERATION|FG|DUALSENSE|DS_[A-Z_]+|INPUT_SCRIPT|PAD_[A-Z_]+|CONTROLLER|CONTROLS|MNK_BINDINGS|D3D12_ADAPTER|ADAPTER|KEYS|PERF_OVERLAY|OVERLAY|METRICS|LOG|"
+            + @"GAMERTAG|SKIP_BINK|TEXPACK|SHADER_REPLACE|[A-Z_]*_(DIR|PATH|FILE))$";
+
+        // What a run changed from its build's own defaults, beyond the standard benchmark settings: its own game settings
+        // (extra_settings; the launcher's are the build's own) that are not standard and not what the build's launcher passes
+        // anyway (defaults: KEY=value lines, from a launcher-defaults.txt beside the program when the build has one: its
+        // launcher's own settings, for a build whose launcher the Test Lab does not run). why: the run's BOARD_WHY line,
+        // "<SETTING>: <reason>; ...". Worked out, never listed by hand, so a change cannot be left off the board. (pure)
+        public static List<object> Changes(object run, IEnumerable<string> defaults = null)
+        {
+            var given = new HashSet<string>((defaults ?? new string[0]).Concat(Json.L(run, "launcher_settings").Select(Convert.ToString)).Select(l => (l ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+            var why = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in (Json.S(run, "board_why") ?? "").Split(';'))
+            { var m = Regex.Match(part, @"^\s*([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$"); if (m.Success) why[m.Groups[1].Value] = m.Groups[2].Value; }
+            var list = new List<object>();
+            foreach (var l in Json.L(run, "extra_settings").Select(Convert.ToString))
+            {
+                var m = Regex.Match(l ?? "", @"^\s*([A-Z][A-Z0-9]*_)([A-Z0-9_]+)\s*=(.*)$"); if (!m.Success) continue;
+                string key = m.Groups[1].Value + m.Groups[2].Value, value = m.Groups[3].Value.Trim();
+                if (Regex.IsMatch(m.Groups[2].Value, StandardRx) || given.Contains(key + "=" + value)) continue;
+                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = value };
+                if (why.TryGetValue(key, out var w)) c["why"] = w;
+                list.Add(c);
+            }
+            return list;
+        }
+
+        // A build's launcher defaults (launcher-defaults.txt beside its program, or in the folders above it up to the build's).
+        public static List<string> LauncherDefaults(string exe)
+        {
+            try
+            {
+                for (var d = Path.GetDirectoryName(exe ?? ""); !string.IsNullOrEmpty(d) && d.Length > Lab.Builds.Length; d = Path.GetDirectoryName(d))
+                {
+                    var f = Path.Combine(d, "launcher-defaults.txt");
+                    if (File.Exists(f)) return U.Lines(f).Select(x => x.Trim()).Where(x => x != "" && !x.StartsWith("#")).ToList();
+                }
+            }
+            catch { }
+            return new List<string>();
         }
 
         // Frame times as [[half-ms bucket, frames], ...], fewest buckets first used; null without frame times (a flight timed before flights were timed by PresentMon).
@@ -175,12 +232,14 @@ namespace Ltl
 
         // One saved run: null when it was queued (or would be, with dryRun), else why it wasn't. Never throws.
         // The runner calls it after each timed run; the agent's community_share sends runs saved before sharing was on.
-        public static string Share(string dir, string label, bool dryRun)
+        // boardWhy: a BOARD_WHY line for runs from before it was asked ("<SETTING>: <reason>; ..."), over the run's own
+        public static string Share(string dir, string label, bool dryRun, string boardWhy = null)
         {
             if (!On) return "Share my benchmark results is off";
             try
             {
                 var run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); var check = Json.Parse(U.Read(Path.Combine(dir, "settings-check.json")));
+                if (!string.IsNullOrWhiteSpace(boardWhy) && run is Dictionary<string, object> rd) rd["board_why"] = boardWhy;
                 var t = PmTable.Load(Path.Combine(dir, "frametimes.csv"));
                 var ms = t == null ? null : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
                 var hz = Regex.Match(Json.S(Json.At(run, "pc"), "display") ?? "", @"at (\d+(\.\d+)?) Hz");
@@ -250,6 +309,12 @@ namespace Ltl
 
         // The same setup: test, save, picture, PC parts (card AND processor: a CPU-bound build's number is the processor's) and build.
         public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
+        // What a board row changed from its build's defaults ("changes" from the relay: [{setting, value, why}], the *), and
+        // the part of its setup's key they make (settings and values, sorted; "" for a base run): never mixed with base runs.
+        public static List<object> ChangesOf(object row) => Json.L(row, "changes").Where(c => Json.S(c, "setting") != null).ToList();
+        public static string ChangeKey(object row) => string.Join(" ", ChangesOf(row).Select(c => Json.S(c, "setting") + "=" + Json.S(c, "value")).OrderBy(s => s, StringComparer.Ordinal));
+        // "Changed from the build's defaults: A = 1, why; B = 2" (null: none)
+        public static string ChangesText(object row) { var c = ChangesOf(row); return c.Count == 0 ? null : "Changed from the build's defaults: " + string.Join("; ", c.Select(x => $"{Json.S(x, "setting")} = {Json.S(x, "value")}" + (Json.S(x, "why") is string w && w != "" ? ", " + w : ""))); }
         public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy, LabVersions; public List<object> PcRows = new List<object>(); }
         // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
         public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
@@ -257,10 +322,11 @@ namespace Ltl
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
         // (unconfirmed rows: a new outlier the relay holds until a second PC comes near it; never counted)
         public static List<Row> Group(IEnumerable<object> pcRows) =>
-            pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? ""))).Select(g =>
+            pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? "").Concat(new[] { ChangeKey(r) }))).Select(g =>
             {
                 var x = new Row { Pcs = g.Count(), Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)), PcRows = g.ToList() };
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);
+                x.Key["changes"] = ChangesOf(g.First());
                 var f = g.Select(r => Json.N(r, "fps_median") ?? 0).ToList();
                 x.Fps = Math.Round(Median(f), 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
                 x.Low1 = Math.Round(Median(g.Select(r => Json.N(r, "low_1") ?? 0)), 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));

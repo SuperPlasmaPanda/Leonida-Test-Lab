@@ -1,4 +1,4 @@
-﻿// The + (add a build) and Benchmark dialogs, in the window's own look.
+// The + (add a build) and Benchmark dialogs, in the window's own look.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -181,9 +181,9 @@ namespace Ltl
                 if (!enabled && U.Key(editor.Text.Split('\n'), "WPR_CSV") == "1") SetWprOption("WPR_CSV", "0");
             };
             exportWprCsv.Click += (s, e) => SetWprOption("WPR_CSV", exportWprCsv.IsChecked == true ? "1" : "0");
-            // Community test: the build's own no-cap lines (Community.NoCapLines) in the settings; unticked, they come out again.
+            // Community test: its lines (Community.CommunityLines: no cap, no card timer, COMMUNITY=1) in the settings; unticked, they come out again.
             var community = d.Get<CheckBox>("CommunityRun");
-            List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.NoCapLines(env, w => ExeHas(k.Exe, w)); }
+            List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeHas(k.Exe, w)); }
             void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); community.IsChecked = NoCap().All(lines.Contains); }
             community.Click += (s, e) => { foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], community.IsChecked == true ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
