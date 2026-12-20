@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS results (
   build_name TEXT NOT NULL, build_version TEXT NOT NULL, build_fingerprint TEXT,
   gpu TEXT NOT NULL, gpu_vram_gb REAL, cpu TEXT NOT NULL, ram_gb REAL, driver TEXT, windows_build TEXT,
   fps_median REAL NOT NULL, fps_average REAL, low_1 REAL NOT NULL, low_01 REAL, stutters INTEGER, frametime_p99_ms REAL, seconds REAL,
-  cpu_busy_ms REAL, gpu_busy_ms REAL
+  cpu_busy_ms REAL, gpu_busy_ms REAL,
+  changes TEXT                   -- what the run changed from its build's defaults, JSON [{setting, value, why}] (the board's *); NULL: none
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
 

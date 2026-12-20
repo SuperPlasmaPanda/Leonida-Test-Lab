@@ -59,8 +59,35 @@ export function validateResult(r, scrub = s => s) {
   // the frame times themselves (PresentMon, every frame), as counts per half millisecond: the summary is worked out again from them
   if (r.frame_hist != null) { const why = checkHist(r); if (why) return why; }
   for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
+  // what the run changed from its build's defaults (the Lab works it out: Community.Changes): the board's *. None: null
+  const ch = checkChanges(r.changes); if (typeof ch === "string") return ch;
+  out.changes = ch ? JSON.stringify(ch) : null;
   return out;
 }
+
+// changes: [{setting, value, why?}, ...] (at most 10): a setting name in capitals, its value and why, plain short text.
+// Answers the clean list sorted by setting, null for none, or an error string.
+export const MAX_CHANGES = 10;
+export function checkChanges(c) {
+  if (c == null) return null;
+  if (!Array.isArray(c) || c.length > MAX_CHANGES) return "bad changes";
+  const out = [];
+  for (const x of c) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return "bad changes";
+    if (typeof x.setting !== "string" || !/^[A-Z][A-Z0-9_]{1,59}$/.test(x.setting)) return "bad changes: setting";
+    if (typeof x.value !== "string" || x.value.length > 60 || clean(x.value, 60) !== x.value) return "bad changes: value";
+    if (x.why != null && (typeof x.why !== "string" || x.why.length > 60 || !clean(x.why, 60))) return "bad changes: why";
+    if (out.some(o => o.setting === x.setting)) return "bad changes: a setting twice";
+    out.push(x.why == null ? { setting: x.setting, value: x.value } : { setting: x.setting, value: x.value, why: clean(x.why, 60) });
+  }
+  out.sort((a, b) => a.setting < b.setting ? -1 : a.setting > b.setting ? 1 : 0);
+  return out.length ? out : null;
+}
+// a stored row's changes, as a list (bad or none: [])
+export const changesOf = r => { try { const v = typeof r.changes === "string" ? JSON.parse(r.changes) : r.changes; return Array.isArray(v) ? v : []; } catch { return []; } };
+// what the changes add to a setup's key: the settings and their values, sorted ("" for a run that changed nothing).
+// The reasons are left out: the same change with another note is the same setup.
+export const changeKey = r => changesOf(r).map(x => x.setting + "=" + x.value).sort().join(" ");
 
 // frame_hist: [[half-ms bucket, frames], ...] (bucket b = frame times from b/2 to b/2 + 0.5 ms)
 export function checkHist(r) {
@@ -88,7 +115,7 @@ const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
 // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
 export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
-const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).join("\u0001");
+const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
 
 // One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
 // "0.7.0 · hotfix2") would split into rows of their own. Names that match once case, spaces and punctuation are ignored
@@ -115,6 +142,7 @@ export function pcRows(rows) {
     const f = g[0];
     const row = { pc: f.pc.slice(0, 8), ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
     for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : f[k];
+    row.changes = changesOf(f);   // (the same for every run of the row: they are part of its key)
     for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
     return row;
   });
@@ -126,7 +154,7 @@ export function pcRows(rows) {
 export const OUTLIER = 1.35;
 export function vet(rows, hidden = []) {
   const shown = rows.filter(r => !hidden.includes(r.pc));
-  const peerKey = r => ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).join("\u0001");
+  const peerKey = r => ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
   const by = new Map(); for (const r of shown) (by.get(peerKey(r)) || by.set(peerKey(r), []).get(peerKey(r))).push(r);
   for (const r of shown) {
     const others = by.get(peerKey(r)).filter(x => x.pc !== r.pc);
@@ -142,6 +170,7 @@ export function groupBoard(rows) {
   for (const r of rows.filter(x => !x.unconfirmed)) { const k = keyOf(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
   return [...by.values()].map(g => {
     const out = {}; for (const k of SETUP) out[k] = g[0][k];
+    out.changes = changesOf(g[0]);
     out.pcs = g.length; out.runs = g.reduce((a, r) => a + r.runs, 0);
     for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms", "ram_gb"]) out[k] = r2(median(g.map(x => x[k])));
     out.limited_by = limitedBy(out.cpu_busy_ms, out.gpu_busy_ms);

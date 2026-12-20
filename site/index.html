@@ -20,6 +20,14 @@
   body { margin:0; background:var(--bg); color:var(--t1); font:14px/1.55 var(--font); font-variant-numeric: tabular-nums; }
   a { color: var(--t1); text-decoration-color: var(--t3); text-underline-offset: 3px; }
   a:hover { text-decoration-color: var(--acc); }
+/* the * after a build that ran with settings changed from its defaults, and its little list */
+details.chg { display: inline-block; position: relative; margin-left: 3px; vertical-align: baseline; }
+details.chg > summary { list-style: none; cursor: pointer; color: var(--acc); font-weight: 700; padding: 0 4px; border-radius: 4px; }
+details.chg > summary::-webkit-details-marker { display: none; }
+details.chg > summary:hover, details.chg[open] > summary { background: var(--raised); }
+details.chg > div { position: absolute; left: 0; top: 100%; z-index: 4; min-width: 240px; max-width: 340px; margin-top: 4px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--t2); font-weight: 400; white-space: normal; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+details.chg > div b { color: var(--t1); font-weight: 600; }
+details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 
@@ -172,6 +180,15 @@ const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinit
 const f1 = x => x == null ? "–" : x.toFixed(1);
 const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
 const buildOf = r => `${r.build_name} ${r.build_version}`;
+// What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
+const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ");
+// The * after a build name: a button (keyboard and touch) that opens the list of changed settings. Text only, never markup.
+const changesMark = r => !(r.changes && r.changes.length) ? null :
+  h("details", { class: "chg" },
+    h("summary", { title: "Changed from the build's defaults", "aria-label": "Changed from the build's defaults" }, "*"),
+    h("div", {}, h("b", {}, "Changed from the build's defaults:"),
+      h("ul", {}, r.changes.map(x => h("li", {}, `${x.setting} = ${x.value}` + (x.why ? `, ${x.why}` : ""))))));
+const buildLink = r => [link(["build", r.build_name], buildOf(r)), changesMark(r)];
 const picOf = r => `${r.height}p DLSS ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
@@ -183,7 +200,8 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // PC rows -> one row per build + card + processor + picture: the middle PC of each (the relay's groupBoard, the Lab's Community.Group)
 function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PICTURE]) {
   const by = new Map();
-  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keys.map(x => r[x]).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  // (a row with changed settings is never grouped with its build's base runs)
+  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keys.map(x => r[x]).concat(keys.includes("build_name") ? [chKey(r)] : []).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
   return [...by.values()].map(g => {
     const f = g.map(x => x.fps_median);
     const c = median(g.map(x => x.cpu_busy_ms)), gg = median(g.map(x => x.gpu_busy_ms));
@@ -249,18 +267,18 @@ function findFor(gpu, cpu) {
     // per build: its most-run picture setup, the middle PC
     const best = group(rows, ["build_name", "build_version", ...PICTURE]).sort((a, b) => b.pcs - a.pcs);
     const seen = new Set(), list = [];
-    for (const g of best) if (!seen.has(buildOf(g))) { seen.add(buildOf(g)); list.push(g); }
+    for (const g of best) if (!seen.has(buildOf(g) + chKey(g))) { seen.add(buildOf(g) + chKey(g)); list.push(g); }
     list.sort((a, b) => b.fps - a.fps);
     const top = list[0], max = top.fps;
     return [h("div", { class: "answer" },
       h("div", { class: "best" },
         h("div", {}, h("span", { class: "num" }, f1(top.fps)), h("span", { class: "unit" }, "fps")),
-        h("div", { class: "name" }, link(["build", top.build_name], buildOf(top))),
+        h("div", { class: "name" }, buildLink(top)),
         h("div", { class: "why" }, `${picOf(top)} · middle of ${plural(top.pcs, "PC")}`, top.limited ? [" · held back by ", pill(top.limited)] : "")),
       h("div", {},
         h("p", { class: "basis" }, `${basis}, Deck spin:`),
         h("div", { class: "bars" }, list.slice(0, 10).map((g, i) => h("div", { class: "bar" + (i === 0 ? " top" : "") },
-          link(["build", g.build_name], buildOf(g)),
+          h("span", {}, buildLink(g)),
           h("div", { class: "track", title: `${picOf(g)}, ${plural(g.pcs, "PC")}` }, h("div", { class: "fill", style: `width:${Math.max(4, g.fps / max * 100)}%` })),
           h("span", { class: "v" }, f1(g.fps))))),
         h("p", { class: "meta" }, "Each bar is the middle PC for that build. Builds with few PCs move as more people share.")))];
@@ -276,7 +294,7 @@ const COLS = [
 const TIPS = { pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
   low01: "The slowest 0.1% of frames, as fps.", limited: "Whether the processor or the graphics card was busy longer each frame." };
 const CELLS = {
-  build: r => h("td", { class: "b" }, link(["build", r.build_name], buildOf(r))),
+  build: r => h("td", { class: "b" }, buildLink(r)),
   gpu: r => h("td", { "data-l": "" }, link(["gpu", r.gpu], r.gpu)),
   cpu: r => h("td", { "data-l": "" }, link(["cpu", r.cpu], r.cpu)),
   ram: r => h("td", { class: "n hide-sm" }, r.ram == null ? "–" : Math.round(r.ram) + " GB"),

@@ -25,6 +25,10 @@ namespace Ltl
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
             "HOOK", "TIMER", "DRED", "GPUCRASHTEST",
+            // COMMUNITY=1: a Community test (shared on its own); BOARD_WHY=<SETTING>: <reason>; ...: why a changed setting was
+            // changed, shown with the run on the community board (Community.Changes)
+            // CAP=keep: the test's own frame cap, V-sync or pacing lines are kept (every other timed run is uncapped: Runner.Uncapped)
+            "COMMUNITY", "BOARD_WHY", "CAP",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
             "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files

@@ -1,4 +1,4 @@
-﻿// Regression checks for the community board (Community.cs): only fair, uncapped runs are shared, an upload holds only
+// Regression checks for the community board (Community.cs): only fair, uncapped runs are shared, an upload holds only
 // what the design lists, and the board shows the middle PC. Run by --regression (tests\regression.ps1).
 using System;
 using System.Collections.Generic;
@@ -52,9 +52,10 @@ namespace Ltl
             });
             step("community: only Community tests go out on their own", () =>
             {
-                if (Community.IsCommunityTest(RunOf(41.2))) throw new Exception("a run with no no-cap line counted as a Community test");
-                if (Community.IsCommunityTest(RunOf(41.2, cap: "60"))) throw new Exception("a 60-capped run counted as a Community test");
-                if (!Community.IsCommunityTest(RunOf(41.2, cap: "unlimited")) || !Community.IsCommunityTest(RunOf(41.2, cap: "1000"))) throw new Exception("a Community test was not seen");
+                // (every timed benchmark has the no-cap line now: a Community test is the run with COMMUNITY=1, run.json "community")
+                if (Community.IsCommunityTest(RunOf(41.2))) throw new Exception("a plain run counted as a Community test");
+                if (Community.IsCommunityTest(RunOf(41.2, cap: "unlimited"))) throw new Exception("an uncapped run without COMMUNITY=1 counted as a Community test");
+                var c = RunOf(41.2, cap: "unlimited"); c["community"] = true; if (!Community.IsCommunityTest(c)) throw new Exception("a Community test was not seen");
             });
             step("community: ray reconstruction is seen whichever DLSS context comes first", () =>
             {
@@ -78,10 +79,34 @@ namespace Ltl
             });
             step("community: a community test asks for no cap", () =>
             {
-                var l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "unlimited" || w == "LARP_VSYNC"));
-                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0 TIMER=0") throw new Exception("bandaid/LMB: " + l);
+                var l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "unlimited" || w == "LARP_VSYNC" || w == "LARP_FRAME_PACING"));
+                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0 LARP_FRAME_PACING=off") throw new Exception("bandaid/LMB: " + l);
                 l = string.Join(" ", Community.NoCapLines("LARP_", w => false));
-                if (l != "LARP_FRAME_RATE=1000 TIMER=0") throw new Exception("VODKA: " + l);
+                if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
+                l = string.Join(" ", Community.NoCapLines("BEER_", w => w == "unlimited" || w == "BEER_VSYNC" || w == "BEER_FRAME_PACING"));
+                if (l != "BEER_FRAME_RATE=unlimited BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
+                l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
+                if (l != "LARP_FRAME_RATE=1000 TIMER=0 COMMUNITY=1") throw new Exception("the Community tick: " + l);
+            });
+            step("community: a run's changes from its build's defaults are worked out", () =>
+            {
+                var r = RunOf(41.2, cap: "unlimited"); r["build"] = "beer-0.13.2";
+                r["extra_settings"] = new List<object> { "BEER_UPSCALER=dlss", "BEER_RR=on", "BEER_RESOLUTION=2560x1440", "BEER_UPSCALER_SCALE=0.6667", "BEER_FRAME_RATE=unlimited",
+                    "BEER_DLSS_PATH=E:\\x\\dlss", "BEER_TEXPACK=E:\\x\\texpack.bin", "BEER_INPUT_SCRIPT=E:\\x\\spin.txt", "BEER_PERF_OVERLAY=0", "BEER_FRAME_GENERATION=off",
+                    "BEER_DIRECT_BINDINGS=1", "BEER_GI_STEADY=0", "BEER_PRESENT_QUEUE=0" };
+                r["launcher_settings"] = new List<object>();
+                if (Community.Changes(r).Count != 3) throw new Exception("without the build's defaults: " + Json.Write(Community.Changes(r)));
+                var ch = Community.Changes(r, new[] { "BEER_DIRECT_BINDINGS=1", "BEER_GI_STEADY=0" });
+                if (ch.Count != 1 || Json.S(ch[0], "setting") != "BEER_PRESENT_QUEUE" || Json.S(ch[0], "value") != "0" || Json.At(ch[0], "why") != null) throw new Exception("Beer: " + Json.Write(ch));
+                r["board_why"] = "BEER_PRESENT_QUEUE: crashes when on (Beer bug); BEER_NOPE: x";
+                ch = Community.Changes(r, new[] { "BEER_DIRECT_BINDINGS=1", "BEER_GI_STEADY=0" });
+                if (Json.S(ch[0], "why") != "crashes when on (Beer bug)") throw new Exception("why: " + Json.Write(ch));
+                // (a default given another value is a change; the launcher's own lines are the build's)
+                r["extra_settings"] = new List<object> { "BEER_GI_STEADY=1", "BEER_RAIN_FIX=on" }; r["launcher_settings"] = new List<object> { "BEER_RAIN_FIX=on" };
+                ch = Community.Changes(r, new[] { "BEER_GI_STEADY=0" });
+                if (ch.Count != 1 || Json.S(ch[0], "setting") != "BEER_GI_STEADY") throw new Exception("defaults: " + Json.Write(ch));
+                // (an upload carries changes only when there are some: a base run's upload is as before)
+                if (Community.Make(RunOf(41.2), Check(), "fedcba9876543210", "0011223344556677").ContainsKey("changes")) throw new Exception("a base run sent changes");
             });
             step("community: the upload holds only what the design lists", () =>
             {
@@ -105,6 +130,12 @@ namespace Ltl
                 if (g[0].LimitedBy != "CPU") throw new Exception("limited by: " + g[0].LimitedBy);
                 var held = (Dictionary<string, object>)pc("f", 99); held["unconfirmed"] = true;
                 if (Community.Group(new[] { pc("a", 30), held })[0].Fps != 30) throw new Exception("an unconfirmed outlier was counted");
+                // (a run with settings changed from its build's defaults is a row of its own, its * listing them; a note alone splits nothing)
+                var ch = (Dictionary<string, object>)pc("g", 35); ch["changes"] = new List<object> { D("setting", "BEER_PRESENT_QUEUE", "value", "0", "why", "crashes when on (Beer bug)") };
+                var ch2 = (Dictionary<string, object>)pc("h", 36); ch2["changes"] = new List<object> { D("setting", "BEER_PRESENT_QUEUE", "value", "0", "why", "another note") };
+                var gc = Community.Group(new[] { pc("a", 30), ch, ch2 }); var edited = gc.FirstOrDefault(x => Community.ChangesText(x.Key) != null);
+                if (gc.Count != 2 || edited == null || edited.Pcs != 2) throw new Exception("changed runs mixed with base runs: " + gc.Count);
+                if (Community.ChangesText(edited.Key) != "Changed from the build's defaults: BEER_PRESENT_QUEUE = 0, crashes when on (Beer bug)") throw new Exception("the * says: " + Community.ChangesText(edited.Key));
                 var h = Community.Hist(new[] { 16.6, 16.7, 16.9, 33.4 });
                 if (Json.Write(h, false) != "[[33,3],[66,1]]") throw new Exception("frame times: " + Json.Write(h, false));
                 if (Community.LimitedBy(20, 21) != "both" || Community.LimitedBy(20, 30) != "GPU") throw new Exception("limited by rule");

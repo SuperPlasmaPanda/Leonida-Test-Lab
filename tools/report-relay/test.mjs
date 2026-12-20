@@ -130,6 +130,32 @@ assert.equal((await worker.fetch(new Request("https://relay.test/hide?pc=aaaaaaa
 assert.equal((await hideReq("pc=aaaaaaaa&key=0123456789abcdef0123")).status, 200);
 assert.deepEqual(JSON.parse(kv.get("hidden-pcs")), ["aaaaaaaa"]);
 console.log("tampering: all good");
+// changes from the build's defaults (the board's *): checked, stored as JSON, part of the setup's key
+import { checkChanges, changesOf } from "./results.js";
+{
+  const ch = [{ setting: "BEER_PRESENT_QUEUE", value: "0", why: "crashes when on (Beer bug)" }];
+  const withCh = validateResult({ ...res, frame_hist: hist(24.27, 33.9, 1800), fps_median: 41.2, changes: ch }, scrub);
+  assert.equal(typeof withCh, "object", withCh);
+  assert.deepEqual(JSON.parse(withCh.changes), ch);
+  assert.equal(validateResult({ ...res, frame_hist: hist(24.27, 33.9, 1800), fps_median: 41.2 }, scrub).changes ?? null, null, "a base run got changes");
+  assert.equal(checkChanges([]), null);
+  assert.equal(checkChanges(Array(11).fill(0).map((_, i) => ({ setting: "X_" + i, value: "1" }))), "bad changes");
+  assert.equal(checkChanges([{ setting: "beer_x", value: "1" }]), "bad changes: setting");
+  assert.equal(checkChanges([{ setting: "BEER_X", value: "<b>1</b>" }]), "bad changes: value");
+  assert.equal(checkChanges([{ setting: "BEER_X", value: "1", why: "x".repeat(61) }]), "bad changes: why");
+  assert.equal(checkChanges([{ setting: "BEER_X", value: "1" }, { setting: "BEER_X", value: "2" }]), "bad changes: a setting twice");
+  assert.equal(checkChanges("BEER_X=1"), "bad changes");
+  assert.deepEqual(checkChanges([{ setting: "B_Y", value: "2" }, { setting: "A_X", value: "1" }]).map(x => x.setting), ["A_X", "B_Y"], "not sorted");
+  // a run with changes is a setup of its own (never mixed with base runs), whatever its note says
+  const base = { ...rv, pc: "p1", received: "" }, edited = { ...rv, pc: "p2", received: "", changes: JSON.stringify(ch) };
+  const other = { ...rv, pc: "p3", received: "", changes: JSON.stringify([{ ...ch[0], why: "another note" }]) };
+  const g = groupBoard(pcRows([base, edited, other]));
+  assert.equal(g.length, 2, "edited runs mixed with base runs, or a note split a setup");
+  const e = g.find(x => x.changes.length); assert.equal(e.pcs, 2); assert.equal(e.changes[0].setting, "BEER_PRESENT_QUEUE");
+  assert.deepEqual(g.find(x => !x.changes.length).changes, []);
+  assert.deepEqual(changesOf({ changes: "not json" }), []);
+  console.log("changes ok");
+}
 
 // anonymous stats
 import { validateStats } from "./stats.js";
