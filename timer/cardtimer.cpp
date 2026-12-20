@@ -977,7 +977,16 @@ void HookDevice(ID3D12Device* dev)
     PATCH(dev, ID3D12DeviceVtbl, CreateDepthStencilView, CreateDepthStencilView);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandList, CreateCommandList);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandQueue, CreateCommandQueue);
-    if (!g_dev) { g_dev = dev; ID3D12Device_AddRef(dev); }   // (kept: the card's crash is read from it, and sizes asked of it)
+    if (!g_dev)
+    {
+        g_dev = dev; ID3D12Device_AddRef(dev);   // (kept: the card's crash is read from it, and sizes asked of it)
+        // Told at once when the card is lost: a removed device completes every fence to its highest value. (The game may close
+        // within moments of a crash, so the breadcrumbs are read then, not when the Lab next looks.)
+        ID3D12Fence* f = nullptr; HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr); HANDLE w = nullptr;
+        if (e && SUCCEEDED(ID3D12Device_CreateFence(dev, 0, D3D12_FENCE_FLAG_NONE, IID_ID3D12Fence, (void**)&f)) && SUCCEEDED(ID3D12Fence_SetEventOnCompletion(f, UINT64_MAX, e)))
+            RegisterWaitForSingleObject(&w, e, [](void*, BOOLEAN) { CardLost(DXGI_ERROR_DEVICE_REMOVED); }, nullptr, INFINITE, WT_EXECUTEONLYONCE);
+        Log("card loss watch: %s", w ? "on" : "not set");
+    }
     PATCH(dev, ID3D12DeviceVtbl, CreateGraphicsPipelineState, CreateGraphicsPipelineState);
     PATCH(dev, ID3D12DeviceVtbl, CreateComputePipelineState, CreateComputePipelineState);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommittedResource, CreateCommittedResource);

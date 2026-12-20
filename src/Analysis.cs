@@ -677,8 +677,11 @@ namespace Ltl
                         if (rw > 0) lines.Add($"| Render size (what the game draws its scene at) | {rw:0}x{rh:0}{(ow > 0 ? $" ({100 * rw / ow:0}% of the output's width)" : "")} |");
                         if (ow > 0) lines.Add($"| Output size (what's shown) | {ow:0}x{oh:0} |");
                         lines.Add($"| Ray tracing | {(v("ray tracing", "b") > 0 ? $"on: {v("ray tracing", "b"):0.#} ray passes and {v("ray tracing", "a"):0.#} scene structure builds a frame" : v("ray tracing", "a") > 0 ? $"on: {v("ray tracing", "a"):0.#} scene structure builds a frame (its rays are traced inside other shaders)" : "off (no ray tracing structures built)")} |");
+                        // Frame generation: frames shown (PresentMon) against the frames the game hands over (the timer's present count).
+                        double shownFps = Json.N(fr ?? new Dictionary<string, object>(), "fps_average") ?? 0, handed = Json.N(hk, "frames_shown_per_s") ?? 0;
+                        if (shownFps > 0 && handed > 0) lines.Add($"| Frame generation | {(shownFps > handed * 1.6 ? $"on: {shownFps:0} frames shown a second from {handed:0} the game made" : "off: every frame shown was one the game made")} |");
                         var loaded = tr.Keys.Where(k => k.StartsWith("loaded: ")).Select(k => k.Substring(8)).ToList();
-                        if (loaded.Count > 0) lines.Add($"| Upscaler and frame generation files the game loaded | {string.Join(", ", loaded)} |");
+                        if (loaded.Count > 0) lines.Add($"| Upscaler and frame generation files the game loaded (loaded is not the same as switched on) | {string.Join(", ", loaded)} |");
                         lines.Add($"| The frame's own thread waiting for the card | {v("waits", "a"):0.00} ms a frame |");
                         if (tr.ContainsKey("waits on other threads")) lines.Add($"| Other threads waiting for the card (does not hold the frame back by itself) | {v("waits on other threads", "a"):0.00} ms a frame |");
                         lines.Add($"| Showing frames (present) | {v("waits", "b"):0.00} ms a frame |");

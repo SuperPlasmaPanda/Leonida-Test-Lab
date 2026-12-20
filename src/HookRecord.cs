@@ -124,6 +124,11 @@ namespace Ltl
                 foreach (var m in s.Messages) if (seen.Add(m.Key + "|" + m.Value)) sum.Events.Add(new KeyValuePair<double, string>(m.Key / 1000.0, m.Value));
             }
             foreach (var kv in sum.Values) for (int i = 0; i < 3; i++) kv.Value[i] /= Math.Max(pc[kv.Key], 1);
+            foreach (var n in new[] { "render size", "output size" })   // (a size is the last one read: an average of two sizes is no size)
+            {
+                var last = snaps.Select(s => s.Entries.FirstOrDefault(e => e.Kind == HookReader.PlotValue && e.Name == n && e.A > 0)).LastOrDefault(e => e != null);
+                if (last != null && sum.Values.TryGetValue(n, out var v)) { v[0] = last.A; v[1] = last.B; }
+            }
             sum.Events = sum.Events.OrderBy(e => e.Key).ToList();
             return sum;
         }
