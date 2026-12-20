@@ -52,3 +52,19 @@ To deploy it once (Max):
     node test.mjs
 
 checks the scrubber, the shape check and the issue's title and body.
+
+## Anonymous stats (POST /stats)
+
+A Lab whose person said yes to **Share anonymous stats** (asked once beside the bug reports, or Settings) posts small
+events in batches of up to 50 (`src/Stats.cs`, `stats.js`): crashes, shader warm-ups, Play sessions with their settings,
+stutter causes and most video memory per run, and Lab steps that went wrong. Every text is scrubbed again; only a salted
+hash of the Lab's random id is kept. They go into the `stats` table of the same D1 database as the community results.
+
+To turn it on (Max, once): add the table, then deploy.
+
+    npx wrangler d1 execute ltl-results --remote --file=schema.sql
+    npx wrangler deploy
+
+To read them, for example crashes by build and card:
+
+    npx wrangler d1 execute ltl-results --remote --command "SELECT build_name, build_version, gpu, driver, json_extract(data,'$.cause') cause, COUNT(*) n, COUNT(DISTINCT pc) pcs FROM stats WHERE kind='crash' GROUP BY 1,2,3,4,5 ORDER BY n DESC"

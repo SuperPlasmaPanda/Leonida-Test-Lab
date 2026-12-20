@@ -374,6 +374,7 @@ namespace Ltl
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
                 + row("BUG REPORTS", "When a setting doesn't apply, a game crashes or the Test Lab errs, a short report goes to its GitHub page so it gets fixed. No names, folders, saves or pictures; at most 5 a day.")
                 + "<CheckBox x:Name=\"Reports\" Content=\"Send bug reports automatically\"/>"
+                + "<CheckBox x:Name=\"StatsBox\" Content=\"Share anonymous stats\" Margin=\"0,6,0,0\" ToolTip=\"Crashes by build and card, warm-up times, the settings you play with, how Play sessions end, stutter causes, video memory use and Lab steps that fail. No names, folders, log text, saves or pictures. What went out: Results\\Internal\\stats\\sent.jsonl\"/>"
                 + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><Button x:Name=\"ReportsWrite\" Content=\"Report a bug or request…\" Style=\"{StaticResource Btn}\" ToolTip=\"Write one in your own words (the bug button in the title bar does the same)\"/><Button x:Name=\"ReportsShow\" Content=\"See reports…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/><TextBlock x:Name=\"ReportsState\" Foreground=\"#7E7590\" FontSize=\"11\" VerticalAlignment=\"Center\" Margin=\"12,0,0,0\"/></StackPanel>"
                 + row("COMMUNITY BOARD", "Fair, uncapped benchmark runs (Run a test > Community test) go to the public community board, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, Windows version), the build and the numbers. No names, folders, saves or pictures.")
                 + "<CheckBox x:Name=\"Share\" Content=\"Share my benchmark results\"/>"
@@ -395,6 +396,8 @@ namespace Ltl
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
             var share = (CheckBox)d.FindName("Share"); share.IsChecked = Community.On;
+            var statsBox = (CheckBox)d.FindName("StatsBox"); statsBox.IsChecked = Stats.On;
+            statsBox.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ShareStats"] = statsBox.IsChecked == true ? "1" : "0", ["StatsAsked"] = "1" }); if (statsBox.IsChecked == true) System.Threading.Tasks.Task.Run(() => Stats.SendPending()); };
             share.Click += (s, e) => { Lab.Set("ShareResults", share.IsChecked == true ? "1" : "0"); if (share.IsChecked == true) System.Threading.Tasks.Task.Run(() => Community.SendPending()); };
             reports.Click += (s, e) =>
             {

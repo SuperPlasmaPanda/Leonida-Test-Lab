@@ -486,6 +486,7 @@ namespace Ltl
                     if (!string.IsNullOrEmpty(lastErr) && lastErr.Contains("0x887E0003")) whyFail = "Missing D3D12Core.dll — run Get runtimes or the build's launcher once";
                     else if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
                 }
+                Stats.Warmup(k.Name, (DateTime.Now - t0).TotalSeconds, ok ? "done" : warmStopped ? "stopped" : "failed", whyFail);   // (only when the person turned anonymous stats on)
                 win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", whyFail, ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", fullLog)); FillPlayMore(FindBuild(playPick), playPick); }));
             });
         }

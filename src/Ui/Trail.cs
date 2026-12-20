@@ -28,7 +28,7 @@ namespace Ltl
         internal static void WindowError(string what)
         {
             U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + what + (Trail() != "" ? "\r\n    last buttons: " + Trail() : ""));
-            System.Threading.Tasks.Task.Run(() => BugReport.FromLabError(what));   // (only when the person turned bug reports on)
+            System.Threading.Tasks.Task.Run(() => { BugReport.FromLabError(what); Stats.Problem("lab error", (what ?? "").Split('\n')[0], null); });   // (only when the person turned bug reports / stats on)
         }
         // Error lines (each starts with a date) written since the person last saw them; Seen marks them seen.
         static int ErrorsSinceSeen(out long size)
@@ -50,7 +50,7 @@ namespace Ltl
         {
             try
             {
-                BugReport.SendPending(); BugReport.Refresh();
+                BugReport.SendPending(); Stats.SendPending(); BugReport.Refresh();
                 foreach (var i in BugReport.FixedNews())
                     win.Dispatcher.BeginInvoke(new Action(() => Toast("A bug you reported was fixed" + (i.FixedIn != null ? " in " + i.FixedIn : ""), i.Title, GoodC, () => U.Open($"https://github.com/{BugReport.Repo}/issues/{i.Number}", ""))));
                 win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; SafeRefresh(); }));   // (a build with a confirmed bug gets its card's tag)
@@ -62,15 +62,18 @@ namespace Ltl
         // closing the window answers nothing, so it asks again next start.) Waits while a test, a warm-up or a game runs,
         // and while another of the Lab's windows is open; never in the way of the window coming up.
         Window reportsAsk;
+        // (stats: asked once of a person who already said yes to bug reports; one who said no is not asked again)
+        static bool NeedReportsAsk => Lab.Get("ReportsAsked", "0") != "1" && !BugReport.On;
+        static bool NeedStatsAsk => BugReport.On && Lab.Get("StatsAsked", "0") != "1" && !Stats.On;
         void AskReportsLater()
         {
-            if (Lab.Get("ReportsAsked", "0") == "1" || BugReport.On) return;
+            if (!NeedReportsAsk && !NeedStatsAsk) return;
             var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             t.Tick += (s, e) =>
             {
-                if (Lab.Get("ReportsAsked", "0") == "1" || BugReport.On) { t.Stop(); return; }
+                if (!NeedReportsAsk && !NeedStatsAsk) { t.Stop(); return; }
                 if (reportsAsk != null || Runner.Current != null || Runner.Warming != null || (playProc != null && !playProc.HasExited) || U.PlayingNow() || win.OwnedWindows.Count > 0 || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
-                t.Stop(); AskReports();
+                t.Stop(); if (NeedReportsAsk) AskReports(); else AskStats();
             };
             t.Start();
         }

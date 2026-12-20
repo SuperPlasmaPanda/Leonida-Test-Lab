@@ -126,3 +126,15 @@ assert.equal((await worker.fetch(new Request("https://relay.test/hide?pc=aaaaaaa
 assert.equal((await hideReq("pc=aaaaaaaa&key=0123456789abcdef0123")).status, 200);
 assert.deepEqual(JSON.parse(kv.get("hidden-pcs")), ["aaaaaaaa"]);
 console.log("tampering: all good");
+
+// anonymous stats
+import { validateStats } from "./stats.js";
+const st = { kind: "play", lab_id: "fedcba9876543210", lab_version: "2.0.12", build_name: "vodka", build_version: "0.8.1", gpu: "NVIDIA GeForce RTX 4070", vram_gb: 12, cpu: "AMD Ryzen 7 7800X3D", cpu_threads: 16, ram_gb: 32, driver: "32.0.15.6614", data: { seconds: 1820, end: "normal", "set VICTORY_FRAME_RATE": "60", "cause": "C:\\Users\\max\\x" } };
+const sv = validateStats({ schema: 1, events: [st] }, scrub);
+assert(Array.isArray(sv) && sv.length === 1, sv);
+assert(!sv[0].data.includes("max"), "stat data not scrubbed: " + sv[0].data);
+assert.equal(validateStats({ schema: 1, events: [{ ...st, kind: "x" }] }, scrub), "unknown kind");
+assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { "a/b": 1 } }] }, scrub), "bad data key");
+assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { x: { y: 1 } } }] }, scrub), "bad x");
+assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1 to 50 events");
+console.log("stats ok");

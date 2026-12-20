@@ -164,25 +164,55 @@ namespace Ltl
         // ---------------- the first-start question ----------------
         void AskReports()
         {
-            var w = LabFrame("Bug reports", 470, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var w = LabFrame("Bug reports", 600, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
             var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             sp.Children.Add(Heading("Help fix bugs?"));
             sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
+            var g = Lists(new[] { "The build and setting", "A few log lines", "Card, driver, Windows" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
+            sp.Children.Add(Gap(Card(g, 12), 12));
+            sp.Children.Add(Gap(Para(StatsWhy), 12));
+            var example = LinkBtn("Example"); var statsEx = LinkBtn("Stats example"); var no = Act("No thanks"); var only = Act("Bug reports only"); var yes = Act("Reports and stats", true);
+            example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
+            statsEx.Click += (s, e) => ShowLabText("An example of anonymous stats (one, exactly as it is sent)", Stats.Sample);
+            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0", ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
+            void say(bool stats)
+            {
+                Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1", ["StatsAsked"] = "1", ["ShareStats"] = stats ? "1" : "0" }); w.Close();
+                System.Threading.Tasks.Task.Run(() => { BugReport.SendPending(); Stats.SendPending(); });
+            }
+            only.Click += (s, e) => say(false); yes.Click += (s, e) => say(true);
+            var links = new StackPanel { Orientation = Orientation.Horizontal }; links.Children.Add(example); statsEx.Margin = new Thickness(12, 0, 0, 0); links.Children.Add(statsEx);
+            sp.Children.Add(Footer(links, no, only, yes));
+            SetFrame(w, sp); w.Show(); yes.Focus();
+        }
+        const string StatsWhy = "Anonymous stats too? Which builds crash on which cards, how long shader warm-ups take, the settings people play with, how Play sessions end, what causes stutters, video memory use and Lab steps that fail. So we know what to fix and test first.";
+        // Two columns: what is in it, what never is.
+        static Grid Lists(string[] inIt, string[] never)
+        {
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            StackPanel list(string head, string glyph, string color, params string[] items)
+            StackPanel list(string head, string glyph, string color, string[] items)
             {
                 var p = Stack(Caps(head));
-                foreach (var i in items) { var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) }; var t = new TextBlock { Text = i, FontSize = 12, Foreground = Brush(Txt2C), Margin = new Thickness(7, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 170 }; var gl = Glyph(glyph, 11, color); gl.VerticalAlignment = VerticalAlignment.Top; gl.Margin = new Thickness(0, 3, 0, 0); r.Children.Add(gl); r.Children.Add(t); p.Children.Add(r); }
+                foreach (var i in items) { var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) }; var t = new TextBlock { Text = i, FontSize = 12, Foreground = Brush(Txt2C), Margin = new Thickness(7, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 190 }; var gl = Glyph(glyph, 11, color); gl.VerticalAlignment = VerticalAlignment.Top; gl.Margin = new Thickness(0, 3, 0, 0); r.Children.Add(gl); r.Children.Add(t); p.Children.Add(r); }
                 return p;
             }
-            var inIt = list("In a report", "\uE73E", GoodC, "The build and setting", "A few log lines", "Card, driver, Windows");
-            var never = list("Never in it", "\uE711", BadC, "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses");
-            Grid.SetColumn(never, 2); g.Children.Add(inIt); g.Children.Add(never);
-            var card = Card(g, 12); sp.Children.Add(Gap(card, 12));
-            var example = LinkBtn("Example"); var no = Act("No thanks"); var yes = Act("Yes, send reports", true);
-            example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
-            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0" }); w.Close(); };
-            yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => BugReport.SendPending()); };
+            var a = list("In it", "\uE73E", GoodC, inIt); var b = list("Never in it", "\uE711", BadC, never);
+            Grid.SetColumn(b, 2); g.Children.Add(a); g.Children.Add(b);
+            return g;
+        }
+
+        // Once, for a person who said yes to bug reports before the stats were asked about: just the stats.
+        void AskStats()
+        {
+            var w = LabFrame("Anonymous stats", 500, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+            sp.Children.Add(Heading("Share anonymous stats too?"));
+            sp.Children.Add(Gap(Para("Thanks for sending bug reports. " + StatsWhy.Substring(StatsWhy.IndexOf('?') + 2) + " You can change this any time in Settings."), 6));
+            sp.Children.Add(Gap(Card(Lists(new[] { "Build, setting names and values", "Times, counts, crash causes", "Card, CPU, RAM, driver" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" }), 12), 12));
+            var example = LinkBtn("Example"); var no = Act("No thanks"); var yes = Act("Yes, share stats", true);
+            example.Click += (s, e) => ShowLabText("An example of anonymous stats (one, exactly as it is sent)", Stats.Sample);
+            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
+            yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => Stats.SendPending()); };
             sp.Children.Add(Footer(example, no, yes));
             SetFrame(w, sp); w.Show(); yes.Focus();
         }

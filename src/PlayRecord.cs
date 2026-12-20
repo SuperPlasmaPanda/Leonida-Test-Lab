@@ -29,6 +29,7 @@ namespace Ltl
                 var check = SettingsCheck.Save(dir, settings, logFile, build, 3);   // (the log's first three lines are the Lab's own)
                 if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, null, 0, code);
                 BugReport.FromCheck(check, build, exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe);   // (only when the person turned bug reports on)
+                Stats.FromPlay(dir, build, settings, secs, code, check);   // (only when the person turned anonymous stats on)
                 long after = SizeOf(cacheDir);
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>
                 {

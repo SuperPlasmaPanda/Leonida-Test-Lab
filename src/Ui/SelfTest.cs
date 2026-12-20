@@ -146,6 +146,16 @@ namespace Ltl
                 var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
                 if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
             });
+            step("anonymous stats", () =>
+            {
+                var k = Stats.Knobs(new[] { @"VICTORY_GAME_DIR=E:\Games\GTA 6", "VICTORY_UPSCALER_MODE=quality", "LARP_FRAME_RATE=60", "VICTORY_RT=1", "VICTORY_DLSS_PRESET=" + new string('x', 40), "VICTORY_PLAYER_NAME=maxp" });
+                if (k.Count != 3 || (string)k["set VICTORY_UPSCALER_MODE"] != "quality" || (string)k["set LARP_FRAME_RATE"] != "60" || (string)k["set VICTORY_RT"] != "1") throw new Exception("settings: " + Json.Write(k, false));
+                var c = Stats.StutterCauses(new[] { "stutter: 841 ms (usually 35): 16 shaders built (0.0 s across threads), 134 MB video memory made, submit took 18 ms", "stutter: 87 ms (usually 16): present took 72 ms", "stutter: 60 ms (usually 16): nothing on the card's side: the game's own CPU work", "crash: x" });
+                if ((int)c["stutters"] != 3 || (int)c["stutters shaders"] != 1 || (int)c["stutters video memory"] != 1 || (int)c["stutters present"] != 1 || (int)c["stutters CPU"] != 1) throw new Exception("stutters: " + Json.Write(c, false));
+                if (Stats.Same(@"the game froze (312 s) at 0x7FF6 in C:\Users\maxp\x") != @"the game froze (# s) at # in <path>") throw new Exception("same: " + Stats.Same(@"the game froze (312 s) at 0x7FF6 in C:\Users\maxp\x"));
+                var e = Json.Write(Stats.Make("lab", "a-1.0", new Dictionary<string, object> { ["what"] = @"C:\Users\maxp\x.txt" }));
+                if (e.Contains("Users") || !e.Contains("\"lab_id\"")) throw new Exception("event: " + e);
+            });
             // A Play session's record (no game): its folder, the check, a crash record for an abnormal end, 5 kept per build.
             step("play session record", () =>
             {

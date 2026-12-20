@@ -7,6 +7,7 @@
 // The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
 import { validateResult, pcRows, vet, RESULTS_PER_DAY } from "./results.js";
+import { validateStats, STATS_PER_DAY } from "./stats.js";
 
 const MAX_BYTES = 64 * 1024;
 const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
@@ -130,6 +131,28 @@ async function postResult(req, env) {
   return json({ ok: true });
 }
 
+// POST /stats: a batch of anonymous events (stats.js) into the stats table. Counted per address per day like results.
+async function postStats(req, env) {
+  if (!env.RESULTS_DB) return json({ ok: false, error: "stats are not set up" }, 503);
+  const text = await req.text();
+  if (text.length > MAX_BYTES) return json({ ok: false, error: "too big" }, 413);
+  let b; try { b = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
+  const v = validateStats(b, scrub); if (typeof v === "string") return json({ ok: false, error: v }, 400);
+  const day = new Date().toISOString().slice(0, 10);
+  const who = await sha((env.SALT || "ltl") + "|" + (req.headers.get("CF-Connecting-IP") || "") + "|" + day);
+  if (env.REPORTS_KV) {
+    const key = "rate:stats:" + who, n = Number(await env.REPORTS_KV.get(key) || 0);
+    if (n + v.length > STATS_PER_DAY) return json({ ok: false, error: "too many stats today" }, 429);
+    await env.REPORTS_KV.put(key, String(n + v.length), { expirationTtl: 86400 });
+  }
+  const received = new Date().toISOString(), cols = ["received", "pc", "kind", "lab_version", "build_name", "build_version", "gpu", "gpu_maker", "vram_gb", "driver", "cpu", "cpu_threads", "ram_gb", "data"];
+  const stmt = env.RESULTS_DB.prepare(`INSERT INTO stats (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`);
+  const rows = [];
+  for (const e of v) { const row = { received, pc: await sha("pc|" + (env.SALT || "ltl") + "|" + e.lab_id), ...e }; rows.push(stmt.bind(...cols.map(k => row[k]))); }
+  await env.RESULTS_DB.batch(rows);
+  return json({ ok: true, stored: v.length });
+}
+
 // GET /board: one row per PC and setup (results.js pcRows), newest 20000 runs, cached 5 minutes.
 async function getBoard(req, env, ctx) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503, OPEN);
@@ -159,6 +182,7 @@ export default {
     const path = new URL(req.url).pathname.replace(/\/+$/, "");
     if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
     if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
+    if (path === "/stats") return req.method === "POST" ? postStats(req, env) : json({ ok: false, error: "POST stats" }, 405);
     if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
     if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
     const len = Number(req.headers.get("Content-Length") || 0);

@@ -14,3 +14,16 @@ CREATE TABLE IF NOT EXISTS results (
   cpu_busy_ms REAL, gpu_busy_ms REAL
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
+
+-- Anonymous stats (POST /stats, src/Stats.cs): one row per event. Add to an existing database the same way (IF NOT EXISTS).
+CREATE TABLE IF NOT EXISTS stats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  received TEXT NOT NULL,
+  pc TEXT NOT NULL,              -- salted hash of the Lab's random id, as in results
+  kind TEXT NOT NULL,            -- crash | warmup | play | run | lab
+  lab_version TEXT NOT NULL,
+  build_name TEXT, build_version TEXT,
+  gpu TEXT, gpu_maker TEXT, vram_gb REAL, driver TEXT, cpu TEXT, cpu_threads INTEGER, ram_gb REAL,
+  data TEXT NOT NULL             -- the event's own numbers and short words, as JSON
+);
+CREATE INDEX IF NOT EXISTS stats_kind ON stats(kind, received);
