@@ -179,7 +179,8 @@ namespace Ltl
         // along with the run's own reader: nothing more is captured, and the hook stays at the run's level.
         readonly string bench;
         string Mode => bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode;
-        readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel();
+        readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel { Width = PanelW };   // (a fixed width: one long line never stretches the panel and pushes the values off the screen)
+        const double PanelW = 330;
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
         bool liveAsked, liveOk, keyOn; string[] shown; string hiddenWhy = "";
 
@@ -240,7 +241,9 @@ namespace Ltl
             // Below the game's health and stamina bars in its top left corner, wherever the window is and whatever its shape:
             // from its own picture's size (a 4:3 picture is as tall as a 16:9 one, so the height decides how far down).
             GetClientRect(gw, out var cr); int cw = cr.R - cr.L, ch = cr.B - cr.T;
-            Left = (p.X + Math.Max(12, cw * 0.012)) / dpi.DpiScaleX; Top = (p.Y + Math.Max(12, ch * 0.15)) / dpi.DpiScaleY; Opacity = 1;
+            // (measured on Max's picture at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px
+            // between bars: the panel starts one such gap below it)
+            Left = (p.X + Math.Max(12, ch * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + Math.Max(12, ch * 0.112)) / dpi.DpiScaleY; Opacity = 1;
             if (!IsVisible) Show();
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
@@ -248,10 +251,10 @@ namespace Ltl
         static readonly FontFamily Ui = new FontFamily("Segoe UI");
         static SolidColorBrush Br(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
         static readonly SolidColorBrush Ink = Br(0xEE, 0xE8, 0xF2), Soft = Br(0xC9, 0xC1, 0xD6), Muted = Br(0x8E, 0x85, 0xA0), Rule = Br(0x3A, 0x33, 0x46), Cpu = Br(0x8F, 0xB8, 0xFF), Card = Br(0xFF, 0xA4, 0x5C), Warn = Br(0xFF, 0xC8, 0x6B);
-        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null) => new TextBlock { Text = s, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
+        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null) => new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
         UIElement Pair(UIElement l, UIElement r, double top)
         {
-            var d = new DockPanel { LastChildFill = true, Margin = new Thickness(0, top, 0, 0), MinWidth = 300 };
+            var d = new DockPanel { LastChildFill = true, Margin = new Thickness(0, top, 0, 0) };
             if (r != null) { DockPanel.SetDock(r, Dock.Right); d.Children.Add(r); ((FrameworkElement)r).Margin = new Thickness(14, 0, 0, 0); }
             d.Children.Add(l); return d;
         }
@@ -266,14 +269,14 @@ namespace Ltl
                     case "T": lines.Children.Add(Pair(Tx(c[1], 17, Ink, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 12, Soft) : null, 0)); break;
                     case "H": lines.Children.Add(Pair(Tx(c[1].ToUpperInvariant(), 10, Muted, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 10.5, Muted) : null, 8)); break;
                     case "R": lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), c.Length > 2 && c[2] != "" ? Tx(c[2], 12.5, Ink) : null, 1)); break;
-                    case "W": lines.Children.Add(Pair(Tx(c[1], 12.5, Warn), c.Length > 2 && c[2] != "" ? Tx(c[2], 11.5, Muted) : null, 1)); break;
+                    case "W": { var w = Tx(c[1], 12.5, Warn); w.TextWrapping = TextWrapping.Wrap; lines.Children.Add(Pair(w, c.Length > 2 && c[2] != "" ? Tx(c[2], 11.5, Muted) : null, 1)); break; }
                     case "B":
                         {
                             lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), Tx(c[2], 12.5, Ink), 1));
                             double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var fill);
                             var bar = new Grid { Height = 4, Margin = new Thickness(0, 2, 0, 3) };
                             bar.Children.Add(new Border { Background = Rule, CornerRadius = new CornerRadius(2) });
-                            bar.Children.Add(new Border { Background = c[4] == "0" ? Cpu : Card, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, 300 * Math.Min(1, fill)) });
+                            bar.Children.Add(new Border { Background = c[4] == "0" ? Cpu : Card, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, PanelW * Math.Min(1, fill)) });
                             lines.Children.Add(bar); break;
                         }
                     case "G": lines.Children.Add(Graph(graph)); break;
@@ -283,7 +286,7 @@ namespace Ltl
         // The last 10 s of frame times, newest on the right; its scale fits the worst frame, with a line at 2x the median.
         UIElement Graph(double[] ms)
         {
-            const double W = 300, H = 40; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 6, 0, 2), ClipToBounds = true };
+            const double W = PanelW, H = 40; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 6, 0, 2), ClipToBounds = true };
             if (ms.Length < 2) return cv;
             var sorted = ms.OrderBy(v => v).ToArray(); double med = sorted[sorted.Length / 2], max = Math.Max(med * 2.5, sorted[sorted.Length - 1]) * 1.05;
             double y2 = H - H * (2 * med) / max;
@@ -466,7 +469,11 @@ namespace Ltl
                         if (stutters.Count > 0)
                         {
                             t.Add($"H|Stutters, last 5 min: {stutters.Count}|{stutterTotal} since the start");
-                            var causes = stutters.GroupBy(x => System.Text.RegularExpressions.Regex.Replace(x.Value, @" \(\d+ ms\)$", "")).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}");
+                            // By kind (shaders built, video memory made, present took ...), the most often first: each stutter's own
+                            // numbers differ, so grouping the whole text would list every stutter once.
+                            var causes = stutters.SelectMany(x => x.Value.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
+                                    .Select(p => System.Text.RegularExpressions.Regex.Replace(p, @"\([^)]*\)|\d[\d.,]*\s*(ms|MB|GB|s)?\b", "").Replace("  ", " ").Trim()).Where(p => p != "").Distinct())
+                                .GroupBy(k => k).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Count()}\u00D7 {g.Key}");
                             t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|last {(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
                         }
                     }
