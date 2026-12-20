@@ -123,7 +123,7 @@ namespace Ltl
         internal static void WithoutOverlay(Action take)
         {
             var ui = Current; Overlay o = ui?.overlay; bool hid = false;
-            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
+            try { if (o != null && !o.captureFree) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
             if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
             try { take(); } finally { if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } }
         }
@@ -152,6 +152,8 @@ namespace Ltl
     sealed class Overlay : Window
     {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+        internal bool captureFree;
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
@@ -184,6 +186,9 @@ namespace Ltl
             {
                 var h = new WindowInteropHelper(this).Handle;
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
+                // Left out of every screen copy (the run's screenshots among them), so it never has to be hidden for one: hiding
+                // it for each screenshot made it flicker. (Windows 10 2004 and later; on older ones the screenshots hide it.)
+                captureFree = SetWindowDisplayAffinity(h, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
                 HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
                     if (msg == 0x0312 && wp.ToInt32() == HotId) { Cycle(); handled = true; }
@@ -292,7 +297,9 @@ namespace Ltl
         [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
         void Read()
         {
-            var live = new LiveFrames(Lab.R(bench != null ? bench + "-presentmon.csv" : "live-presentmon.csv")); if (bench != null) { liveAsked = liveOk = true; }
+            // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
+            string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
+            var live = new LiveFrames(Lab.R("live-presentmon.csv"));
             HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
@@ -305,7 +312,8 @@ namespace Ltl
                 {
                     Thread.Sleep(250);
                     if (Mode == "off") { text = new string[0]; continue; }
-                    if (!liveAsked) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
+                    if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); }
+                    if (!liveAsked && !onBench) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
@@ -358,7 +366,7 @@ namespace Ltl
                         t.Add($"T|{fps:0} fps|" + (double.IsNaN(low) || w30.Count < 100 ? "" : $"30 s: avg {avg:0} \u00B7 1% {low:0}" + (double.IsNaN(low01) ? "" : $" \u00B7 0.1% {low01:0}")));
                     }
                     else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0} fps|the build's count");
-                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Frame times start with the timing" : "Starting frame timing\u2026") + "|");
+                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Starting frame timing\u2026" : "Starting frame timing\u2026") + "|");
                     if (Mode == "detailed")
                     {
                         var g10 = live.Last(10000).Select(f => f.Ms).ToArray(); graph = g10; if (g10.Length > 10) t.Add("G");
