@@ -1,5 +1,13 @@
 # Changes
 
+## 2.0.10 (hotfix)
+
+Fixes for four crash reports sent by 2.0.9 (issues #12 to #15). No new features.
+
+- A game that ends on a DirectX error gets that error as its cause. "Device removed" (the graphics card dropped the game, 0x887a0005), "hung" and "reset" read the same as when Windows reports them. Before, 2.0.9 called such a code "the game's own exit code".
+- A game that ends with a normal exit code (0, 1 or -1, the same rule Play uses) is no longer sent as a crash report. That is what happens when someone closes the game's window or a build quits by itself. The record is still kept with the run.
+- When Windows gives no reading of the game's video memory, a crash record says "not known" instead of "-1 MB (0%)".
+
 ## 2.0.9 (hotfix)
 
 Fixes for four bug reports (issues #4 to #7). No new features.
