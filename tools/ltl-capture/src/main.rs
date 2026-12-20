@@ -73,7 +73,8 @@ fn run() -> Result<()> {
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd)? };
     let size = item.Size()?;
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size)?;
+    // (two buffers: a frame can be read while the next comes in)
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
     let session = pool.CreateCaptureSession(&item)?;
     let _ = session.SetIsCursorCaptureEnabled(false); // (not on every Windows version: a cursor or a border is no failure)
     let _ = session.SetIsBorderRequired(false);
@@ -87,41 +88,53 @@ fn run() -> Result<()> {
         },
     ))?;
     session.StartCapture()?;
-    let frame = rx
-        .recv_timeout(Duration::from_secs(4))
-        .map_err(|_| fail("no frame came in 4 s (minimized?)"))?;
-    let content = frame.ContentSize()?;
 
-    // the frame into memory the CPU can read
-    let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
-    let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
-    let mut desc = D3D11_TEXTURE2D_DESC::default();
-    unsafe { texture.GetDesc(&mut desc) };
-    let width = desc.Width.min(content.Width.max(1) as u32);
-    let height = desc.Height.min(content.Height.max(1) as u32);
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.BindFlags = 0;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-    desc.MiscFlags = 0;
-    let mut staging: Option<ID3D11Texture2D> = None;
-    unsafe { device.CreateTexture2D(&desc, None, Some(&mut staging))? };
-    let staging = staging.ok_or_else(|| fail("no staging texture"))?;
-    unsafe { context.CopyResource(&staging, &texture) };
+    // The first frames of a capture can be black (the window's picture before the capture has its first real one from
+    // the game): frames are read until one is not, for up to 4 s. Only a window that stays black is a failure.
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    let mut got: Option<(u32, u32, Vec<u8>)> = None;
+    let mut frames = 0;
+    while got.is_none() {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() { break; }
+        let frame = match rx.recv_timeout(left) { Ok(f) => f, Err(_) => break };
+        frames += 1;
+        let content = frame.ContentSize()?;
+        let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+        let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut desc) };
+        let width = desc.Width.min(content.Width.max(1) as u32);
+        let height = desc.Height.min(content.Height.max(1) as u32);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        desc.MiscFlags = 0;
+        let mut staging: Option<ID3D11Texture2D> = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut staging))? };
+        let staging = staging.ok_or_else(|| fail("no staging texture"))?;
+        unsafe { context.CopyResource(&staging, &texture) };
+        drop(frame); // (its buffer back to the pool for the next)
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+        let row = (width * 4) as usize;
+        let mut pixels = Vec::with_capacity(row * height as usize);
+        for y in 0..height as usize {
+            let src = unsafe { std::slice::from_raw_parts((mapped.pData as *const u8).add(y * mapped.RowPitch as usize), row) };
+            pixels.extend_from_slice(src);
+        }
+        unsafe { context.Unmap(&staging, 0) };
+        if !pixels.chunks_exact(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0) {
+            got = Some((width, height, pixels));
+        }
+    }
     let _ = session.Close();
     let _ = pool.Close();
-
-    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-    unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
-    let row = (width * 4) as usize;
-    let mut pixels = Vec::with_capacity(row * height as usize);
-    for y in 0..height as usize {
-        let src = unsafe { std::slice::from_raw_parts((mapped.pData as *const u8).add(y * mapped.RowPitch as usize), row) };
-        pixels.extend_from_slice(src);
-    }
-    unsafe { context.Unmap(&staging, 0) };
-    if pixels.chunks_exact(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0) {
-        return Err(fail("the frame is all black"));
-    }
+    let (width, height, pixels) = match got {
+        Some(g) => g,
+        None if frames == 0 => return Err(fail("no frame came in 4 s (minimized?)")),
+        None => return Err(fail(&format!("every frame was all black ({frames} in 4 s)"))),
+    };
     write_bmp(&args[2], width, height, &pixels).map_err(|e| fail(&format!("could not write {}: {e}", args[2])))
 }
 
