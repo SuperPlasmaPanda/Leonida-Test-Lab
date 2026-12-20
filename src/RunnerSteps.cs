@@ -625,7 +625,7 @@ namespace Ltl
                 }
             }
 
-            int flyTicks = 0, flyCompiling = 0;
+            double flyFrom = -1, flyTo = -1;
             void CheckTimedScene()
             {
                 // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
@@ -686,7 +686,8 @@ namespace Ltl
                     {
                         flight.Poll(r.Label, routeResultsFile);
                         // (shaders made during the flight itself: the watch's own verdict each second while the camera flies)
-                        if (flight.Flying) { flyTicks++; if (watch.State.Contains("compiling")) flyCompiling++; }
+                        if (flight.Flying && watch.WorldAt == null) { watch.WorldAt = secs; watch.WorldWhy = "the route benchmark showed its world"; }
+                        if (flight.Flying) { if (flyFrom < 0) flyFrom = secs; flyTo = secs; }
                         var routeFinishedLine = flight.Finished;
                         if (routeFinishedLine != null)
                         {
@@ -698,10 +699,10 @@ namespace Ltl
                             // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
                             // not counted and run once more; a second time it is kept, with a note. (At least 5 s of it: a
                             // pipeline or two is not a compile.)
-                            else if (routeResult != null && flyCompiling >= 5)
+                            else if (routeResult != null && (flyFrom >= 0 && flyTo > flyFrom ? watch.MedianWrite(flyFrom, flyTo) : 0) >= GameWatch.CompileWrite)
                             {
                                 int redo = int.TryParse(r.Key("REDO"), out var rdF) ? rdF : 0;
-                                string what = $"the game was compiling shaders for {flyCompiling} of the {flyTicks} s it flew";
+                                string what = $"the game wrote {watch.MedianWrite(flyFrom, flyTo):0.0} MB/s to disk while it flew (shaders being compiled)";
                                 if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: {what}; run once more (" + why + ")"; routeResult = null; Event($"{r.Label}: {why}"); }
                                 else why += $" ({what}, a second time: kept)";
                             }
