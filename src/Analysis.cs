@@ -668,8 +668,38 @@ namespace Ltl
                     if (cpu.Count > 0)
                         add("The build's own CPU jobs (Lab hook)", "Time a frame in each named job of the build, summed over all its threads (so jobs on several threads can add up to more than a frame).", null,
                             new[] { "| Job | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(cpu.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_cpu");
+                    var tr = Json.At(hk, "timer_readings") as Dictionary<string, object>;
+                    if (tr != null && tr.Count > 0)
+                    {
+                        Func<string, string, double> v = (n, k) => Json.N(Json.At(tr, n) as Dictionary<string, object>, k) ?? 0;
+                        var lines = new List<string> { "| Reading | Value |", "|---|---|" };
+                        double rw = v("render size", "a"), rh = v("render size", "b"), ow = v("output size", "a"), oh = v("output size", "b");
+                        if (rw > 0) lines.Add($"| Render size (what the game draws its scene at) | {rw:0}x{rh:0}{(ow > 0 ? $" ({100 * rw / ow:0}% of the output's width)" : "")} |");
+                        if (ow > 0) lines.Add($"| Output size (what's shown) | {ow:0}x{oh:0} |");
+                        lines.Add($"| Ray tracing | {(v("ray tracing", "b") > 0 || v("ray tracing", "a") > 0 ? $"on: {v("ray tracing", "b"):0.#} ray sends and {v("ray tracing", "a"):0.#} structure builds a frame" : "off (no rays sent)")} |");
+                        var loaded = tr.Keys.Where(k => k.StartsWith("loaded: ")).Select(k => k.Substring(8)).ToList();
+                        if (loaded.Count > 0) lines.Add($"| Upscaler and frame generation files the game loaded | {string.Join(", ", loaded)} |");
+                        lines.Add($"| Waiting for the card (CPU side) | {v("waits", "a"):0.00} ms a frame |");
+                        lines.Add($"| Showing frames (present) | {v("waits", "b"):0.00} ms a frame |");
+                        lines.Add($"| Handing work to the card (submit) | {v("waits", "c"):0.00} ms a frame |");
+                        lines.Add($"| Shader pipelines made | {v("pipelines made", "a"):0.0} a second, {v("pipelines made", "b"):0.0} ms a second, longest {v("pipelines made", "c"):0} ms |");
+                        lines.Add($"| Video memory made | {v("memory made", "a"):0.0} MB a second |");
+                        foreach (var k in tr.Keys.Where(k => k.StartsWith("video memory: ") || k.StartsWith("memory: ")))
+                            lines.Add($"| {char.ToUpper(k[0]) + k.Substring(1)} | {v(k, "a"):0} MB (most {v(k, "most_a"):0}) |");
+                        add("What the card was given (Lab's card timer)", "Read the same way in every build, with no names needed: settings as the card saw them, memory by kind, and where the CPU waited.", null, lines, "card_readings");
+                    }
+                    var ev = (Json.At(hk, "events") as List<object> ?? new List<object>()).OfType<Dictionary<string, object>>().ToList();
+                    if (ev.Count > 0)
+                        add("Stutters and what happened in them (Lab's card timer)", "Each frame that took much longer than the frames before it, with what the card timer saw in that frame.", null,
+                            new[] { "| At (s) | What |", "|---|---|" }.Concat(ev.Take(40).Select(d => $"| {Json.N(d, "t") ?? 0:0.0} | {(Json.S(d, "text") ?? "").Replace("|", "/")} |")).ToList(), "stutters");
                     json["lab_hook"] = hk;
                 }
+            }
+            catch { }
+            try
+            {
+                var crash = Lab.R((Json.S(run, "label") ?? "") + "-gpu-crash.txt");
+                if (File.Exists(crash)) add("The graphics card crashed", "Windows' own breadcrumbs, turned on by the Lab's card timer before the game made its device.", null, File.ReadAllLines(crash).Where(l => l.Trim() != "").Select(l => "    " + l).ToList(), "gpu_crash");
             }
             catch { }
             if (logTable != null)

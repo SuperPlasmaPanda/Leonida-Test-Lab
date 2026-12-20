@@ -280,7 +280,7 @@ namespace Ltl
             };
             if (route == "" || flightPm) cp("-presentmon.csv", "frametimes.csv");
             if (route != "") cp("-route.txt", "route.txt");
-            cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-gpu.csv", "gpu.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
+            cp("-gpu-crash.txt", "gpu-crash.txt"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-gpu.csv", "gpu.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
             if (route == "" || flightPm)
                 try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), Data.CardCsv(label), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
@@ -328,7 +328,6 @@ namespace Ltl
             var check = SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
             BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
             if (rn != "warm") Community.FromRun(dir, label);   // (only when the person turned Share my benchmark results on, and only a fair, uncapped run)
-            BugReport.FromCardNames(In("-hook.json"), b, x.Exe);
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
             {
                 foreach (var l in U.Lines(In("-route.txt")))
