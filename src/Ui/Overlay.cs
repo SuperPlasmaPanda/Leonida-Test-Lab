@@ -343,6 +343,18 @@ namespace Ltl
         volatile double[] graph = new double[0];
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
         [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
+        // The CPU's name as Windows has it, shortened ("AMD Ryzen 7 9800X3D 8-Core Processor" -> "Ryzen 7 9800X3D").
+        static readonly string CpuName = ReadCpuName();
+        static string ReadCpuName()
+        {
+            try
+            {
+                var n = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "";
+                n = System.Text.RegularExpressions.Regex.Replace(n, @"\((R|TM)\)|\b\d+-Core Processor\b|\bProcessor\b|\bCPU\b|@.*$|^(AMD|Intel)\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return System.Text.RegularExpressions.Regex.Replace(n, @"\s+", " ").Trim();
+            }
+            catch { return ""; }
+        }
         // The mean of the numbers that are there (PresentMon writes NA where it has none), NaN when none are.
         static double Avg(IEnumerable<double> xs) { double sum = 0; int n = 0; foreach (var x in xs) if (!double.IsNaN(x)) { sum += x; n++; } return n > 0 ? sum / n : double.NaN; }
         void Read()
@@ -484,7 +496,7 @@ namespace Ltl
                         }
                         if (cpuPct >= 0 || ramGb > 0)
                         {
-                            t.Add("H|CPU and memory|");
+                            t.Add("H|CPU and memory|" + CpuName);
                             if (cpuPct >= 0) t.Add($"R|Game CPU|{Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $", busiest thread {threadPct:0}%" : ""));
                             if (ramGb > 0) t.Add($"R|Game RAM|{ramGb:0.0} GB");
                             if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC RAM free|{freeMb / 1024:0.0} GB");
