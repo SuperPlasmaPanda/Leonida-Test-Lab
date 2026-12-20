@@ -153,10 +153,10 @@ namespace Ltl
         }
 
         // Settings that every board run sets its own way, whatever the build: they are the benchmark itself (no frame cap,
-        // V-sync or pacing cap; the picture size; the upscaler, its mode and ray reconstruction; motion blur; no frame
+        // V-sync or pacing cap; the picture size and shape; the upscaler, its mode and ray reconstruction; motion blur; no frame
         // generation; no controller or overlay), or where things are on this PC (folders, files, which card). Keys after the prefix.
         const string StandardRx = @"^(FRAME_RATE|FRAME_CAP|FRAME_CAP_SHOWN|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|NO_TEARING|FRAME_PACING|FRAME_PACING_FPS|"
-            + @"RESOLUTION|WIDTH|HEIGHT|DISPLAY|FULLSCREEN|WINDOWED|UPSCALER|UPSCALER_SCALE|RENDER_SCALE|DLSS|DLSS_MODE|DLSS_PRESET|RR|RAY_RECONSTRUCTION|"
+            + @"RESOLUTION|WIDTH|HEIGHT|ULTRAWIDE|DISPLAY|FULLSCREEN|WINDOWED|UPSCALER|UPSCALER_SCALE|RENDER_SCALE|DLSS|DLSS_MODE|DLSS_PRESET|RR|RAY_RECONSTRUCTION|"
             + @"MOTION_BLUR|FRAME_GENERATION|FG|DUALSENSE|DS_[A-Z_]+|INPUT_SCRIPT|PAD_[A-Z_]+|CONTROLLER|CONTROLS|MNK_BINDINGS|D3D12_ADAPTER|ADAPTER|KEYS|PERF_OVERLAY|OVERLAY|METRICS|LOG|"
             + @"GAMERTAG|SKIP_BINK|TEXPACK|SHADER_REPLACE|[A-Z_]*_(DIR|PATH|FILE))$";
 
