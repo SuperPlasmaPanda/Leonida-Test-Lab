@@ -1,4 +1,4 @@
-// Regression checks for the community board (Community.cs): only fair, uncapped runs are shared, an upload holds only
+﻿// Regression checks for the community board (Community.cs): only fair, uncapped runs are shared, an upload holds only
 // what the design lists, and the board shows the middle PC. Run by --regression (tests\regression.ps1).
 using System;
 using System.Collections.Generic;
@@ -33,6 +33,22 @@ namespace Ltl
                 if (Community.Why(RunOf(41.2), Check(mode: null), Spread(41.2), 144) == null) throw new Exception("a run with no DLSS mode in the log was shared");
                 if (Community.Why(RunOf(59.8, cap: "60"), Check(), Spread(59.8), 144) == null) throw new Exception("a run held by its 60 cap was shared");
                 if (Community.Why(RunOf(41.2, cap: "60"), Check(), Spread(41.2), 144) != null) throw new Exception("a run well under its cap was refused");
+            });
+            step("community: the picture size is the game's, never the monitor's", () =>
+            {
+                var noLog = D("upscaler", D("mode", "quality", "ratio", 0.667, "ray_reconstruction", true), "items", new List<object>());
+                var r = RunOf(41.2); if (Community.Why(r, noLog, Spread(41.2), 144) == null) throw new Exception("a run with no size in the log or its settings was shared (the monitor's size is not the game's)");
+                ((List<object>)r["extra_settings"]).Add("LARP_RESOLUTION=2560x1440");
+                if (Community.Why(r, noLog, Spread(41.2), 144) != null) throw new Exception("the size the run set was not used");
+                var s = Community.Size(r, noLog); if (s.Item1 != 2560 || s.Item2 != 1440) throw new Exception("size " + s);
+                var r2 = RunOf(41.2); ((List<object>)r2["extra_settings"]).Add("LARP_RESOLUTION=1920x1080");
+                if (Community.Why(r2, Check(), Spread(41.2), 144) == null) throw new Exception("a log size unlike the size the run set was shared");
+            });
+            step("community: only Community tests go out on their own", () =>
+            {
+                if (Community.IsCommunityTest(RunOf(41.2))) throw new Exception("a run with no no-cap line counted as a Community test");
+                if (Community.IsCommunityTest(RunOf(41.2, cap: "60"))) throw new Exception("a 60-capped run counted as a Community test");
+                if (!Community.IsCommunityTest(RunOf(41.2, cap: "unlimited")) || !Community.IsCommunityTest(RunOf(41.2, cap: "1000"))) throw new Exception("a Community test was not seen");
             });
             step("community: frames held at one rate are found", () =>
             {
