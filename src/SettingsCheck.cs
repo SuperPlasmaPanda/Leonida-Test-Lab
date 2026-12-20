@@ -93,7 +93,15 @@ namespace Ltl
         }
         public static string Name(string kind) => kind == "xess" ? "XeSS" : kind == "fsr" ? "FSR" : kind == "dlss" ? "DLSS" : kind;
         // the upscaler a log line is about (xess, fsr, dlss), null when it names none
-        public static string KindOf(string l) => Regex.IsMatch(l, @"\bxess\b", RegexOptions.IgnoreCase) ? "xess" : Regex.IsMatch(l, @"\bfsr\d?\b|fidelityfx", RegexOptions.IgnoreCase) ? "fsr" : Regex.IsMatch(l, @"\bdlss|\bngx\b|ray reconstruction", RegexOptions.IgnoreCase) ? "dlss" : null;
+        // A named upscaler (upscaler="DLSS Ray Reconstruction") wins: the game asks through FidelityFX's interface, so a
+        // "FidelityFX context" line names the interface, not the upscaler; "fidelityfx" alone means FSR only when the line names no other.
+        public static string KindOf(string l)
+        {
+            var named = Regex.Match(l, @"upscaler\s*[=:]\s*""([^""]+)""", RegexOptions.IgnoreCase);
+            if (named.Success && Named(named.Groups[1].Value) is string k) return k;
+            return Named(l) ?? (Regex.IsMatch(l, "fidelityfx", RegexOptions.IgnoreCase) ? "fsr" : null);
+        }
+        static string Named(string l) => Regex.IsMatch(l, @"\bxess\b", RegexOptions.IgnoreCase) ? "xess" : Regex.IsMatch(l, @"\bfsr\d?\b", RegexOptions.IgnoreCase) ? "fsr" : Regex.IsMatch(l, @"\bdlss|\bngx\b|ray reconstruction", RegexOptions.IgnoreCase) ? "dlss" : null;
         // "<upscaler> not there/available": the build said it can't use it. Not "frame generation by X not there", which is only its
         // frame generation, and not another upscaler's line under a "dlss" heading ("dlss   XeSS not there": XeSS's, not DLSS's).
         static string NotThere(string l, string name) => Regex.IsMatch(l, @"(?<!generation by )\b" + name + @"\b(?:(?!\b(?:dlss|xess|fsr)).){0,30}\b(not there|not available|unavailable|not supported)\b", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null;
