@@ -376,7 +376,7 @@ namespace Ltl
                             t.Add("H|CPU and memory|");
                             if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"in RAM {ramGb:0.0} GB" : ""));
                         }
-                        t.Add("H|The build|" + (snap != null ? "Lab-ready" : ""));
+                        t.Add("H|The build|" + (snap != null && hook != null && !hook.Outside ? "Lab-ready" : ""));
                         if (snap != null)
                         {
                             t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
