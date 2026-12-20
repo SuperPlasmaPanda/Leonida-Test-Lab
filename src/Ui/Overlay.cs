@@ -269,12 +269,14 @@ namespace Ltl
             if (!show) { if (IsVisible) Hide(); return; }
             var t = text; if (shown == null || !shown.SequenceEqual(t)) { Fill(t); shown = t; }
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
-            // Below the game's health and stamina bars in its top left corner, wherever the window is and whatever its shape:
-            // from its own picture's size (a 4:3 picture is as tall as a 16:9 one, so the height decides how far down).
+            // Below the game's health and stamina bars, placed against the game's picture, not its window: a 16:9 picture in
+            // a 4:3 window (Max's 2048x1536) has black bars above and below, and the HUD sits on the picture. The picture's
+            // shape is the card timer's output size when it is read; else the game's own 16:9.
             GetClientRect(gw, out var cr); int cw = cr.R - cr.L, ch = cr.B - cr.T;
-            // (measured on Max's picture at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px
-            // between bars: the panel starts one such gap below it)
-            Left = (p.X + Math.Max(12, ch * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + Math.Max(12, ch * 0.112)) / dpi.DpiScaleY; Opacity = 1;
+            double aspect = outAspect > 0.5 ? outAspect : 16.0 / 9, picW = Math.Min(cw, ch * aspect), picH = picW / aspect, offX = (cw - picW) / 2, offY = (ch - picH) / 2;
+            // (measured at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px between bars:
+            // the panel starts one such gap below it)
+            Left = (p.X + offX + Math.Max(12, picH * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + offY + Math.Max(12, picH * 0.112)) / dpi.DpiScaleY; Opacity = 1;
             if (!IsVisible) Show();
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
@@ -432,6 +434,7 @@ namespace Ltl
         // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
         // "R|left|right", "B|left|right|fill 0-1|colour 0 CPU 1 card", "W|warning", "G" (the frame-time graph: graph[]).
         volatile double[] graph = new double[0], graphCpu = new double[0]; volatile KeyValuePair<int, string>[] graphMarks = new KeyValuePair<int, string>[0];
+        volatile float outAspect;   // (the game's picture shape, from the card timer's output size; 0 until read)
         volatile Dictionary<string, double[]> spark = new Dictionary<string, double[]>();
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
         [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
@@ -526,6 +529,8 @@ namespace Ltl
                     stutters.RemoveAll(x => (DateTime.UtcNow - x.Key).TotalMinutes > 5); stutterSeen = stutters.Count;
                     var t = new List<string>();
                     spark = hist.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+                    var outE = tsnap?.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == "output size");
+                    if (outE != null && outE.A > 0 && outE.B > 0) outAspect = outE.A / outE.B;
                     var w30 = live.Last(30000).Select(f => f.Ms).ToList();
                     if (sec.Count > 0)
                     {
