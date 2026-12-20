@@ -59,8 +59,10 @@ namespace Ltl
     // PresentMon's live file, read as it grows.
     sealed class LiveFrames
     {
-        public struct F { public double T, Ms, Cpu, Gpu, ToScreen; }
-        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1;
+        public struct F { public double T, Ms, Cpu, Gpu, ToScreen, Shown, Latency, CpuWait, GpuWait, AnimErr; public bool Dropped, Generated; }
+        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1, iDisp = -1, iLat = -1, iCw = -1, iGw = -1, iAe = -1, iType = -1, iMode = -1, iSync = -1, iTear = -1;
+        // How the frames reach the screen, from the last frame read: PresentMon's present mode, sync interval and tearing.
+        public string PresentMode = "", Sync = "", Tearing = "";
         public readonly List<F> Frames = new List<F>();   // (the last 60 s)
         public LiveFrames(string path) { this.path = path; }
 
@@ -82,10 +84,17 @@ namespace Ltl
                 foreach (var raw in text.Substring(0, last).Split('\n'))
                 {
                     var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
-                    if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed"); if (iT < 0) iT = h.IndexOf("TimeInSeconds"); continue; }
+                    if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed");
+                        iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = h.IndexOf("MsAllInputToPhotonLatency"); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
+                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) iT = h.IndexOf("TimeInSeconds"); continue; }
                     if (c.Length <= Math.Max(iT, iMs)) continue;
                     double N(int i) => i >= 0 && i < c.Length && double.TryParse(c[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
-                    var f = new F { T = N(iT), Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow) }; if (!(f.Ms > 0)) continue;
+                    string S(int i) => i >= 0 && i < c.Length ? c[i] : "";
+                    var f = new F { T = N(iT), Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
+                    if (!(f.Ms > 0)) continue;
+                    f.Dropped = iShow >= 0 && double.IsNaN(f.ToScreen);   // (never reached the screen: PresentMon writes NA)
+                    var ty = S(iType); f.Generated = ty != "" && ty != "Application" && ty != "NotSet" && ty != "NA";
+                    if (S(iMode) != "") PresentMode = S(iMode); if (S(iSync) != "") Sync = S(iSync); if (S(iTear) != "") Tearing = S(iTear);
                     Frames.Add(f); added?.Add(f);
                 }
             }
@@ -123,7 +132,7 @@ namespace Ltl
         internal static void WithoutOverlay(Action take)
         {
             var ui = Current; Overlay o = ui?.overlay; bool hid = false;
-            try { if (o != null && !o.captureFree) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
+            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
             if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
             try { take(); } finally { if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } }
         }
@@ -152,8 +161,6 @@ namespace Ltl
     sealed class Overlay : Window
     {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
-        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
-        internal bool captureFree;
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
@@ -186,9 +193,6 @@ namespace Ltl
             {
                 var h = new WindowInteropHelper(this).Handle;
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
-                // Left out of every screen copy (the run's screenshots among them), so it never has to be hidden for one: hiding
-                // it for each screenshot made it flicker. (Windows 10 2004 and later; on older ones the screenshots hide it.)
-                captureFree = SetWindowDisplayAffinity(h, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
                 HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
                     if (msg == 0x0312 && wp.ToInt32() == HotId) { Cycle(); handled = true; }
@@ -295,6 +299,8 @@ namespace Ltl
         volatile double[] graph = new double[0];
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
         [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
+        // The mean of the numbers that are there (PresentMon writes NA where it has none), NaN when none are.
+        static double Avg(IEnumerable<double> xs) { double sum = 0; int n = 0; foreach (var x in xs) if (!double.IsNaN(x)) { sum += x; n++; } return n > 0 ? sum / n : double.NaN; }
         void Read()
         {
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
@@ -302,6 +308,7 @@ namespace Ltl
             var live = new LiveFrames(Lab.R("live-presentmon.csv"));
             HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
+            int stutterTotal = 0, stutterSeen = 0;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; var keep = new Dictionary<string, PerformanceCounter>();
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; DateTime lastSlow = DateTime.UtcNow; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
@@ -355,7 +362,8 @@ namespace Ltl
                         bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
                         stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, OverlayMath.StutterCause(snap?.Compiling == true, loading, cardMb > 0 && vram > 0 ? vram / cardMb : 0, f.Cpu, f.Gpu, readMbS > 200) + $" ({f.Ms:0} ms)"));
                     }
-                    stutters.RemoveAll(x => (DateTime.UtcNow - x.Key).TotalMinutes > 5);
+                    stutterTotal += stutters.Count - stutterSeen;
+                    stutters.RemoveAll(x => (DateTime.UtcNow - x.Key).TotalMinutes > 5); stutterSeen = stutters.Count;
                     var t = new List<string>();
                     var w30 = live.Last(30000).Select(f => f.Ms).ToList();
                     if (sec.Count > 0)
@@ -377,12 +385,35 @@ namespace Ltl
                             t.Add("H|Holding the frame back|" + (by ?? ""));
                             if (!double.IsNaN(cpu)) t.Add($"B|CPU busy|{cpu:0.0} ms|{cpu / top:0.000}|0");
                             if (!double.IsNaN(gpu)) t.Add($"B|Graphics card busy|{gpu:0.0} ms|{gpu / top:0.000}|1");
-                            if (!double.IsNaN(scr)) t.Add($"R|From present to the screen|{scr:0} ms");
+                            double cw = Avg(sec.Select(f => f.CpuWait)), gw = Avg(sec.Select(f => f.GpuWait));
+                            if (!double.IsNaN(cw) || !double.IsNaN(gw)) t.Add("R|Waiting: CPU for the card · card for the CPU|" + (double.IsNaN(cw) ? "-" : $"{cw:0.0}") + " · " + (double.IsNaN(gw) ? "-" : $"{gw:0.0}") + " ms");
+                        }
+                        // What reaches the screen: frames shown, dropped and generated, pacing, latency and how they get there.
+                        var s10 = live.Last(10000).ToList();
+                        if (s10.Count > 20)
+                        {
+                            t.Add("H|On the screen|last 10 s");
+                            double span = Math.Max(1, s10.Sum(f => f.Ms)); int dropped = s10.Count(f => f.Dropped), gen = s10.Count(f => f.Generated);
+                            t.Add($"R|Frames shown a second|{(s10.Count - dropped) * 1000 / span:0}" + (dropped > 0 ? $" · {dropped} never shown" : ""));
+                            if (gen > 0) t.Add($"R|Made by frame generation|{100.0 * gen / s10.Count:0}% of frames");
+                            var ms = s10.Select(f => f.Ms).OrderBy(v => v).ToList(); double medMs = ms[ms.Count / 2];
+                            double onTime = 100.0 * s10.Count(f => Math.Abs(f.Ms - medMs) <= Math.Max(2, medMs * 0.1)) / s10.Count;
+                            t.Add($"R|Frame pacing (within 10% of usual)|{onTime:0}% · worst {ms[ms.Count - 1]:0} ms");
+                            double ae = Avg(s10.Select(f => Math.Abs(f.AnimErr))); if (!double.IsNaN(ae) && ae > 0) t.Add($"R|Animation error (smoothness)|{ae:0.0} ms");
+                            double lat = Avg(s10.Select(f => f.Latency)); if (!double.IsNaN(lat) && lat > 0) t.Add($"R|Input to screen (latency)|{lat:0} ms");
+                            double scr10 = Avg(s10.Select(f => f.ToScreen)); if (!double.IsNaN(scr10)) t.Add($"R|From present to the screen|{scr10:0} ms");
+                            var pm = live.PresentMode; string how = pm.Contains("Independent Flip") ? "straight to the screen" : pm.Contains("Composed") ? "through Windows' compositor (more latency)" : pm;
+                            if (how != "") t.Add($"R|{how}|V-Sync {(live.Sync == "0" ? "off" : live.Sync == "" ? "?" : "on")}" + (live.Tearing == "1" ? " · tearing allowed" : ""));
                         }
                         t.Add("H|Graphics card|" + (card?.Name ?? "").Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", ""));
                         var parts = new List<string>();
                         if (cr?.Busy != null) parts.Add($"busy {cr.Busy:0}%"); if (cr?.CoreMhz > 0) parts.Add($"{cr.CoreMhz / 1000:0.00} GHz"); if (cr?.Temp > 0) parts.Add($"{cr.Temp:0}\u00B0C"); if (cr?.PowerW > 0) parts.Add($"{cr.PowerW:0} W"); else if (cr?.PowerShare > 0) parts.Add($"power {cr.PowerShare:0}%");
                         if (parts.Count > 0) t.Add("R|" + string.Join(" \u00B7 ", parts) + "|");
+                        var p2 = new List<string>();
+                        if (cr?.Hotspot > 0) p2.Add($"hotspot {cr.Hotspot:0}\u00B0C"); if (cr?.MemTemp > 0) p2.Add($"memory {cr.MemTemp:0}\u00B0C"); if (cr?.MemMhz > 0) p2.Add($"memory {cr.MemMhz / 1000:0.00} GHz"); if (cr?.FanPct > 0) p2.Add($"fan {cr.FanPct:0}%"); else if (cr?.FanRpm > 0) p2.Add($"fan {cr.FanRpm:0} rpm");
+                        if (cr?.PowerW > 0 && cr?.PowerLimitW > 0) p2.Add($"power {100 * cr.PowerW / cr.PowerLimitW:0}% of its limit");
+                        if (p2.Count > 0) t.Add("R|" + string.Join(" \u00B7 ", p2) + "|");
+                        if (cr?.Throttle is int thr && (thr & 0x6C) != 0) t.Add("W|Slowed down by the card itself|" + string.Join(", ", new[] { (thr & 0x4) != 0 ? "power limit" : null, (thr & 0x60) != 0 ? "heat" : null, (thr & 0x8) != 0 ? "current" : null }.Where(x => x != null)));
                         if (vram > 0)
                         {
                             var old = vramHist.Count > 0 ? vramHist.Peek().Value : vram; var trend = vram - old > 256 ? " \u2191" : old - vram > 256 ? " \u2193" : "";
@@ -390,25 +421,31 @@ namespace Ltl
                         }
                         if (tsnap != null)
                         {
+                            // The Lab's card timer: what the card was given, read the same way in every build.
                             float P(string n, int i = 0) { var e = tsnap.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == n); return e == null ? 0 : i == 0 ? e.A : i == 1 ? e.B : e.C; }
-                            if (P("render size") > 0) t.Add($"R|Drawn at → shown at|{P("render size"):0}x{P("render size", 1):0} → {P("output size"):0}x{P("output size", 1):0}");
+                            t.Add("H|What the card is given|card timer");
+                            if (P("render size") > 0 && P("output size") > 0) t.Add($"R|Drawn at \u2192 shown at|{P("render size"):0}x{P("render size", 1):0} \u2192 {P("output size"):0}x{P("output size", 1):0} ({100 * P("render size") / P("output size"):0}%)");
                             bool rt = P("ray tracing", 1) > 0 || P("ray tracing") > 0;
                             double handed = tsnap.PeriodMs > 0 ? tsnap.Presents * 1000.0 / tsnap.PeriodMs : 0, shownFps = sec.Count > 0 ? sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)) : 0;
-                            t.Add("R|Ray tracing|" + (rt ? "on" : "off"));
-                            if (handed > 0 && shownFps > 0) t.Add("R|Frame generation|" + (shownFps > handed * 1.6 ? "on" : "off"));
-                            var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && (x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools") && x.A >= 64).OrderByDescending(x => x.A).Take(3).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0} GB").ToList();
-                            if (kinds.Count > 0) t.Add("R|" + string.Join(" · ", kinds) + "|");
-                            t.Add($"R|Frame's thread waiting for the card|{P("waits"):0.0} ms" + (P("waits", 1) >= 1 ? $" · present {P("waits", 1):0.0} ms" : ""));
+                            bool fg = sec.Any(f => f.Generated) || (handed > 0 && shownFps > handed * 1.6);
+                            t.Add("R|Ray tracing \u00B7 frame generation|" + (rt ? "on" : "off") + " \u00B7 " + (handed > 0 && shownFps > 0 ? (fg ? "on" : "off") : "?"));
+                            var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools" && x.A >= 16).OrderByDescending(x => x.A).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0}").ToList();
+                            if (kinds.Count > 0) t.Add("R|Video memory, GB|" + string.Join(" \u00B7 ", kinds));
+                            float made = P("memory made"); if (made >= 1) t.Add($"R|Video memory being made|{made:0} MB a second");
+                            float pipes = P("pipelines made"); t.Add("R|Shaders built|" + (pipes > 0 ? $"{pipes:0.#} a second" + (P("pipelines made", 2) >= 1 ? $" \u00B7 longest {P("pipelines made", 2):0} ms" : "") : "none"));
+                            t.Add($"R|Waiting for the card: frame's thread \u00B7 others|{P("waits"):0.0} \u00B7 {P("waits on other threads"):0.0} ms");
+                            if (P("waits", 1) >= 1 || P("waits", 2) >= 1) t.Add($"R|Showing a frame \u00B7 handing work to the card|{P("waits", 1):0.0} \u00B7 {P("waits", 2):0.0} ms");
                         }
                         if (cpuPct >= 0 || ramGb > 0)
                         {
                             t.Add("H|CPU and memory|");
                             if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"in RAM {ramGb:0.0} GB" : ""));
+                            if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC: RAM free \u00B7 memory in use|{freeMb / 1024:0.0} GB \u00B7 {100 * commitMb / Math.Max(1, limitMb):0}% of its limit");
                         }
                         t.Add("H|The build|" + (snap != null && hook != null && !hook.Outside ? "Lab-ready" : ""));
                         if (snap != null)
                         {
-                            t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : tsnap?.Plot("pipelines made") is float tm ? $"{tm:0.#} a second" : snap.Compiling ? "yes" : "0"));
+                            if (hook != null && !hook.Outside) t.Add("R|Shaders being made (the build's count)|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
                             if (snap.Plot("draws dropped") is float dd) t.Add($"R|Draws dropped (missing shaders)|{dd:0}");
                             if (snap.GameFrames > 0 && snap.PeriodMs > 0) t.Add($"R|Game frames / shown|{snap.GameFrames * 1000 / snap.PeriodMs:0} / {snap.Presents * 1000 / snap.PeriodMs:0}");
                         }
@@ -428,7 +465,7 @@ namespace Ltl
                         }
                         if (stutters.Count > 0)
                         {
-                            t.Add($"H|Stutters, last 5 min: {stutters.Count}|");
+                            t.Add($"H|Stutters, last 5 min: {stutters.Count}|{stutterTotal} since the start");
                             var causes = stutters.GroupBy(x => System.Text.RegularExpressions.Regex.Replace(x.Value, @" \(\d+ ms\)$", "")).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}");
                             t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|last {(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
                         }
