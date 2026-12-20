@@ -90,10 +90,23 @@ export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode"
 export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).join("\u0001");
 
+// One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
+// "0.7.0 · hotfix2") would split into rows of their own. Names that match once case, spaces and punctuation are ignored
+// take the newest spelling (rows come newest first).
+export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function sameNames(rows) {
+  const spell = { build_name: new Map(), build_version: new Map() };
+  return rows.map(r => {
+    const o = { ...r };
+    for (const k of ["build_name", "build_version"]) { const m = spell[k], n = nameKey(r[k]); if (!m.has(n)) m.set(n, r[k]); o[k] = m.get(n); }
+    return o;
+  });
+}
+
 // rows (newest first, as stored) -> one row per PC and setup: that PC's median of its newest 20 runs
 export function pcRows(rows) {
   const by = new Map();
-  for (const r of rows) {
+  for (const r of sameNames(rows)) {
     const k = keyOf(r, ["pc"]);
     const g = by.get(k) || by.set(k, []).get(k);
     if (g.length < 20) g.push(r);
