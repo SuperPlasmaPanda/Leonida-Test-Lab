@@ -1010,8 +1010,12 @@ namespace Ltl
             }
             else
             {
-                try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true); }
+                // TIMER=1: the Lab's card timer goes into the game (timer\cardtimer.cpp): the card's work timed in any build.
+                string timer = r.Has("TIMER=1") ? CardTimer.Dll() : null;
+                if (timer != null) env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log");
+                try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
+                if (timer != null) Event($"{r.Label}: card timer " + (LabProc.LoadQueued ? "put into the game" : "could not be put into the game"));
             }
 
             Crash.Watch(pid);   // (its exit code for a crash record: readable only through a handle opened while it runs)

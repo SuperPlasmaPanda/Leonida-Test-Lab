@@ -1,0 +1,4 @@
+ltl-cardtimer.dll
+*.obj
+*.lib
+*.exp

@@ -47,15 +47,20 @@ namespace Ltl
         public int Level { get; set; } = Frames;
 
         // The block of the game with this process id; null when it has none (no hook, or not started with LTL_HOOK=1).
-        public static HookReader Open(int pid, int level = Frames)
+        // A build's own hook first; else the Lab's card timer, put into a game the Lab started (timer\cardtimer.cpp),
+        // which writes the same block for the card's work only.
+        public static HookReader Open(int pid, int level = Frames) => Open(pid, level, "LTL-hook-") ?? Open(pid, level, "LTL-timer-");
+        // Whether this is the Lab's own card timer, not the build's hook.
+        public bool Outside { get; private set; }
+        static HookReader Open(int pid, int level, string prefix)
         {
             try
             {
-                var m = MemoryMappedFile.OpenExisting(@"Local\LTL-hook-" + pid, MemoryMappedFileRights.ReadWrite);
+                var m = MemoryMappedFile.OpenExisting(@"Local\" + prefix + pid, MemoryMappedFileRights.ReadWrite);
                 var v = m.CreateViewAccessor(0, Size, MemoryMappedFileAccess.ReadWrite);
                 var head = new byte[104]; v.ReadArray(0, head, 0, head.Length);
                 if (Encoding.ASCII.GetString(head, 0, 8) != Magic || BitConverter.ToInt32(head, 12) != pid) { v.Dispose(); m.Dispose(); return null; }
-                var r = new HookReader { map = m, view = v, Pid = pid, Build = Text(head, BuildAt, 64), Level = level };
+                var r = new HookReader { map = m, view = v, Pid = pid, Build = Text(head, BuildAt, 64), Level = level, Outside = prefix == "LTL-timer-" };
                 r.Beat(); return r;
             }
             catch (FileNotFoundException) { return null; }

@@ -18,6 +18,21 @@ namespace Ltl
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint disp, uint flags, IntPtr tmpl);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr h);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, UIntPtr size, uint type, uint protect);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteProcessMemory(IntPtr p, IntPtr at, byte[] bytes, UIntPtr size, out UIntPtr written);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern uint QueueUserAPC(IntPtr fn, IntPtr thread, IntPtr arg);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string name);
+        // A started-suspended game loads `dll` before any code of its own runs: LoadLibraryW, queued to its first thread
+        // (run when the thread starts, after Windows has loaded the game's own DLLs). False if it could not be queued.
+        static bool QueueLoad(IntPtr process, IntPtr thread, string dll)
+        {
+            var bytes = Encoding.Unicode.GetBytes(dll + "\0");
+            var at = VirtualAllocEx(process, IntPtr.Zero, (UIntPtr)bytes.Length, 0x3000, 0x04);
+            if (at == IntPtr.Zero || !WriteProcessMemory(process, at, bytes, (UIntPtr)bytes.Length, out _)) return false;
+            var load = GetProcAddress(GetModuleHandleW("kernel32.dll"), "LoadLibraryW");
+            return load != IntPtr.Zero && QueueUserAPC(load, thread, at) != 0;
+        }
         static IntPtr Open(string path, bool write)
         {
             var sa = new SECURITY_ATTRIBUTES(); sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = true;
@@ -28,9 +43,10 @@ namespace Ltl
         // own: a game, or a program that starts the game (a launcher, `victory play`, `victory preload`): it is started
         // suspended, put in this program's job (OwnGames) and only then let run, so it and every game it starts count as
         // this program's own, the only games U.KillGame ever closes.
-        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false)
+        // load: a DLL the game loads before its own code runs (the Lab's card timer; own games only).
+        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
         {
-            using (var child = StartTracked(exe, args, dir, outFile, errFile, env, own)) return child.Id;
+            using (var child = StartTracked(exe, args, dir, outFile, errFile, env, own, load)) return child.Id;
         }
 
         internal sealed class Child : IDisposable
@@ -65,7 +81,8 @@ namespace Ltl
             public void Dispose() => handle.Dispose();
         }
 
-        internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false)
+        public static bool LoadQueued { get; private set; }
+        internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
         {
             IntPtr o = Open(outFile, true), e = Open(errFile, true), i = Open("NUL", false);
             IntPtr envPtr = env == null ? IntPtr.Zero : Marshal.StringToHGlobalUni(env);
@@ -74,7 +91,8 @@ namespace Ltl
                 var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si); si.dwFlags = 0x100; si.hStdInput = i; si.hStdOutput = o; si.hStdError = e;
                 var cmd = new StringBuilder("\"" + exe + "\" " + args);
                 if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | (env == null ? 0u : 0x400u) | (own ? 0x4u : 0u), envPtr, dir, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                if (own) { try { OwnGames.Assign(pi.hProcess); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
+                LoadQueued = false;
+                if (own) { try { OwnGames.Assign(pi.hProcess); if (load != null) LoadQueued = QueueLoad(pi.hProcess, pi.hThread, load); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
                 CloseHandle(pi.hThread);
                 var child = new Child(pi.dwProcessId, pi.hProcess);
                 try { if (own) OwnGames.Add(pi.dwProcessId); return child; }
