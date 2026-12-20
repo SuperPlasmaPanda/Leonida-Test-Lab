@@ -1,12 +1,13 @@
-// The COMMUNITY tab (Benchmark page): this PC against others with the same graphics card, and the fastest builds on
-// that card, from the community board (Community.Board; the website shows the same rows). Read when the tab is opened.
+// The COMMUNITY tab (Benchmark page): the community leaderboard, one row per build and PC setup (graphics card AND
+// processor: on a CPU-bound build the processor decides the fps), sortable by any column, with what held each back.
+// From the community board (Community.Board; the website shows the same rows). Read when the tab is opened.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Input;
 
 namespace Ltl
 {
@@ -14,6 +15,8 @@ namespace Ltl
     {
         public const string CommunitySite = "https://superplasmapanda.github.io/Leonida-Test-Lab/";
         bool communityBusy;
+        List<object> commRows, commMine; string commWhen, commGpu, commCpu;
+        string commScope = "all", commTest = "deck-spin", commSort = "fps"; bool commDesc = true;
 
         void ShowCommunity()
         {
@@ -21,64 +24,101 @@ namespace Ltl
             communityBusy = true; box.Children.Clear(); box.Children.Add(Tx("Reading the community board...", 13, Txt2C));
             System.Threading.Tasks.Task.Run(() =>
             {
-                object rows = null; string when = null, gpu = null; var mine = new List<object>();
+                object rows = null; string when = null, gpu = null, cpu = null; var mine = new List<object>();
                 try
                 {
                     rows = Community.Board(out when);
-                    try { gpu = Convert.ToString(Report.Hardware()["gpu"]); } catch { }
+                    try { var h = Report.Hardware(); gpu = Convert.ToString(h["gpu"]); cpu = Convert.ToString(h["cpu"]); } catch { }
                     if (Directory.Exists(Community.Sent)) foreach (var f in Directory.GetFiles(Community.Sent, "*.json")) { try { mine.Add(Json.Parse(U.Read(f))); } catch { } }
                 }
                 catch (Exception e) { Diagnostics.Log("community tab", e); }
-                win.Dispatcher.BeginInvoke(new Action(() => { communityBusy = false; FillCommunity(box, rows as List<object>, when, gpu, mine); }));
+                win.Dispatcher.BeginInvoke(new Action(() => { communityBusy = false; commRows = rows as List<object>; commWhen = when; commGpu = gpu; commCpu = cpu; commMine = mine; FillCommunity(box); }));
             });
         }
 
-        void FillCommunity(StackPanel box, List<object> rows, string when, string gpu, List<object> mine)
+        static bool Same(object a, string k, string v) => string.Equals(Json.S(a, k) ?? "", v ?? "", StringComparison.OrdinalIgnoreCase);
+        static string SetupKey(object r) => string.Join("\u0001", Community.Setup.Select(k => Json.S(r, k) ?? ""));
+
+        void FillCommunity(StackPanel box)
         {
             box.Children.Clear();
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             var acts = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(acts, Dock.Right);
             acts.Children.Add(Flat("Refresh", "\uE72C", ShowCommunity));
-            acts.Children.Add(Flat("Open the website", "\uE774", () => U.Open(CommunitySite), "Every card, CPU and build: " + CommunitySite));
+            acts.Children.Add(Flat("Open the website", "\uE774", () => U.Open(CommunitySite), "The same leaderboard on the web: " + CommunitySite));
             head.Children.Add(acts);
-            head.Children.Add(Tx(gpu == null ? "Community board" : "Community board · your card: " + gpu, 15, TxtC, FontWeights.SemiBold));
+            var seg = new StackPanel { Orientation = Orientation.Horizontal };
+            void choice(string group, string label, string value, string now, Action<string> set, string tip)
+            {
+                var rb = new RadioButton { Content = label, GroupName = "comm" + group, Style = (Style)win.FindResource("ModeTab"), IsChecked = value == now, ToolTip = tip };
+                rb.Checked += (s, e) => { set(value); FillCommunity(box); };
+                seg.Children.Add(rb);
+            }
+            choice("test", "Deck spin", "deck-spin", commTest, v => commTest = v, "The camera turns on the deck of Jason's house");
+            choice("test", "Camera flight", "camera-flight", commTest, v => commTest = v, "The camera flies a set route over the city");
+            seg.Children.Add(new Border { Width = 18 });
+            choice("scope", "Everyone", "all", commScope, v => commScope = v, "Every PC on the board");
+            choice("scope", "My card + CPU", "pair", commScope, v => commScope = v, "PCs with your graphics card and your processor");
+            choice("scope", "My card", "gpu", commScope, v => commScope = v, "PCs with your graphics card, any processor");
+            choice("scope", "My CPU", "cpu", commScope, v => commScope = v, "PCs with your processor, any graphics card (what matters for a CPU-bound build)");
+            head.Children.Add(seg);
             box.Children.Add(head);
-            if (!Community.On) box.Children.Add(Note("Your results aren't shared. To add them: Settings > Share my benchmark results, then Run a test > Community test (no frame cap)."));
-            if (rows == null) { box.Children.Add(Note("The board can't be reached right now, and none was kept from before.")); return; }
-            if (when != "now") box.Children.Add(Note("Offline: the board as it was on " + when + "."));
-            var board = Community.Group(rows);
-            var card = board.Where(r => gpu != null && string.Equals(Convert.ToString(r.Key["gpu"]), gpu, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            // you against others with your card: each setup you shared
-            var you = mine.GroupBy(m => string.Join("\u0001", Community.Setup.Select(k => Json.S(m, k) ?? ""))).ToList();
-            box.Children.Add(Tx("YOUR PC AGAINST OTHERS WITH YOUR CARD", 11, Txt3C, FontWeights.SemiBold));
-            if (you.Count == 0) box.Children.Add(Note("Nothing shared from this PC yet."));
-            foreach (var g in you)
+            if (!Community.On) box.Children.Add(Note("Your results aren't shared. To add them: Settings > Share my benchmark results, then Run a test > Community test."));
+            if (commRows == null) { box.Children.Add(Note("The board can't be reached right now, and none was kept from before.")); return; }
+            if (commWhen != "now") box.Children.Add(Note("Offline: the board as it was on " + commWhen + "."));
+
+            var inTest = commRows.Where(r => Same(r, "test", commTest)).ToList();
+            bool inScope(object r) => commScope == "all" || (commScope == "pair" && Same(r, "gpu", commGpu) && Same(r, "cpu", commCpu))
+                || (commScope == "gpu" && Same(r, "gpu", commGpu)) || (commScope == "cpu" && Same(r, "cpu", commCpu));
+            var board = Community.Group(inTest.Where(inScope)).ToList();
+            var mineKeys = new HashSet<string>(commMine.Where(m => Same(m, "test", commTest)).Select(SetupKey));
+
+            // you against PCs like yours: the exact card + processor pair, else the same processor, else the same card (said plainly)
+            foreach (var g in commMine.Where(m => Same(m, "test", commTest)).GroupBy(SetupKey))
             {
                 var f = g.First(); double myFps = Community.Median(g.Select(m => Json.N(m, "fps_median") ?? 0));
-                var same = card.FirstOrDefault(r => Community.Setup.All(k => (Json.S(r.Key, k) ?? "") == (Json.S(f, k) ?? "")));
-                var what = $"{Json.S(f, "build_name")} {Json.S(f, "build_version")} ({Json.S(f, "test")}, {Json.S(f, "width")}x{Json.S(f, "height")} DLSS {Json.S(f, "dlss_mode")}{(Json.B(f, "rr") ? " + RR" : "")})";
-                var text = same == null ? $"You: {myFps:0.0} fps on {what}. Not on the board yet (it refreshes every 5 minutes)."
-                    : $"You: {myFps:0.0} fps on {what}. {same.Pcs} PC{(same.Pcs == 1 ? "" : "s")} with this card (yours included): middle {same.Fps:0.0}, range {same.FpsMin:0.0} to {same.FpsMax:0.0}.";
-                box.Children.Add(Note(text, TxtC));
+                bool sameRun(object r) => new[] { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "build_name", "build_version" }.All(k => (Json.S(r, k) ?? "") == (Json.S(f, k) ?? ""));
+                var pool = inTest.Where(sameRun).ToList();
+                string like = "with your card and processor"; var peers = pool.Where(r => Same(r, "gpu", commGpu) && Same(r, "cpu", commCpu)).ToList();
+                if (peers.Count < 2) { var c = pool.Where(r => Same(r, "cpu", commCpu)).ToList(); if (c.Count >= 2) { peers = c; like = "with your processor (no other PC with your exact pair yet)"; } }
+                if (peers.Count < 2) { var c = pool.Where(r => Same(r, "gpu", commGpu)).ToList(); if (c.Count >= 2) { peers = c; like = "with your card (no other PC with your exact pair or processor yet)"; } }
+                var what = $"{Json.S(f, "build_name")} {Json.S(f, "build_version")}";
+                if (peers.Count < 2) { box.Children.Add(Note($"You: {myFps:0.0} fps on {what}. No other PC like yours has run it yet.", TxtC)); continue; }
+                var fps = peers.Select(r => Json.N(r, "fps_median") ?? 0).ToList();
+                box.Children.Add(Note($"You: {myFps:0.0} fps on {what}. {peers.Count} PCs {like}, yours included: middle {Community.Median(fps):0.0}, range {fps.Min():0.0} to {fps.Max():0.0}.", TxtC));
             }
 
-            // the fastest builds on your card (each build's best setup, by its middle PC)
-            box.Children.Add(Tx("FASTEST BUILDS ON YOUR CARD", 11, Txt3C, FontWeights.SemiBold)); ((FrameworkElement)box.Children[box.Children.Count - 1]).Margin = new Thickness(0, 14, 0, 4);
-            if (card.Count == 0) { box.Children.Add(Note(gpu == null ? "Your graphics card couldn't be read." : "No results for this card yet.")); return; }
-            var grid = new Grid(); foreach (var w in new[] { 2.4, 1.6, 0.8, 0.8, 0.6, 1.0 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
-            void cell(int r, int c, string t, string col = TxtC, bool bold = false) { var x = Tx(t, 12.5, col, bold ? FontWeights.SemiBold : FontWeights.Normal); x.Margin = new Thickness(0, 3, 8, 3); Grid.SetRow(x, r); Grid.SetColumn(x, c); grid.Children.Add(x); }
-            grid.RowDefinitions.Add(new RowDefinition()); int ri = 0;
-            foreach (var (h, c) in new[] { ("BUILD", 0), ("SETUP", 1), ("FPS", 2), ("1% LOW", 3), ("PCS", 4), ("RANGE", 5) }) cell(0, c, h, Txt3C, true);
-            foreach (var r in card.GroupBy(r => Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version")).Select(g => g.OrderByDescending(x => x.Pcs).ThenByDescending(x => x.Fps).First()).OrderByDescending(r => r.Fps).Take(30))
+            if (board.Count == 0) { box.Children.Add(Note(commScope == "all" ? "No results for this test yet." : "No PC like yours on the board for this test yet. Try Everyone.")); return; }
+            Func<Community.Row, IComparable> key = commSort == "build" ? r => Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version")
+                : commSort == "gpu" ? r => Json.S(r.Key, "gpu") : commSort == "cpu" ? r => Json.S(r.Key, "cpu") : commSort == "ram" ? r => r.Ram
+                : commSort == "low" ? r => r.Low1 : commSort == "lim" ? r => r.LimitedBy ?? "" : commSort == "pcs" ? r => r.Pcs : (Func<Community.Row, IComparable>)(r => r.Fps);
+            board = (commDesc ? board.OrderByDescending(key) : board.OrderBy(key)).ToList();
+
+            var grid = new Grid(); foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, 0.9, 0.5, 1.0 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
+            int ri = 0;
+            void cell(int c, string t, string col = TxtC, bool bold = false, string tip = null) { var x = Tx(t, 12.5, col, bold ? FontWeights.SemiBold : FontWeights.Normal); x.Margin = new Thickness(0, 3, 8, 3); x.ToolTip = tip ?? t; Grid.SetRow(x, ri); Grid.SetColumn(x, c); grid.Children.Add(x); }
+            grid.RowDefinitions.Add(new RowDefinition());
+            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("FPS", 5, "fps", "The middle PC's fps (each PC's own middle run first)"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same"), ("PCS", 8, "pcs", "PCs with this setup"), ("RANGE", 9, "", "Slowest to fastest PC") })
+            {
+                var on = k != "" && commSort == k;
+                var t = Tx(h + (on ? (commDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold); t.Margin = new Thickness(0, 3, 8, 3); t.ToolTip = (tip == "" ? "" : tip + "\n") + (k == "" ? "" : "Click to sort");
+                if (k != "") { t.Cursor = Cursors.Hand; t.MouseLeftButtonUp += (s, e) => { if (commSort == k) commDesc = !commDesc; else { commSort = k; commDesc = k == "fps" || k == "low" || k == "pcs" || k == "ram"; } FillCommunity(box); }; }
+                Grid.SetColumn(t, c); grid.Children.Add(t);
+            }
+            foreach (var r in board.Take(300))
             {
                 grid.RowDefinitions.Add(new RowDefinition()); ri++;
-                cell(ri, 0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version"), TxtC, true);
-                cell(ri, 1, $"{Json.S(r.Key, "test")}, {Json.S(r.Key, "height")}p {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C);
-                cell(ri, 2, r.Fps.ToString("0.0", U.Inv), AccC, true); cell(ri, 3, r.Low1.ToString("0.0", U.Inv)); cell(ri, 4, r.Pcs.ToString()); cell(ri, 5, $"{r.FpsMin:0.0} to {r.FpsMax:0.0}", Txt2C);
+                bool you = mineKeys.Contains(SetupKey(r.Key));
+                cell(0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version") + (you ? "  · you" : ""), you ? AccC : TxtC, true);
+                cell(1, Json.S(r.Key, "gpu")); cell(2, Json.S(r.Key, "cpu"));
+                cell(3, double.IsNaN(r.Ram) ? "" : r.Ram.ToString("0", U.Inv), Txt2C);
+                cell(4, $"{Json.S(r.Key, "height")}p {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C, false, $"{Json.S(r.Key, "width")}x{Json.S(r.Key, "height")}, DLSS {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? ", ray reconstruction on" : "")}");
+                cell(5, r.Fps.ToString("0.0", U.Inv), AccC, true); cell(6, r.Low1.ToString("0.0", U.Inv));
+                cell(7, r.LimitedBy ?? "-", Txt2C); cell(8, r.Pcs.ToString()); cell(9, r.Pcs > 1 ? $"{r.FpsMin:0.0} to {r.FpsMax:0.0}" : "", Txt2C);
             }
             box.Children.Add(grid);
-            box.Children.Add(Note("Each number is the middle PC (each PC's own middle run first), never the best one. Only fair, uncapped runs are on the board."));
+            box.Children.Add(Note("One row per build and PC setup (graphics card and processor). Each number is the middle PC, never the best one. Only fair, uncapped runs are on the board."));
         }
 
         static TextBlock Note(string text, string color = Txt2C) => new TextBlock { Text = text, FontSize = 13, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };

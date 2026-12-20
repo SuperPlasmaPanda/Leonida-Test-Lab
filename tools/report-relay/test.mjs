@@ -36,10 +36,10 @@ assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
 console.log("relay: all ok");
 
 // ---------------- community results (results.js) ----------------
-import { validateResult, pcRows, groupBoard, median } from "./results.js";
+import { validateResult, pcRows, groupBoard, median, limitedBy } from "./results.js";
 const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test: "deck-spin", width: 2560, height: 1440, dlss_mode: "quality", rr: true,
   build_name: "VODKA", build_version: "0.8.1", build_fingerprint: "0123456789abcdef", gpu: "NVIDIA GeForce RTX 5070 Ti", gpu_vram_gb: 16, cpu: "AMD Ryzen 7 7800X3D", ram_gb: 32,
-  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44 };
+  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44, cpu_busy_ms: 20.1, gpu_busy_ms: 26.0 };
 const rv = validateResult(res, scrub);
 assert.equal(typeof rv, "object", rv);
 assert.equal(rv.rr, 1); assert(!("lab_id" in rv), "the Lab id itself must not be stored");
@@ -53,6 +53,7 @@ assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
 assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
 assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
 assert.equal(validateResult({ ...res, save_fingerprint: "x" }), "bad save_fingerprint");
+assert.equal(validateResult({ ...res, cpu_busy_ms: -1 }), "bad cpu_busy_ms");
 assert.equal(groupBoard(pcRows([{ ...rv, pc: "p1", received: "", save_fingerprint: "aaaaaaaaaaaaaaaa" }, { ...rv, pc: "p2", received: "", save_fingerprint: "bbbbbbbbbbbbbbbb" }])).length, 2, "different saves were mixed");
 const odd = validateResult({ ...res, build_name: "<b>VODKA</b>\n" + "x".repeat(200), cpu: "CPU in C:\\Users\\max\\x" }, scrub);
 assert(!odd.build_name.includes("<") && odd.build_name.length <= 60, "build name not cleaned: " + odd.build_name);
@@ -67,6 +68,10 @@ assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs
 const board = groupBoard(pcs);
 assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
 assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
+assert.equal(board[0].limited_by, "GPU", "26 ms card against 20 ms CPU is the card");
+assert.equal(limitedBy(30, 20), "CPU"); assert.equal(limitedBy(20, 21), "both");
+// different processors are different rows: a CPU-bound build's number is about the CPU
+assert.equal(groupBoard(pcRows([row("c1", 30), { ...row("c2", 40), cpu: "Intel Core i9-14900K" }])).length, 2);
 // different setups are never mixed
 assert.equal(groupBoard(pcRows([row("a1", 30), { ...row("a2", 50), dlss_mode: "balanced" }])).length, 2);
 console.log("results: all good");

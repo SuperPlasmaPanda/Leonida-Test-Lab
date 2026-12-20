@@ -106,6 +106,8 @@ namespace Ltl
                 ["driver"] = Json.S(pc, "gpu_driver"), ["windows_build"] = Regex.Match(Json.S(pc, "windows") ?? "", @"\b\d{5}\b").Value,
                 ["fps_median"] = r1("fps_median"), ["fps_average"] = r1("fps_average"), ["low_1"] = r1("fps_1pct_low"), ["low_01"] = r1("fps_01pct_low"),
                 ["stutters"] = Json.N(fr, "stutters") is double s ? (object)(int)s : null, ["frametime_p99_ms"] = r1("frametime_p99_ms"), ["seconds"] = r1("seconds"),
+                // (how long the CPU and the card were busy per frame: what held this PC back)
+                ["cpu_busy_ms"] = r1("cpu_busy_ms_median"), ["gpu_busy_ms"] = r1("gpu_busy_ms_median"),
             };
         }
 
@@ -193,8 +195,11 @@ namespace Ltl
             return Json.At(Json.Parse(U.Read(keep)), "rows");
         }
 
-        public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version" };
-        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax; public List<object> PcRows = new List<object>(); }
+        // The same setup: test, save, picture, PC parts (card AND processor: a CPU-bound build's number is the processor's) and build.
+        public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
+        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy; public List<object> PcRows = new List<object>(); }
+        // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
+        public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
         public static List<Row> Group(IEnumerable<object> pcRows) =>
@@ -204,7 +209,8 @@ namespace Ltl
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);
                 var f = g.Select(r => Json.N(r, "fps_median") ?? 0).ToList();
                 x.Fps = Math.Round(Median(f), 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
-                x.Low1 = Math.Round(Median(g.Select(r => Json.N(r, "low_1") ?? 0)), 1); x.Low01 = Math.Round(Median(g.Select(r => Json.N(r, "low_01")).Where(v => v != null).Select(v => v.Value)), 1);
+                x.Low1 = Math.Round(Median(g.Select(r => Json.N(r, "low_1") ?? 0)), 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
+                x.LimitedBy = LimitedBy(Median(g.Select(r => Json.N(r, "cpu_busy_ms")).Where(v => v != null).Select(v => v.Value)), Median(g.Select(r => Json.N(r, "gpu_busy_ms")).Where(v => v != null).Select(v => v.Value))); x.Low01 = Math.Round(Median(g.Select(r => Json.N(r, "low_01")).Where(v => v != null).Select(v => v.Value)), 1);
                 return x;
             }).OrderByDescending(r => r.Fps).ToList();
 

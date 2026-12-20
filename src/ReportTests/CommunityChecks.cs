@@ -11,7 +11,7 @@ namespace Ltl
         static Dictionary<string, object> D(params object[] kv) { var d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
         static Dictionary<string, object> RunOf(double fps, bool counted = true, string cap = null, string route = "") => D(
             "counted", counted, "route", route, "build", "vodka-0.8.1", "benchmark_build", "vodka-0.8.1", "exe", "",
-            "frames", D("fps_median", fps, "fps_average", fps - 0.3, "fps_1pct_low", fps * 0.7, "fps_01pct_low", fps * 0.5, "stutters", 3.0, "frametime_p99_ms", 1000 / (fps * 0.7), "seconds", 44.0),
+            "frames", D("fps_median", fps, "fps_average", fps - 0.3, "fps_1pct_low", fps * 0.7, "fps_01pct_low", fps * 0.5, "stutters", 3.0, "frametime_p99_ms", 1000 / (fps * 0.7), "seconds", 44.0, "cpu_busy_ms_median", 18.0, "gpu_busy_ms_median", 24.0),
             "extra_settings", (cap == null ? new List<object>() : new List<object> { "LARP_FRAME_RATE=" + cap }),
             "pc", D("gpu", "NVIDIA GeForce RTX 5070 Ti", "gpu_vram_gb", 16.0, "cpu", "AMD Ryzen 7 7800X3D", "ram_gb", 32.0, "gpu_driver", "617.14", "windows", "Windows 11 Pro 26100", "display", "2560x1440 at 144 Hz", "motherboard", "SECRET-BOARD"),
             "gpu_card", D("name", "NVIDIA GeForce RTX 5070 Ti"), "launcher", @"E:\Games\GTA 6\x.exe");
@@ -54,7 +54,7 @@ namespace Ltl
             step("community: the upload holds only what the design lists", () =>
             {
                 var r = Community.Make(RunOf(41.2, route: ""), Check(), "fedcba9876543210", "0011223344556677");
-                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds";
+                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms";
                 var got = string.Join(" ", r.Keys); if (got != want) throw new Exception("fields: " + got);
                 var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
                 if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
@@ -63,11 +63,15 @@ namespace Ltl
             step("community: the board shows the middle PC, one PC counts once", () =>
             {
                 object pc(string id, double fps, int runs = 1) => D("pc", id, "runs", (double)runs, "fps_median", fps, "low_1", fps * 0.7, "low_01", fps * 0.5,
-                    "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "build_name", "VODKA", "build_version", "0.8.1");
+                    "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "cpu", "Ryzen 7 7800X3D", "cpu_busy_ms", 30.0, "gpu_busy_ms", 20.0, "build_name", "VODKA", "build_version", "0.8.1");
                 var g = Community.Group(new[] { pc("a", 90, 20), pc("b", 30), pc("c", 31) });
                 if (g.Count != 1 || g[0].Pcs != 3 || g[0].Fps != 31 || g[0].FpsMax != 90 || g[0].Runs != 22) throw new Exception($"board: {g.Count} rows, {g[0].Pcs} PCs, {g[0].Fps} fps");
                 var other = (Dictionary<string, object>)pc("d", 50); other["dlss_mode"] = "balanced";
                 if (Community.Group(new[] { pc("a", 30), other }).Count != 2) throw new Exception("two setups were mixed");
+                var cpu2 = (Dictionary<string, object>)pc("e", 40); cpu2["cpu"] = "Core i9-14900K";
+                if (Community.Group(new[] { pc("a", 30), cpu2 }).Count != 2) throw new Exception("two processors were mixed");
+                if (g[0].LimitedBy != "CPU") throw new Exception("limited by: " + g[0].LimitedBy);
+                if (Community.LimitedBy(20, 21) != "both" || Community.LimitedBy(20, 30) != "GPU") throw new Exception("limited by rule");
             });
         }
     }

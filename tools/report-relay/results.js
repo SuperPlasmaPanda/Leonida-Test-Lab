@@ -42,8 +42,10 @@ export function validateResult(r, scrub = s => s) {
   if (r.frametime_p99_ms != null && !num(r.frametime_p99_ms, 1, 2000)) return "bad frametime_p99_ms";
   if (!num(r.seconds, 20, 3600)) return "bad seconds";
   if (r.gpu_vram_gb != null && !num(r.gpu_vram_gb, 0, 256)) return "bad gpu_vram_gb";
+  // how long the CPU and the card were busy per frame (medians, PresentMon): what held this PC back
+  for (const k of ["cpu_busy_ms", "gpu_busy_ms"]) if (r[k] != null && !num(r[k], 0, 2000)) return "bad " + k;
   if (r.ram_gb != null && !num(r.ram_gb, 0, 4096)) return "bad ram_gb";
-  for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb"]) out[k] = r[k] ?? null;
+  for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
   return out;
 }
 
@@ -55,8 +57,10 @@ export function median(xs) {
 }
 const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 
-// what makes two results comparable (the same setup), and the build
-export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"];
+// what makes two results comparable (the same setup: build, test, picture and PC parts)
+export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
+// what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
+export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).join("\u0001");
 
 // rows (newest first, as stored) -> one row per PC and setup: that PC's median of its newest 20 runs
@@ -69,9 +73,9 @@ export function pcRows(rows) {
   }
   return [...by.values()].map(g => {
     const f = g[0];
-    const row = { pc: f.pc.slice(0, 8), cpu: f.cpu, ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
+    const row = { pc: f.pc.slice(0, 8), ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
     for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : f[k];
-    for (const k of ["fps_median", "low_1", "low_01", "stutters"]) row[k] = r2(median(g.map(x => x[k])));
+    for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
     return row;
   });
 }
@@ -83,7 +87,8 @@ export function groupBoard(rows) {
   return [...by.values()].map(g => {
     const out = {}; for (const k of SETUP) out[k] = g[0][k];
     out.pcs = g.length; out.runs = g.reduce((a, r) => a + r.runs, 0);
-    for (const k of ["fps_median", "low_1", "low_01", "stutters"]) out[k] = r2(median(g.map(x => x[k])));
+    for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms", "ram_gb"]) out[k] = r2(median(g.map(x => x[k])));
+    out.limited_by = limitedBy(out.cpu_busy_ms, out.gpu_busy_ms);
     const f = g.map(x => x.fps_median); out.fps_min = Math.min(...f); out.fps_max = Math.max(...f);
     return out;
   }).sort((a, b) => b.fps_median - a.fps_median);
