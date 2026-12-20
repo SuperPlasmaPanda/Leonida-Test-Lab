@@ -119,7 +119,7 @@ namespace Ltl
 
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel();
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
-        bool liveAsked; string hiddenWhy = "";
+        bool liveAsked, liveOk; string hiddenWhy = "";
 
         public Overlay(Process game)
         {
@@ -190,12 +190,12 @@ namespace Ltl
                 {
                     Thread.Sleep(250);
                     if (MainUi.OverlayMode == "off") { text = new string[0]; continue; }
-                    if (!liveAsked) { liveAsked = true; var a = Helper.Request("live", new[] { pid.ToString() }, 15000); if (!a.StartsWith("ok")) Runner.Event("overlay: no live frame times: " + a); }
+                    if (!liveAsked) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
                     if (hook != null) hook.Level = MainUi.OverlayMode == "detailed" ? HookReader.Detail : HookReader.Frames;
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     if (DateTime.UtcNow > vramAt) { vramAt = DateTime.UtcNow.AddSeconds(2); vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(DateTime.UtcNow, vram)); while (vramHist.Count > 0 && (DateTime.UtcNow - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); } }
-                    added.Clear(); bool have = live.Update(added);
+                    added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
                     foreach (var f in added.Where(f => all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
@@ -206,8 +206,11 @@ namespace Ltl
                     var t = new List<string>();
                     if (sec.Count > 0)
                     {
-                        double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), low = OverlayMath.Low1(all);
-                        t.Add($"{fps:0} fps" + (double.IsNaN(low) ? "" : $"  \u00B7  1% low {low:0}"));
+                        // Now (the last second), then the average and 1% low of the same last 30 s: a low is never set
+                        // against a different stretch of time than its average.
+                        var w30 = live.Last(30000).Select(f => f.Ms).ToList();
+                        double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), avg = w30.Count * 1000 / Math.Max(1, w30.Sum()), low = OverlayMath.Low1(w30);
+                        t.Add($"{fps:0} fps" + (double.IsNaN(low) || w30.Count < 100 ? "" : $"  \u00B7  30 s: avg {avg:0}, 1% low {low:0}"));
                     }
                     else if (snap != null && snap.FrameMsAvg > 0) t.Add($"{1000 / snap.FrameMsAvg:0} fps (the build's count)");
                     else t.Add(have ? "Waiting for frames\u2026" : "Starting frame timing\u2026");
