@@ -638,12 +638,14 @@ HRESULT STDMETHODCALLTYPE H_CreateCommandQueue(ID3D12Device* d, const D3D12_COMM
 // ======== readings that need no names: the same in every build, counters only (cheap at every level) ========
 inline double NowMs() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart * 1000.0 / (double)g_qpf.QuadPart; }
 double g_startMs = 0;
-struct Counts { std::atomic<uint64_t> pipelines{0}, pipelineUs{0}, madeBytes{0}, waitUs{0}, submitUs{0}, presentUs{0}, rays{0}, builds{0}, frames{0}; };
+struct Counts { std::atomic<uint64_t> pipelines{0}, pipelineUs{0}, madeBytes{0}, waitUs{0}, otherWaitUs{0}, submitUs{0}, presentUs{0}, rays{0}, builds{0}, frames{0}; };
+std::atomic<DWORD> g_presentTid{0};   // (the thread that shows frames: its waits hold the frame back; other threads' waits may not)
 Counts g_fr;   // the frame going on now (taken at each present)
 Counts g_pd;   // since the last publish
 std::atomic<uint64_t> g_pipelineLongestUs{0};
 inline void Add(std::atomic<uint64_t> Counts::* m, uint64_t v) { (g_fr.*m).fetch_add(v, std::memory_order_relaxed); (g_pd.*m).fetch_add(v, std::memory_order_relaxed); }
 inline uint64_t Take(Counts& c, std::atomic<uint64_t> Counts::* m) { return (c.*m).exchange(0, std::memory_order_relaxed); }
+inline void Waited(double ms) { Add(GetCurrentThreadId() == g_presentTid.load(std::memory_order_relaxed) ? &Counts::waitUs : &Counts::otherWaitUs, (uint64_t)(ms * 1000)); }
 
 // Messages for the Lab (the block's message list): stutters and their causes, the card's crash.
 std::mutex g_msgLock; std::deque<std::pair<uint64_t, std::string>> g_msgs;
@@ -655,7 +657,7 @@ void Say(const std::string& m)
 }
 
 std::atomic<uint32_t> g_renderW{0}, g_renderH{0}, g_renderTargets{0}, g_outW{0}, g_outH{0};
-void PresentTook(double ms) { Add(&Counts::presentUs, (uint64_t)(ms * 1000)); }
+void PresentTook(double ms) { g_presentTid.store(GetCurrentThreadId(), std::memory_order_relaxed); Add(&Counts::presentUs, (uint64_t)(ms * 1000)); }
 void SubmitTook(double ms) { Add(&Counts::submitUs, (uint64_t)(ms * 1000)); }
 
 // A frame that took much longer than the frames before it: a stutter, with what the Lab saw happen in it.
@@ -664,7 +666,7 @@ void FrameEnded(double ms, IDXGISwapChain* sc)
     static double usual = 0; static uint64_t n = 0;
     uint64_t pipes = Take(g_fr, &Counts::pipelines), pipeUs = Take(g_fr, &Counts::pipelineUs), made = Take(g_fr, &Counts::madeBytes),
              waitUs = Take(g_fr, &Counts::waitUs), subUs = Take(g_fr, &Counts::submitUs), presUs = Take(g_fr, &Counts::presentUs);
-    Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds);
+    Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds); Take(g_fr, &Counts::otherWaitUs);
     g_pd.frames.fetch_add(1, std::memory_order_relaxed);
     if (ms <= 0) return;
     n++;
@@ -673,9 +675,9 @@ void FrameEnded(double ms, IDXGISwapChain* sc)
     {
         char b[256]; std::string why;
         auto add = [&](const char* t) { if (!why.empty()) why += ", "; why += t; };
-        if (pipes) { snprintf(b, sizeof b, "%llu shader pipeline%s made (%.0f ms)", (unsigned long long)pipes, pipes == 1 ? "" : "s", pipeUs / 1000.0); add(b); }
+        if (pipes) { snprintf(b, sizeof b, "%llu shader pipeline%s made (%.0f ms of work, on all threads)", (unsigned long long)pipes, pipes == 1 ? "" : "s", pipeUs / 1000.0); add(b); }
         if (made >= (8ull << 20)) { snprintf(b, sizeof b, "%.0f MB of video memory made", made / 1048576.0); add(b); }
-        if (waitUs >= 5000) { snprintf(b, sizeof b, "waited %.0f ms for the card", waitUs / 1000.0); add(b); }
+        if (waitUs >= 5000) { snprintf(b, sizeof b, "the frame's thread waited %.0f ms for the card", waitUs / 1000.0); add(b); }
         if (presUs >= 10000) { snprintf(b, sizeof b, "showing the frame took %.0f ms", presUs / 1000.0); add(b); }
         if (subUs >= 5000) { snprintf(b, sizeof b, "handing work to the card took %.0f ms", subUs / 1000.0); add(b); }
         if (why.empty()) why = "nothing the Lab sees on the card's side: the game's own work on the CPU";
@@ -831,7 +833,7 @@ HRESULT STDMETHODCALLTYPE H_SetEventOnCompletion(ID3D12Fence* f, UINT64 v, HANDL
 {
     if (!e)   // (no event: the call itself waits)
     {
-        double t = NowMs(); HRESULT hr = o_(SetEventOnCompletion, f)(f, v, e); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return hr;
+        double t = NowMs(); HRESULT hr = o_(SetEventOnCompletion, f)(f, v, e); Waited(NowMs() - t); return hr;
     }
     AcquireSRWLockShared(&g_evLock); bool known = g_cardEvents.count(e) != 0; ReleaseSRWLockShared(&g_evLock);
     if (!known) { AcquireSRWLockExclusive(&g_evLock); if (g_cardEvents.size() < 4096) g_cardEvents.insert(e); g_cardEventsN = (int)g_cardEvents.size(); ReleaseSRWLockExclusive(&g_evLock); }
@@ -844,13 +846,13 @@ inline bool CardEvent(HANDLE h)
 }
 typedef DWORD(WINAPI* Wait1_t)(HANDLE, DWORD); typedef DWORD(WINAPI* Wait1Ex_t)(HANDLE, DWORD, BOOL); typedef DWORD(WINAPI* WaitN_t)(DWORD, const HANDLE*, BOOL, DWORD);
 Wait1_t r_Wait1 = nullptr; Wait1Ex_t r_Wait1Ex = nullptr; WaitN_t r_WaitN = nullptr;
-DWORD WINAPI I_WaitForSingleObject(HANDLE h, DWORD ms) { if (!CardEvent(h)) return r_Wait1(h, ms); double t = NowMs(); DWORD r = r_Wait1(h, ms); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r; }
-DWORD WINAPI I_WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { if (!CardEvent(h)) return r_Wait1Ex(h, ms, a); double t = NowMs(); DWORD r = r_Wait1Ex(h, ms, a); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r; }
+DWORD WINAPI I_WaitForSingleObject(HANDLE h, DWORD ms) { if (!CardEvent(h)) return r_Wait1(h, ms); double t = NowMs(); DWORD r = r_Wait1(h, ms); Waited(NowMs() - t); return r; }
+DWORD WINAPI I_WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { if (!CardEvent(h)) return r_Wait1Ex(h, ms, a); double t = NowMs(); DWORD r = r_Wait1Ex(h, ms, a); Waited(NowMs() - t); return r; }
 DWORD WINAPI I_WaitForMultipleObjects(DWORD n, const HANDLE* hs, BOOL all, DWORD ms)
 {
     bool card = false; for (DWORD i = 0; i < n && !card; i++) card = CardEvent(hs[i]);
     if (!card) return r_WaitN(n, hs, all, ms);
-    double t = NowMs(); DWORD r = r_WaitN(n, hs, all, ms); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r;
+    double t = NowMs(); DWORD r = r_WaitN(n, hs, all, ms); Waited(NowMs() - t); return r;
 }
 HRESULT STDMETHODCALLTYPE H_CreateFence(ID3D12Device* d, UINT64 v, D3D12_FENCE_FLAGS fl, REFIID i, void** o)
 {
@@ -1079,10 +1081,11 @@ DWORD WINAPI Keep(void*)
         double secs = elapsed / 1000.0; g_pd.frames.exchange(0);
         uint64_t nfr = s.presents ? s.presents : 1;
         uint64_t pipes = Take(g_pd, &Counts::pipelines), pipeUs = Take(g_pd, &Counts::pipelineUs), made = Take(g_pd, &Counts::madeBytes), waitUs = Take(g_pd, &Counts::waitUs),
-                 subUs = Take(g_pd, &Counts::submitUs), presUs = Take(g_pd, &Counts::presentUs), rays = Take(g_pd, &Counts::rays), builds = Take(g_pd, &Counts::builds);
+                 subUs = Take(g_pd, &Counts::submitUs), owUs = Take(g_pd, &Counts::otherWaitUs), presUs = Take(g_pd, &Counts::presentUs), rays = Take(g_pd, &Counts::rays), builds = Take(g_pd, &Counts::builds);
         plots.push_back({"pipelines made", (float)(pipes / secs), (float)(pipeUs / 1000.0 / secs), (float)(g_pipelineLongestUs.exchange(0) / 1000.0)});
         plots.push_back({"memory made", (float)(made / 1048576.0 / secs), 0, 0});
         plots.push_back({"waits", (float)(waitUs / 1000.0 / nfr), (float)(presUs / 1000.0 / nfr), (float)(subUs / 1000.0 / nfr)});
+        plots.push_back({"waits on other threads", (float)(owUs / 1000.0 / nfr), 0, 0});
         plots.push_back({"ray tracing", (float)((double)builds / nfr), (float)((double)rays / nfr), 0});
         plots.push_back({"render size", (float)g_renderW.load(), (float)g_renderH.load(), 0});
         plots.push_back({"output size", (float)g_outW.load(), (float)g_outH.load(), 0});

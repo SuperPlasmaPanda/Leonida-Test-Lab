@@ -674,10 +674,11 @@ namespace Ltl
                         double rw = v("render size", "a"), rh = v("render size", "b"), ow = v("output size", "a"), oh = v("output size", "b");
                         if (rw > 0) lines.Add($"| Render size (what the game draws its scene at) | {rw:0}x{rh:0}{(ow > 0 ? $" ({100 * rw / ow:0}% of the output's width)" : "")} |");
                         if (ow > 0) lines.Add($"| Output size (what's shown) | {ow:0}x{oh:0} |");
-                        lines.Add($"| Ray tracing | {(v("ray tracing", "b") > 0 || v("ray tracing", "a") > 0 ? $"on: {v("ray tracing", "b"):0.#} ray sends and {v("ray tracing", "a"):0.#} structure builds a frame" : "off (no rays sent)")} |");
+                        lines.Add($"| Ray tracing | {(v("ray tracing", "b") > 0 ? $"on: {v("ray tracing", "b"):0.#} ray passes and {v("ray tracing", "a"):0.#} scene structure builds a frame" : v("ray tracing", "a") > 0 ? $"on: {v("ray tracing", "a"):0.#} scene structure builds a frame (its rays are traced inside other shaders)" : "off (no ray tracing structures built)")} |");
                         var loaded = tr.Keys.Where(k => k.StartsWith("loaded: ")).Select(k => k.Substring(8)).ToList();
                         if (loaded.Count > 0) lines.Add($"| Upscaler and frame generation files the game loaded | {string.Join(", ", loaded)} |");
-                        lines.Add($"| Waiting for the card (CPU side) | {v("waits", "a"):0.00} ms a frame |");
+                        lines.Add($"| The frame's own thread waiting for the card | {v("waits", "a"):0.00} ms a frame |");
+                        if (tr.ContainsKey("waits on other threads")) lines.Add($"| Other threads waiting for the card (does not hold the frame back by itself) | {v("waits on other threads", "a"):0.00} ms a frame |");
                         lines.Add($"| Showing frames (present) | {v("waits", "b"):0.00} ms a frame |");
                         lines.Add($"| Handing work to the card (submit) | {v("waits", "c"):0.00} ms a frame |");
                         lines.Add($"| Shader pipelines made | {v("pipelines made", "a"):0.0} a second, {v("pipelines made", "b"):0.0} ms a second, longest {v("pipelines made", "c"):0} ms |");

@@ -403,7 +403,7 @@ namespace Ltl
                             t.Add("R|Ray tracing" + (up.Count > 0 ? " · " + string.Join(", ", up) : "") + "|" + (rt ? $"on ({P("ray tracing", 1):0.#} sends a frame)" : "off"));
                             var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && (x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools") && x.A >= 64).OrderByDescending(x => x.A).Take(3).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0} GB").ToList();
                             if (kinds.Count > 0) t.Add("R|" + string.Join(" · ", kinds) + "|");
-                            t.Add($"R|CPU waiting for the card|{P("waits"):0.0} ms" + (P("waits", 1) >= 1 ? $" · present {P("waits", 1):0.0} ms" : ""));
+                            t.Add($"R|Frame's thread waiting for the card|{P("waits"):0.0} ms" + (P("waits", 1) >= 1 ? $" · present {P("waits", 1):0.0} ms" : ""));
                         }
                         if (cpuPct >= 0 || ramGb > 0)
                         {
