@@ -1,0 +1,176 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index 7c892c0..3a4ff4b 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -1273,5 +1273,5 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
+     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
+     let record = || larp_hle::modules::placement::with_recording_priority(|| original(phase));
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return record();
+     }
+@@ -1290,5 +1290,5 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
+ pub fn render_phases(blake3_hex: &str, base: usize) {
+     let priority = larp_hle::modules::placement::recording_priority_enabled();
+-    if !larp_tracy::ON && !priority {
++    if !larp_tracy::may() && !priority {
+         return;
+     }
+@@ -1297,5 +1297,5 @@ pub fn render_phases(blake3_hex: &str, base: usize) {
+         return;
+     };
+-    if larp_tracy::ON {
++    if larp_tracy::may() {
+         name_phases(phases);
+     }
+diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
+index 6bc8feb..b213c6a 100644
+--- a/apps/larp/src/translate.rs
++++ b/apps/larp/src/translate.rs
+@@ -264,5 +264,5 @@ pub fn run(
+             let named = AtomicUsize::new(0);
+             pool(threads.min(jobs.len()), device.as_ref(), |device| {
+-                if larp_tracy::ON {
++                if larp_tracy::on() {
+                     let n = named.fetch_add(1, Ordering::Relaxed);
+                     larp_tracy::thread_name(&format!("larp-translate-{n}"));
+diff --git a/crates/larp-gpu/src/cardzones.rs b/crates/larp-gpu/src/cardzones.rs
+index 470f678..e89d4ab 100644
+--- a/crates/larp-gpu/src/cardzones.rs
++++ b/crates/larp-gpu/src/cardzones.rs
+@@ -1,4 +1,4 @@
+ //! Where the card's time goes: as zones in the profiler (builds that are
+-//! its client, `larp_tracy::ON`), and in any build with
++//! its client, `larp_tracy::on()`), and in any build with
+ //! `LARP_CARD_TIMES` set as sums by what ran, printed with the frame
+ //! line ([`report`]). Nothing otherwise.
+@@ -131,5 +131,5 @@ fn times_init(state: &AtomicU8, on: &OnceLock<bool>) -> bool {
+ #[inline(always)]
+ fn on() -> bool {
+-    larp_tracy::ON || times()
++    larp_tracy::on() || times()
+ }
+ 
+@@ -280,5 +280,5 @@ fn stamps(count: u32) -> Option<Stamps> {
+ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'static, str>) {
+     let timed = times();
+-    if !larp_tracy::ON && !timed {
++    if !larp_tracy::on() && !timed {
+         return;
+     }
+@@ -419,5 +419,5 @@ static SPARE: Mutex<Vec<Layer>> = Mutex::new(Vec::new());
+ pub(crate) fn layer(list: &ID3D12GraphicsCommandList, ahead: bool, name: &'static str) {
+     let timed = times();
+-    if !timed && !(larp_tracy::ON && larp_tracy::connected()) {
++    if !timed && !(larp_tracy::on() && larp_tracy::connected()) {
+         return;
+     }
+@@ -702,5 +702,5 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
+         });
+     }
+-    if !larp_tracy::ON || !larp_tracy::connected() {
++    if !larp_tracy::on() || !larp_tracy::connected() {
+         return;
+     }
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 9b57c63..e5c98d9 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18080,5 +18080,5 @@ impl Plots {
+     fn read() -> [u64; PLOTTED] {
+         let mut v = [0; PLOTTED];
+-        if !larp_tracy::ON {
++        if !larp_tracy::counting() {
+             return v;
+         }
+@@ -18109,5 +18109,5 @@ impl Plots {
+     /// A frame was presented: its plots.
+     fn frame(&mut self) {
+-        if !larp_tracy::ON {
++        if !larp_tracy::counting() {
+             return;
+         }
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index 9c92fc8..a74beee 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -248,4 +248,6 @@ pub(super) struct Front {
+     /// Even a state-only prefix can have external work recorded on its back.
+     handed_any: bool,
++    /// Whether this recording may carry timestamps (profiling on when it began): never elided then.
++    stamped: bool,
+     closed: bool,
+     submitted: bool,
+@@ -318,4 +320,5 @@ impl Front {
+         self.has_work = false;
+         self.handed_any = false;
++        self.stamped = larp_tracy::on() || crate::cardzones::times();
+         self.closed = false;
+         self.submitted = false;
+@@ -425,5 +428,5 @@ impl Front {
+         // RESET can emit a timestamp even before the first title command.
+         // Decide before appending CLOSE, which could itself fill the chunk.
+-        if !self.has_work && !self.handed_any && !larp_tracy::ON && !crate::cardzones::times() {
++        if !self.has_work && !self.handed_any && !self.stamped {
+             recording.mark_empty_done();
+             give_back_to([std::mem::take(&mut self.words)], &WORDS);
+@@ -4588,5 +4591,5 @@ mod elision_tests {
+         }
+         let recording = front.recording.clone().unwrap();
+-        if larp_tracy::ON || crate::cardzones::times() {
++        if larp_tracy::on() || crate::cardzones::times() {
+             // Reserve the job only when timestamps preclude elision.
+             held(&recording.inner).scheduled = true;
+@@ -4626,5 +4629,5 @@ mod elision_tests {
+         let before = empty_lists_elided();
+         assert_eq!(list_close(this), S_OK);
+-        if larp_tracy::ON || crate::cardzones::times() {
++        if larp_tracy::on() || crate::cardzones::times() {
+             rec.wait(true);
+             assert_eq!(rec.handed.load(Acquire), 1);
+@@ -4746,5 +4749,5 @@ mod elision_tests {
+         assert!(!locked_front(this).has_work);
+         let lists = submitted(&[this]); // implicit close
+-        if !larp_tracy::ON && !crate::cardzones::times() {
++        if !larp_tracy::on() && !crate::cardzones::times() {
+             assert!(lists.is_empty() && next.done());
+         }
+diff --git a/crates/larp-gpu/src/submitzones.rs b/crates/larp-gpu/src/submitzones.rs
+index 68914b8..4d8b7c2 100644
+--- a/crates/larp-gpu/src/submitzones.rs
++++ b/crates/larp-gpu/src/submitzones.rs
+@@ -1,4 +1,4 @@
+ //! The submit path's zones in the profiler (builds that are its client,
+-//! `larp_tracy::ON`; nothing otherwise): the title's queue calls and
++//! `larp_tracy::on()`; nothing otherwise): the title's queue calls and
+ //! present, the frame event wait, the layer's places around a submission
+ //! ([`enter`]), the stages of a submission one after another inside it
+@@ -134,5 +134,5 @@ pub(crate) struct Opened {
+ /// In `place` until the guard goes.
+ pub(crate) fn enter(place: Place) -> Opened {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return Opened { zone: None, outer: None };
+     }
+@@ -144,5 +144,5 @@ pub(crate) fn enter(place: Place) -> Opened {
+ /// `Host::submit` until the guard goes: its first stage is the lock.
+ pub(crate) fn submission() -> Opened {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return Opened { zone: None, outer: None };
+     }
+@@ -154,5 +154,6 @@ pub(crate) fn submission() -> Opened {
+ impl Drop for Opened {
+     fn drop(&mut self) {
+-        if !larp_tracy::ON {
++        // Opened while profiling was on: closed even if it went off since.
++        if self.zone.is_none() {
+             return;
+         }
+@@ -168,5 +169,5 @@ impl Drop for Opened {
+ /// The next stage of a submission (or the next part of a place).
+ pub(crate) fn to(place: Place) {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return;
+     }

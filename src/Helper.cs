@@ -176,7 +176,9 @@ namespace Ltl
                         Do("live_stop", new string[0], kids);
                         var csv = Lab.R("live-presentmon.csv"); var done = Lab.R("live-presentmon.done");
                         File.Delete(done); File.Delete(csv);
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_file \"{csv}\" --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name LeonidaTestLabLive", Lab.Results, Lab.R("live-presentmon.log"), Lab.R("live-presentmon.err"));
+                        // (to its standard output, which goes to a file others may read while it is written: its own
+                        // --output_file is opened for it alone until it closes, so it cannot be read live)
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name LeonidaTestLabLive", Lab.Results, csv, Lab.R("live-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }

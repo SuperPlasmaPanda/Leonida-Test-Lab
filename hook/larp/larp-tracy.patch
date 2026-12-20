@@ -14,31 +14,72 @@ index a6508e7..8d6ccb9 100644
 +tracy = ["dep:tracy-client", "dep:tracy-client-sys"]
  
 diff --git a/crates/larp-tracy/src/lib.rs b/crates/larp-tracy/src/lib.rs
-index 73d4536..48e7d3c 100644
+index 73d4536..d9bb075 100644
 --- a/crates/larp-tracy/src/lib.rs
 +++ b/crates/larp-tracy/src/lib.rs
-@@ -30,5 +30,12 @@ pub use tracy_client as __client;
+@@ -30,6 +30,54 @@ pub use tracy_client as __client;
  
 -/// Whether this build is a Tracy client: code that gathers figures only for
 -/// a plot is put under `if larp_tracy::ON`.
--pub const ON: bool = cfg!(feature = "tracy");
 +/// The Leonida Test Lab's reader (the "Lab hook"): where everything here
 +/// goes in a build without the `tracy` feature, while the Lab reads it.
 +#[cfg(not(feature = "tracy"))]
 +pub mod lab;
 +
-+/// Whether zones can be gathered in this build at all: always, since every
-+/// build carries the Lab hook ([`lab`]) when it is not a Tracy client. Code
-+/// that gathers figures only for a plot is put under `if larp_tracy::ON`
-+/// and still asks [`connected`].
-+pub const ON: bool = true;
++/// Whether this build is a Tracy client.
+ pub const ON: bool = cfg!(feature = "tracy");
  
-@@ -43,3 +50,3 @@ pub fn connected() -> bool {
++/// Whether the build's own profiling runs now (card timestamps, submission
++/// and phase zones): always in a Tracy client; in other builds only while
++/// the Lab reads the hook in detail ([`lab`]), so a build with the hook
++/// runs exactly as without it otherwise. Code that gathers figures only
++/// for a profiler is put under `if larp_tracy::on()`.
++#[inline(always)]
++pub fn on() -> bool {
++    #[cfg(feature = "tracy")]
++    {
++        true
++    }
++    #[cfg(not(feature = "tracy"))]
++    {
++        lab::detailed()
++    }
++}
++
++/// Whether per-frame counts for plots are kept now: in a Tracy client, or
++/// while the Lab reads the hook at all (they are a few counters a frame).
++#[inline(always)]
++pub fn counting() -> bool {
++    #[cfg(feature = "tracy")]
++    {
++        true
++    }
++    #[cfg(not(feature = "tracy"))]
++    {
++        lab::reading()
++    }
++}
++
++/// Whether profiling may run at all this run: for hooks that must be
++/// placed at the start (they then ask [`on`] each time).
++pub fn may() -> bool {
++    #[cfg(feature = "tracy")]
++    {
++        true
++    }
++    #[cfg(not(feature = "tracy"))]
++    {
++        lab::started()
++    }
++}
++
+ /// Whether a profiler is connected now (always false without the feature).
+@@ -43,3 +91,3 @@ pub fn connected() -> bool {
      {
 -        false
 +        lab::detailed()
      }
-@@ -97,5 +104,7 @@ pub fn fine() -> bool {
+@@ -97,5 +145,7 @@ pub fn fine() -> bool {
  pub type Location = tracy_client::SpanLocation;
 -/// A zone's name, file and line ([`location!`]).
 +/// A zone's name ([`location!`]).
@@ -48,36 +89,36 @@ index 73d4536..48e7d3c 100644
 +    pub name: &'static str,
 +}
  
-@@ -106,2 +115,4 @@ pub struct Zone {
+@@ -106,2 +156,4 @@ pub struct Zone {
      span: Option<tracy_client::Span>,
 +    #[cfg(not(feature = "tracy"))]
 +    lab: Option<lab::Open>,
  }
-@@ -115,2 +126,4 @@ impl Zone {
+@@ -115,2 +167,4 @@ impl Zone {
              span: None,
 +            #[cfg(not(feature = "tracy"))]
 +            lab: None,
          }
-@@ -129,2 +142,6 @@ impl Zone {
+@@ -129,2 +183,6 @@ impl Zone {
          }
 +        #[cfg(not(feature = "tracy"))]
 +        if connected() {
 +            return Zone { lab: lab::zone(location.name) };
 +        }
          let _ = location;
-@@ -146,2 +163,6 @@ impl Zone {
+@@ -146,2 +204,6 @@ impl Zone {
          }
 +        #[cfg(not(feature = "tracy"))]
 +        if connected() {
 +            return Zone { lab: lab::zone_named(name) };
 +        }
          let _ = name;
-@@ -165,3 +186,3 @@ impl Zone {
+@@ -165,3 +227,3 @@ impl Zone {
          {
 -            false
 +            self.lab.is_some()
          }
-@@ -248,5 +269,6 @@ macro_rules! location {
+@@ -248,5 +310,6 @@ macro_rules! location {
  macro_rules! location {
 -    ($name:literal) => {
 -        &$crate::Location
@@ -87,17 +128,17 @@ index 73d4536..48e7d3c 100644
 +        &LOCATION
 +    }};
  }
-@@ -273,3 +295,3 @@ macro_rules! zone {
+@@ -273,3 +336,3 @@ macro_rules! zone {
      ($name:literal) => {
 -        $crate::Zone::off()
 +        if $crate::connected() { $crate::Zone::at($crate::location!($name)) } else { $crate::Zone::off() }
      };
-@@ -279,3 +301,3 @@ macro_rules! zone {
+@@ -279,3 +342,3 @@ macro_rules! zone {
          }
 -        $crate::Zone::off()
 +        $crate::zone!($name)
      }};
-@@ -300,5 +322,11 @@ macro_rules! zone_fine {
+@@ -300,5 +363,11 @@ macro_rules! zone_fine {
  macro_rules! zone_fine {
 -    ($($any:tt)+) => {
 -        $crate::zone!($($any)+)
@@ -111,14 +152,14 @@ index 73d4536..48e7d3c 100644
 +        $crate::Zone::off()
 +    }};
  }
-@@ -312,2 +340,6 @@ pub fn frame_mark() {
+@@ -312,2 +381,6 @@ pub fn frame_mark() {
      }
 +    #[cfg(not(feature = "tracy"))]
 +    if lab::reading() {
 +        lab::frame();
 +    }
  }
-@@ -330,3 +362,7 @@ macro_rules! frame_mark_named {
+@@ -330,3 +403,7 @@ macro_rules! frame_mark_named {
  macro_rules! frame_mark_named {
 -    ($name:literal) => {};
 +    ($name:literal) => {
@@ -127,38 +168,38 @@ index 73d4536..48e7d3c 100644
 +        }
 +    };
  }
-@@ -350,4 +386,4 @@ macro_rules! plot {
+@@ -350,4 +427,4 @@ macro_rules! plot {
      ($name:literal, $value:expr) => {
 -        if false {
 -            let _ = $value;
 +        if $crate::lab::reading() {
 +            $crate::lab::plot($name, ($value) as f64);
          }
-@@ -373,4 +409,4 @@ macro_rules! message {
+@@ -373,4 +450,4 @@ macro_rules! message {
      ($($text:tt)+) => {
 -        if false {
 -            $crate::__unused(format_args!($($text)+));
 +        if $crate::connected() {
 +            $crate::lab::message(&format!($($text)+));
          }
-@@ -453,2 +489,4 @@ pub struct CardRow {
+@@ -453,2 +530,4 @@ pub struct CardRow {
      next: std::sync::atomic::AtomicU16,
 +    #[cfg(not(feature = "tracy"))]
 +    lab: lab::CardRow,
  }
-@@ -468,4 +506,4 @@ impl CardRow {
+@@ -468,4 +547,4 @@ impl CardRow {
          {
 -            let _ = (name, now, tick_ns);
 -            None
 +            let _ = now;
 +            Some(CardRow { lab: lab::CardRow::new(name, tick_ns) })
          }
-@@ -500,3 +538,3 @@ impl CardRow {
+@@ -500,3 +579,3 @@ impl CardRow {
          #[cfg(not(feature = "tracy"))]
 -        let _ = (name, at);
 +        self.lab.begin(name, at);
      }
-@@ -513,3 +551,3 @@ impl CardRow {
+@@ -513,3 +592,3 @@ impl CardRow {
          #[cfg(not(feature = "tracy"))]
 -        let _ = at;
 +        self.lab.end(at);
