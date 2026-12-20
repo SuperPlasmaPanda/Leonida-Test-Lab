@@ -51,6 +51,14 @@ namespace Ltl
             double margin = Critical(Math.Min(a.Length, b.Length) - 1) * Math.Sqrt(sa * sa / a.Length + sb * sb / b.Length);
             if (margin == 0) return "No measurable run-to-run variation. Confidence cannot be estimated.";
             real = Math.Abs(diff) > margin;
+            // (the Lab shows the gap between the medians of the runs; a winner is named only when the medians point the same
+            // way as the means, so a shown "-3%" never stands beside "B faster")
+            double midDiff = U.Median(b) - U.Median(a);
+            if (real && Math.Sign(midDiff) != Math.Sign(diff))
+            {
+                real = false;
+                return $"Mixed. Mean B minus A {U.F(diff, "0.00")} fps (approx. 95% interval {U.F(diff - margin, "0.00")} to {U.F(diff + margin, "0.00")}), but the median B minus A is {U.F(midDiff, "0.00")} fps: no clear winner.";
+            }
             string direction = !real ? "Inconclusive" : diff > 0 ? "B faster" : "B slower";
             return $"{direction}. Mean B minus A {U.F(diff, "0.00")} fps (approx. 95% interval {U.F(diff - margin, "0.00")} to {U.F(diff + margin, "0.00")}).";
         }

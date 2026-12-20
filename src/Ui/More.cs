@@ -532,14 +532,14 @@ namespace Ltl
             foreach (var k in diff) line(k, val(ta, k), val(tb, k), null, null);
             if (diff.Count > 0) parts.Add($"{diff.Count} setting{(diff.Count != 1 ? "s" : "")}");
             // 3. every result that differs by 2% or more
-            at = rows.Count; int same = 0;
+            at = rows.Count; int same = 0; bool like = ComparisonMismatch(a, b) == null;   // (not like for like: no row says better or worse)
             foreach (var r in CompareExport.Rows)
             {
                 var va = CompareExport.Mid(sa, r.Item2); var vb = CompareExport.Mid(sb, r.Item2); if (va == null || vb == null) continue;
                 double pc = Math.Abs(va.Value) > 0.0001 ? 100 * (vb.Value - va.Value) / Math.Abs(va.Value) : (vb.Value == va.Value ? 0 : 100);
                 if (Math.Abs(pc) < 2) { same++; continue; }
                 string fmt = Math.Abs(va.Value) >= 100 || Math.Abs(vb.Value) >= 100 ? "0" : "0.0";
-                line(r.Item1, va.Value.ToString(fmt, U.Inv), vb.Value.ToString(fmt, U.Inv), pc.ToString("+0;-0;0", U.Inv) + "%" + (r.Item3 == null ? "" : (pc > 0) == r.Item3.Value ? "  better" : "  worse"), r.Item3 == null ? "#A39AB3" : (pc > 0) == r.Item3.Value ? "#4FD1C5" : "#FF8A8A");
+                line(r.Item1, va.Value.ToString(fmt, U.Inv), vb.Value.ToString(fmt, U.Inv), pc.ToString("+0;-0;0", U.Inv) + "%" + (r.Item3 == null || !like ? "" : (pc > 0) == r.Item3.Value ? "  better" : "  worse"), r.Item3 == null || !like ? "#A39AB3" : (pc > 0) == r.Item3.Value ? "#4FD1C5" : "#FF8A8A");
             }
             int nRes = rows.Count - at;
             rows.Insert(at, new DiffRow { Name = $"RESULTS: {nRes} DIFFER BY 2% OR MORE, {same} ABOUT THE SAME", Sub = "The middle value of each one's runs. Green: B is better; red: B is worse; grey: neither good nor bad by itself (how busy the PC was, power, clocks). CPU busy against GPU busy shows which of the two holds the frames back.", HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });

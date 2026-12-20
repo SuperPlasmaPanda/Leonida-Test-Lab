@@ -1,0 +1,49 @@
+// Regression checks for GitHub issue #17: the comparison Export, the agent's compare and What Differs take the middle of
+// each test's runs as the leaderboard does (with an even number of runs, the mean of the two middle ones), say "better"
+// only for tests that are like for like, and a winner is named only when the medians shown agree with the means behind
+// it. Run by --regression (tests\regression.ps1).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Ltl
+{
+    static class Report17Checks
+    {
+        static CompareExport.Side Side(params double[] fps) => new CompareExport.Side
+        {
+            Runs = fps.Select((f, i) => new CompareExport.RunNums { Label = "r" + i, Stats = new Dictionary<string, object> { ["fps_median"] = f } }).ToList()
+        };
+
+        internal static void Run(Action<string, Action> step)
+        {
+            var fpsRow = CompareExport.Rows[0];
+            step("report #17: the export takes the same middle as the leaderboard", () =>
+            {
+                var a = Side(30, 40); var b = Side(36, 36);
+                if (CompareExport.Mid(a, fpsRow.Item2) != 35) throw new Exception("middle of 30 and 40 read as " + CompareExport.Mid(a, fpsRow.Item2));
+                var r = CompareExport.Row(a, b, fpsRow);
+                if (r[1] != "35.00" || r[2] != "36.00" || r[3] != "+2.9%" || r[4] != "B") throw new Exception("row: " + string.Join(" | ", r));
+                r = CompareExport.Row(b, a, fpsRow);
+                if (r[1] != "36.00" || r[2] != "35.00" || r[4] != "A") throw new Exception("swapped row: " + string.Join(" | ", r));
+                r = CompareExport.Row(Side(29, 30, 31), Side(35, 36, 37), fpsRow);
+                if (r[1] != "30.00" || r[2] != "36.00" || r[4] != "B") throw new Exception("odd runs: " + string.Join(" | ", r));
+                if (CompareExport.Mid(new CompareExport.Side(), fpsRow.Item2) != null) throw new Exception("no runs gave a number");
+            });
+            step("report #17: tests that are not like for like get no 'better'", () =>
+            {
+                var r = CompareExport.Row(Side(30, 30, 30), Side(40, 40, 40), fpsRow, comparable: false);
+                if (r[4] != "" || r[1] != "30.00" || r[2] != "40.00") throw new Exception("not like for like: " + string.Join(" | ", r));
+            });
+            step("report #17: a winner only when medians and means agree", () =>
+            {
+                var a = new double[] { 28, 28, 28, 28, 32, 32, 32, 32, 32 }; var b = new double[] { 31, 31, 31, 31, 31, 35, 35, 35, 35 };
+                var v = RunQuality.Verdict(a, b, out var real);
+                if (real || !v.StartsWith("Mixed")) throw new Exception("median -3% with mean +2.56 fps: " + v);
+                if (RunQuality.WinnerWords(v, real) != "no clear winner") throw new Exception("winner words: " + RunQuality.WinnerWords(v, real));
+                v = RunQuality.Verdict(new double[] { 30, 30.2, 29.9 }, new double[] { 34, 34.1, 33.9 }, out real);
+                if (!real || !v.StartsWith("B faster")) throw new Exception("a clear gap lost its winner: " + v);
+            });
+        }
+    }
+}

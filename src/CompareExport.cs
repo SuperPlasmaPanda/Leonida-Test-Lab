@@ -78,21 +78,26 @@ namespace Ltl
             T("game memory MB", r => Te(r, "game_ram_mb"), false), T("free memory MB", r => Te(r, "ram_free_mb"), true), T("GPU 3D use %", r => Te(r, "gpu_3d_pct"), null), T("game video memory MB", r => Te(r, "game_vram_mb"), null),
             T("Card power W", r => Te(r, "nvidia_power.draw"), null), T("Card temperature °C", r => Te(r, "nvidia_temperature.gpu"), null), T("Card clock MHz", r => Te(r, "nvidia_clocks.current.graphics"), null) };
         static Tuple<string, Func<RunNums, double?>, bool?> T(string n, Func<RunNums, double?> g, bool? hi) => Tuple.Create(n, g, hi);
-        public static double? Mid(Side s, Func<RunNums, double?> g) => Frames.Pct(Col(s.Runs.Select(g)), 0.5);
-        // One row: A, B, the difference in %, which is better ("" under 2% or when neither is good or bad).
-        public static string[] Row(Side a, Side b, Tuple<string, Func<RunNums, double?>, bool?> d)
+        // The middle of a test's runs, as the leaderboard and the Compare grid take it (U.Median: with an even number of
+        // runs, the mean of the two middle ones); null when no run has the number. (Frame-level percentiles are separate.)
+        public static double? Mid(Side s, Func<RunNums, double?> g) { var v = s.Runs.Select(g).Where(x => x != null).Select(x => x.Value).ToList(); return v.Count > 0 ? U.Median(v) : (double?)null; }
+        // One row: A, B, the difference in %, which is better ("" under 2%, when neither is good or bad, or when the two
+        // are not like for like: comparable false).
+        public static string[] Row(Side a, Side b, Tuple<string, Func<RunNums, double?>, bool?> d, bool comparable = true)
         {
             var va = Mid(a, d.Item2); var vb = Mid(b, d.Item2); if (va == null && vb == null) return null;
             string diff = "", better = "";
             if (va != null && vb != null)
             {
                 diff = Math.Abs(va.Value) > 0.0001 ? (100 * (vb.Value - va.Value) / Math.Abs(va.Value)).ToString("+0.0;-0.0;0", U.Inv) + "%" : Frames.F1(vb - va);
-                if (d.Item3 != null && Math.Abs(vb.Value - va.Value) > 0.02 * Math.Max(Math.Abs(va.Value), 0.01)) better = (vb > va) == d.Item3 ? "B" : "A";
+                if (comparable && d.Item3 != null && Math.Abs(vb.Value - va.Value) > 0.02 * Math.Max(Math.Abs(va.Value), 0.01)) better = (vb > va) == d.Item3 ? "B" : "A";
             }
             return new[] { d.Item1, Frames.F2(va), Frames.F2(vb), diff, better };
         }
 
-        public static string Export(string specA, string specB)
+        // mismatch: why the two are not like for like (MainUi.ComparisonMismatch), or null. With one, every number is still
+        // shown, but no row says which is better.
+        public static string Export(string specA, string specB, string mismatch = null)
         {
             var a = Load(specA); var b = Load(specB);
             var dir = Path.Combine(Lab.Export, "Comparisons", Regex.Replace($"{a.Name} ({a.Console}) vs {b.Name} ({b.Console})", "[^A-Za-z0-9._() -]", "-"));
@@ -101,15 +106,18 @@ namespace Ltl
                 $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Leonida Test Lab. A = {a.Name} ({a.Console}, {a.Runs.Count} measured runs), B = {b.Name} ({b.Console}, {b.Runs.Count} measured runs). Numbers are the median of each test's runs; the difference is B against A.", "" };
             foreach (var s in new[] { a, b }) md.Add($"- {(s == a ? "A" : "B")} {s.Name}: {(s.Source != "" ? s.Source : "source not recorded")}{(s.Commit != "" ? ", commit " + s.Commit : "")}");
             if (a.Runs.Count == 0 || b.Runs.Count == 0) { md.Add(""); md.Add("Note: a test without PresentMon frame files has no detailed numbers here."); }
+            if (mismatch != null) { md.Add(""); md.Add($"Not like for like: {mismatch}. The numbers are shown, but none of them says which is better."); }
             // Where they differ most: every row with both numbers, by the size of the difference (5% or more), largest first.
-            var most = Rows.Select(d => new { d, va = Mid(a, d.Item2), vb = Mid(b, d.Item2) }).Where(x => x.va != null && x.vb != null && Math.Abs(x.va.Value) > 0.0001)
+            var both = Rows.Select(d => new { d, va = Mid(a, d.Item2), vb = Mid(b, d.Item2) }).Where(x => x.va != null && x.vb != null && Math.Abs(x.va.Value) > 0.0001).ToList();
+            var most = both
                 .Select(x => new { x.d, x.va, x.vb, pct = 100 * (x.vb.Value - x.va.Value) / Math.Abs(x.va.Value) }).Where(x => Math.Abs(x.pct) >= 5).OrderByDescending(x => Math.Abs(x.pct)).Take(8).ToList();
             md.AddRange(new[] { "", "## Where they differ most", "" });
-            if (most.Count == 0) md.Add("Nothing differs by 5% or more: the two are the same within run-to-run noise.");
-            foreach (var x in most) md.Add($"- {x.d.Item1}: {Frames.F2(x.va)} in A, {Frames.F2(x.vb)} in B ({x.pct:+0;-0}%)" + (x.d.Item3 == null ? "" : (x.vb > x.va) == x.d.Item3 ? ", B better" : ", A better"));
+            if (both.Count == 0) md.Add("Not known: the two have no measured numbers in common to compare.");
+            else if (most.Count == 0) md.Add("Nothing differs by 5% or more" + (mismatch == null ? ": the two are the same within run-to-run noise." : "."));
+            foreach (var x in most) md.Add($"- {x.d.Item1}: {Frames.F2(x.va)} in A, {Frames.F2(x.vb)} in B ({x.pct:+0;-0}%)" + (x.d.Item3 == null || mismatch != null ? "" : (x.vb > x.va) == x.d.Item3 ? ", B better" : ", A better"));
             md.AddRange(new[] { "", "## Side by side", "", "| | A | B | difference | better |", "|---|---|---|---|---|" });
-            foreach (var d in Rows) { var r = Row(a, b, d); if (r != null) md.Add($"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} |"); }
-            md.AddRange(new[] { "", "'better' is left empty under 2% (within run-to-run noise) and for numbers that are neither good nor bad by themselves.",
+            foreach (var d in Rows) { var r = Row(a, b, d, mismatch == null); if (r != null) md.Add($"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} |"); }
+            md.AddRange(new[] { "", "'better' is left empty under 2% (within run-to-run noise), for numbers that are neither good nor bad by themselves, and for two tests that are not like for like.",
                 "", "## How the frame times spread (all measured frames)", "", "| frame time | A | B |", "|---|---|---|" });
             double[] edges = { 0, 16.7, 25, 33.4, 40, 50, 66.7, 100, 200, 100000 };
             string[] names = { "under 16.7 ms (over 60 fps)", "16.7-25 ms (40-60 fps)", "25-33.4 ms (30-40 fps)", "33.4-40 ms (25-30 fps)", "40-50 ms (20-25 fps)", "50-66.7 ms (15-20 fps)", "66.7-100 ms (10-15 fps)", "100-200 ms (5-10 fps)", "over 200 ms (under 5 fps)" };
