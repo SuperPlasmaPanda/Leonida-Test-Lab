@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS results (
   pc TEXT NOT NULL,              -- salted hash of the Lab's random id: counts PCs, says nothing about them
   lab_version TEXT NOT NULL,
   test TEXT NOT NULL,            -- deck-spin | camera-flight
+  save_fingerprint TEXT NOT NULL DEFAULT '',  -- hash of the save the test started from
   width INTEGER NOT NULL, height INTEGER NOT NULL,
   dlss_mode TEXT NOT NULL, rr INTEGER NOT NULL,
   build_name TEXT NOT NULL, build_version TEXT NOT NULL, build_fingerprint TEXT,

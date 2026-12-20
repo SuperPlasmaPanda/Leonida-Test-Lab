@@ -501,6 +501,7 @@ namespace Ltl
             });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
+            CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });

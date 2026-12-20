@@ -1,0 +1,66 @@
+// Regression checks for the community board (Community.cs): only fair, uncapped runs are shared, an upload holds only
+// what the design lists, and the board shows the middle PC. Run by --regression (tests\regression.ps1).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Ltl
+{
+    static class CommunityChecks
+    {
+        static Dictionary<string, object> D(params object[] kv) { var d = new Dictionary<string, object>(); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
+        static Dictionary<string, object> RunOf(double fps, bool counted = true, string cap = null, string route = "") => D(
+            "counted", counted, "route", route, "build", "vodka-0.8.1", "benchmark_build", "vodka-0.8.1", "exe", "",
+            "frames", D("fps_median", fps, "fps_average", fps - 0.3, "fps_1pct_low", fps * 0.7, "fps_01pct_low", fps * 0.5, "stutters", 3.0, "frametime_p99_ms", 1000 / (fps * 0.7), "seconds", 44.0),
+            "extra_settings", (cap == null ? new List<object>() : new List<object> { "LARP_FRAME_RATE=" + cap }),
+            "pc", D("gpu", "NVIDIA GeForce RTX 5070 Ti", "gpu_vram_gb", 16.0, "cpu", "AMD Ryzen 7 7800X3D", "ram_gb", 32.0, "gpu_driver", "617.14", "windows", "Windows 11 Pro 26100", "display", "2560x1440 at 144 Hz", "motherboard", "SECRET-BOARD"),
+            "gpu_card", D("name", "NVIDIA GeForce RTX 5070 Ti"), "launcher", @"E:\Games\GTA 6\x.exe");
+        static Dictionary<string, object> Check(bool? capOk = true, string mode = "quality") => D(
+            "upscaler", mode == null ? null : D("mode", mode, "ratio", 0.667, "ray_reconstruction", true, "output_width", 2560.0, "output_height", 1440.0),
+            "items", new List<object> { D("name", "Frame cap", "ok", capOk), D("name", "Motion blur", "ok", true) });
+        static double[] Spread(double fps) { var r = new Random(1); return Enumerable.Range(0, 1000).Select(i => 1000 / fps * (0.8 + 0.4 * r.NextDouble())).ToArray(); }
+
+        internal static void Run(Action<string, Action> step)
+        {
+            step("community: a fair uncapped run may be shared", () =>
+            {
+                var why = Community.Why(RunOf(41.2), Check(), Spread(41.2), 144); if (why != null) throw new Exception("refused: " + why);
+            });
+            step("community: unfair runs are not shared", () =>
+            {
+                if (Community.Why(RunOf(41.2, counted: false), Check(), Spread(41.2), 144) == null) throw new Exception("an uncounted run (rejected, warm-up or frame generation) was shared");
+                if (Community.Why(RunOf(41.2), Check(capOk: false), Spread(41.2), 144) == null) throw new Exception("a run whose setting didn't apply was shared");
+                if (Community.Why(RunOf(41.2), Check(mode: null), Spread(41.2), 144) == null) throw new Exception("a run with no DLSS mode in the log was shared");
+                if (Community.Why(RunOf(59.8, cap: "60"), Check(), Spread(59.8), 144) == null) throw new Exception("a run held by its 60 cap was shared");
+                if (Community.Why(RunOf(41.2, cap: "60"), Check(), Spread(41.2), 144) != null) throw new Exception("a run well under its cap was refused");
+            });
+            step("community: frames held at one rate are found", () =>
+            {
+                var held = Enumerable.Range(0, 1000).Select(i => i % 10 == 0 ? 25.0 : 16.67).ToArray();
+                if (Community.Pinned(60, held, 144) != 60) throw new Exception("V-sync at 60 not found");
+                if (Community.Pinned(72, Enumerable.Repeat(1000 / 72.0, 500).ToArray(), 144) != 72) throw new Exception("half of 144 Hz not found");
+                if (Community.Pinned(60, Spread(60), 144) != null) throw new Exception("a free run that happens to give 60 was called held");
+                if (Community.Pinned(41.2, Enumerable.Repeat(1000 / 41.2, 500).ToArray(), 144) != null) throw new Exception("a steady 41 fps was called held");
+                if (Community.Pinned(60, null, 144) != 60) throw new Exception("a flight (no frame times) at 60 was not called held");
+            });
+            step("community: the upload holds only what the design lists", () =>
+            {
+                var r = Community.Make(RunOf(41.2, route: ""), Check(), "fedcba9876543210", "0011223344556677");
+                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds";
+                var got = string.Join(" ", r.Keys); if (got != want) throw new Exception("fields: " + got);
+                var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
+                if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
+                if ((string)Community.Make(RunOf(41.2, route: "virage"), Check(), "fedcba9876543210", null)["test"] != "camera-flight") throw new Exception("a flight was not called camera-flight");
+            });
+            step("community: the board shows the middle PC, one PC counts once", () =>
+            {
+                object pc(string id, double fps, int runs = 1) => D("pc", id, "runs", (double)runs, "fps_median", fps, "low_1", fps * 0.7, "low_01", fps * 0.5,
+                    "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "build_name", "VODKA", "build_version", "0.8.1");
+                var g = Community.Group(new[] { pc("a", 90, 20), pc("b", 30), pc("c", 31) });
+                if (g.Count != 1 || g[0].Pcs != 3 || g[0].Fps != 31 || g[0].FpsMax != 90 || g[0].Runs != 22) throw new Exception($"board: {g.Count} rows, {g[0].Pcs} PCs, {g[0].Fps} fps");
+                var other = (Dictionary<string, object>)pc("d", 50); other["dlss_mode"] = "balanced";
+                if (Community.Group(new[] { pc("a", 30), other }).Count != 2) throw new Exception("two setups were mixed");
+            });
+        }
+    }
+}

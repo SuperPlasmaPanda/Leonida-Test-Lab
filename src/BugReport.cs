@@ -60,7 +60,7 @@ namespace Ltl
         // The same bug on another PC gets the same fingerprint: Lab version + check + build name and version.
         public static string Fingerprint(string labVersion, string check, string build) => Hash(labVersion + "|" + check + "|" + (build ?? ""));
         // A random id of this Lab (not of the person or the PC), so the relay can count how many PCs saw a bug.
-        static string LabId() { var id = Lab.Get("ReportLabId", ""); if (id == "") { id = Guid.NewGuid().ToString("N").Substring(0, 16); try { Lab.Set("ReportLabId", id); } catch { } } return id; }
+        internal static string LabId() { var id = Lab.Get("ReportLabId", ""); if (id == "") { id = Guid.NewGuid().ToString("N").Substring(0, 16); try { Lab.Set("ReportLabId", id); } catch { } } return id; }
 
         public static Dictionary<string, object> Make(string kind, string check, string build, string exe, string asked, string logSays, IEnumerable<string> proof, string note = null)
         {

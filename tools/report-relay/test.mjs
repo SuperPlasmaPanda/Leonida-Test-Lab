@@ -52,6 +52,8 @@ assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds");
 assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
 assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
 assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
+assert.equal(validateResult({ ...res, save_fingerprint: "x" }), "bad save_fingerprint");
+assert.equal(groupBoard(pcRows([{ ...rv, pc: "p1", received: "", save_fingerprint: "aaaaaaaaaaaaaaaa" }, { ...rv, pc: "p2", received: "", save_fingerprint: "bbbbbbbbbbbbbbbb" }])).length, 2, "different saves were mixed");
 const odd = validateResult({ ...res, build_name: "<b>VODKA</b>\n" + "x".repeat(200), cpu: "CPU in C:\\Users\\max\\x" }, scrub);
 assert(!odd.build_name.includes("<") && odd.build_name.length <= 60, "build name not cleaned: " + odd.build_name);
 assert(!odd.cpu.includes("max"), "cpu not scrubbed: " + odd.cpu);

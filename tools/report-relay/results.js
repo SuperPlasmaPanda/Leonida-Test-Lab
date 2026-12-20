@@ -28,6 +28,9 @@ export function validateResult(r, scrub = s => s) {
     if (typeof v !== "string" || v.length > 400) return "bad " + k;
     out[k] = clean(scrub(v), max); if (need && !out[k]) return "no " + k;
   }
+  // the saved game the test started from (a hash of its files): results from different saves are never compared
+  if (r.save_fingerprint != null && !/^[0-9a-f]{16}$/.test(r.save_fingerprint)) return "bad save_fingerprint";
+  out.save_fingerprint = r.save_fingerprint ?? "";
   out.build_fingerprint = r.build_fingerprint == null ? null : /^[0-9a-f]{16}$/.test(r.build_fingerprint) ? r.build_fingerprint : "bad";
   if (out.build_fingerprint === "bad") return "bad build_fingerprint";
   // the numbers: anything a real run can't give is refused
@@ -53,7 +56,7 @@ export function median(xs) {
 const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 
 // what makes two results comparable (the same setup), and the build
-export const SETUP = ["test", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"];
+export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"];
 const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).join("\u0001");
 
 // rows (newest first, as stored) -> one row per PC and setup: that PC's median of its newest 20 runs
