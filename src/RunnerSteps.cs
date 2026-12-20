@@ -21,6 +21,10 @@ namespace Ltl
         {
             internal string Status, Finished;
             internal bool Started;
+            // InWorld: the world is shown and the flight is about to start (PresentMon starts then); About: the route's own
+            // "about N s once in the world"
+            internal bool InWorld;
+            internal int About;
             internal RouteResult Result;
             string source;
             long lastLength = -1;
@@ -51,6 +55,9 @@ namespace Ltl
                     else
                     {
                         if (line.Contains("the world is shown") || line.Contains("zone ")) Started = true;
+                        if (line.Contains("the world is shown") || line.Contains("screen faded in")) InWorld = true;
+                        var ab = Regex.Match(line, @"about (\d+) s once in the world"); if (ab.Success) About = int.Parse(ab.Groups[1].Value);
+                        if (line.Contains("bench route: clock ")) { seen++; continue; }   // (the zones' clocks: for cutting PresentMon's capture, not for the events)
                         if (line.Contains("bench route: finished:") && Result == null)
                         {
                             if (seen == lines.Length - 1 && !line.EndsWith(" ms") && !raw.EndsWith("\n")) break;
@@ -497,7 +504,8 @@ namespace Ltl
                     var pa = Helper.Request("pix", new[] { "start", r.Label, pid.ToString(), (timedSecs * 1000 + PixMarginMs).ToString() }, 15000);
                     pixOn = pa.StartsWith("ok "); Event($"{r.Label}: PIX timing capture {(pixOn ? "of the timed seconds started" : "not started: " + pa)}");
                 }
-                var a = Helper.Request("time", new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
+                // (a flight's capture has each frame's start on Windows' performance counter, to be cut to the zones: FlightTrim)
+                var a = Helper.Request("time", routeMode ? new[] { pid.ToString(), timedSecs.ToString(), r.Label, "qpc" } : new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                 if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); return false; }
                 double secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
                 facts.Measurement.Trigger = byWorld || worldTimed ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
@@ -547,6 +555,13 @@ namespace Ltl
                 if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
                 if (completion != "done") facts.Rejection = completion == "" ? "capture timed out" : completion;
+                if (routeMode)
+                {
+                    // (a flight: PresentMon's capture is cut to the zones' own frames; the flight's own length is what was timed)
+                    var cutWhy = FlightTrim.CutFile(Lab.R(r.Label + "-presentmon.csv"), routeResultsFile != null && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err"), out var flown);
+                    if (cutWhy != null) { Event($"{r.Label}: PresentMon's capture could not be cut to the flight: {cutWhy}"); facts.Rejection = facts.Rejection ?? "PresentMon's capture could not be cut to the flight: " + cutWhy; try { File.Delete(Lab.R(r.Label + "-presentmon.csv")); } catch { } }
+                    else { Event($"{r.Label}: PresentMon's capture cut to the flight's own {flown:0.0} s"); timedSecs = (int)Math.Round(flown); facts.Measurement.Seconds = timedSecs; }
+                }
                 var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                 ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
                 if (inputAt != null)
@@ -565,7 +580,7 @@ namespace Ltl
                 else if (ms.Length == 0) why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)";
                 // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                 // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
-                if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null)   // (a run the watch saw in the world is the game, whatever its frame rate)
+                if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null && !routeMode)   // (a run the watch saw in the world is the game, whatever its frame rate; a flight's own route says it was in the world)
                 {
                     double medMs = ms[ms.Length / 2]; double dmed = draws.Count > 0 ? draws.OrderBy(v => v).ElementAt(draws.Count / 2) : -1;
                     if (medMs >= 32.8 && medMs <= 33.9 && dmed < 500)
@@ -663,14 +678,31 @@ namespace Ltl
                     if (routeMode)
                     {
                         flight.Poll(r.Label, routeResultsFile);
+                        // The flight is timed like a deck spin: PresentMon (and the PC's, card's and threads' readings) from when
+                        // the world is shown, for the route's own length and a margin; its capture is then cut to the zones'
+                        // own frames (FlightTrim, from the clocks the route benchmark logs).
+                        if (timedFrom < 0 && flight.InWorld && flight.Finished == null)
+                        {
+                            timedSecs = Math.Max(60, Math.Min(600, (flight.About > 0 ? flight.About : 120) + 30));
+                            if (!StartTiming()) break;
+                            facts.Measurement.Trigger = "route";
+                        }
                         var routeFinishedLine = flight.Finished;
                         if (routeFinishedLine != null)
                         {
-                            SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg"));
-                            timedFrom = (int)secs;
-                            why = routeFinishedLine;
                             routeResult = flight.Result ?? RouteResult.Parse(routeFinishedLine);
+                            why = routeFinishedLine;
                             if (routeResult == null && why.Contains("bench route: finished:")) why = "not counted: invalid route summary: " + why;
+                            if (timedFrom >= 0)
+                            {
+                                // (the capture runs its full length: wait for it, the game still showing the route's last view)
+                                r.Progress("Flight done: PresentMon finishing", 96);
+                                while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && LabProc.Alive(pid)) Sleep(500);
+                                ReadTiming();
+                                why = routeFinishedLine;
+                                if (routeResult == null) ms = null;
+                            }
+                            else { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); timedFrom = (int)secs; }
                             break;
                         }
                         r.Progress(flight.Status ?? "Loading route benchmark", Math.Min(95, 10 + 80 * Math.Min(1, secs / 360)));
@@ -752,7 +784,7 @@ namespace Ltl
                         if (!StartTiming()) break;
                         secs = timingStart;
                     }
-                    if (timedFrom >= 0 && (File.Exists(doneFile) || secs > timingStart + timedSecs + 30))
+                    if (timedFrom >= 0 && !routeMode && (File.Exists(doneFile) || secs > timingStart + timedSecs + 30))   // (a flight's timing is read when the route has finished, above)
                     {
                         ReadTiming();
                         CheckTimedScene();
@@ -1078,7 +1110,10 @@ namespace Ltl
             bool route = !string.IsNullOrWhiteSpace(r.Key("ROUTE"));
             facts.Method = route ? "RouteBench" : caption ? "Window title" : "PresentMon";
             facts.Eligible = false;
-            facts.FrameStats = route ? routeResult?.Stats() : caption && ms != null && ms.Length > 0
+            // (a flight with PresentMon's capture cut to it is measured as a deck spin is; RouteBench's own numbers are kept
+            //  beside them in run.json as route_bench. Without the capture, RouteBench's numbers as before)
+            bool flightPm = route && ms != null && ms.Length > 0 && !caption;
+            facts.FrameStats = route && !flightPm ? routeResult?.Stats() : caption && ms != null && ms.Length > 0
                 ? new Dictionary<string, object> { ["fps_median"] = Math.Round(1000 / ms[ms.Length / 2], 2) }
                 : Frames.Stats(Lab.R(r.Label + "-presentmon.csv"));
             if (routeResult == null && (ms == null || ms.Length == 0)) facts.Rejection = facts.Rejection ?? why;
@@ -1087,7 +1122,8 @@ namespace Ltl
             facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (routeResult != null || (ms != null && ms.Length > 0))
             {
-                facts.Rejection = facts.Rejection ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult);
+                facts.Rejection = facts.Rejection ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult)
+                    ?? (flightPm ? RunQuality.Check(ms, timedSecs, false, null) : null);   // (a flight timed by PresentMon: its frames checked as a deck spin's are)
                 if (facts.Rejection != null)
                 {
                     why = "not counted: " + facts.Rejection;
@@ -1095,8 +1131,8 @@ namespace Ltl
                     facts.ToolSet = RunTools.Of(r.Label);
                     return;
                 }
-                double med = routeResult?.Median ?? ms[ms.Length / 2];
-                double worst = routeResult?.Worst ?? ms[ms.Length - 1];
+                double med = flightPm || routeResult == null ? ms[ms.Length / 2] : routeResult.Median;
+                double worst = flightPm || routeResult == null ? ms[ms.Length - 1] : routeResult.Worst;
                 // (generated frames are not a result: the run is kept, on a list of its own, and says why)
                 var gen = FrameGen.Check(r.Label); if (gen != null) { why += "; frame generation was on: not counted"; Event($"{r.Label}: frame generation was on ({gen}). The run is not counted among real results. Set the build's frame generation switch to off in the queue file"); RunTools.ResetCache(); }
                 facts.Eligible = gen == null && Report.RunName(r.Label) != "warm" && facts.FrameStats != null;

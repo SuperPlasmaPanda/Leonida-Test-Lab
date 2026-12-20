@@ -81,7 +81,9 @@ namespace Ltl
                     Tuple.Create("Median frame time", fv("frametime_median_ms", "ms")), Tuple.Create("99% of frames under", fv("frametime_p99_ms", "ms")), Tuple.Create("Longest frame", fv("frametime_max_ms", "ms")), Tuple.Create("Stutters", fv("stutters", "")),
                     Tuple.Create("CPU busy per frame", fv("cpu_busy_ms_median", "ms")), Tuple.Create("Card busy per frame", fv("gpu_busy_ms_median", "ms")), Tuple.Create("Card waiting per frame", fv("gpu_wait_ms_median", "ms")), Tuple.Create("Limited by", fr.ContainsKey("limited_by") ? Val(fr["limited_by"]) : null) })
                     if (r.Item2 != null) tb.Add($"| {r.Item1} | {r.Item2} |");
-                add("Frames", Json.S(run, "method") == "RouteBench"
+                add("Frames", Json.S(run, "method") == "RouteBench" && Json.At(run, "route_bench") != null
+                    ? "Every frame of the camera flight, from PresentMon (the zones' own frames; the route benchmark's own numbers are in run.json as route_bench). Whichever is higher, CPU busy or card busy, limits the fps."
+                    : Json.S(run, "method") == "RouteBench"
                     ? "RouteBench script ticks during the camera flight. The 1% low uses the mean of the slowest 1% of tick times."
                     : "Every timed frame, from PresentMon. Whichever is higher, CPU busy or card busy, limits the fps.", null, tb, "frames");
                 if (File.Exists(F("frametimes.png"))) parts[parts.Count - 1].Chart = "frametimes.png";

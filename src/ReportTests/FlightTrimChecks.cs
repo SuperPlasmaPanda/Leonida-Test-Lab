@@ -1,0 +1,74 @@
+// Regression checks for FlightTrim: a camera flight's PresentMon capture (--qpc_time) cut to exactly the frames of the
+// route's zones, by the clocks the route benchmark logs. Run by --regression (tests\regression.ps1); no game needed.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Ltl
+{
+    static class FlightTrimChecks
+    {
+        const double Freq = 10_000_000;   // (Windows' performance counter on most PCs: 10 MHz)
+
+        // A capture: one frame every `ms` from `fromS` to `toS` seconds, the counter at 10 MHz.
+        static List<string> Capture(double fromS, double toS, double ms)
+        {
+            var l = new List<string> { "Application,ProcessID,PresentMode,CPUStartQPC,MsBetweenPresents,MsCPUBusy,MsGPUBusy" };
+            for (double t = fromS; t < toS; t += ms / 1000)
+                l.Add(string.Join(",", "vodka.exe", "100", "Composed: Flip", ((long)Math.Round(t * Freq)).ToString(CultureInfo.InvariantCulture), ms.ToString(CultureInfo.InvariantCulture), "10", "20"));
+            return l;
+        }
+
+        static string Clock(int zone, string at, double s) => $"bench route: clock {zone} {at} {(long)Math.Round(s * Freq)}";
+
+        internal static void Run(Action<string, Action> step)
+        {
+            step("flight: the capture is cut to the zones' own frames", () =>
+            {
+                // 10 s of capture at 20 ms a frame; one zone from 2 s to 7 s: 250 frames, the first at 0 ms
+                var zones = FlightTrim.Clocks(new[] { "bench route: zone 1 downtown start", Clock(1, "start", 2), "noise", Clock(1, "end", 7) });
+                if (zones.Count != 1) throw new Exception("zones: " + zones.Count);
+                var cut = FlightTrim.Cut(Capture(0, 10, 20), zones, Freq);
+                if (cut.Count - 1 != 250) throw new Exception("frames kept: " + (cut.Count - 1));
+                if (!cut[0].Contains("CPUStartTimeInMs") || cut[0].Contains("CPUStartQPC")) throw new Exception("header: " + cut[0]);
+                var first = double.Parse(cut[1].Split(',')[3], CultureInfo.InvariantCulture); var last = double.Parse(cut.Last().Split(',')[3], CultureInfo.InvariantCulture);
+                if (first <= 0 || first > 20.0001 || last > 5000.0001 || last < 4980) throw new Exception($"times: {first} .. {last}");
+                if (Math.Abs(FlightTrim.Seconds(zones, Freq) - 5) > 1e-9) throw new Exception("seconds: " + FlightTrim.Seconds(zones, Freq));
+            });
+            step("flight: the loading between two zones is left out", () =>
+            {
+                var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 1), Clock(1, "end", 3), Clock(2, "start", 5), Clock(2, "end", 6) });
+                var cut = FlightTrim.Cut(Capture(0, 8, 10), zones, Freq);
+                if (cut.Count - 1 != 300) throw new Exception("frames kept: " + (cut.Count - 1) + " (200 + 100 expected)");
+                if (Math.Abs(FlightTrim.Seconds(zones, Freq) - 3) > 1e-9) throw new Exception("seconds");
+            });
+            step("flight: a capture that misses part of the flight is refused, never guessed", () =>
+            {
+                var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 2), Clock(1, "end", 7) });
+                foreach (var (cap, what) in new[] { (Capture(3, 10, 20), "started late"), (Capture(0, 6, 20), "stopped early") })
+                {
+                    bool refused = false; try { FlightTrim.Cut(cap, zones, Freq); } catch (System.IO.InvalidDataException) { refused = true; }
+                    if (!refused) throw new Exception("a capture that " + what + " was cut");
+                }
+                bool noCol = false; try { FlightTrim.Cut(new List<string> { "Application,CPUStartTimeInMs,MsBetweenPresents", "a,1,20" }, zones, Freq); } catch (System.IO.InvalidDataException) { noCol = true; }
+                if (!noCol) throw new Exception("a capture with no counter column was cut");
+                bool noClock = false; try { FlightTrim.Cut(Capture(0, 10, 20), FlightTrim.Clocks(new[] { "bench route: zone 1 downtown start" }), Freq); } catch (System.IO.InvalidDataException) { noClock = true; }
+                if (!noClock) throw new Exception("a flight with no clocks was cut");
+            });
+            step("flight: a cut flight's frames give its stats as a deck spin's do", () =>
+            {
+                var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 2), Clock(1, "end", 7) });
+                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-flighttrim-check.csv");
+                System.IO.File.WriteAllLines(path, FlightTrim.Cut(Capture(0, 10, 20), zones, Freq));
+                try
+                {
+                    var s = Frames.Stats(path);
+                    if (s == null || Math.Abs(Convert.ToDouble(s["fps_median"]) - 50) > 0.01) throw new Exception("fps_median: " + (s == null ? "none" : Convert.ToString(s["fps_median"], CultureInfo.InvariantCulture)));
+                    if (!s.ContainsKey("fps_01pct_low") || !s.ContainsKey("cpu_busy_ms_median")) throw new Exception("missing 0.1% low or busy times: " + string.Join(",", s.Keys));
+                }
+                finally { try { System.IO.File.Delete(path); } catch { } }
+            });
+        }
+    }
+}

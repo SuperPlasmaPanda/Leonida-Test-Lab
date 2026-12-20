@@ -1,4 +1,4 @@
-﻿// Results that people and AI tools can read (made again from the runs' own files after every run):
+// Results that people and AI tools can read (made again from the runs' own files after every run):
 //   Results\Report.md   this PC, how runs are measured, every build and run, problems
 //   Results\results.csv one line per run
 //   Results\<build>\build.md, Results\<build>\<run>\ run.md, run.json, frames.md, charts, frametimes.csv,
@@ -234,8 +234,10 @@ namespace Ltl
             bool title = status.Contains("timed from the game's window title");
             string method = x.Method ?? (route != "" ? "RouteBench" : title ? "Window title" : "PresentMon");
             string start = status.Contains("from the deck") ? "on the deck starting at " : "starting at ";
+            // (a flight timed by PresentMon too: its frames are the capture cut to the route's zones, FlightTrim)
+            bool flightPm = route != "" && File.Exists(In("-presentmon.csv")) && new FileInfo(In("-presentmon.csv")).Length > 0;
             string measured = route != ""
-                ? result == null ? "RouteBench, no complete result" : $"RouteBench, {route}, {U.F(result.Seconds, "0.#")} s ({result.Frames} script ticks)"
+                ? result == null ? "RouteBench, no complete result" : flightPm ? $"PresentMon over the camera flight {route}, {U.F(result.Seconds, "0.#")} s (the route benchmark's own count: {result.Frames} script ticks)" : $"RouteBench, {route}, {U.F(result.Seconds, "0.#")} s ({result.Frames} script ticks)"
                 : stats == null && !title ? "No complete timing"
                 : $"{method}, {TimedSeconds(U.Key(x.Lines, "TIMED"))} s {start}{x.ExternalAt} s after the game started";
             var settings = x.Lines.Skip(1).Where(QueueCheck.GameSetting).ToArray();   // (a fork's own prefix too)
@@ -257,6 +259,8 @@ namespace Ltl
                 ["measured"] = measured, ["method"] = method, ["route"] = route,
                 ["measurement"] = x.Measurement?.Describe(),
                 ["frames"] = stats,
+                // (a flight's own numbers from the route benchmark, beside PresentMon's: a cross-check)
+                ["route_bench"] = flightPm ? result?.Stats() : null,
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
                 ["background"] = x.Background ?? "", ["pc"] = Hardware(),
@@ -270,10 +274,10 @@ namespace Ltl
             {
                 if (File.Exists(In(s)) && new FileInfo(In(s)).Length > 0) File.Copy(In(s), Path.Combine(dir, n), true);
             };
-            if (route == "") cp("-presentmon.csv", "frametimes.csv");
-            else cp("-route.txt", "route.txt");
+            if (route == "" || flightPm) cp("-presentmon.csv", "frametimes.csv");
+            if (route != "") cp("-route.txt", "route.txt");
             cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-gpu.csv", "gpu.csv"); cp("-memory.csv", "memory.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
-            if (route == "")
+            if (route == "" || flightPm)
                 try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), Data.CardCsv(label), dir); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
             cp("-build.txt", "build-log.txt");
             if (File.Exists(In("-tracy.md")))
@@ -340,7 +344,7 @@ namespace Ltl
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
             if (routeZones.Count > 0) { md.AddRange(new[] { "", "## Route benchmark zones", "", "```" }); md.AddRange(routeZones.Take(40)); md.Add("```"); }
             md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
-            if (route == "") md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
+            if (route == "" || flightPm) md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
             try
             {
                 var th = U.Csv(In("-threads.csv")).Take(10).ToList();
