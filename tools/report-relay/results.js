@@ -1,0 +1,136 @@
+// Community results: the relay's half of the community board (design: docs/superpowers/specs/2026-12-20-community-board-design.md).
+//   validateResult  one shared run as the Lab sends it -> a clean row, or an error string
+//   pcRows          stored rows -> one row per PC and setup (that PC's median), what GET /board hands out
+//   groupBoard      PC rows -> one row per setup: the MIDDLE of the PCs' medians (so one PC, or one fake, can't move it)
+// Pure functions (tested by test.mjs); the routes are in worker.js.
+
+export const TESTS = ["deck-spin", "camera-flight"];
+export const MODES = ["dlaa", "quality", "balanced", "performance", "ultra-performance", "native", "other"];
+export const RESULTS_PER_DAY = 60;
+
+// text from a PC: no control characters, no markup, trimmed and cut to max
+const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+
+export function validateResult(r, scrub = s => s) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) return "not a JSON object";
+  if (r.schema !== 1) return "unknown schema";
+  if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
+  if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
+  if (!TESTS.includes(r.test)) return "unknown test";
+  if (!MODES.includes(r.dlss_mode)) return "unknown dlss_mode";
+  if (typeof r.rr !== "boolean") return "bad rr";
+  if (!Number.isInteger(r.width) || !Number.isInteger(r.height) || !num(r.width, 320, 8192) || !num(r.height, 240, 8192)) return "bad size";
+  const out = { lab_version: r.lab_version, test: r.test, width: r.width, height: r.height, dlss_mode: r.dlss_mode, rr: r.rr ? 1 : 0 };
+  for (const [k, max, need] of [["build_name", 60, true], ["build_version", 40, true], ["gpu", 80, true], ["cpu", 80, true], ["driver", 40, false], ["windows_build", 40, false]]) {
+    const v = r[k];
+    if (v == null || v === "") { if (need) return "no " + k; out[k] = null; continue; }
+    if (typeof v !== "string" || v.length > 400) return "bad " + k;
+    out[k] = clean(scrub(v), max); if (need && !out[k]) return "no " + k;
+  }
+  // the saved game the test started from (a hash of its files): results from different saves are never compared
+  if (r.save_fingerprint != null && !/^[0-9a-f]{16}$/.test(r.save_fingerprint)) return "bad save_fingerprint";
+  out.save_fingerprint = r.save_fingerprint ?? "";
+  out.build_fingerprint = r.build_fingerprint == null ? null : /^[0-9a-f]{16}$/.test(r.build_fingerprint) ? r.build_fingerprint : "bad";
+  if (out.build_fingerprint === "bad") return "bad build_fingerprint";
+  // the numbers: anything a real run can't give is refused
+  if (!num(r.fps_median, 1, 500)) return "bad fps_median";
+  if (r.fps_average != null && !num(r.fps_average, 1, 500)) return "bad fps_average";
+  if (!num(r.low_1, 0.1, r.fps_median * 1.05)) return "bad low_1";
+  if (r.low_01 != null && !num(r.low_01, 0.01, r.low_1 * 1.05)) return "bad low_01";
+  if (r.stutters != null && !(Number.isInteger(r.stutters) && num(r.stutters, 0, 100000))) return "bad stutters";
+  if (r.frametime_p99_ms != null && !num(r.frametime_p99_ms, 1, 2000)) return "bad frametime_p99_ms";
+  if (!num(r.seconds, 20, 3600)) return "bad seconds";
+  if (r.gpu_vram_gb != null && !num(r.gpu_vram_gb, 0, 256)) return "bad gpu_vram_gb";
+  // how long the CPU and the card were busy per frame (medians, PresentMon): what held this PC back
+  for (const k of ["cpu_busy_ms", "gpu_busy_ms"]) if (r[k] != null && !num(r[k], 0, 2000)) return "bad " + k;
+  if (r.ram_gb != null && !num(r.ram_gb, 0, 4096)) return "bad ram_gb";
+  // the numbers must agree with each other (a hand-typed fake rarely gets them all to line up)
+  const ft = 1000 / r.fps_median;
+  if (r.fps_average != null && (r.fps_average > r.fps_median * 1.3 || r.fps_average < r.fps_median * 0.6)) return "fps_average doesn't fit fps_median";
+  if (r.frametime_p99_ms != null && Math.abs(1000 / r.frametime_p99_ms - r.low_1) > r.low_1 * 0.05 + 0.2) return "low_1 doesn't fit frametime_p99_ms";
+  if (r.cpu_busy_ms != null && r.gpu_busy_ms != null) {
+    // (busy can't be much longer than a frame; uncapped, the part that holds it back is busy for most of each frame)
+    if (Math.max(r.cpu_busy_ms, r.gpu_busy_ms) > ft * 1.3) return "busy times longer than a frame";
+    if (Math.max(r.cpu_busy_ms, r.gpu_busy_ms) < ft * 0.4) return "busy times too short for an uncapped run";
+  }
+  // the frame times themselves (PresentMon, every frame), as counts per half millisecond: the summary is worked out again from them
+  if (r.frame_hist != null) { const why = checkHist(r); if (why) return why; }
+  for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
+  return out;
+}
+
+// frame_hist: [[half-ms bucket, frames], ...] (bucket b = frame times from b/2 to b/2 + 0.5 ms)
+export function checkHist(r) {
+  const h = r.frame_hist;
+  if (!Array.isArray(h) || h.length > 4000 || h.some(p => !Array.isArray(p) || p.length !== 2 || !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0] < 0 || p[0] > 20000 || p[1] < 1)) return "bad frame_hist";
+  const sorted = [...h].sort((a, b) => a[0] - b[0]), n = sorted.reduce((a, p) => a + p[1], 0);
+  if (n < 30 * 20) return "too few frames";
+  const at = q => { let c = 0; for (const [b, k] of sorted) { c += k; if (c > n * q) return b / 2 + 0.25; } return sorted[sorted.length - 1][0] / 2 + 0.25; };
+  const med = at(0.5), p99 = at(0.99), secs = sorted.reduce((a, [b, k]) => a + (b / 2 + 0.25) * k, 0) / 1000;
+  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3) return "fps_median doesn't fit the frame times";
+  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3) return "low_1 doesn't fit the frame times";
+  if (Math.abs(secs - r.seconds) > r.seconds * 0.1 + 1) return "seconds don't fit the frame times";
+  return null;
+}
+
+export function median(xs) {
+  const v = xs.filter(x => typeof x === "number" && Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+const r2 = x => x == null ? null : Math.round(x * 10) / 10;
+
+// what makes two results comparable (the same setup: build, test, picture and PC parts)
+export const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
+// what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
+export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
+const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).join("\u0001");
+
+// rows (newest first, as stored) -> one row per PC and setup: that PC's median of its newest 20 runs
+export function pcRows(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    const k = keyOf(r, ["pc"]);
+    const g = by.get(k) || by.set(k, []).get(k);
+    if (g.length < 20) g.push(r);
+  }
+  return [...by.values()].map(g => {
+    const f = g[0];
+    const row = { pc: f.pc.slice(0, 8), ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
+    for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : f[k];
+    for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
+    return row;
+  });
+}
+
+// Hidden PCs (hidden: short pc codes Max hid) leave the board; a new outlier waits: a PC much faster (over 35%) than the
+// other PCs with the same card, build and picture setting, with no other PC near it (within 10%), is "unconfirmed" until one is.
+// The website and the Lab show unconfirmed rows apart and never count them.
+export const OUTLIER = 1.35;
+export function vet(rows, hidden = []) {
+  const shown = rows.filter(r => !hidden.includes(r.pc));
+  const peerKey = r => ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).join("\u0001");
+  const by = new Map(); for (const r of shown) (by.get(peerKey(r)) || by.set(peerKey(r), []).get(peerKey(r))).push(r);
+  for (const r of shown) {
+    const others = by.get(peerKey(r)).filter(x => x.pc !== r.pc);
+    const mid = median(others.map(x => x.fps_median));
+    r.unconfirmed = others.length > 0 && r.fps_median > mid * OUTLIER && !others.some(x => Math.abs(x.fps_median - r.fps_median) <= r.fps_median * 0.1);
+  }
+  return shown;
+}
+
+// PC rows -> one row per setup: the middle of the PCs' medians, the spread across PCs, and how many PCs
+export function groupBoard(rows) {
+  const by = new Map();
+  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keyOf(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  return [...by.values()].map(g => {
+    const out = {}; for (const k of SETUP) out[k] = g[0][k];
+    out.pcs = g.length; out.runs = g.reduce((a, r) => a + r.runs, 0);
+    for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms", "ram_gb"]) out[k] = r2(median(g.map(x => x[k])));
+    out.limited_by = limitedBy(out.cpu_busy_ms, out.gpu_busy_ms);
+    const f = g.map(x => x.fps_median); out.fps_min = Math.min(...f); out.fps_max = Math.max(...f);
+    return out;
+  }).sort((a, b) => b.fps_median - a.fps_median);
+}

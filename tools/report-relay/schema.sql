@@ -1,0 +1,16 @@
+-- Community results (one row per shared timed run). Make once: npx wrangler d1 execute ltl-results --remote --file=schema.sql
+CREATE TABLE IF NOT EXISTS results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  received TEXT NOT NULL,
+  pc TEXT NOT NULL,              -- salted hash of the Lab's random id: counts PCs, says nothing about them
+  lab_version TEXT NOT NULL,
+  test TEXT NOT NULL,            -- deck-spin | camera-flight
+  save_fingerprint TEXT NOT NULL DEFAULT '',  -- hash of the save the test started from
+  width INTEGER NOT NULL, height INTEGER NOT NULL,
+  dlss_mode TEXT NOT NULL, rr INTEGER NOT NULL,
+  build_name TEXT NOT NULL, build_version TEXT NOT NULL, build_fingerprint TEXT,
+  gpu TEXT NOT NULL, gpu_vram_gb REAL, cpu TEXT NOT NULL, ram_gb REAL, driver TEXT, windows_build TEXT,
+  fps_median REAL NOT NULL, fps_average REAL, low_1 REAL NOT NULL, low_01 REAL, stutters INTEGER, frametime_p99_ms REAL, seconds REAL,
+  cpu_busy_ms REAL, gpu_busy_ms REAL
+);
+CREATE INDEX IF NOT EXISTS results_received ON results(received);

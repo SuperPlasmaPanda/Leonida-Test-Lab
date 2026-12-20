@@ -34,3 +34,91 @@ assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
 console.log("relay: all ok");
+
+// ---------------- community results (results.js) ----------------
+import { validateResult, pcRows, groupBoard, median, limitedBy } from "./results.js";
+const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test: "deck-spin", width: 2560, height: 1440, dlss_mode: "quality", rr: true,
+  build_name: "VODKA", build_version: "0.8.1", build_fingerprint: "0123456789abcdef", gpu: "NVIDIA GeForce RTX 5070 Ti", gpu_vram_gb: 16, cpu: "AMD Ryzen 7 7800X3D", ram_gb: 32,
+  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44, cpu_busy_ms: 20.1, gpu_busy_ms: 26.0 };
+const rv = validateResult(res, scrub);
+assert.equal(typeof rv, "object", rv);
+assert.equal(rv.rr, 1); assert(!("lab_id" in rv), "the Lab id itself must not be stored");
+assert.equal(validateResult({ ...res, fps_median: 900 }), "bad fps_median");
+assert.equal(validateResult({ ...res, low_1: 60 }), "bad low_1");
+assert.equal(validateResult({ ...res, low_01: 40 }), "bad low_01");
+assert.equal(validateResult({ ...res, test: "drive" }), "unknown test");
+assert.equal(validateResult({ ...res, dlss_mode: "x" }), "unknown dlss_mode");
+assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds");
+assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
+assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
+assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
+assert.equal(validateResult({ ...res, save_fingerprint: "x" }), "bad save_fingerprint");
+assert.equal(validateResult({ ...res, cpu_busy_ms: -1 }), "bad cpu_busy_ms");
+assert.equal(groupBoard(pcRows([{ ...rv, pc: "p1", received: "", save_fingerprint: "aaaaaaaaaaaaaaaa" }, { ...rv, pc: "p2", received: "", save_fingerprint: "bbbbbbbbbbbbbbbb" }])).length, 2, "different saves were mixed");
+const odd = validateResult({ ...res, build_name: "<b>VODKA</b>\n" + "x".repeat(200), cpu: "CPU in C:\\Users\\max\\x" }, scrub);
+assert(!odd.build_name.includes("<") && odd.build_name.length <= 60, "build name not cleaned: " + odd.build_name);
+assert(!odd.cpu.includes("max"), "cpu not scrubbed: " + odd.cpu);
+assert.equal(median([3, 1, 2]), 2); assert.equal(median([1, 2, 3, 4]), 2.5); assert.equal(median([]), null);
+// one PC with many runs counts once; the board shows the middle PC
+const row = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, low_01: fps * 0.5, received: "2026-12-20T00:00:00Z" });
+const many = [...Array(50)].map(() => row("aaaaaaaaaaaaaaaa", 90));
+const pcs = pcRows([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc", 31)]);
+assert.equal(pcs.length, 3, "one row per PC");
+assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs only");
+const board = groupBoard(pcs);
+assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
+assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
+assert.equal(board[0].limited_by, "GPU", "26 ms card against 20 ms CPU is the card");
+assert.equal(limitedBy(30, 20), "CPU"); assert.equal(limitedBy(20, 21), "both");
+// different processors are different rows: a CPU-bound build's number is about the CPU
+assert.equal(groupBoard(pcRows([row("c1", 30), { ...row("c2", 40), cpu: "Intel Core i9-14900K" }])).length, 2);
+// different setups are never mixed
+assert.equal(groupBoard(pcRows([row("a1", 30), { ...row("a2", 50), dlss_mode: "balanced" }])).length, 2);
+console.log("results: all good");
+
+// routes, with a stand-in database
+import worker from "./worker.js";
+const stored = [];
+const db = { prepare: sql => ({ bind: (...a) => ({ run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
+  all: async () => ({ results: stored }) }) };
+const post = (path, o, env) => worker.fetch(new Request("https://relay.test" + path, { method: "POST", body: JSON.stringify(o) }), env);
+assert.equal((await post("/results", res, {})).status, 503, "no database: 503");
+assert.equal((await post("/results", { ...res, fps_median: 0 }, { RESULTS_DB: db })).status, 400);
+assert.equal((await post("/results", res, { RESULTS_DB: db, SALT: "s" })).status, 200);
+assert.equal(stored.length, 1); assert(!JSON.stringify(stored).includes(res.lab_id), "the Lab id was stored");
+const b = await worker.fetch(new Request("https://relay.test/board"), { RESULTS_DB: db });
+assert.equal(b.headers.get("Access-Control-Allow-Origin"), "*");
+const bj = await b.json(); assert.equal(bj.rows.length, 1); assert.equal(bj.rows[0].fps_median, 41.2);
+console.log("routes: all good");
+
+// ---------- tampering ----------
+import { checkHist, vet } from "./results.js";
+assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
+assert.equal(validateResult({ ...res, frametime_p99_ms: 20 }), "low_1 doesn't fit frametime_p99_ms");
+assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
+assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
+// frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms
+const hist = (med, slow, n) => { const m = new Map(); for (let i = 0; i < n; i++) { const ms = i % 100 === 0 ? slow : med; const b = Math.floor(ms * 2); m.set(b, (m.get(b) || 0) + 1); } return [...m]; };
+const good = { ...res, frame_hist: hist(24.27, 33.9, 1800) };
+assert.equal(typeof validateResult(good), "object", validateResult(good));
+assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p99_ms: 33.9, cpu_busy_ms: 18, gpu_busy_ms: 19, fps_average: 49 }), "fps_median doesn't fit the frame times");
+assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 200) }), "too few frames");
+assert.equal(validateResult({ ...good, frame_hist: [[1, -5]] }), "bad frame_hist");
+// a new outlier waits; a second PC near it confirms it; hidden PCs leave
+const pr = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, runs: 1 });
+let vt = vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31), pr("cccccccc", 80)]);
+assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, true, "an 80 fps outlier among 30s was counted");
+assert.equal(vt.find(r => r.pc === "aaaaaaaa").unconfirmed, false);
+assert.equal(groupBoard(vt)[0].fps_median, 30.5, "the outlier moved the board");
+vt = vet([pr("aaaaaaaa", 30), pr("cccccccc", 80), pr("dddddddd", 78)]);
+assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, false, "a confirmed fast result stayed held");
+assert.equal(vet([pr("aaaaaaaa", 30)])[0].unconfirmed, false, "the first PC with a setup must count");
+assert.equal(vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31)], ["bbbbbbbb"]).length, 1, "a hidden PC stayed");
+// hide links need the secret
+const kv = new Map(); const KV = { get: async k => kv.get(k) ?? null, put: async (k, val) => { kv.set(k, val); } };
+const hideReq = q => worker.fetch(new Request("https://relay.test/hide?" + q), { REPORTS_KV: KV, ADMIN_KEY: "0123456789abcdef0123" });
+assert.equal((await hideReq("pc=aaaaaaaa&key=wrong")).status, 403);
+assert.equal((await worker.fetch(new Request("https://relay.test/hide?pc=aaaaaaaa&key="), { REPORTS_KV: KV })).status, 403, "no ADMIN_KEY must refuse");
+assert.equal((await hideReq("pc=aaaaaaaa&key=0123456789abcdef0123")).status, 200);
+assert.deepEqual(JSON.parse(kv.get("hidden-pcs")), ["aaaaaaaa"]);
+console.log("tampering: all good");

@@ -373,6 +373,8 @@ namespace Ltl
                 + row("BUG REPORTS", "When a setting doesn't apply, a game crashes or the Test Lab errs, a short report goes to its GitHub page so it gets fixed. No names, folders, saves or pictures; at most 5 a day.")
                 + "<CheckBox x:Name=\"Reports\" Content=\"Send bug reports automatically\"/>"
                 + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><Button x:Name=\"ReportsWrite\" Content=\"Report a bug or request…\" Style=\"{StaticResource Btn}\" ToolTip=\"Write one in your own words (the bug button in the title bar does the same)\"/><Button x:Name=\"ReportsShow\" Content=\"See reports…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/><TextBlock x:Name=\"ReportsState\" Foreground=\"#7E7590\" FontSize=\"11\" VerticalAlignment=\"Center\" Margin=\"12,0,0,0\"/></StackPanel>"
+                + row("COMMUNITY BOARD", "Fair, uncapped benchmark runs (Run a test > Community test) go to the public community board, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, Windows version), the build and the numbers. No names, folders, saves or pictures.")
+                + "<CheckBox x:Name=\"Share\" Content=\"Share my benchmark results\"/>"
                 + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
@@ -387,6 +389,8 @@ namespace Ltl
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
+            var share = (CheckBox)d.FindName("Share"); share.IsChecked = Community.On;
+            share.Click += (s, e) => { Lab.Set("ShareResults", share.IsChecked == true ? "1" : "0"); if (share.IsChecked == true) System.Threading.Tasks.Task.Run(() => Community.SendPending()); };
             reports.Click += (s, e) =>
             {
                 // (the first time: what a report holds, before anything is sent)

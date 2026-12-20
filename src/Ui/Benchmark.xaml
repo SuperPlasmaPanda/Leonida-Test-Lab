@@ -1,4 +1,4 @@
-      <TextBlock Text="BUILD" Style="{StaticResource Lbl}"/>
+﻿      <TextBlock Text="BUILD" Style="{StaticResource Lbl}"/>
       <ComboBox x:Name="Build" Margin="0,5,0,16" Height="32" FontSize="13"/>
       <TextBlock Text="TEST" Style="{StaticResource Lbl}"/>
       <DockPanel Margin="0,4,0,16">
@@ -31,6 +31,8 @@
         <CheckBox x:Name="RecordWpr" Content="Record WPR trace" Margin="0,0,20,0"/>
         <CheckBox x:Name="ExportWprCsv" Content="Also export WPR CSV" ToolTip="Text conversion can take many minutes and use tens of GB."/>
       </WrapPanel>
+      <CheckBox x:Name="CommunityRun" Content="Community test: no frame cap, V-sync off" Margin="0,12,0,0"
+                ToolTip="For the community board: the build runs as fast as it can. With Share my benchmark results on (Settings), each fair run is shared. A run held at one rate by a cap or V-sync is never shared."/>
       <TextBlock Text="EXTRA SETTINGS" Style="{StaticResource Lbl}" Margin="0,16,0,0"/>
       <TextBox x:Name="Settings" Height="96" Margin="0,5,0,0" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas"/>
       <TextBlock Text="Use one setting per line. Common options include TIMED=30, INPUT_SCRIPT=path, PIX=1 and WPR=CPU. A saved preset keeps its timing and capture choices." Foreground="#A39AB3" TextWrapping="Wrap" Margin="0,4,0,0"/>

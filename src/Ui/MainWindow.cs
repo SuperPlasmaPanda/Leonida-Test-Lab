@@ -651,7 +651,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 if (string.IsNullOrEmpty(last)) { Msg("No test yet: benchmark a build first.", "Analysis"); return; }
                 ShowAnalysis(Report.BuildName(last), run ? Report.RunName(last) : null);
             };
-            E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == ui["Tabs"]) ui["CmpBtns"].Visibility = E<TabControl>("Tabs").SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; if (E<TabControl>("Tabs").SelectedIndex == 1) FillDiffs(); };
+            E<TabControl>("Tabs").SelectionChanged += (s, e) => { if (e.OriginalSource == ui["Tabs"]) ui["CmpBtns"].Visibility = E<TabControl>("Tabs").SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed; if (E<TabControl>("Tabs").SelectedIndex == 1) FillDiffs(); if (e.OriginalSource == ui["Tabs"] && ((E<TabControl>("Tabs").SelectedItem as TabItem)?.Header as string) == "COMMUNITY") ShowCommunity(); };
             foreach (var m in new[] { "S", "X" })
             {
                 var box = E<TextBox>("Search" + m);
