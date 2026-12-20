@@ -35,20 +35,6 @@ namespace Ltl
         }
 
         // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.
-        // A file the game loaded, as people know it: the upscaler or frame generation it comes with.
-        public static string UpscalerName(string dll)
-        {
-            switch (dll.ToLowerInvariant())
-            {
-                case "nvngx_dlss.dll": return "DLSS";
-                case "nvngx_dlssd.dll": return "DLSS Ray Reconstruction";
-                case "nvngx_dlssg.dll": case "sl.dlss_g.dll": return "DLSS Frame Generation";
-                case "amd_fidelityfx_dx12.dll": case "amd_fidelityfx_upscaler_dx12.dll": return "FSR";
-                case "amd_fidelityfx_framegeneration_dx12.dll": return "FSR Frame Generation";
-                case "libxess.dll": return "XeSS";
-                default: return null;
-            }
-        }
         public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs, bool streaming = false)
         {
             if (compiling) return "shader compile";
@@ -399,8 +385,9 @@ namespace Ltl
                             float P(string n, int i = 0) { var e = tsnap.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == n); return e == null ? 0 : i == 0 ? e.A : i == 1 ? e.B : e.C; }
                             if (P("render size") > 0) t.Add($"R|Drawn at → shown at|{P("render size"):0}x{P("render size", 1):0} → {P("output size"):0}x{P("output size", 1):0}");
                             bool rt = P("ray tracing", 1) > 0 || P("ray tracing") > 0;
-                            var up = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && x.Name.StartsWith("loaded: ")).Select(x => OverlayMath.UpscalerName(x.Name.Substring(8))).Where(x => x != null).Distinct().ToList();
-                            t.Add("R|Ray tracing" + (up.Count > 0 ? " · " + string.Join(", ", up) : "") + "|" + (rt ? "on" : "off"));
+                            double handed = tsnap.PeriodMs > 0 ? tsnap.Presents * 1000.0 / tsnap.PeriodMs : 0, shownFps = sec.Count > 0 ? sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)) : 0;
+                            t.Add("R|Ray tracing|" + (rt ? "on" : "off"));
+                            if (handed > 0 && shownFps > 0) t.Add("R|Frame generation|" + (shownFps > handed * 1.6 ? "on" : "off"));
                             var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && (x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools") && x.A >= 64).OrderByDescending(x => x.A).Take(3).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0} GB").ToList();
                             if (kinds.Count > 0) t.Add("R|" + string.Join(" · ", kinds) + "|");
                             t.Add($"R|Frame's thread waiting for the card|{P("waits"):0.0} ms" + (P("waits", 1) >= 1 ? $" · present {P("waits", 1):0.0} ms" : ""));
