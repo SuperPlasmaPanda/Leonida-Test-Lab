@@ -96,6 +96,7 @@ namespace Ltl
             Interlocked.Exchange(ref playTicks, OwnGames.StartTicks(pid)); playName = name; playPid = pid;
             try { U.Write(Lab.R("play-open.txt"), $"{name}\r\n{pid}\r\n{DateTime.Now:s}\r\n"); } catch { }
         }
+        public static int PlayPid => playPid;
         public static void PlayEnded() { playPid = 0; try { File.Delete(Lab.R("play-open.txt")); } catch { } }
         // Why no test may start now, or null.
         public static string GameHold()

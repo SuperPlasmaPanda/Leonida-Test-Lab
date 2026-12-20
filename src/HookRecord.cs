@@ -22,9 +22,12 @@ namespace Ltl
         }
 
         // Starts reading the game's block for the timed seconds (null when the game has none).
+        // The game a benchmark's own reader is reading now (0: none): an overlay over it only reads along.
+        public static volatile int Recording;
         public static Thread Start(int gamePid, int seconds, string label, int level, Func<bool> stop, Action<string> say)
         {
             var r = HookReader.Open(gamePid, level); if (r == null) return null;
+            Recording = gamePid;
             say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
             var t = new Thread(() =>
             {
@@ -50,6 +53,7 @@ namespace Ltl
                     U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
                 }
                 catch (Exception ex) { say?.Invoke($"{label}: Lab hook recording stopped: {ex.Message}"); }
+                finally { if (Recording == gamePid) Recording = 0; }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }

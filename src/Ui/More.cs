@@ -368,8 +368,8 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
                 + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"
-                + row("OVERLAY WHILE PLAYING", "A small box over the game's corner: Small shows fps and 1% low; Detailed adds what holds the frame back, video memory and the last stutter with its cause. With a Lab-ready build Detailed also names the heaviest work on the card, which costs that build a few percent of fps while shown. Ctrl+Shift+O switches it while playing. Never shown in benchmarks.")
-                + "<Border Style=\"{StaticResource SegBox}\" HorizontalAlignment=\"Left\"><StackPanel x:Name=\"OverlaySeg\" Orientation=\"Horizontal\"><RadioButton GroupName=\"OverlaySeg\" Content=\"Off\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Small\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Detailed\"/></StackPanel></Border>"
+                + row("OVERLAY", "Live readings in a box over the game's corner. In benchmarks it reads only what the run records anyway, so it does not change the result; the run is marked as having had it. In Play its key shows and hides it.")
+                + "<TextBlock Text=\"Benchmarks\" Foreground=\"#A39AB3\" Margin=\"0,0,0,6\"/><Border Style=\"{StaticResource SegBox}\" HorizontalAlignment=\"Left\"><StackPanel x:Name=\"BenchOverlaySeg\" Orientation=\"Horizontal\"><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Off\"/><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Small\"/><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Detailed\"/></StackPanel></Border><TextBlock Text=\"Play, at the start\" Foreground=\"#A39AB3\" Margin=\"0,12,0,6\"/><Border Style=\"{StaticResource SegBox}\" HorizontalAlignment=\"Left\"><StackPanel x:Name=\"OverlaySeg\" Orientation=\"Horizontal\"><RadioButton GroupName=\"OverlaySeg\" Content=\"Off\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Small\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Detailed\"/></StackPanel></Border><StackPanel Orientation=\"Horizontal\" Margin=\"0,10,0,0\"><TextBlock Text=\"Key in Play\" Foreground=\"#A39AB3\" VerticalAlignment=\"Center\" Margin=\"0,0,10,0\"/><TextBox x:Name=\"OverlayKeyBox\" Width=\"110\" MaxLength=\"24\" ToolTip=\"~ (default), a letter, F1 to F24, or with Ctrl+, Shift+ or Alt+ in front\"/></StackPanel>"
                 + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
                 + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
                 + row("BUG REPORTS", "When a setting doesn't apply, a game crashes or the Test Lab errs, a short report goes to its GitHub page so it gets fixed. No names, folders, saves or pictures; at most 5 a day.")
@@ -388,6 +388,8 @@ namespace Ltl
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = Lab.Get("SkipIntros", "0") == "1"; var minPlay = (CheckBox)d.FindName("MinPlay"); minPlay.IsChecked = Lab.Get("MinPlay", "0") == "1"; var restPlay = (CheckBox)d.FindName("RestorePlay"); restPlay.IsChecked = Lab.Get("RestorePlay", "1") == "1";
             var overlaySeg = (Panel)d.FindName("OverlaySeg"); SegSet(overlaySeg, Array.IndexOf(new[] { "off", "small", "detailed" }, OverlayMode));
+            var benchOverlaySeg = (Panel)d.FindName("BenchOverlaySeg"); SegSet(benchOverlaySeg, Array.IndexOf(new[] { "off", "small", "detailed" }, BenchOverlayMode));
+            var overlayKey = (TextBox)d.FindName("OverlayKeyBox"); overlayKey.Text = OverlayKey.Shown();
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
@@ -487,6 +489,8 @@ namespace Ltl
                     ["MinPlay"] = minPlay.IsChecked == true ? "1" : "0",
                     ["RestorePlay"] = restPlay.IsChecked == true ? "1" : "0",
                     ["Overlay"] = new[] { "off", "small", "detailed" }[Math.Max(0, SegIndex(overlaySeg))],
+                    ["BenchOverlay"] = new[] { "off", "small", "detailed" }[Math.Max(0, SegIndex(benchOverlaySeg))],
+                    ["OverlayKey"] = OverlayKey.Parse(overlayKey.Text, out _, out _) ? overlayKey.Text.Trim() : "~",
                     ["DoneFlash"] = flash.IsChecked == true ? "1" : "0",
                     ["DoneSound"] = sound.IsChecked == true ? "1" : "0"
                 });

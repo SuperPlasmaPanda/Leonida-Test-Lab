@@ -64,7 +64,9 @@ namespace Ltl
         }
 
         // Tells the game the Lab reads it (call at least every second; it stops gathering a second after the last).
-        public void Beat() { try { view.Write(LevelAt, Level); view.Write(ReaderAt, (long)GetTickCount64()); } catch (ObjectDisposedException) { } }
+        // Passive: reads only, never asks (an overlay during a benchmark, while the run's own reader asks at the run's level).
+        public bool Passive { get; set; }
+        public void Beat() { if (Passive) return; try { view.Write(LevelAt, Level); view.Write(ReaderAt, (long)GetTickCount64()); } catch (ObjectDisposedException) { } }
 
         // The newest snapshot, or null when there is none new since the last call (or it was being written: three tries).
         public HookSnapshot Read()

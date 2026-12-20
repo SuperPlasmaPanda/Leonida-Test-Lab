@@ -66,7 +66,7 @@ namespace Ltl
             if (!File.Exists(path)) return false;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; }
+                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; enc = Encoding.UTF8; }
                 fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length);
                 // PresentMon writes its standard output as UTF-16 (with its mark): whole characters only, then
                 int skip = 0;
@@ -95,10 +95,54 @@ namespace Ltl
     {
         Overlay overlay;
         public static string OverlayMode => Lab.Get("Overlay", "off");
+        // Over benchmark runs: on (detailed) unless turned off; it reads only what the run records anyway.
+        public static string BenchOverlayMode => Lab.Get("BenchOverlay", "detailed");
 
         // Play started: the overlay's (hidden) window and its key, for as long as the game runs.
-        void OverlayStart(Process game) { try { overlay?.Close(); overlay = new Overlay(game); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
+        void OverlayStart(Process game, string bench = null) { try { overlay?.Close(); overlay = new Overlay(game, bench); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
         void OverlayStop() { try { overlay?.Close(); } catch { } overlay = null; }
+
+        // Over a benchmark run's game, from the runner (BenchOverlay: detailed unless set off), and gone when it ends. The run is
+        // marked in its tools file, so its results say the overlay was on.
+        internal static void BenchOverlayOn(int pid, string label)
+        {
+            var ui = Current; if (ui == null || ui.win == null || BenchOverlayMode == "off") return;
+            try
+            {
+                var p = Process.GetProcessById(pid);
+                ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
+                File.AppendAllText(Lab.R(label + "-tools.txt"), $"overlay=on ({BenchOverlayMode}: shown over the game; reads the run's own frame times and the hook at the run's level, nothing more captured)\r\n");
+            }
+            catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
+        }
+        // A picture of the screen (the last way the runner has of the game's own) is taken without the overlay on it.
+        internal static void WithoutOverlay(Action take)
+        {
+            var ui = Current; Overlay o = ui?.overlay; bool hid = false;
+            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
+            if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
+            try { take(); } finally { if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } }
+        }
+        internal static void BenchOverlayOff() { var ui = Current; if (ui?.win == null) return; try { ui.win.Dispatcher.BeginInvoke(new Action(() => { if (ui.overlay != null && Runner.PlayPid == 0) ui.OverlayStop(); })); } catch { } }
+    }
+
+    // The overlay's key in Play: "~", "F8", "Ctrl+Shift+O"... (setting OverlayKey).
+    static class OverlayKey
+    {
+        public static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
+        public static bool Parse(string text, out uint mods, out uint vk)
+        {
+            mods = 0; vk = 0; if (string.IsNullOrWhiteSpace(text)) return false;
+            var parts = text.Trim() == "+" ? new[] { "+" } : text.Split('+').Select(x => x.Trim()).ToArray();
+            for (int i = 0; i < parts.Length - 1; i++)
+                switch (parts[i].ToLowerInvariant()) { case "ctrl": case "control": mods |= 2; break; case "shift": mods |= 4; break; case "alt": mods |= 1; break; case "win": mods |= 8; break; default: return false; }
+            var k = parts[parts.Length - 1];
+            if (k == "~" || k == "`" || k.Equals("tilde", StringComparison.OrdinalIgnoreCase)) { vk = 0xC0; return true; }
+            if (k.Length == 1 && char.IsLetterOrDigit(k[0])) { vk = char.ToUpperInvariant(k[0]); return true; }
+            var fm = System.Text.RegularExpressions.Regex.Match(k, @"^[Ff](\d{1,2})$"); if (fm.Success && int.TryParse(fm.Groups[1].Value, out var fn) && fn >= 1 && fn <= 24) { vk = (uint)(0x6F + fn); return true; }
+            if (Enum.TryParse<System.Windows.Input.Key>(k, true, out var key)) { vk = (uint)System.Windows.Input.KeyInterop.VirtualKeyFromKey(key); return vk != 0; }
+            return false;
+        }
     }
 
     sealed class Overlay : Window
@@ -111,19 +155,24 @@ namespace Ltl
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
         const int HotId = 0x4C54, GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
 
+        // bench: the benchmark run it is over (null: Play). In a benchmark it reads the run's own PresentMon file and the hook
+        // along with the run's own reader: nothing more is captured, and the hook stays at the run's level.
+        readonly string bench;
+        string Mode => bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode;
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel();
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
-        bool liveAsked, liveOk; string hiddenWhy = "";
+        bool liveAsked, liveOk, keyOn; string hiddenWhy = "";
 
-        public Overlay(Process game)
+        public Overlay(Process game, string bench = null)
         {
-            this.game = game; pid = game.Id;
+            this.game = game; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
             Content = new Border { Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x12, 0x0F, 0x18)), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 7), Child = lines };
@@ -131,14 +180,13 @@ namespace Ltl
             {
                 var h = new WindowInteropHelper(this).Handle;
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
-                RegisterHotKey(h, HotId, 0x2 | 0x4 | 0x4000, 0x4F);   // Ctrl+Shift+O (no repeat)
                 HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
                     if (msg == 0x0312 && wp.ToInt32() == HotId) { Cycle(); handled = true; }
                     return IntPtr.Zero;
                 });
             };
-            Closed += (s, e) => { closing = true; try { UnregisterHotKey(new WindowInteropHelper(this).Handle, HotId); } catch { } if (liveAsked) try { Helper.Request("live_stop", new string[0], 5000); } catch { } };
+            Closed += (s, e) => { closing = true; try { if (keyOn) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotId); } catch { } if (liveAsked) try { Helper.Request("live_stop", new string[0], 5000); } catch { } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
             tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
             tick.Tick += (s, e) => Place(); tick.Start();
@@ -147,8 +195,9 @@ namespace Ltl
 
         void Cycle()
         {
+            if (bench != null) return;
             var next = MainUi.OverlayMode == "off" ? "small" : MainUi.OverlayMode == "small" ? "detailed" : "off";
-            Lab.Set("Overlay", next); Runner.Event("overlay: " + next + " (Ctrl+Shift+O)");
+            Lab.Set("Overlay", next); Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
         }
 
         // Over the game's top left corner while it is in front and the mode is on; hidden otherwise.
@@ -159,15 +208,25 @@ namespace Ltl
             // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
             // with a chat on another): never over another window on the game's own screen.
             var fg = GetForegroundWindow(); GetWindowThreadProcessId(fg, out int fgPid);
+            // Play: the overlay's key (OverlayKey, ~ unless changed) is taken only while the game has the keyboard, so it
+            // types as usual everywhere else.
+            if (bench == null && (fgPid == pid) != keyOn)
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                if (keyOn) { UnregisterHotKey(h, HotId); keyOn = false; }
+                else if (OverlayKey.Parse(Lab.Get("OverlayKey", "~"), out var mods, out var vk)) keyOn = RegisterHotKey(h, HotId, mods | 0x4000, vk);
+            }
             bool front = fgPid == pid || (fg != IntPtr.Zero && gw != IntPtr.Zero && MonitorFromWindow(fg, 2) != MonitorFromWindow(gw, 2));
-            string why = MainUi.OverlayMode == "off" ? null : gw == IntPtr.Zero ? "the game has no window yet" : IsIconic(gw) ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
-            if (why != hiddenWhy) { if (MainUi.OverlayMode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
-            bool show = MainUi.OverlayMode != "off" && why == null;
+            if (bench != null) front = true;   // (a benchmark keeps its game above the other windows: the overlay goes with it)
+            string why = Mode == "off" ? null : gw == IntPtr.Zero ? "the game has no window yet" : IsIconic(gw) ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
+            if (why != hiddenWhy) { if (Mode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
+            bool show = Mode != "off" && why == null;
             if (!show) { if (IsVisible) Hide(); return; }
             var t = text; if (lines.Children.Count != t.Length || !lines.Children.OfType<TextBlock>().Select(b => b.Text).SequenceEqual(t)) Fill(t);
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
             Left = p.X / dpi.DpiScaleX + 12; Top = p.Y / dpi.DpiScaleY + 12; Opacity = 1;
             if (!IsVisible) Show();
+            if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
 
         void Fill(string[] t)
@@ -180,7 +239,7 @@ namespace Ltl
         // The readings, four times a second, off the window's thread.
         void Read()
         {
-            var live = new LiveFrames(Lab.R("live-presentmon.csv")); HookReader hook = null; DateTime hookTry = DateTime.MinValue, vramAt = DateTime.MinValue;
+            var live = new LiveFrames(Lab.R(bench != null ? bench + "-presentmon.csv" : "live-presentmon.csv")); if (bench != null) { liveAsked = liveOk = true; } HookReader hook = null; DateTime hookTry = DateTime.MinValue, vramAt = DateTime.MinValue;
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             DateTime? stutterAt = null; string stutterWhy = null; var added = new List<LiveFrames.F>();
             try { cardMb = Gpu.GameCard(pid)?.VramMb ?? 0; } catch { }
@@ -189,10 +248,10 @@ namespace Ltl
                 while (!closing)
                 {
                     Thread.Sleep(250);
-                    if (MainUi.OverlayMode == "off") { text = new string[0]; continue; }
+                    if (Mode == "off") { text = new string[0]; continue; }
                     if (!liveAsked) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
-                    if (hook != null) hook.Level = MainUi.OverlayMode == "detailed" ? HookReader.Detail : HookReader.Frames;
+                    if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = bench == null && Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     if (DateTime.UtcNow > vramAt) { vramAt = DateTime.UtcNow.AddSeconds(2); vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(DateTime.UtcNow, vram)); while (vramHist.Count > 0 && (DateTime.UtcNow - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); } }
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
@@ -214,7 +273,7 @@ namespace Ltl
                     }
                     else if (snap != null && snap.FrameMsAvg > 0) t.Add($"{1000 / snap.FrameMsAvg:0} fps (the build's count)");
                     else t.Add(have ? "Waiting for frames\u2026" : "Starting frame timing\u2026");
-                    if (MainUi.OverlayMode == "detailed")
+                    if (Mode == "detailed")
                     {
                         if (sec.Count > 0)
                         {

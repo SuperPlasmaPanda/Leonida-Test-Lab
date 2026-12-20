@@ -405,6 +405,7 @@ namespace Ltl
             var wprOn = session.Wpr;
             var deep = r.Has("DEEP=1");
             var cacheDir = session.Cache;
+            MainUi.BenchOverlayOn(pid, r.Label);
             var own = session.Prefix;
             var env = session.Environment;
             var prevFront = session.PreviousWindow;
@@ -737,7 +738,7 @@ namespace Ltl
                                 // (only a game of the runner's own: one started by the build's program, in the runner's job; never the person's)
                                 if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || !OwnGames.Is(p.Id) || ZWin.Largest((uint)p.Id) == IntPtr.Zero) continue;
                                 Event($"{r.Label}: the game runs as a second process ({p.ProcessName}.exe) started by the build's own program; that one is timed");
-                                pid = p.Id; adopted = true; gw = ZWin.Largest((uint)pid); OwnGames.Add(pid); break;
+                                pid = p.Id; adopted = true; gw = ZWin.Largest((uint)pid); OwnGames.Add(pid); MainUi.BenchOverlayOn(pid, r.Label); break;
                             }
                         }
                         catch { }
@@ -825,6 +826,7 @@ namespace Ltl
             }
             finally
             {
+                MainUi.BenchOverlayOff();
                 Volatile.Write(ref cardStop, true);
                 try { watchSave(); }
                 finally { try { watch.Close(); } finally { cacheWatch.Dispose(); } }
