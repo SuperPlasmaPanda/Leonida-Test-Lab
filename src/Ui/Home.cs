@@ -311,6 +311,7 @@ namespace Ltl
             if (k != null && !string.IsNullOrEmpty(k.Exe) && File.Exists(k.Exe))
             {
                 var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
+                if (ExeHas(k.Exe, HookReader.Magic)) c.Tags.Add(Tag("Lab-ready", "#7FE0C2", "#143029", "It carries the Lab hook: it tells the Test Lab its own timings (time per game phase on the card, its CPU jobs, compiling, menu or world), for exact numbers in reports and the overlay"));
                 if (ExeHas(k.Exe, eng.Env + "DS_TRIGGERS") || ExeHas(k.Exe, eng.Env + "DS_LIGHTBAR")) c.Tags.Add(Tag("DualSense", "#7FB8FF", "#17263A", "Its own DualSense support: trigger resistance and the light bar"));
                 try { var made = Directory.GetCreationTime(k.Dir); if ((DateTime.Now - made).TotalDays < 2) c.Tags.Add(Tag("New", GoodC, "#14302A", "Added to this PC " + Ago(made))); } catch { }
                 // shaders: an empty cache means a stutter whenever the game meets a new one; Warm up makes them all first
