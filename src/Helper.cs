@@ -199,6 +199,9 @@ namespace Ltl
                         if (l.Length < 1 || !int.TryParse(l[0], out var pid)) return "error: bad request";
                         var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
                         if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        // (never beside a benchmark's own capture: the second would leave the first with no frames)
+                        if (kids.Any(k => !k.Item1.HasExited && k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase) && !k.Item2.EndsWith("live-presentmon.done", StringComparison.OrdinalIgnoreCase)))
+                            return "error: a benchmark's frame timing is running";
                         Do("live_stop", new string[0], kids);
                         var csv = Lab.R("live-presentmon.csv"); var done = Lab.R("live-presentmon.done");
                         File.Delete(done); File.Delete(csv);
@@ -228,9 +231,11 @@ namespace Ltl
                         var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
                         File.Delete(done);
                         File.Delete(csv);
-                        // No benchmark runs during Play: a Play overlay's capture still there was left behind, and it takes the
-                        // graphics events this one needs (it then sees no frames at all).
+                        // The overlay's live capture (Play's, or a benchmark's own overlay before its timing) is ended first:
+                        // it takes the graphics events this one needs (it would then see no frames at all).
                         EndLiveSession();
+                        var liveDone = Lab.R("live-presentmon.done");
+                        foreach (var k in kids.Where(k => string.Equals(k.Item2, liveDone, StringComparison.OrdinalIgnoreCase)).ToArray()) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch { } kids.Remove(k); }
                         // (its CSV through its standard output, into a file others may read while it is written: the overlay over
                         //  the run reads it live; PresentMon's own --output_file is held shut. Made UTF-8 when it ends: Utf8Csv)
                         var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, csv, Lab.R(l[2] + "-presentmon.err"));
