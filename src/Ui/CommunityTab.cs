@@ -1,4 +1,4 @@
-﻿// The COMMUNITY tab (Benchmark page): the community leaderboard, one row per build and PC setup (graphics card AND
+// The COMMUNITY tab (Benchmark page): the community leaderboard, one row per build and PC setup (graphics card AND
 // processor: on a CPU-bound build the processor decides the fps), sortable by any column, with what held each back.
 // From the community board (Community.Board; the website shows the same rows). Read when the tab is opened.
 using System;
@@ -95,13 +95,13 @@ namespace Ltl
                 : commSort == "low" ? r => r.Low1 : commSort == "lim" ? r => r.LimitedBy ?? "" : commSort == "pcs" ? r => r.Pcs : (Func<Community.Row, IComparable>)(r => r.Fps);
             board = (commDesc ? board.OrderByDescending(key) : board.OrderBy(key)).ToList();
 
-            var grid = new Grid(); // (a column with nothing in it is left out: no slowest-fastest with one PC a row; no held back by on camera flights)
+            var grid = new Grid(); // (a column with nothing in it is left out: no slowest-fastest with one PC a row)
             bool anyRange = board.Any(r => r.Pcs > 1), anyLim = board.Any(r => r.LimitedBy != null);
             foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, anyLim ? 0.9 : 0, 0.7, anyRange ? 1.0 : 0, 0.8 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
             int ri = 0;
             void cell(int c, string t, string col = TxtC, bool bold = false, string tip = null) { var x = Tx(t, 12.5, col, bold ? FontWeights.SemiBold : FontWeights.Normal); x.Margin = new Thickness(0, 3, 8, 3); x.ToolTip = tip ?? t; Grid.SetRow(x, ri); Grid.SetColumn(x, c); grid.Children.Add(x); }
             grid.RowDefinitions.Add(new RowDefinition());
-            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("FPS", 5, "fps", "The middle PC's fps (each PC's own middle run first)"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same. Only deck spins record this"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row"), ("LAB VERSION", 10, "", "The Test Lab version the testers measured with") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
+            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("FPS", 5, "fps", "The middle PC's fps (each PC's own middle run first)"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row"), ("LAB VERSION", 10, "", "The Test Lab version the testers measured with") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
             {
                 var on = k != "" && commSort == k;
                 var t = Tx(h + (on ? (commDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold); t.Margin = new Thickness(0, 3, 8, 3); t.ToolTip = (tip == "" ? "" : tip + "\n") + (k == "" ? "" : "Click to sort");

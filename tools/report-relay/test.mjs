@@ -96,8 +96,10 @@ console.log("routes: all good");
 import { checkHist, vet } from "./results.js";
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
 assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
-// a camera flight has no frame times; its 1% low comes from per-second times, so it needn't be 1000 / p99
-assert.equal(typeof validateResult({ ...res, test: "camera-flight", frame_hist: null, low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight was refused");
+// a camera flight is timed by PresentMon too: it needs its frame times, and they must give its summary
+assert.equal(validateResult({ ...res, test: "camera-flight", frame_hist: null }), "a camera flight needs its frame_hist");
+assert.equal(typeof validateResult({ ...res, test: "camera-flight" }), "object", "a camera flight with its frame times was refused");
+assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
 assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
 assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
 // frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms

@@ -274,7 +274,7 @@ const COLS = [
   ["pic", "Picture", r => picOf(r)], ["fps", "FPS", r => r.fps, "n"], ["low", "1% low", r => r.low_1, "n"], ["low01", "0.1% low", r => r.low_01, "n"],
   ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest tester", r => r.max - r.min, "n"]];
 const TIPS = { pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
-  low01: "The slowest 0.1% of frames, as fps. Only deck spins record every frame; camera flights don't yet.", limited: "Whether the processor or the graphics card was busy longer each frame. Only deck spins record this; camera flights don't yet." };
+  low01: "The slowest 0.1% of frames, as fps.", limited: "Whether the processor or the graphics card was busy longer each frame." };
 const CELLS = {
   build: r => h("td", { class: "b" }, link(["build", r.build_name], buildOf(r))),
   gpu: r => h("td", { "data-l": "" }, link(["gpu", r.gpu], r.gpu)),
@@ -288,7 +288,7 @@ const CELLS = {
   pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
   ltl: r => h("td", { class: "t2 hide-sm", title: r.ltl.length > 1 ? "Lab versions: " + r.ltl.join(", ") : null }, r.ltl.length ? r.ltl[0] + (r.ltl.length > 1 ? ` +${r.ltl.length - 1}` : "") : "–"),
   range: r => h("td", { class: "n t2 hide-sm" }, r.pcs > 1 ? `${f1(r.min)}–${f1(r.max)}` : "") };
-// Columns with nothing in them on this page are left out (no range with one PC a row; no 0.1% low or held back on camera flights).
+// Columns with nothing in them on this page are left out (no range with one PC a row).
 function shownCols(groups) {
   if (!groups.length) return COLS;
   return COLS.filter(([k]) => k === "range" ? groups.some(g => g.pcs > 1) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
@@ -315,7 +315,7 @@ function board(view, _, query) {
     const groups = group(rows).filter(g => !st.limited || g.limited === st.limited);
     const waiting = rows.filter(r => r.unconfirmed);
     out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "low01", "pcs", "ram"].includes(k); } draw(); } }),
-      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the middle tester.` + (st.test === "camera-flight" ? " Camera flights record fps and the 1% low only, so they have no 0.1% low or held back by yet." : "")),
+      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the middle tester.`),
       ...(waiting.length ? [h("h3", {}, "Waiting for a second PC"),
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
