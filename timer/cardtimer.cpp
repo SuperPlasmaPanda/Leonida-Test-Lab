@@ -908,8 +908,8 @@ std::string Narrow(const char* a, const wchar_t* w)
 }
 void CardLost(HRESULT why)
 {
-    static std::atomic<bool> once{false}; if (once.exchange(true)) return;
-    if (!g_dev) return;
+    static std::mutex one; static bool done = false;
+    std::lock_guard<std::mutex> l(one); if (done || !g_dev) return; done = true;   // (a second caller, such as the game's way out, waits for the first to finish)
     HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r == S_OK) r = why;
     const char* what = r == DXGI_ERROR_DEVICE_HUNG ? "the card stopped responding (hung: work took too long, or waited forever)"
         : r == DXGI_ERROR_DEVICE_RESET ? "the card was reset (bad commands from the game)"
@@ -958,6 +958,13 @@ void CardLost(HRESULT why)
     wchar_t path[MAX_PATH];
     if (GetEnvironmentVariableW(L"LTL_GPU_CRASH", path, MAX_PATH)) if (FILE* f = _wfopen(path, L"w")) { fputs(out.c_str(), f); fclose(f); }
     Log("%s", out.c_str());
+}
+
+typedef void(WINAPI* ExitProcess_t)(UINT); ExitProcess_t r_ExitProcess = nullptr;
+void WINAPI I_ExitProcess(UINT code)
+{
+    if (g_dev && ID3D12Device_GetDeviceRemovedReason(g_dev) != S_OK) CardLost(ID3D12Device_GetDeviceRemovedReason(g_dev));
+    r_ExitProcess(code);
 }
 
 void HookRays(ID3D12GraphicsCommandList* l)
@@ -1168,6 +1175,10 @@ void Start()
         if (r_WaitN) w += PatchImport(exe, dll, "WaitForMultipleObjects", (void*)I_WaitForMultipleObjects);
     }
     Log("waits watched: %d imports", w);
+    // A game that finds its card lost may close at once, before the Lab looks: its way out reads the crash first.
+    r_ExitProcess = (ExitProcess_t)GetProcAddress(k32, "ExitProcess");
+    int x = 0; for (const char* dll : { "kernel32.dll", "api-ms-win-core-processthreads-l1-1-0.dll" }) if (r_ExitProcess) x += PatchImport(exe, dll, "ExitProcess", (void*)I_ExitProcess);
+    Log("way out watched: %d imports", x);
     CloseHandle(CreateThread(nullptr, 0, Keep, nullptr, 0, nullptr));
 }
 
