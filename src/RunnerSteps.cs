@@ -312,7 +312,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -1015,7 +1015,11 @@ namespace Ltl
                 if (timer != null) env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log");
                 try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
-                if (timer != null) Event($"{r.Label}: card timer " + (LabProc.LoadQueued ? "put into the game" : "could not be put into the game"));
+                if (timer != null)
+                {
+                    Event($"{r.Label}: card timer " + (LabProc.LoadQueued ? "put into the game" : "could not be put into the game"));
+                    if (LabProc.LoadQueued) U.Write(Lab.R(r.Label + "-timer.txt"), "card-timer=on (the Lab's timer in the game: the card's work timed on one frame in four while read in detail)");
+                }
             }
 
             Crash.Watch(pid);   // (its exit code for a crash record: readable only through a handle opened while it runs)

@@ -38,6 +38,7 @@ uint8_t* g_block = nullptr;
 std::atomic<int> g_level{0};          // 0 not read, 1 frames, 2 detail (kept by the publishing thread)
 std::atomic<uint64_t> g_frame{0};     // presents so far
 std::atomic<bool> g_sampled{true};    // the frame going on now is timed
+std::atomic<uint64_t> g_resets{0}, g_stampedLists{0}, g_landed{0}, g_executed{0};   // (for the log)
 FILE* g_log = nullptr;
 std::mutex g_logLock;
 
@@ -149,7 +150,7 @@ void FreeRec(Rec* r) { for (auto& c : r->chunks) GiveChunk(c.idx); delete r; }
 
 // A timestamp of `r` now, the start of work of kind `key`.
 typedef void(STDMETHODCALLTYPE* EndQuery_t)(ID3D12GraphicsCommandList*, ID3D12QueryHeap*, D3D12_QUERY_TYPE, UINT);
-EndQuery_t o_EndQuery = nullptr;
+constexpr size_t s_EndQuery = offsetof(ID3D12GraphicsCommandList6Vtbl, EndQuery) / sizeof(void*);
 void Mark(Rec* r, uint32_t key)
 {
     if (!r->stamped || r->key == key) return;
@@ -159,7 +160,7 @@ void Mark(Rec* r, uint32_t key)
         int c = TakeChunk(); if (c < 0) return; r->chunks.push_back({c, 0});
     }
     auto& c = r->chunks.back();
-    o_EndQuery(r->list, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, (UINT)c.idx * CHUNK + c.used); c.used++;
+    ((EndQuery_t)(*(void***)r->list)[s_EndQuery])(r->list, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, (UINT)c.idx * CHUNK + c.used); c.used++;
     r->marks.push_back(key); r->key = key;
 }
 
@@ -183,7 +184,18 @@ uint32_t ComputeKey(Rec* r)
 }
 
 // ---- the hooks ----
-#define ORIG(name, ret, ...) typedef ret(STDMETHODCALLTYPE* name##_t)(__VA_ARGS__); name##_t o_##name = nullptr;
+// Originals by vtable: objects of different classes (a build's own wrappers, another device) keep their own.
+struct VtOrig { void** vt; void* orig[256]; };
+VtOrig g_vts[64]; std::atomic<int> g_nvt{0}; std::mutex g_vtLock;
+inline void* Orig(const void* obj, size_t slot)
+{
+    void** vt = *(void***)obj; int n = g_nvt.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++) if (g_vts[i].vt == vt) return g_vts[i].orig[slot];
+    return vt[slot];   // (not patched: the vtable's own)
+}
+#define ORIG(name, ret, ...) typedef ret(STDMETHODCALLTYPE* name##_t)(__VA_ARGS__); size_t s_##name = 0; void* tr_##name = nullptr;
+// The original: its trampoline where the function itself is hooked (command lists), else the vtable's.
+#define o_(name, obj) ((name##_t)(tr_##name ? tr_##name : Orig((obj), s_##name)))
 ORIG(Reset, HRESULT, ID3D12GraphicsCommandList*, ID3D12CommandAllocator*, ID3D12PipelineState*)
 ORIG(Close, HRESULT, ID3D12GraphicsCommandList*)
 ORIG(DrawInstanced, void, ID3D12GraphicsCommandList*, UINT, UINT, UINT, UINT)
@@ -206,14 +218,15 @@ ORIG(CreateSwapChain, HRESULT, IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, 
 
 HRESULT STDMETHODCALLTYPE H_Reset(ID3D12GraphicsCommandList* l, ID3D12CommandAllocator* a, ID3D12PipelineState* p)
 {
-    HRESULT hr = o_Reset(l, a, p);
+    HRESULT hr = o_(Reset, l)(l, a, p);
+    g_resets.fetch_add(1, std::memory_order_relaxed);
     bool want = g_level.load(std::memory_order_relaxed) == 2 && g_sampled.load(std::memory_order_relaxed);
     Rec* old = nullptr; Rec* r = nullptr;
     if (SUCCEEDED(hr) && want)
     {
         D3D12_COMMAND_LIST_TYPE type = ID3D12GraphicsCommandList_GetType(l);
         if ((type == D3D12_COMMAND_LIST_TYPE_DIRECT || type == D3D12_COMMAND_LIST_TYPE_COMPUTE) && (g_heap || [&] { ID3D12Device* d = nullptr; bool ok = SUCCEEDED(ID3D12GraphicsCommandList_GetDevice(l, IID_ID3D12Device, (void**)&d)) && MakeStamps(d); if (d) ID3D12Device_Release(d); return ok; }()))
-        { r = new Rec(); r->list = l; r->stamped = true; r->compute = type == D3D12_COMMAND_LIST_TYPE_COMPUTE; r->pso = p; }
+        { g_stampedLists.fetch_add(1, std::memory_order_relaxed); r = new Rec(); r->list = l; r->stamped = true; r->compute = type == D3D12_COMMAND_LIST_TYPE_COMPUTE; r->pso = p; }
     }
     AcquireSRWLockExclusive(&g_recsLock);
     auto it = g_open.find(l); if (it != g_open.end()) { old = it->second; g_open.erase(it); }
@@ -236,7 +249,7 @@ HRESULT STDMETHODCALLTYPE H_Close(ID3D12GraphicsCommandList* l)
         AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; ReleaseSRWLockExclusive(&g_recsLock);
         t_list = nullptr; t_rec = nullptr;
     }
-    return o_Close(l);
+    return o_(Close, l)(l);
 }
 
 inline void Draw(ID3D12GraphicsCommandList* l)
@@ -249,23 +262,23 @@ inline void Compute(ID3D12GraphicsCommandList* l)
     if (g_level.load(std::memory_order_relaxed) != 2) return;
     if (Rec* r = RecOf(l)) Mark(r, ComputeKey(r));
 }
-void STDMETHODCALLTYPE H_DrawInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, UINT d) { Draw(l); o_DrawInstanced(l, a, b, c, d); }
-void STDMETHODCALLTYPE H_DrawIndexedInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, INT d, UINT e) { Draw(l); o_DrawIndexedInstanced(l, a, b, c, d, e); }
-void STDMETHODCALLTYPE H_Dispatch(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c) { Compute(l); o_Dispatch(l, a, b, c); }
-void STDMETHODCALLTYPE H_DispatchMesh(ID3D12GraphicsCommandList6* l, UINT a, UINT b, UINT c) { Draw((ID3D12GraphicsCommandList*)l); o_DispatchMesh(l, a, b, c); }
+void STDMETHODCALLTYPE H_DrawInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, UINT d) { Draw(l); o_(DrawInstanced, l)(l, a, b, c, d); }
+void STDMETHODCALLTYPE H_DrawIndexedInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, INT d, UINT e) { Draw(l); o_(DrawIndexedInstanced, l)(l, a, b, c, d, e); }
+void STDMETHODCALLTYPE H_Dispatch(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c) { Compute(l); o_(Dispatch, l)(l, a, b, c); }
+void STDMETHODCALLTYPE H_DispatchMesh(ID3D12GraphicsCommandList6* l, UINT a, UINT b, UINT c) { Draw((ID3D12GraphicsCommandList*)l); o_(DispatchMesh, l)(l, a, b, c); }
 void STDMETHODCALLTYPE H_ExecuteIndirect(ID3D12GraphicsCommandList* l, ID3D12CommandSignature* s, UINT n, ID3D12Resource* a, UINT64 ao, ID3D12Resource* c, UINT64 co)
 {
     if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, r->targetsKnown && !r->compute ? TargetsKey(r) : ComputeKey(r));
-    o_ExecuteIndirect(l, s, n, a, ao, c, co);
+    o_(ExecuteIndirect, l)(l, s, n, a, ao, c, co);
 }
 inline void Copy(ID3D12GraphicsCommandList* l) { if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, g_keyCopies); }
-void STDMETHODCALLTYPE H_CopyBufferRegion(ID3D12GraphicsCommandList* l, ID3D12Resource* d, UINT64 a, ID3D12Resource* s, UINT64 b, UINT64 n) { Copy(l); o_CopyBufferRegion(l, d, a, s, b, n); }
-void STDMETHODCALLTYPE H_CopyTextureRegion(ID3D12GraphicsCommandList* l, const D3D12_TEXTURE_COPY_LOCATION* d, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION* s, const D3D12_BOX* b) { Copy(l); o_CopyTextureRegion(l, d, x, y, z, s, b); }
-void STDMETHODCALLTYPE H_CopyResource(ID3D12GraphicsCommandList* l, ID3D12Resource* d, ID3D12Resource* s) { Copy(l); o_CopyResource(l, d, s); }
+void STDMETHODCALLTYPE H_CopyBufferRegion(ID3D12GraphicsCommandList* l, ID3D12Resource* d, UINT64 a, ID3D12Resource* s, UINT64 b, UINT64 n) { Copy(l); o_(CopyBufferRegion, l)(l, d, a, s, b, n); }
+void STDMETHODCALLTYPE H_CopyTextureRegion(ID3D12GraphicsCommandList* l, const D3D12_TEXTURE_COPY_LOCATION* d, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION* s, const D3D12_BOX* b) { Copy(l); o_(CopyTextureRegion, l)(l, d, x, y, z, s, b); }
+void STDMETHODCALLTYPE H_CopyResource(ID3D12GraphicsCommandList* l, ID3D12Resource* d, ID3D12Resource* s) { Copy(l); o_(CopyResource, l)(l, d, s); }
 void STDMETHODCALLTYPE H_SetPipelineState(ID3D12GraphicsCommandList* l, ID3D12PipelineState* p)
 {
     if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) r->pso = p;
-    o_SetPipelineState(l, p);
+    o_(SetPipelineState, l)(l, p);
 }
 void STDMETHODCALLTYPE H_OMSetRenderTargets(ID3D12GraphicsCommandList* l, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, BOOL range, const D3D12_CPU_DESCRIPTOR_HANDLE* ds)
 {
@@ -283,7 +296,7 @@ void STDMETHODCALLTYPE H_OMSetRenderTargets(ID3D12GraphicsCommandList* l, UINT n
                 ReleaseSRWLockShared(&g_viewsLock);
             }
         }
-    o_OMSetRenderTargets(l, n, rt, range, ds);
+    o_(OMSetRenderTargets, l)(l, n, rt, range, ds);
 }
 
 void NoteView(std::unordered_map<SIZE_T, Target>& m, ID3D12Resource* res, SIZE_T at)
@@ -292,8 +305,8 @@ void NoteView(std::unordered_map<SIZE_T, Target>& m, ID3D12Resource* res, SIZE_T
     if (res) { D3D12_RESOURCE_DESC d; ID3D12Resource_GetDesc(res, &d); t.w = d.Width; t.h = d.Height; }
     AcquireSRWLockExclusive(&g_viewsLock); m[at] = t; ReleaseSRWLockExclusive(&g_viewsLock);
 }
-void STDMETHODCALLTYPE H_CreateRenderTargetView(ID3D12Device* d, ID3D12Resource* r, const D3D12_RENDER_TARGET_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_rtv, r, h.ptr); o_CreateRenderTargetView(d, r, v, h); }
-void STDMETHODCALLTYPE H_CreateDepthStencilView(ID3D12Device* d, ID3D12Resource* r, const D3D12_DEPTH_STENCIL_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_dsv, r, h.ptr); o_CreateDepthStencilView(d, r, v, h); }
+void STDMETHODCALLTYPE H_CreateRenderTargetView(ID3D12Device* d, ID3D12Resource* r, const D3D12_RENDER_TARGET_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_rtv, r, h.ptr); o_(CreateRenderTargetView, d)(d, r, v, h); }
+void STDMETHODCALLTYPE H_CreateDepthStencilView(ID3D12Device* d, ID3D12Resource* r, const D3D12_DEPTH_STENCIL_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_dsv, r, h.ptr); o_(CreateDepthStencilView, d)(d, r, v, h); }
 
 // Lists run: after them, a signal of a fence of ours on the queue, so the read-back thread knows when they are done.
 struct Flight { Rec* rec; ID3D12Fence* fence; uint64_t value; double tickMs; };
@@ -313,7 +326,7 @@ void STDMETHODCALLTYPE H_ExecuteCommandLists(ID3D12CommandQueue* q, UINT n, ID3D
         }
         ReleaseSRWLockExclusive(&g_recsLock);
     }
-    o_ExecuteCommandLists(q, n, lists);
+    o_(ExecuteCommandLists, q)(q, n, lists);
     if (mine.empty()) return;
     std::lock_guard<std::mutex> l(g_fencesLock);
     auto& f = g_fences[q];
@@ -327,6 +340,7 @@ void STDMETHODCALLTYPE H_ExecuteCommandLists(ID3D12CommandQueue* q, UINT n, ID3D
     UINT64 freq = 0; ID3D12CommandQueue_GetTimestampFrequency(q, &freq);
     double tickMs = freq ? 1000.0 / (double)freq : 0;
     ID3D12CommandQueue_Signal(q, f.first, ++f.second);
+    g_executed.fetch_add(mine.size(), std::memory_order_relaxed);
     std::lock_guard<std::mutex> fl(g_flightsLock);
     for (auto* r : mine) g_flights.push_back({r, f.first, f.second, tickMs});
 }
@@ -345,6 +359,9 @@ void Land()
             g_flights.pop_front();
         }
         Rec* r = f.rec; std::vector<uint64_t> t;
+        // Compute is named by the draws it follows on its queue (lists land in the order the queue ran them): the
+        // same in every build, where its programs are not.
+        static std::unordered_map<ID3D12Fence*, std::string> lastDraw; std::string& last = lastDraw[f.fence];
         for (auto& c : r->chunks) for (UINT i = 0; i < c.used; i++) t.push_back(g_backAt[(size_t)c.idx * CHUNK + i]);
         if (f.tickMs > 0 && t.size() >= 2)
         {
@@ -354,10 +371,13 @@ void Land()
                 if (t[i + 1] < t[i]) continue;
                 double ms = (double)(t[i + 1] - t[i]) * f.tickMs;
                 std::string name = r->marks[i] == g_keyStart ? std::string("before the list's first work (barriers, clears)") : NameOf(r->marks[i]);
-                if (r->compute) name += " (compute queue)";
+                if (name.compare(0, 6, "draws ") == 0) last = name;
+                else if (name.compare(0, 16, "compute program ") == 0) name = r->compute ? std::string("async compute") : "compute after " + (last.empty() ? std::string("the frame's start") : last);
+                if (r->compute && name != "async compute") name += " (compute queue)";
                 auto& a = g_sums.works[name]; a.ms += ms; a.n++; if (ms > a.longest) a.longest = ms;
             }
         }
+        g_landed.fetch_add(1, std::memory_order_relaxed);
         FreeRec(r);
     }
 }
@@ -379,36 +399,51 @@ void Presented()
     }
     g_sampled.store(f % SAMPLE_EVERY == 0, std::memory_order_relaxed);
 }
-HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b) { HRESULT hr = o_Present(s, a, b); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
-HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const DXGI_PRESENT_PARAMETERS* p) { HRESULT hr = o_Present1(s, a, b, p); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
+HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b) { HRESULT hr = o_(Present, s)(s, a, b); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
+HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const DXGI_PRESENT_PARAMETERS* p) { HRESULT hr = o_(Present1, s)(s, a, b, p); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
 
 // ---- putting hooks into vtables ----
-template <class F> void Patch(void** slot, F hook, F* orig)
+void PatchSlot(void** vt, size_t slot, void* hook)
 {
-    if (*slot == (void*)hook) return;
-    DWORD was; if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &was)) { Log("a vtable slot could not be written"); return; }
-    if (!*orig) *orig = (F)*slot;
-    *slot = (void*)hook;
-    VirtualProtect(slot, sizeof(void*), was, &was);
+    std::lock_guard<std::mutex> l(g_vtLock);
+    if (vt[slot] == hook) return;
+    int n = g_nvt.load(std::memory_order_relaxed), i = 0;
+    for (; i < n; i++) if (g_vts[i].vt == vt) break;
+    if (i == n)
+    {
+        if (n >= 64) { Log("too many vtables"); return; }
+        g_vts[n].vt = vt; for (size_t k = 0; k < 256; k++) g_vts[n].orig[k] = nullptr;
+    }
+    DWORD was; if (!VirtualProtect(&vt[slot], sizeof(void*), PAGE_READWRITE, &was)) { Log("a vtable slot could not be written"); return; }
+    g_vts[i].orig[slot] = vt[slot];
+    if (i == n)
+    {
+        g_nvt.store(n + 1, std::memory_order_release);
+        auto mod = [](void* at) { static thread_local char name[MAX_PATH]; HMODULE m = nullptr; name[0] = 0;
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m)) { GetModuleFileNameA(m, name, MAX_PATH); char* b = strrchr(name, '\\'); return std::string(b ? b + 1 : name); }
+            return std::string("(heap)"); };
+        Log("vtable %p in %s hooked, slot %zu was %p in %s", (void*)vt, mod(vt).c_str(), slot, vt[slot], mod(vt[slot]).c_str());
+    }
+    vt[slot] = hook;
+    VirtualProtect(&vt[slot], sizeof(void*), was, &was);
 }
-#define PATCH(vt, member, name) Patch((void**)&(vt)->member, H_##name, &o_##name)
+#define PATCH(obj, Vtbl, member, name) do { s_##name = offsetof(Vtbl, member) / sizeof(void*); PatchSlot(*(void***)(obj), s_##name, (void*)H_##name); } while (0)
 
 void HookSwapChain(IDXGISwapChain* s)
 {
-    auto* vt = (IDXGISwapChain1Vtbl*)((IDXGISwapChain1*)s)->lpVtbl;
-    PATCH(vt, Present, Present);
+    PATCH(s, IDXGISwapChainVtbl, Present, Present);
     IDXGISwapChain1* s1 = nullptr;
-    if (SUCCEEDED(IDXGISwapChain_QueryInterface(s, IID_IDXGISwapChain1, (void**)&s1))) { PATCH((IDXGISwapChain1Vtbl*)s1->lpVtbl, Present1, Present1); IDXGISwapChain1_Release(s1); }
+    if (SUCCEEDED(IDXGISwapChain_QueryInterface(s, IID_IDXGISwapChain1, (void**)&s1))) { PATCH(s1, IDXGISwapChain1Vtbl, Present1, Present1); IDXGISwapChain1_Release(s1); }
 }
 HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnknown* d, HWND w, const DXGI_SWAP_CHAIN_DESC1* a, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* b, IDXGIOutput* o, IDXGISwapChain1** s)
 {
-    HRESULT hr = o_CreateSwapChainForHwnd(f, d, w, a, b, o, s);
+    HRESULT hr = o_(CreateSwapChainForHwnd, f)(f, d, w, a, b, o, s);
     if (SUCCEEDED(hr) && s && *s) { HookSwapChain((IDXGISwapChain*)*s); Log("swap chain hooked"); }
     return hr;
 }
 HRESULT STDMETHODCALLTYPE H_CreateSwapChain(IDXGIFactory* f, IUnknown* d, DXGI_SWAP_CHAIN_DESC* a, IDXGISwapChain** s)
 {
-    HRESULT hr = o_CreateSwapChain(f, d, a, s);
+    HRESULT hr = o_(CreateSwapChain, f)(f, d, a, s);
     if (SUCCEEDED(hr) && s && *s) { HookSwapChain(*s); Log("swap chain hooked"); }
     return hr;
 }
@@ -417,41 +452,173 @@ void HookFactory(void* factory)
     IDXGIFactory2* f2 = nullptr;
     if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)factory, IID_IDXGIFactory2, (void**)&f2)))
     {
-        PATCH((IDXGIFactory2Vtbl*)f2->lpVtbl, CreateSwapChainForHwnd, CreateSwapChainForHwnd);
-        PATCH((IDXGIFactory2Vtbl*)f2->lpVtbl, CreateSwapChain, CreateSwapChain);
+        PATCH(f2, IDXGIFactory2Vtbl, CreateSwapChainForHwnd, CreateSwapChainForHwnd);
+        PATCH(f2, IDXGIFactory2Vtbl, CreateSwapChain, CreateSwapChain);
         IDXGIFactory2_Release(f2);
     }
 }
 
+
+// ---- hooks in the function itself (command lists: the runtime gives each list a vtable of its own, so the functions
+// they all point at are hooked, not the vtables) ----
+uint8_t* g_near = nullptr; size_t g_nearUsed = 0; std::mutex g_nearLock;
+uint8_t* NearAlloc(uint8_t* to, size_t n)
+{
+    std::lock_guard<std::mutex> l(g_nearLock);
+    if (g_near && g_nearUsed + n <= 65536 && llabs((long long)(g_near - to)) < 0x70000000LL) { auto* at = g_near + g_nearUsed; g_nearUsed += (n + 15) & ~15ull; return at; }
+    SYSTEM_INFO si; GetSystemInfo(&si);
+    for (long long off = 0x10000; off < 0x70000000LL; off += 0x10000)
+        for (int dir = -1; dir <= 1; dir += 2)
+        {
+            auto* at = (uint8_t*)(((uintptr_t)to + dir * off) & ~0xFFFFull);
+            if ((uintptr_t)at < (uintptr_t)si.lpMinimumApplicationAddress || (uintptr_t)at > (uintptr_t)si.lpMaximumApplicationAddress) continue;
+            if (void* m = VirtualAlloc(at, 65536, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) { g_near = (uint8_t*)m; g_nearUsed = (n + 15) & ~15ull; return g_near; }
+        }
+    return nullptr;
+}
+// The length of the instruction at p (the common ones of a function's start); 0 if not known. rip: where a
+// RIP-relative 32-bit displacement is in it (or -1).
+int InsnLen(const uint8_t* p, int& rip)
+{
+    rip = -1; int i = 0; bool w = false, opsz = false;
+    while (p[i] == 0x66 || p[i] == 0xF2 || p[i] == 0xF3) { if (p[i] == 0x66) opsz = true; i++; }
+    if ((p[i] & 0xF0) == 0x40) { w = (p[i] & 8) != 0; i++; }
+    uint8_t op = p[i++]; int imm = 0; bool modrm = false;
+    if (op >= 0x50 && op <= 0x5F) return i;
+    if (op == 0x90) return i;
+    if (op >= 0xB8 && op <= 0xBF) return i + (w ? 8 : 4);
+    if (op == 0x6A) return i + 1;
+    if (op == 0x68) return i + 4;
+    switch (op)
+    {
+    case 0x88: case 0x89: case 0x8A: case 0x8B: case 0x8D: case 0x84: case 0x85: case 0x31: case 0x33: case 0x29: case 0x2B:
+    case 0x01: case 0x03: case 0x39: case 0x3B: case 0x21: case 0x23: case 0x09: case 0x0B: case 0x87: case 0x63: case 0x38: case 0x3A:
+        modrm = true; break;
+    case 0x80: case 0x83: case 0xC6: modrm = true; imm = 1; break;
+    case 0x81: case 0xC7: modrm = true; imm = opsz ? 2 : 4; break;
+    case 0xF6: modrm = true; imm = ((p[i] >> 3) & 7) < 2 ? 1 : 0; break;
+    case 0xF7: modrm = true; imm = ((p[i] >> 3) & 7) < 2 ? (opsz ? 2 : 4) : 0; break;
+    case 0xFF: { int r = (p[i] >> 3) & 7; if (r == 2 || r == 4) return 0; modrm = true; break; }   // (no calls or jumps)
+    case 0x0F:
+    {
+        uint8_t o2 = p[i++];
+        if (o2 == 0xB6 || o2 == 0xB7 || o2 == 0xBE || o2 == 0xBF || o2 == 0x1F || o2 == 0x10 || o2 == 0x11 || o2 == 0x28 || o2 == 0x29 || o2 == 0x57 || o2 == 0x18 || o2 == 0x0D || (o2 >= 0x40 && o2 <= 0x4F)) { modrm = true; break; }
+        return 0;
+    }
+    default: return 0;
+    }
+    if (modrm)
+    {
+        uint8_t m = p[i++]; int mod = m >> 6, rm = m & 7;
+        if (mod != 3 && rm == 4) { uint8_t sib = p[i++]; if (mod == 0 && (sib & 7) == 5) i += 4; }
+        if (mod == 1) i += 1; else if (mod == 2) i += 4; else if (mod == 0 && rm == 5) { rip = i; i += 4; }
+    }
+    return i + imm;
+}
+// Hooks the function at `target` to go to `hook`; answers how to call the function as it was (or null).
+void* InlineHook(uint8_t* target, void* hook, const char* name)
+{
+    for (int hops = 0; hops < 4; hops++)   // (a jump at the start: hook where it goes)
+    {
+        if (target[0] == 0xE9) target = target + 5 + *(int32_t*)(target + 1);
+        else if (target[0] == 0xEB) target = target + 2 + (int8_t)target[1];
+        else if (target[0] == 0xFF && target[1] == 0x25) target = *(uint8_t**)(target + 6 + *(int32_t*)(target + 2));
+        else break;
+    }
+    int len = 0, rips[8], nrip = 0;
+    while (len < 5)
+    {
+        int rip; int n = InsnLen(target + len, rip);
+        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return nullptr; }
+        if (rip >= 0) rips[nrip++] = len + rip;
+        len += n;
+    }
+    uint8_t* stub = NearAlloc(target, len + 14 + 14);
+    if (!stub) { Log("%s: no room near it: not hooked", name); return nullptr; }
+    // the trampoline: the moved instructions, then a jump back
+    memcpy(stub, target, len);
+    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return nullptr; } *(int32_t*)(stub + at) = (int32_t)nd; }
+    uint8_t* back = stub + len; back[0] = 0xFF; back[1] = 0x25; *(int32_t*)(back + 2) = 0; *(uint8_t**)(back + 6) = target + len;
+    // the relay: a jump to the hook (anywhere)
+    uint8_t* relay = back + 14; relay[0] = 0xFF; relay[1] = 0x25; *(int32_t*)(relay + 2) = 0; *(void**)(relay + 6) = hook;
+    FlushInstructionCache(GetCurrentProcess(), stub, len + 28);
+    DWORD was; if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &was)) return nullptr;
+    uint8_t patch[16]; memset(patch, 0x90, sizeof patch); patch[0] = 0xE9; *(int32_t*)(patch + 1) = (int32_t)(relay - (target + 5));
+    memcpy(target, patch, len);
+    VirtualProtect(target, len, was, &was); FlushInstructionCache(GetCurrentProcess(), target, len);
+    Log("%s hooked in the function (%d bytes moved)", name, len);
+    return stub;
+}
+#define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); tr_##name = InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name); } } while (0)
+std::mutex g_listHookLock;
+void HookList(ID3D12GraphicsCommandList* l)
+{
+    if (tr_Reset) return;
+    std::lock_guard<std::mutex> g(g_listHookLock);
+    typedef ID3D12GraphicsCommandList6Vtbl V;
+    INLINE(l, V, Close, Close);
+    INLINE(l, V, DrawInstanced, DrawInstanced); INLINE(l, V, DrawIndexedInstanced, DrawIndexedInstanced);
+    INLINE(l, V, Dispatch, Dispatch); INLINE(l, V, ExecuteIndirect, ExecuteIndirect);
+    ID3D12GraphicsCommandList6* l6 = nullptr;
+    if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(l, IID_ID3D12GraphicsCommandList6, (void**)&l6))) { INLINE(l6, V, DispatchMesh, DispatchMesh); ID3D12GraphicsCommandList6_Release(l6); }
+    INLINE(l, V, CopyBufferRegion, CopyBufferRegion); INLINE(l, V, CopyTextureRegion, CopyTextureRegion); INLINE(l, V, CopyResource, CopyResource);
+    INLINE(l, V, SetPipelineState, SetPipelineState); INLINE(l, V, OMSetRenderTargets, OMSetRenderTargets);
+    INLINE(l, V, Reset, Reset);   // (last: it says the list hooks are in)
+}
+void HookQueue(ID3D12CommandQueue* q) { PATCH(q, ID3D12CommandQueueVtbl, ExecuteCommandLists, ExecuteCommandLists); }
+
+// Every list and queue the program makes: their vtables hooked (a class not seen before is hooked when first made).
+ORIG(CreateCommandList, HRESULT, ID3D12Device*, UINT, D3D12_COMMAND_LIST_TYPE, ID3D12CommandAllocator*, ID3D12PipelineState*, REFIID, void**)
+ORIG(CreateCommandList1, HRESULT, ID3D12Device4*, UINT, D3D12_COMMAND_LIST_TYPE, D3D12_COMMAND_LIST_FLAGS, REFIID, void**)
+ORIG(CreateCommandQueue, HRESULT, ID3D12Device*, const D3D12_COMMAND_QUEUE_DESC*, REFIID, void**)
+void Made(void* obj, bool list)
+{
+    if (!obj) return;
+    if (list)
+    {
+        ID3D12GraphicsCommandList* l = nullptr;
+        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)obj, IID_ID3D12GraphicsCommandList, (void**)&l))) { HookList(l); ID3D12GraphicsCommandList_Release(l); }
+    }
+    else
+    {
+        ID3D12CommandQueue* q = nullptr;
+        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)obj, IID_ID3D12CommandQueue, (void**)&q))) { HookQueue(q); ID3D12CommandQueue_Release(q); }
+    }
+}
+HRESULT STDMETHODCALLTYPE H_CreateCommandList(ID3D12Device* d, UINT m, D3D12_COMMAND_LIST_TYPE t, ID3D12CommandAllocator* a, ID3D12PipelineState* p, REFIID riid, void** out)
+{
+    HRESULT hr = o_(CreateCommandList, d)(d, m, t, a, p, riid, out);
+    if (SUCCEEDED(hr) && out && (t == D3D12_COMMAND_LIST_TYPE_DIRECT || t == D3D12_COMMAND_LIST_TYPE_COMPUTE)) Made(*out, true);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_CreateCommandList1(ID3D12Device4* d, UINT m, D3D12_COMMAND_LIST_TYPE t, D3D12_COMMAND_LIST_FLAGS f, REFIID riid, void** out)
+{
+    HRESULT hr = o_(CreateCommandList1, d)(d, m, t, f, riid, out);
+    if (SUCCEEDED(hr) && out && (t == D3D12_COMMAND_LIST_TYPE_DIRECT || t == D3D12_COMMAND_LIST_TYPE_COMPUTE)) Made(*out, true);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_CreateCommandQueue(ID3D12Device* d, const D3D12_COMMAND_QUEUE_DESC* desc, REFIID riid, void** out)
+{
+    HRESULT hr = o_(CreateCommandQueue, d)(d, desc, riid, out);
+    if (SUCCEEDED(hr) && out) Made(*out, false);
+    return hr;
+}
+
 void HookDevice(ID3D12Device* dev)
 {
-    static std::atomic<bool> done{false}; if (done.exchange(true)) return;
-    auto* dv = (ID3D12DeviceVtbl*)dev->lpVtbl;
-    PATCH(dv, CreateRenderTargetView, CreateRenderTargetView);
-    PATCH(dv, CreateDepthStencilView, CreateDepthStencilView);
+    PATCH(dev, ID3D12DeviceVtbl, CreateRenderTargetView, CreateRenderTargetView);
+    PATCH(dev, ID3D12DeviceVtbl, CreateDepthStencilView, CreateDepthStencilView);
+    PATCH(dev, ID3D12DeviceVtbl, CreateCommandList, CreateCommandList);
+    PATCH(dev, ID3D12DeviceVtbl, CreateCommandQueue, CreateCommandQueue);
+    ID3D12Device4* d4 = nullptr;
+    if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device4, (void**)&d4))) { PATCH(d4, ID3D12Device4Vtbl, CreateCommandList1, CreateCommandList1); ID3D12Device4_Release(d4); }
     g_rtvStep = ID3D12Device_GetDescriptorHandleIncrementSize(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-    // A list and a queue of our own, for their vtables (shared by every list and queue of the device).
-    ID3D12CommandAllocator* a = nullptr; ID3D12GraphicsCommandList* l = nullptr; ID3D12CommandQueue* q = nullptr;
-    D3D12_COMMAND_QUEUE_DESC qd{}; qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    if (SUCCEEDED(ID3D12Device_CreateCommandAllocator(dev, D3D12_COMMAND_LIST_TYPE_DIRECT, IID_ID3D12CommandAllocator, (void**)&a))
-        && SUCCEEDED(ID3D12Device_CreateCommandList(dev, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, a, nullptr, IID_ID3D12GraphicsCommandList, (void**)&l)))
-    {
-        auto* lv = (ID3D12GraphicsCommandList6Vtbl*)l->lpVtbl;
-        o_EndQuery = (EndQuery_t)lv->EndQuery;
-        PATCH(lv, Reset, Reset); PATCH(lv, Close, Close);
-        PATCH(lv, DrawInstanced, DrawInstanced); PATCH(lv, DrawIndexedInstanced, DrawIndexedInstanced);
-        PATCH(lv, Dispatch, Dispatch); PATCH(lv, ExecuteIndirect, ExecuteIndirect);
-        ID3D12GraphicsCommandList6* l6 = nullptr;
-        if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(l, IID_ID3D12GraphicsCommandList6, (void**)&l6))) { PATCH((ID3D12GraphicsCommandList6Vtbl*)l6->lpVtbl, DispatchMesh, DispatchMesh); ID3D12GraphicsCommandList6_Release(l6); }
-        PATCH(lv, CopyBufferRegion, CopyBufferRegion); PATCH(lv, CopyTextureRegion, CopyTextureRegion); PATCH(lv, CopyResource, CopyResource);
-        PATCH(lv, SetPipelineState, SetPipelineState); PATCH(lv, OMSetRenderTargets, OMSetRenderTargets);
-        ID3D12GraphicsCommandList_Close(l);
-        Log("command lists hooked");
-    }
-    else Log("no command list of our own: lists not hooked");
-    if (SUCCEEDED(ID3D12Device_CreateCommandQueue(dev, &qd, IID_ID3D12CommandQueue, (void**)&q)))
-    { PATCH((ID3D12CommandQueueVtbl*)q->lpVtbl, ExecuteCommandLists, ExecuteCommandLists); Log("queues hooked"); }
-    if (l) ID3D12GraphicsCommandList_Release(l); if (a) ID3D12CommandAllocator_Release(a); if (q) ID3D12CommandQueue_Release(q);
+    Log("device hooked");
+    ID3D12CommandAllocator* a = nullptr; ID3D12GraphicsCommandList* l = nullptr;
+    if (!tr_Reset && SUCCEEDED(ID3D12Device_CreateCommandAllocator(dev, D3D12_COMMAND_LIST_TYPE_DIRECT, IID_ID3D12CommandAllocator, (void**)&a))
+        && SUCCEEDED(o_(CreateCommandList, dev)(dev, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, a, nullptr, IID_ID3D12GraphicsCommandList, (void**)&l)))
+    { HookList(l); ID3D12GraphicsCommandList_Close(l); }
+    if (l) ID3D12GraphicsCommandList_Release(l); if (a) ID3D12CommandAllocator_Release(a);
 }
 
 // ---- the program's own calls to create a device and a DXGI factory (its import table) ----
@@ -515,6 +682,8 @@ DWORD WINAPI Keep(void*)
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
         double elapsed = (double)(t.QuadPart - since.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
         if (is != was) { std::lock_guard<std::mutex> l(g_sumsLock); g_sums = Sums(); since = t; g_level = is; was = is; Log("the Lab reads at level %d", is); continue; }
+        static uint64_t lastLog = 0;
+        if (now - lastLog >= 5000) { lastLog = now; Log("frames %llu, list resets %llu, timed %llu, run %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_resets.load(), (unsigned long long)g_stampedLists.load(), (unsigned long long)g_executed.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || elapsed < PUBLISH_MS) continue;
         Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); } since = t;
         double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled && s.presents ? frames * (double)s.sampled / (double)s.presents : frames;
