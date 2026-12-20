@@ -111,6 +111,15 @@ Three runs of each, taking turns (fps average; this PC varies by about 1 fps fro
 | Original (no hook) | 36.2, 35.9, 35.9 | 36.0 | |
 | Hook, not read | 36.9, 34.8, 37.1 | 36.3 | none |
 | Hook, level 1 (benchmarks) | 36.5, 34.1, 35.4 | 35.3 | not told apart from run-to-run change |
-| Hook, level 2 (detail) | 35.0, 35.2, 34.7 | 35.0 | about 3% (the card busy about 1 ms more a frame: its timestamps) |
+| Hook, level 2 (detail), every frame timed | 35.0, 35.2, 34.7 | 35.0 | about 3% (the card busy about 1 ms more a frame: its timestamps) |
+
+Detail then timed one frame in four (the hook as it is now), three more runs of each, taking turns:
+
+| Build | Runs | Average fps | Against the original |
+|---|---|---|---|
+| Original (no hook) | 36.1, 36.2, 35.6 | 36.0 | |
+| Hook, level 2 (detail) | 35.7, 34.7, 36.4 | 35.6 | about 1%, inside run-to-run change; the card no busier (20.4 ms against 20.6) |
+
+Its readings match the every-frame ones (DLSS Ray Reconstruction 3.1 ms a frame, the main g-buffer draws 2.1 ms).
 
 Shader cache: the same key as the original (`vodka.exe shader-key`), and no shaders made in any run.
