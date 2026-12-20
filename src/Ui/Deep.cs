@@ -115,8 +115,9 @@ namespace Ltl
             d.PowerKind = nvRows.Select(r => NvStr(r, "power.kind")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (pw.Count > 0 ? "board" : "");   // (nvidia-smi: the whole card)
             d.Card = nvRows.Select(r => NvStr(r, "card")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (Regex.Match(U.Read(Lab.R(label + "-gpu-card.txt")), @"(?m)^name=(.*)$").Groups[1].Value.Trim());
             var thr = nvRows.Select(r => NvStr(r, "clocks_event_reasons.active") ?? NvStr(r, "clocks_throttle_reasons.active")).ToList();
-            // (the throttle reasons of each second: every row of that second)
-            Func<int, IEnumerable<string>> thrAt = s => Enumerable.Range(0, thr.Count).Where(k => thr[k] != null && k < nvAt.Length && (int)Math.Floor(nvAt[k]) == s).Select(k => thr[k]);
+            // (the throttle reasons of each second: every row of that second whose time is known, grouped once)
+            var nvBySec = CardSeconds.RowsBySecond(nvAt);
+            Func<int, IEnumerable<string>> thrAt = s => s < 0 || s >= nvBySec.Length || nvBySec[s] == null ? Enumerable.Empty<string>() : nvBySec[s].Where(k => k < thr.Count && thr[k] != null).Select(k => thr[k]);
             var whys = new List<string>();
             if (thr.Any(x => x != null))
             {

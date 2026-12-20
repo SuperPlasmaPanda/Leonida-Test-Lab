@@ -543,6 +543,7 @@ namespace Ltl
             });
             Report7Checks.Run(step);   // (GitHub issue #7: time alignment)
             Report19Checks.Run(step);   // (GitHub issue #19: seconds, freezes and files without times)
+            Report27Checks.Run(step);   // (GitHub issue #27: exact seconds from microsecond times)
             step("measurement fingerprints", () =>
             {
                 var dir = Lab.R("selftest-input-" + Guid.NewGuid().ToString("N"));
@@ -585,6 +586,7 @@ namespace Ltl
             });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
+            Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
             FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)

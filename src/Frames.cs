@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -34,32 +35,34 @@ namespace Ltl
         static readonly string[] TimeCols = { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" };
         // A time column with at least one time in it: without one there is no timeline (no second by second), and Times()
         // gives every frame 0.
-        public bool HasTimes { get { var tc = TimeCols.FirstOrDefault(Has); return tc != null && Enumerable.Range(0, Count).Any(i => Good(N(i, tc)) != null); } }
-        static double? Good(double? v) => v == null || double.IsNaN(v.Value) || double.IsInfinity(v.Value) || v.Value < 0 || v.Value > 1e11 ? (double?)null : v;
+        public bool HasTimes { get { var tc = TimeCols.FirstOrDefault(Has); return tc != null && Enumerable.Range(0, Count).Any(i => Exact(S(i, tc)) != null); } }
+        // A time as written in the file, kept exact (decimal, not double): 1025.003 - 25.003 is then exactly 1000 ms. In
+        // double both are a hair off and the difference is 999.99999999999989 ms, which put a frame at exactly one second
+        // from the first into second 0 for about a quarter of capture starts (issue #27). Missing, NA, NaN, below zero or
+        // a start time that wrapped (1.8e15 ms) is null.
+        static decimal? Exact(string s) => s != null && decimal.TryParse(s.Trim(), NumberStyles.Float, U.Inv, out var v) && v >= 0 && v <= 100000000000m ? v : (decimal?)null;
         // Seconds from the first frame, for each frame (PresentMon 2.6: ms, older: s).
         public double[] Times()
         {
             var tc = TimeCols.FirstOrDefault(Has);
             var t = new double[Count];
             if (tc == null) return t;
-            // (the first frame's time is taken off in the file's own unit before turning ms into seconds: 1045 ms - 25 ms
-            // is exactly 1020 ms, where 1.045 s - 0.025 s is 1.0199999999999998 s, and a frame at exactly 1 s would land
-            // in second 0 depending on when the capture started)
-            double scale = tc.EndsWith("Ms") ? 0.001 : 1.0;
-            // PresentMon now and then writes a start time that wrapped below zero (1.8e15 ms), or none (NA, NaN): such a
-            // value is taken as missing. A gap between two good rows is filled in once, in a straight line between them by
+            // (the first frame's time is taken off exactly, in the file's own unit and precision, before turning ms into
+            // seconds; only the result becomes a double)
+            decimal scale = tc.EndsWith("Ms") ? 0.001m : 1m;
+            // A time taken as missing (Exact) between two good rows is filled in once, in a straight line between them by
             // row distance, so the times stay in order; rows before the first or after the last good one carry on at the
             // pace of their two nearest good rows.
-            var raw = new double?[Count];
-            for (int i = 0; i < Count; i++) raw[i] = Good(N(i, tc));
+            var raw = new decimal?[Count];
+            for (int i = 0; i < Count; i++) raw[i] = Exact(S(i, tc));
             var good = Enumerable.Range(0, Count).Where(i => raw[i] != null).ToArray(); if (good.Length == 0) return t;
-            Func<int, int, double> pace = (a, b) => (raw[b].Value - raw[a].Value) / (b - a);
-            double head = good.Length > 1 ? pace(good[0], good[1]) : 0, tail = good.Length > 1 ? pace(good[good.Length - 2], good[good.Length - 1]) : 0;
+            Func<int, int, decimal> pace = (a, b) => (raw[b].Value - raw[a].Value) / (b - a);
+            decimal head = good.Length > 1 ? pace(good[0], good[1]) : 0, tail = good.Length > 1 ? pace(good[good.Length - 2], good[good.Length - 1]) : 0;
             for (int i = 0; i < good[0]; i++) raw[i] = raw[good[0]].Value - head * (good[0] - i);
             for (int k = 0; k + 1 < good.Length; k++) for (int i = good[k] + 1; i < good[k + 1]; i++) raw[i] = raw[good[k]].Value + pace(good[k], good[k + 1]) * (i - good[k]);
             for (int i = good[good.Length - 1] + 1; i < Count; i++) raw[i] = raw[good[good.Length - 1]].Value + tail * (i - good[good.Length - 1]);
-            double first = raw.Min(v => v.Value);
-            for (int i = 0; i < Count; i++) t[i] = (raw[i].Value - first) * scale;
+            decimal first = raw.Min(v => v.Value);
+            for (int i = 0; i < Count; i++) t[i] = (double)((raw[i].Value - first) * scale);
             return t;
         }
     }
@@ -109,19 +112,15 @@ namespace Ltl
             return r;
         }
 
-        // The nvidia-smi row for second s of the run: by its timestamp from the first row (rows come every
-        // second, or 10 times a second with DEEP=1); row s when the timestamps cannot be read.
+        // The nvidia-smi row for second s of the run: the first row whose time (CardSeconds.RowTimes: by timestamp, from
+        // the first row; rows come every second, or 10 times a second with DEEP=1) is at s or later. A row whose time is
+        // not known is never picked; row s when the file has no timestamps at all.
+        double[] nTimes;
         public Dictionary<string, string> NAt(int s)
         {
             if (N.Count == 0) return null;
-            DateTime first;
-            if (!DateTime.TryParse(N[0].Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out first))
-                return s < N.Count ? N[s] : null;
-            foreach (var row in N)
-            {
-                DateTime t;
-                if (DateTime.TryParse(row.Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) && (t - first).TotalSeconds >= s) return row;
-            }
+            var at = nTimes ?? (nTimes = CardSeconds.RowTimes(N));
+            for (int k = 0; k < N.Count; k++) if (at[k] >= 0 && at[k] >= s) return N[k];
             return null;
         }
     }
