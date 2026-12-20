@@ -71,7 +71,13 @@ namespace Ltl
             // it for the soonest and sets the Windows timer 24 days out, so every DispatcherTimer (refresh, requests, toasts,
             // controller) stops until some other message comes. Seen 13 Dec 2026 with the pointer resting on a build card.
             if (!tipTimeSet) { tipTimeSet = true; foreach (var t in new[] { typeof(FrameworkElement), typeof(FrameworkContentElement) }) ToolTipService.ShowDurationProperty.OverrideMetadata(t, new FrameworkPropertyMetadata(60000)); }
-            Native.SetCurrentProcessExplicitAppUserModelID("LeonidaTestLab.App");
+            Native.SetAppId();
+            // every window of the Lab (the main one and each dialog the taskbar shows) carries the app's name and icon
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, e) =>
+            {
+                if (!(s is Window w) || !ReferenceEquals(e.OriginalSource, w)) return;
+                try { Native.TagWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " app identity: " + ex.Message); }
+            }));
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
             Data.Defer = ReadLater; ExeKnown = () => { playMoreSig = null; cardsSig = null; setsFor = null; ShowBest(); };
