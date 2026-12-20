@@ -89,7 +89,10 @@ namespace Ltl
             var kind = PrepKind(exe, prefix); if (kind == "") return null;
             var fi = new FileInfo(exe);
             string cacheKey = string.Join("|", env.Where(kv => kv.Key.EndsWith("CACHE_DIR", StringComparison.OrdinalIgnoreCase) || kv.Key.Equals("LOCALAPPDATA", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
-            string id = exe + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks + "|" + cacheKey;
+            // (and the build's list of pipelines its runs drew: a run that drew new ones, such as a warm-up's route, has the
+            // preparation run again before the next run, for just those)
+            string listed = ""; if (kind.StartsWith("cmd:")) try { var pc = PrepCacheDir(env); if (pc != null) { var pf = Directory.GetFiles(Path.Combine(pc, "pipelines"), "*", SearchOption.AllDirectories); listed = pf.Length + ":" + pf.Select(f => File.GetLastWriteTimeUtc(f).Ticks).DefaultIfEmpty(0).Max(); } } catch { }
+            string id = exe + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks + "|" + cacheKey + "|" + listed;
             string hash; using (var sha = System.Security.Cryptography.SHA1.Create()) hash = string.Concat(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(id.ToLowerInvariant())).Take(8).Select(b => b.ToString("x2")));
             var note = Lab.R(Path.Combine("prep", hash + ".txt"));
             if (File.Exists(note)) return null;
@@ -99,7 +102,12 @@ namespace Ltl
             {
                 var c = kind.Substring(4); var help = U.Run(exe, c + " --help", Path.GetDirectoryName(exe), 30000) ?? "";
                 var a = new List<string> { c };
-                if (Regex.IsMatch(help, @"--prepare-mode\b")) a.Add("--prepare-mode full"); else if (Regex.IsMatch(help, @"--pipelines\b")) a.Add("--pipelines");
+                // What the benchmarks draw, not every pipeline the game lists (CNF's full list: 83,707 pipelines, near 3 hours):
+                // the build's own "used only" choice when it has one, else its fullest. Runs that draw more add to it (above).
+                if (Regex.IsMatch(help, @"--used-only\b")) a.Add("--used-only");
+                else if (Regex.IsMatch(help, @"--tier\s*<") && Regex.IsMatch(help, @"\bessential\b")) a.Add("--tier essential");
+                else if (Regex.IsMatch(help, @"--prepare-mode\b") && Regex.IsMatch(help, @"\bbalanced\b")) a.Add("--prepare-mode balanced");
+                else if (Regex.IsMatch(help, @"--prepare-mode\b")) a.Add("--prepare-mode full"); else if (Regex.IsMatch(help, @"--pipelines\b")) a.Add("--pipelines");
                 if (Regex.IsMatch(help, @"--cache-dir\s*<"))
                 {
                     var cd = PrepCacheDir(env);
