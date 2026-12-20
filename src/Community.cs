@@ -53,6 +53,7 @@ namespace Ltl
         {
             var l = new List<string> { env + "FRAME_RATE=" + (has("unlimited") ? "unlimited" : "1000") };
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
+            l.Add("TIMER=0");   // (the Lab's card timer costs about 1% fps: board runs are timed without it, as they always were)
             return l;
         }
 
@@ -77,8 +78,12 @@ namespace Ltl
             }
             var p = Pinned(fps.Value, frameMs, refreshHz);
             if (p != null) return $"frames held at {p:0} fps (a frame cap or V-sync)";
+            if (TimerOn(run)) return "the card timer was on: it costs about 1% fps";
             return null;
         }
+
+        // The Lab's card timer was in the game (run.json tools: card-timer=on ..., written when it was put in; TIMER=0 leaves it out).
+        public static bool TimerOn(object run) => (Convert.ToString(Json.At(Json.At(run, "tools"), "card-timer")) ?? "").StartsWith("on");
 
         // The picture size the game drew at: the game's log, else the size the run set (a ...RESOLUTION=WxH line). Never the
         // monitor's size: the game window is often smaller. null: neither shows one.
