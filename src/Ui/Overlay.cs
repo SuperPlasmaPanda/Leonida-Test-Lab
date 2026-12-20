@@ -81,7 +81,7 @@ namespace Ltl
     sealed class LiveFrames
     {
         public struct F { public double T, Ms, Cpu, Gpu, ToScreen, Shown, Latency, CpuWait, GpuWait, AnimErr; public bool Dropped, Generated; }
-        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1, iDisp = -1, iLat = -1, iCw = -1, iGw = -1, iAe = -1, iType = -1, iMode = -1, iSync = -1, iTear = -1;
+        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; double tScale = 1; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1, iDisp = -1, iLat = -1, iCw = -1, iGw = -1, iAe = -1, iType = -1, iMode = -1, iSync = -1, iTear = -1;
         // How the frames reach the screen, from the last frame read: PresentMon's present mode, sync interval and tearing.
         public string PresentMode = "", Sync = "", Tearing = "";
         public readonly List<F> Frames = new List<F>();   // (the last 60 s)
@@ -93,7 +93,7 @@ namespace Ltl
             if (!File.Exists(path)) return false;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; enc = Encoding.UTF8; }
+                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; tScale = 1; enc = Encoding.UTF8; Frames.Clear(); }   // (rewritten: a flight run's capture is cut to the flight when it ends)
                 fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length);
                 // PresentMon writes its standard output as UTF-16 (with its mark): whole characters only, then
                 int skip = 0;
@@ -107,11 +107,15 @@ namespace Ltl
                     var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
                     if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed");
                         iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = h.IndexOf("MsAllInputToPhotonLatency"); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
-                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) iT = h.IndexOf("TimeInSeconds"); continue; }
+                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = 1000; }
+                        // (a flight run's capture is in QPC ticks, --qpc_time: TimeInMs is then missing, and without a time every
+                        // frame's was NaN, so the overlay said "Waiting for frames" for the whole flight)
+                        if (iT < 0) { iT = h.IndexOf("TimeInQPC"); tScale = 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
+                        continue; }
                     if (c.Length <= Math.Max(iT, iMs)) continue;
                     double N(int i) => i >= 0 && i < c.Length && double.TryParse(c[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
                     string S(int i) => i >= 0 && i < c.Length ? c[i] : "";
-                    var f = new F { T = N(iT), Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
+                    var f = new F { T = N(iT) * tScale, Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
                     if (!(f.Ms > 0)) continue;
                     f.Dropped = iShow >= 0 && double.IsNaN(f.ToScreen);   // (never reached the screen: PresentMon writes NA)
                     var ty = S(iType); f.Generated = ty != "" && ty != "Application" && ty != "NotSet" && ty != "NA";
