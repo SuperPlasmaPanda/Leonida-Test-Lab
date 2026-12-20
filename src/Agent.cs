@@ -683,12 +683,19 @@ namespace Ltl
                 new[] { "build:string:The build to check (its folder name, or the start of its runs' names)", "reference:string:What it must not be worse than (a build's folder name, or the start of its runs' names)" }, new[] { "build", "reference" }, a =>
             {
                 var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && (r.ToolSet == "" || r.ToolSet == RunTools.Experiments)).ToList();
-                Func<string, List<RunRow>> pick = n => { var m = all.Where(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)).ToList(); if (m.Count == 0) m = all.Where(r => r.Label.StartsWith(n, StringComparison.OrdinalIgnoreCase)).ToList(); return m.Skip(Math.Max(0, m.Count - 3)).ToList(); };
+                Func<string, List<RunRow>> pick = n => { var m = all.Where(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)).ToList(); if (m.Count == 0) m = all.Where(r => r.Label.StartsWith(n, StringComparison.OrdinalIgnoreCase)).ToList(); return m; };
                 var mine = pick(S(a, "build")); var refs = pick(S(a, "reference"));
                 if (mine.Count == 0 || refs.Count == 0) return $"No plain timed run found for '{(mine.Count == 0 ? S(a, "build") : S(a, "reference"))}' (a build's folder name or the start of its runs' names; list_runs shows them).";
+                // Only like with like (RunKind): the same timed work (seconds, route, input), console mode, frame timer and
+                // capture tools as the build's newest run that recorded them; then up to three newest runs of each side.
+                var kinds = mine.Concat(refs).Select(r => r.Label).Distinct().ToDictionary(l => l, l => RunKind.Of(l, SavedResult.ReadReport(l), all.Last(r => r.Label == l).TimedBy, all.Last(r => r.Label == l).ToolSet));
+                var refused = Guard.Match(mine.Select(r => kinds[r.Label]).ToList(), refs.Select(r => kinds[r.Label]).ToList(), S(a, "build"), S(a, "reference"), out var mineL, out var refsL, out bool leftOut);
+                if (refused != null) return refused;
+                mine = mine.Where(r => mineL.Contains(r.Label)).ToList(); refs = refs.Where(r => refsL.Contains(r.Label)).ToList();
                 Func<string, object> an = l => { try { return Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); } catch { return null; } };
-                Func<List<RunRow>, string, double> fr = (rs, key) => { var v = rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => U.D(Json.S(Json.At(j, "frames"), key))).OrderBy(x => x).ToList(); return v.Count == 0 ? double.NaN : v[v.Count / 2]; };
-                Func<List<RunRow>, double> late = rs => { var v = rs.Select(r => an(r.Label)).Where(j => j != null && Json.At(j, "frame_delivery") != null).Where(j => Json.S(Json.At(j, "frame_delivery"), "off_beat_pct") != null).Select(j => U.D(Json.S(Json.At(j, "frame_delivery"), "off_beat_pct"))).OrderBy(x => x).ToList(); return v.Count == 0 ? double.NaN : v[v.Count / 2]; };
+                // (a number a run did not record is left out, never read as 0; none on a side: that check is not known)
+                Func<List<RunRow>, string, double> fr = (rs, key) => Guard.MidOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frames"), key)));
+                Func<List<RunRow>, double> late = rs => Guard.MidOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frame_delivery"), "off_beat_pct")));
                 double fm = Guard.Mid(mine.Select(r => r.Fps)), fref = Guard.Mid(refs.Select(r => r.Fps)), spread = Math.Max(refs.Max(r => r.Fps) - refs.Min(r => r.Fps), mine.Max(r => r.Fps) - mine.Min(r => r.Fps));
                 var checks = new List<Guard.Check> { Guard.Higher("fps", fm, fref, Math.Max(0.02 * fref, spread)), Guard.Higher("1% low fps", fr(mine, "fps_1pct_low"), fr(refs, "fps_1pct_low"), 0.04 * fr(refs, "fps_1pct_low")),
                     Guard.Lower("stutters", fr(mine, "stutters"), fr(refs, "stutters"), 1), Guard.Lower("frames shown off the beat (%)", late(mine), late(refs), 5) };
@@ -697,7 +704,8 @@ namespace Ltl
                 string verdict = Guard.Overall(checks); bool same = mine.Count > 0 && refs.Count > 0;
                 return new D { ["verdict"] = verdict, ["runs"] = mine.Select(r => (object)r.Label).ToList(), ["reference_runs"] = refs.Select(r => (object)r.Label).ToList(),
                     ["checks"] = checks.Where(c => c.Verdict != null).Select(c => (object)new D { ["what"] = c.What, ["build"] = Math.Round(c.Mine, 2), ["reference"] = Math.Round(c.Ref, 2), ["verdict"] = c.Verdict }).ToList(),
-                    ["note"] = (mine.Count < 2 || refs.Count < 2 ? "Only one run on a side: a gap under 3% may be noise. Two or three runs each make the guard sure. " : "") + "The parts of the frame are from the newest run of each." };
+                    ["note"] = (mine.Count < 2 || refs.Count < 2 ? "Only one run on a side: a gap under 3% may be noise. Two or three runs each make the guard sure. " : "") + "The parts of the frame are from the newest run of each." +
+                        (leftOut ? " Runs that were not like for like with the build's newest run (other timed seconds, route, input, console, timer or capture tools) were left out." : "") };
             });
             Add("why", "Answers a why-question in a few plain sentences with the numbers behind them, from everything the Test Lab recorded. One run (run): why it got the fps it did, why it stuttered, why it closed. Two (a and b; run names or builds' folder names): why one is slower than the other: the parts of the frame that differ, what each is held back by, the settings and the PC changes between them.",
                 new[] { "run:string:One run's name (or a build's folder name: its newest timed run)", "a:string:Or two to compare: the first", "b:string:The second" }, null, a =>
