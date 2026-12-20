@@ -34,3 +34,52 @@ assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
 console.log("relay: all ok");
+
+// ---------------- community results (results.js) ----------------
+import { validateResult, pcRows, groupBoard, median } from "./results.js";
+const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test: "deck-spin", width: 2560, height: 1440, dlss_mode: "quality", rr: true,
+  build_name: "VODKA", build_version: "0.8.1", build_fingerprint: "0123456789abcdef", gpu: "NVIDIA GeForce RTX 5070 Ti", gpu_vram_gb: 16, cpu: "AMD Ryzen 7 7800X3D", ram_gb: 32,
+  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44 };
+const rv = validateResult(res, scrub);
+assert.equal(typeof rv, "object", rv);
+assert.equal(rv.rr, 1); assert(!("lab_id" in rv), "the Lab id itself must not be stored");
+assert.equal(validateResult({ ...res, fps_median: 900 }), "bad fps_median");
+assert.equal(validateResult({ ...res, low_1: 60 }), "bad low_1");
+assert.equal(validateResult({ ...res, low_01: 40 }), "bad low_01");
+assert.equal(validateResult({ ...res, test: "drive" }), "unknown test");
+assert.equal(validateResult({ ...res, dlss_mode: "x" }), "unknown dlss_mode");
+assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds");
+assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
+assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
+assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
+const odd = validateResult({ ...res, build_name: "<b>VODKA</b>\n" + "x".repeat(200), cpu: "CPU in C:\\Users\\max\\x" }, scrub);
+assert(!odd.build_name.includes("<") && odd.build_name.length <= 60, "build name not cleaned: " + odd.build_name);
+assert(!odd.cpu.includes("max"), "cpu not scrubbed: " + odd.cpu);
+assert.equal(median([3, 1, 2]), 2); assert.equal(median([1, 2, 3, 4]), 2.5); assert.equal(median([]), null);
+// one PC with many runs counts once; the board shows the middle PC
+const row = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, low_01: fps * 0.5, received: "2026-12-20T00:00:00Z" });
+const many = [...Array(50)].map(() => row("aaaaaaaaaaaaaaaa", 90));
+const pcs = pcRows([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc", 31)]);
+assert.equal(pcs.length, 3, "one row per PC");
+assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs only");
+const board = groupBoard(pcs);
+assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
+assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
+// different setups are never mixed
+assert.equal(groupBoard(pcRows([row("a1", 30), { ...row("a2", 50), dlss_mode: "balanced" }])).length, 2);
+console.log("results: all good");
+
+// routes, with a stand-in database
+import worker from "./worker.js";
+const stored = [];
+const db = { prepare: sql => ({ bind: (...a) => ({ run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
+  all: async () => ({ results: stored }) }) };
+const post = (path, o, env) => worker.fetch(new Request("https://relay.test" + path, { method: "POST", body: JSON.stringify(o) }), env);
+assert.equal((await post("/results", res, {})).status, 503, "no database: 503");
+assert.equal((await post("/results", { ...res, fps_median: 0 }, { RESULTS_DB: db })).status, 400);
+assert.equal((await post("/results", res, { RESULTS_DB: db, SALT: "s" })).status, 200);
+assert.equal(stored.length, 1); assert(!JSON.stringify(stored).includes(res.lab_id), "the Lab id was stored");
+const b = await worker.fetch(new Request("https://relay.test/board"), { RESULTS_DB: db });
+assert.equal(b.headers.get("Access-Control-Allow-Origin"), "*");
+const bj = await b.json(); assert.equal(bj.rows.length, 1); assert.equal(bj.rows[0].fps_median, 41.2);
+console.log("routes: all good");

@@ -13,3 +13,9 @@ binding = "REPORTS_KV"
 id = "f77b0b7957d84ba1a79c40d023d3804e"
 
 # Secrets (never in this file): `wrangler secret put GITHUB_TOKEN` and `wrangler secret put SALT`.
+
+# Community results (POST /results, GET /board): the D1 database ltl-results. Its table: schema.sql.
+[[d1_databases]]
+binding = "RESULTS_DB"
+database_name = "ltl-results"
+database_id = "02edb54a-0b50-4b70-be24-e9593db044bc"

@@ -18,7 +18,19 @@ The Lab reads the issues back (public API, no token): a closed issue tells the p
 fixed (label `fixed-in-<version>`, or the milestone, says in which version), and an open issue labelled `build-bug`
 puts a "Known bug" tag on that build's Play card.
 
-## Not deployed yet
+## Community results
+
+The same worker also holds the community board (design: `docs/superpowers/specs/2026-12-20-community-board-design.md`):
+
+- `POST /results`: one fair, uncapped timed run shared by a Lab with **Share my benchmark results** on (`src/Community.cs`).
+  Checked by `results.js` (`validateResult`: only known fields, real-looking numbers), at most 60 a day per address,
+  stored in the D1 database `ltl-results` (table: `schema.sql`). The Lab's random id is stored only as a salted hash.
+- `GET /board`: one row per PC and setup (that PC's median), public, cached 5 minutes. The website (`site/`) and the
+  Lab's COMMUNITY tab both read it and show the middle of the PCs (`groupBoard`).
+
+Set up once: `npx wrangler d1 execute ltl-results --remote --file=schema.sql`, then `npx wrangler deploy`.
+
+## Deploying from scratch
 
 To deploy it once (Max):
 
