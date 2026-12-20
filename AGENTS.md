@@ -330,6 +330,7 @@ The keys:
 | `COMPILE=1` / `COMPILE=0` | compile the source when it changed / never, whatever the cog's Compile option says |
 | `TIMED=<n>` | seconds timed (10 to 180; default 30). Benchmarks use 44: two full turns of the spinning camera (one is 22 s, and fps differs by a third with the direction). Compare only runs timed the same length |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
+| `HOOK=0` | do not ask a Lab-ready build for its own timings (the Lab hook, `hook/SPEC.md`); for measuring what reading them costs |
 | `REDO=<n>` | set by the runner when a run is redone |
 
 Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`, `NSYS`, `NSYS_METRICS`) are ignored or refused (`NSYS=1`:

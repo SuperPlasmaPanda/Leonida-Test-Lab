@@ -1,0 +1,165 @@
+diff --git a/crates/larp-tracy/Cargo.toml b/crates/larp-tracy/Cargo.toml
+index a6508e7..8d6ccb9 100644
+--- a/crates/larp-tracy/Cargo.toml
++++ b/crates/larp-tracy/Cargo.toml
+@@ -27,3 +27,4 @@ tracy-client = { version = "=0.19.0", default-features = false, optional = true,
+ tracy-client-sys = { version = "=0.30.1", default-features = false, optional = true }
+-windows-sys = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
++# Always: the Lab hook (`src/lab.rs`) maps its block with it.
++windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+ 
+@@ -31,3 +32,3 @@ windows-sys = { workspace = true, optional = true, features = ["Win32_Foundation
+ # The layer is a Tracy client (`docs` in `src/lib.rs`).
+-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "dep:windows-sys"]
++tracy = ["dep:tracy-client", "dep:tracy-client-sys"]
+ 
+diff --git a/crates/larp-tracy/src/lib.rs b/crates/larp-tracy/src/lib.rs
+index 73d4536..4ff040e 100644
+--- a/crates/larp-tracy/src/lib.rs
++++ b/crates/larp-tracy/src/lib.rs
+@@ -30,5 +30,12 @@ pub use tracy_client as __client;
+ 
+-/// Whether this build is a Tracy client: code that gathers figures only for
+-/// a plot is put under `if larp_tracy::ON`.
+-pub const ON: bool = cfg!(feature = "tracy");
++/// The Leonida Test Lab's reader (the "Lab hook"): where everything here
++/// goes in a build without the `tracy` feature, while the Lab reads it.
++#[cfg(not(feature = "tracy"))]
++pub mod lab;
++
++/// Whether zones can be gathered in this build at all: always, since every
++/// build carries the Lab hook ([`lab`]) when it is not a Tracy client. Code
++/// that gathers figures only for a plot is put under `if larp_tracy::ON`
++/// and still asks [`connected`].
++pub const ON: bool = true;
+ 
+@@ -43,3 +50,3 @@ pub fn connected() -> bool {
+     {
+-        false
++        lab::reading()
+     }
+@@ -97,5 +104,7 @@ pub fn fine() -> bool {
+ pub type Location = tracy_client::SpanLocation;
+-/// A zone's name, file and line ([`location!`]).
++/// A zone's name ([`location!`]).
+ #[cfg(not(feature = "tracy"))]
+-pub struct Location;
++pub struct Location {
++    pub name: &'static str,
++}
+ 
+@@ -106,2 +115,4 @@ pub struct Zone {
+     span: Option<tracy_client::Span>,
++    #[cfg(not(feature = "tracy"))]
++    lab: Option<lab::Open>,
+ }
+@@ -115,2 +126,4 @@ impl Zone {
+             span: None,
++            #[cfg(not(feature = "tracy"))]
++            lab: None,
+         }
+@@ -129,2 +142,6 @@ impl Zone {
+         }
++        #[cfg(not(feature = "tracy"))]
++        if connected() {
++            return Zone { lab: lab::zone(location.name) };
++        }
+         let _ = location;
+@@ -146,2 +163,6 @@ impl Zone {
+         }
++        #[cfg(not(feature = "tracy"))]
++        if connected() {
++            return Zone { lab: lab::zone_named(name) };
++        }
+         let _ = name;
+@@ -165,3 +186,3 @@ impl Zone {
+         {
+-            false
++            self.lab.is_some()
+         }
+@@ -248,5 +269,6 @@ macro_rules! location {
+ macro_rules! location {
+-    ($name:literal) => {
+-        &$crate::Location
+-    };
++    ($name:literal) => {{
++        static LOCATION: $crate::Location = $crate::Location { name: $name };
++        &LOCATION
++    }};
+ }
+@@ -273,3 +295,3 @@ macro_rules! zone {
+     ($name:literal) => {
+-        $crate::Zone::off()
++        if $crate::connected() { $crate::Zone::at($crate::location!($name)) } else { $crate::Zone::off() }
+     };
+@@ -279,3 +301,3 @@ macro_rules! zone {
+         }
+-        $crate::Zone::off()
++        $crate::zone!($name)
+     }};
+@@ -300,5 +322,11 @@ macro_rules! zone_fine {
+ macro_rules! zone_fine {
+-    ($($any:tt)+) => {
+-        $crate::zone!($($any)+)
++    ($name:literal) => {
++        $crate::Zone::off()
+     };
++    ($name:literal, $($text:tt)+) => {{
++        if false {
++            $crate::__unused(format_args!($($text)+));
++        }
++        $crate::Zone::off()
++    }};
+ }
+@@ -312,2 +340,6 @@ pub fn frame_mark() {
+     }
++    #[cfg(not(feature = "tracy"))]
++    if connected() {
++        lab::frame();
++    }
+ }
+@@ -330,3 +362,7 @@ macro_rules! frame_mark_named {
+ macro_rules! frame_mark_named {
+-    ($name:literal) => {};
++    ($name:literal) => {
++        if $crate::connected() {
++            $crate::lab::frame_named($name);
++        }
++    };
+ }
+@@ -350,4 +386,4 @@ macro_rules! plot {
+     ($name:literal, $value:expr) => {
+-        if false {
+-            let _ = $value;
++        if $crate::connected() {
++            $crate::lab::plot($name, ($value) as f64);
+         }
+@@ -373,4 +409,4 @@ macro_rules! message {
+     ($($text:tt)+) => {
+-        if false {
+-            $crate::__unused(format_args!($($text)+));
++        if $crate::connected() {
++            $crate::lab::message(&format!($($text)+));
+         }
+@@ -453,2 +489,4 @@ pub struct CardRow {
+     next: std::sync::atomic::AtomicU16,
++    #[cfg(not(feature = "tracy"))]
++    lab: lab::CardRow,
+ }
+@@ -468,4 +506,4 @@ impl CardRow {
+         {
+-            let _ = (name, now, tick_ns);
+-            None
++            let _ = now;
++            Some(CardRow { lab: lab::CardRow::new(name, tick_ns) })
+         }
+@@ -500,3 +538,3 @@ impl CardRow {
+         #[cfg(not(feature = "tracy"))]
+-        let _ = (name, at);
++        self.lab.begin(name, at);
+     }
+@@ -513,3 +551,3 @@ impl CardRow {
+         #[cfg(not(feature = "tracy"))]
+-        let _ = at;
++        self.lab.end(at);
+     }

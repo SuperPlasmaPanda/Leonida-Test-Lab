@@ -1,0 +1,82 @@
+# The Lab hook, v1
+
+A build that carries the Lab hook tells Leonida Test Lab its own timings while the Lab reads them: how long each of
+the game's render phases takes on the graphics card, the heaviest kinds of card work and CPU jobs, the game's own
+frames against the frames shown, and whether it is compiling shaders, in a menu or in the world. The Lab uses them
+for benchmark reports and the Play overlay. Builds without it work as before.
+
+No shader is touched: the card's times are GPU timestamps between kinds of work. Adding the hook rebuilds the program
+only; the build's shader cache stays valid (its key is the shader bytes, not the program).
+
+## Adding it to a larp-family build
+
+Every larp-family build (VODKA, bandaid, LMB, Beer and their forks) has `crates/larp-tracy`, the one place its zones,
+card zones, frame marks, plots and messages go. The hook is a second receiver there:
+
+1. Copy `larp/lab.rs` to `crates/larp-tracy/src/lab.rs`.
+2. Apply `larp/larp-tracy.patch` from the build's root: `git apply --ignore-whitespace path\to\larp-tracy.patch` (it changes
+   `crates/larp-tracy/src/lib.rs` and `Cargo.toml` only).
+3. Build as usual. `cargo test -p larp-tracy` runs the hook's own tests.
+
+With the `tracy` cargo feature on, the build is a Tracy client and the hook stays off.
+
+## What it costs
+
+Nothing unless the game starts with `LTL_HOOK=1` and the Lab reads it: each zone asks one atomic flag. While read,
+the build takes card timestamps between kinds of work and sums its zones. Measured cost: see the end of this file.
+
+## Contract
+
+- Turned on by the environment variable `LTL_HOOK=1` (the same name in every fork; the Lab sets it on every start).
+- The build makes a paging-file mapping named `Local\LTL-hook-<pid>` of 131072 bytes and keeps it until it exits.
+- The reader writes `GetTickCount64()` into `reader_tick` at least once a second. The build gathers only while that
+  time is under 1000 ms old, and starts from nothing each time reading begins.
+- While read, the build publishes a snapshot every 250 ms under a sequence lock: `seq` is made odd, the snapshot is
+  written, then `seq` is made even (and larger). A reader copies the block, then checks `seq` is even and unchanged.
+
+All numbers are little-endian.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8[8] | `LTLHOOK1` |
+| 8 | u32 | version, 1 |
+| 12 | u32 | the game's process id |
+| 16 | u64 | writer_tick: `GetTickCount64()` at the last publish |
+| 24 | u64 | reader_tick: written by the reader |
+| 32 | u64 | seq |
+| 40 | u8[64] | the program's file name, UTF-8, NUL-padded |
+| 4096 | | snapshot |
+
+Snapshot:
+
+| Offset | Type | Field |
+|---|---|---|
+| +0 | f32 | period_ms: what the snapshot covers |
+| +4 | u32 | presents: frames shown |
+| +8 | u32 | game_frames: the game's own frames (frame generation shows more than it makes) |
+| +12 | f32 | frame_ms_avg: average time between frames shown |
+| +16 | f32 | frame_ms_max |
+| +20 | u32 | state: 1 compiling shaders, 2 menu drawn, 4 world drawn (none: loading) |
+| +24 | u32 | entry count (at most 1024) |
+| +28 | u32 | message count (at most 64) |
+| +64 | Entry[1024] | 80 bytes each |
+| +64+81920 | Message[64] | 128 bytes each: u64 tick, u8[120] text; oldest first |
+
+Entry: `name u8[64]` (UTF-8, NUL-padded, cut at a whole character), `a f32`, `b f32`, `c f32`, `kind u16`, `extra u16`.
+
+| kind | what | a | b | c | extra |
+|---|---|---|---|---|---|
+| 1 | card time of a game render phase ("phase 47: ray-traced directional shadows") | ms a frame | times a frame | longest ms | queue: 0 graphics, 1 compute |
+| 2 | a kind of card work | ms a frame | times a frame | longest ms | index of its phase entry, 65535 none |
+| 3 | a CPU job (a named zone) | ms a frame | calls a frame | longest ms | 0 |
+| 4 | a plot's last value ("pipelines being made"; "vram: <category> MB" counts as video memory by category) | value | | | 0 |
+
+"A frame" is a game frame where the game counted any, else a frame shown. State: compiling when the plot
+"pipelines being made" is above 0; menu when a phase whose name ends ": front end" ran; world when a phase with
+"g-buffer" in its name ran.
+
+A build that is not larp-family can carry the hook by writing the same block.
+
+## Measured cost
+
+(filled in after the VODKA measurements)

@@ -339,6 +339,9 @@ namespace Ltl
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
+            // The Lab hook (hook\SPEC.md): a build that carries it keeps its block for the Lab; one without it ignores this.
+            // HOOK=0: not asked (what the hook costs when a build carries it and nothing reads it).
+            if (!r.Has("HOOK=0")) env["LTL_HOOK"] = "1";
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
@@ -418,7 +421,7 @@ namespace Ltl
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
             double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0; bool pixOn = false;
-            Thread tele = null, cardRec = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
+            Thread tele = null, cardRec = null, hookT = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
@@ -507,6 +510,8 @@ namespace Ltl
                 cpuA = CpuTimes();
                 tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                 waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
+                // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
+                hookT = HookRecord.Start(pid, timedSecs, r.Label, () => stop, Event);
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Gpu.GameCard(pid); cardStop = false;
@@ -536,7 +541,7 @@ namespace Ltl
             {
                 if (smiPid != 0) { StopTool(smiPid); smiPid = 0; }
                 Volatile.Write(ref cardStop, true); cardRec?.Join(3000);
-                tele?.Join(8000); waitsT?.Join(3000);
+                tele?.Join(8000); waitsT?.Join(3000); hookT?.Join(3000);
                 facts.Background = Background(cpuA, timedSecs);
                 WatchInput(timingStart + timedSecs);   // (the last second of the timing)
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);

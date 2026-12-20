@@ -25,6 +25,38 @@ namespace Ltl
         // findings go to Results\Internal\selftest.txt.
         static void RegressionChecks(Action<string, Action> step)
         {
+            // The Lab hook's block (hook\SPEC.md): read back as a build lays it out; a half-written one is not read.
+            step("hook: parse", () =>
+            {
+                var s = HookReader.Parse(HookReader.Fake(2, 4 | 1, new HookEntry { Name = "phase 47: ray-traced directional shadows", A = 9.1f, B = 1, C = 9.5f, Kind = HookReader.Phase, Extra = 0 },
+                    new HookEntry { Name = "pipelines being made", A = 12, Kind = HookReader.PlotValue }));
+                if (s == null || s.Presents != 15 || !s.World || !s.Compiling || s.Menu) throw new Exception("header read wrong");
+                var p = s.Phases.Single(); if (Math.Abs(p.A - 9.1f) > 1e-4 || HookSnapshot.Plain(p.Name) != "ray-traced directional shadows") throw new Exception("phase read wrong: " + p.Name + " " + p.A);
+                if (s.Plot("pipelines being made") != 12) throw new Exception("plot read wrong");
+            });
+            step("hook: torn read", () => { if (HookReader.Parse(HookReader.Fake(3, 0)) != null) throw new Exception("a block being written was read"); });
+            step("overlay: held back by", () =>
+            {
+                if (OverlayMath.HeldBackBy(33, 10, 30) != "graphics card") throw new Exception("card-bound frame not named");
+                if (OverlayMath.HeldBackBy(33, 30, 15) != "CPU") throw new Exception("CPU-bound frame not named");
+                if (OverlayMath.HeldBackBy(16.7, 8, 9) != "the frame limit") throw new Exception("capped frame not named");
+            });
+            step("overlay: stutter cause", () =>
+            {
+                if (OverlayMath.StutterCause(true, false, 0.5, 40, 10) != "shader compile") throw new Exception("compile");
+                if (OverlayMath.StutterCause(false, false, 0.98, 40, 10) != "video memory full") throw new Exception("vram");
+                if (OverlayMath.StutterCause(false, false, 0.5, 40, 10) != "CPU stall") throw new Exception("cpu");
+                if (OverlayMath.StutterCause(false, true, 0.5, 40, 10) != "loading") throw new Exception("loading");
+            });
+            step("hook: averages", () =>
+            {
+                var a = HookReader.Parse(HookReader.Fake(2, 4, new HookEntry { Name = "phase 22: cascade shadows", A = 2, B = 1, C = 3, Kind = HookReader.Phase }));
+                var b = HookReader.Parse(HookReader.Fake(4, 4, new HookEntry { Name = "phase 22: cascade shadows", A = 4, B = 1, C = 5, Kind = HookReader.Phase }));
+                var sum = HookRecord.Summarize(new[] { a, b }); var p = sum.Phases.Single();
+                if (Math.Abs(p.Ms - 3) > 1e-6 || p.Longest != 5 || Math.Abs(sum.Seconds - 0.5) > 1e-6) throw new Exception($"averages wrong: {p.Ms} {p.Longest} {sum.Seconds}");
+            });
+            step("hook: no block", () => { if (HookReader.Open(System.Diagnostics.Process.GetCurrentProcess().Id) != null) throw new Exception("found a block that is not there"); });
+
             // Every saved bug report (tests\reports): its asked settings and proof lines through the settings check.
             step("saved bug reports", () =>
             {

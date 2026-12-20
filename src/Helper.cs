@@ -167,6 +167,29 @@ namespace Ltl
                             return Do("wpr", new[] { "cancel", activeWpr }, kids);
                         return "ok";
                     }
+                case "live":
+                    {
+                        // pid: PresentMon on the game for the Play overlay (Ui\Overlay.cs) until it closes or live_stop, into Results\Internal\live-presentmon.csv
+                        if (l.Length < 1 || !int.TryParse(l[0], out var pid)) return "error: bad request";
+                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
+                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        Do("live_stop", new string[0], kids);
+                        var csv = Lab.R("live-presentmon.csv"); var done = Lab.R("live-presentmon.done");
+                        File.Delete(done); File.Delete(csv);
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_file \"{csv}\" --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name LeonidaTestLabLive", Lab.Results, Lab.R("live-presentmon.log"), Lab.R("live-presentmon.err"));
+                        kids.Add(Tuple.Create(child, done));
+                        return "ok";
+                    }
+                case "live_stop":
+                    {
+                        var done = Lab.R("live-presentmon.done");
+                        foreach (var child in kids.Where(k => string.Equals(k.Item2, done, StringComparison.OrdinalIgnoreCase)).ToArray())
+                        {
+                            try { if (!child.Item1.HasExited) child.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("stop live PresentMon", e); }
+                            kids.Remove(child);
+                        }
+                        return "ok";
+                    }
                 case "time":
                     {
                         // pid, seconds, run name

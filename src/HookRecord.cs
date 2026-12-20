@@ -1,0 +1,99 @@
+// A benchmark's timed seconds as a build with the Lab hook tells them (HookReader): every reading into
+// Results\Internal\<run>-hook.csv, and their averages, weighted by the game's frames, into <run>-hook.json:
+// the card's time by game phase, the heaviest kinds of card work and CPU jobs, game frames against frames shown.
+// Nothing for a build without the hook.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace Ltl
+{
+    public static class HookRecord
+    {
+        public class Avg { public string Name; public int Kind; public double Ms, Count, Longest; }
+        public class Summary
+        {
+            public int Readings; public double Seconds, Presents, GameFrames; public string Build;
+            public List<Avg> Phases = new List<Avg>(), Works = new List<Avg>(), Cpu = new List<Avg>();
+        }
+
+        // Starts reading the game's block for the timed seconds (null when the game has none).
+        public static Thread Start(int gamePid, int seconds, string label, Func<bool> stop, Action<string> say)
+        {
+            var r = HookReader.Open(gamePid); if (r == null) return null;
+            say?.Invoke($"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded");
+            var t = new Thread(() =>
+            {
+                var snaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
+                try
+                {
+                    using (r)
+                    using (var csv = new StreamWriter(Lab.R(label + "-hook.csv"), false, new UTF8Encoding(false)))
+                    {
+                        csv.WriteLine("utc,period_ms,presents,game_frames,frame_ms_avg,frame_ms_max,state,top_phase,top_phase_ms");
+                        while (DateTime.UtcNow < until && !stop())
+                        {
+                            var s = r.Read();
+                            if (s != null)
+                            {
+                                snaps.Add(s); var top = s.Phases.OrderByDescending(p => p.A).FirstOrDefault();
+                                csv.WriteLine(string.Join(",", DateTime.UtcNow.ToString("o"), F(s.PeriodMs), s.Presents, s.GameFrames, F(s.FrameMsAvg), F(s.FrameMsMax), s.State, "\"" + HookSnapshot.Plain(top?.Name ?? "") + "\"", F(top?.A ?? 0)));
+                            }
+                            Thread.Sleep(100);
+                        }
+                    }
+                    var sum = Summarize(snaps); sum.Build = r.Build;
+                    U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
+                }
+                catch (Exception ex) { say?.Invoke($"{label}: Lab hook recording stopped: {ex.Message}"); }
+            }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+            t.Start(); return t;
+        }
+
+        static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+        // Averages over readings, each weighted by its game frames (its frames shown where the game counted none).
+        public static Summary Summarize(IList<HookSnapshot> snaps)
+        {
+            var sum = new Summary { Readings = snaps.Count };
+            var acc = new Dictionary<string, Avg>(); double weight = 0;
+            foreach (var s in snaps)
+            {
+                double w = s.GameFrames > 0 ? s.GameFrames : s.Presents; if (w <= 0) continue;
+                weight += w; sum.Seconds += s.PeriodMs / 1000; sum.Presents += s.Presents; sum.GameFrames += s.GameFrames;
+                foreach (var e in s.Entries.Where(e => e.Kind != HookReader.PlotValue))
+                {
+                    var key = e.Kind + "|" + e.Name + "|" + (e.Kind == HookReader.Work ? "" : e.Extra.ToString());
+                    if (!acc.TryGetValue(key, out var a)) acc[key] = a = new Avg { Name = e.Name, Kind = e.Kind };
+                    a.Ms += e.A * w; a.Count += e.B * w; a.Longest = Math.Max(a.Longest, e.C);
+                }
+            }
+            foreach (var a in acc.Values) { a.Ms /= Math.Max(weight, 1); a.Count /= Math.Max(weight, 1); }
+            Func<int, int, List<Avg>> top = (kind, n) => acc.Values.Where(a => a.Kind == kind).OrderByDescending(a => a.Ms).Take(n).ToList();
+            sum.Phases = top(HookReader.Phase, 64); sum.Works = top(HookReader.Work, 30); sum.Cpu = top(HookReader.CpuZone, 30);
+            return sum;
+        }
+
+        static Dictionary<string, object> ToJson(Summary s)
+        {
+            Func<List<Avg>, object> list = l => l.Select(a => (object)new Dictionary<string, object> { ["name"] = a.Kind == HookReader.Phase ? HookSnapshot.Plain(a.Name) : a.Name, ["ms_a_frame"] = Math.Round(a.Ms, 3), ["count_a_frame"] = Math.Round(a.Count, 2), ["longest_ms"] = Math.Round(a.Longest, 3) }).ToList();
+            return new Dictionary<string, object>
+            {
+                ["build"] = s.Build, ["readings"] = s.Readings, ["seconds"] = Math.Round(s.Seconds, 1),
+                ["frames_shown_per_s"] = s.Seconds > 0 ? Math.Round(s.Presents / s.Seconds, 2) : 0, ["game_frames_per_s"] = s.Seconds > 0 ? Math.Round(s.GameFrames / s.Seconds, 2) : 0,
+                ["card_by_game_phase"] = list(s.Phases), ["card_work"] = list(s.Works), ["cpu_jobs"] = list(s.Cpu),
+            };
+        }
+
+        // A run's hook summary, if it was recorded.
+        public static Dictionary<string, object> Load(string label)
+        {
+            var f = Lab.R(label + "-hook.json"); if (!File.Exists(f)) return null;
+            try { return Json.Parse(File.ReadAllText(f)) as Dictionary<string, object>; } catch { return null; }
+        }
+    }
+}

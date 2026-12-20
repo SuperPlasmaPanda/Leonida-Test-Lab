@@ -875,10 +875,11 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
             catch { log = null; }
+            psi.EnvironmentVariables["LTL_HOOK"] = "1";   // (the Lab hook, hook\SPEC.md: the overlay reads it; a build without it ignores this)
             U.FastGpu(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
-            playName = k.Name;
+            playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)

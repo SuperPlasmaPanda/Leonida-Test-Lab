@@ -898,7 +898,31 @@ namespace Ltl
             {
                 var fl = S(a, "filter"); var l = U.Tail(Lab.R("runner-events.txt"), 5000).Where(x => fl == null || x.Contains(fl)).ToList(); return l.Skip(Math.Max(0, l.Count - I(a, "count", 100))).ToList();
             });
-            Add("gpu_cards", "Every graphics card of this PC as the Test Lab sees it: maker, name, driver, memory, the ids Windows names it by (LUID, PCI bus), and a reading now (power and what kind, temperature, clocks, how busy, memory, fan). Runs read the card the game draws on.", null, null, a => new D { ["cards"] = Gpu.Describe() });
+            Add("hook_read", "What a running game with the Lab hook says about itself (hook\\SPEC.md): reads its block for a few seconds and returns the last reading: frames shown and the game's own, state (compiling, menu, world), the card's time by game phase, the heaviest kinds of card work and CPU jobs, plots and the last messages. pid: the game's process id (default: every running process with a block).", new[] { "pid:number:The game's process id", "seconds:number:How long to read (default 3)" }, null, a =>
+            {
+                var pids = a != null && Json.N(a, "pid") != null ? new[] { I(a, "pid", 0) } : System.Diagnostics.Process.GetProcesses().Select(p => p.Id).ToArray();
+                var res = new List<object>();
+                foreach (var pid in pids)
+                    using (var r = HookReader.Open(pid))
+                    {
+                        if (r == null) continue;
+                        HookSnapshot last = null; var until = DateTime.UtcNow.AddSeconds(I(a, "seconds", 3));
+                        while (DateTime.UtcNow < until) { last = r.Read() ?? last; System.Threading.Thread.Sleep(100); }
+                        if (last == null) { res.Add(new D { ["pid"] = pid, ["build"] = r.Build, ["reading"] = "none yet" }); continue; }
+                        Func<IEnumerable<HookEntry>, int, object> list = (es, n) => es.OrderByDescending(e => e.A).Take(n).Select(e => new D { ["name"] = e.Name, ["ms_a_frame"] = Math.Round(e.A, 3), ["count_a_frame"] = Math.Round(e.B, 2), ["longest_ms"] = Math.Round(e.C, 3), ["queue_or_phase"] = e.Extra }).ToList();
+                        res.Add(new D
+                        {
+                            ["pid"] = pid, ["build"] = r.Build, ["period_ms"] = last.PeriodMs, ["presents"] = last.Presents, ["game_frames"] = last.GameFrames,
+                            ["frame_ms_avg"] = Math.Round(last.FrameMsAvg, 2), ["frame_ms_max"] = Math.Round(last.FrameMsMax, 2),
+                            ["state"] = string.Join(",", new[] { last.Compiling ? "compiling" : null, last.Menu ? "menu" : null, last.World ? "world" : null }.Where(x => x != null)),
+                            ["phases"] = list(last.Phases, 40), ["work"] = list(last.Works, 25), ["cpu"] = list(last.Cpu, 25),
+                            ["plots"] = last.Entries.Where(e => e.Kind == HookReader.PlotValue).Select(e => e.Name + " = " + e.A).ToList(),
+                            ["messages"] = last.Messages.Select(m => m.Value).ToList(),
+                        });
+                    }
+                return new D { ["games"] = res };
+            });
+            Add("gpu_cards","Every graphics card of this PC as the Test Lab sees it: maker, name, driver, memory, the ids Windows names it by (LUID, PCI bus), and a reading now (power and what kind, temperature, clocks, how busy, memory, fan). Runs read the card the game draws on.", null, null, a => new D { ["cards"] = Gpu.Describe() });
             Add("get_pc_info", "This PC's hardware and settings as the reports record them, and the Test Lab's folders; the window's This PC tab.", null, null, a => new D { ["hardware"] = Report.Hardware(), ["folders"] = Folders() });
 
             Add("get_picture", "Screenshots of a run, as images: the deck (where the timing started), those taken while timed, the end. which: deck (default), end, all (up to 6), list (paths only), or a file name from list.", new[] { "label:string:The run's name", "which:string:deck, end, all, list, or a file name" }, new[] { "label" }, a =>

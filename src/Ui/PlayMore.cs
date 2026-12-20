@@ -56,6 +56,7 @@ namespace Ltl
         // Called on the UI thread when a game started with Play closes.
         internal void PlayClosed(string build, DateTime start, int secs, int code, string end, string logFile)
         {
+            OverlayStop();
             SaveSession(build, start, secs, code, end); sessions = null;
             if (Lab.Get("RestorePlay", "1") == "1" && win.WindowState == WindowState.Minimized) { win.WindowState = WindowState.Normal; win.Activate(); }
             bool ok = code == 0 || code == 1 || code == -1;
