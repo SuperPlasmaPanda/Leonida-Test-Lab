@@ -106,14 +106,15 @@ namespace Ltl
                 foreach (var q in new[] { 0.01, 0.05, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 0.999 }) { var v = so[Math.Min(so.Length - 1, (int)(so.Length * q))]; pt.Add($"| {q * 100:0.#}% | {v:0.00} | {1000 / v:0.0} |"); }
                 double mean = ok.Average(), sd = Math.Sqrt(ok.Select(v => (v - mean) * (v - mean)).Average());
                 add("Frame times: how they are spread", $"{ok.Length} frames · mean {mean:0.0} ms · spread {100 * sd / mean:0}% of the mean. Under 10% is smooth, over 25% is rough. A long tail to the right is stutter.", "analysis-frame-histogram.png", pt, "spread");
-                // fps second by second.
-                var bySec = new SortedDictionary<int, List<double>>(); for (int i = 0; i < pm.Count; i++) { if (ft[i] <= 0) continue; int sec = (int)Math.Floor(times[i]); if (!bySec.TryGetValue(sec, out var l)) bySec[sec] = l = new List<double>(); l.Add(ft[i]); }
-                if (bySec.Count > 3)
+                // fps second by second: the frames shown in each whole second of the run (PerSecond.Whole), so a second with no
+                // frame at all is a 0 in its place, not left out. Only with a timeline (no time column: no seconds).
+                var perSec = pm.HasTimes ? PerSecond.Whole(times) : new int[0];
+                if (perSec.Length > 3)
                 {
-                    var xs = bySec.Keys.Select(k => (double)k).ToArray();
-                    LineChart(F("analysis-fps-by-second.png"), "fps each second", xs, new List<Tuple<string, double?[]>> { Tuple.Create("Average fps", bySec.Values.Select(l => (double?)(1000 / l.Average())).ToArray()), Tuple.Create("Slowest frame, as fps", bySec.Values.Select(l => (double?)(1000 / l.Max())).ToArray()) }, "fps");
-                    var avg = bySec.Values.Select(l => 1000 / l.Average()).ToArray();
-                    add("fps second by second", $"Best second {avg.Max():0.0} fps, worst second {avg.Min():0.0} fps.", "analysis-fps-by-second.png", null, "fps_by_second");
+                    var slowest = new double?[perSec.Length]; for (int i = 0; i < pm.Count; i++) { int sec = (int)Math.Floor(times[i]); if (ft[i] > 0 && sec < perSec.Length) slowest[sec] = Math.Max(slowest[sec] ?? 0, ft[i]); }
+                    var xs = Enumerable.Range(0, perSec.Length).Select(k => (double)k).ToArray();
+                    LineChart(F("analysis-fps-by-second.png"), "fps each second", xs, new List<Tuple<string, double?[]>> { Tuple.Create("Frames shown", perSec.Select(n => (double?)n).ToArray()), Tuple.Create("Slowest frame, as fps", slowest.Select(v => v == null ? (double?)null : 1000 / v.Value).ToArray()) }, "fps");
+                    add("fps second by second", PerSecond.Words(perSec), "analysis-fps-by-second.png", null, "fps_by_second");
                 }
                 // Where each frame's time went (PresentMon's own split), averages.
                 var split = new List<Tuple<string, double>>();
