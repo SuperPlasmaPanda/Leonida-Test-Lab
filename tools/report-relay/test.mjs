@@ -90,6 +90,10 @@ assert.equal(stored.length, 1); assert(!JSON.stringify(stored).includes(res.lab_
 const b = await worker.fetch(new Request("https://relay.test/board"), { RESULTS_DB: db });
 assert.equal(b.headers.get("Access-Control-Allow-Origin"), "*");
 const bj = await b.json(); assert.equal(bj.rows.length, 1); assert.equal(bj.rows[0].fps_median, 41.2);
+// one spelling per build, whichever Lab version sent it (newest spelling wins)
+{ const { pcRows: pr2 } = await import("./results.js");
+  const a = { ...rv, pc: "p1", received: "2", build_name: "LMB", build_version: "0.7.0 · hotfix2" }, b = { ...rv, pc: "p1", received: "1", build_name: "Lmb", build_version: "0.7.0-hotfix2" };
+  const out = pr2([a, b]); assert.equal(out.length, 1, "Lmb and LMB split into two rows"); assert.equal(out[0].build_name, "LMB"); assert.equal(out[0].runs, 2); }
 console.log("routes: all good");
 
 // ---------- tampering ----------
