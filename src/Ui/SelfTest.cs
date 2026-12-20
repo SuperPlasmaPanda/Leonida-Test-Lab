@@ -25,6 +25,18 @@ namespace Ltl
         // findings go to Results\Internal\selftest.txt.
         static void RegressionChecks(Action<string, Action> step)
         {
+            // The Lab hook's block (hook\SPEC.md): read back as a build lays it out; a half-written one is not read.
+            step("hook: parse", () =>
+            {
+                var s = HookReader.Parse(HookReader.Fake(2, 4 | 1, new HookEntry { Name = "phase 47: ray-traced directional shadows", A = 9.1f, B = 1, C = 9.5f, Kind = HookReader.Phase, Extra = 0 },
+                    new HookEntry { Name = "pipelines being made", A = 12, Kind = HookReader.PlotValue }));
+                if (s == null || s.Presents != 15 || !s.World || !s.Compiling || s.Menu) throw new Exception("header read wrong");
+                var p = s.Phases.Single(); if (Math.Abs(p.A - 9.1f) > 1e-4 || HookSnapshot.Plain(p.Name) != "ray-traced directional shadows") throw new Exception("phase read wrong: " + p.Name + " " + p.A);
+                if (s.Plot("pipelines being made") != 12) throw new Exception("plot read wrong");
+            });
+            step("hook: torn read", () => { if (HookReader.Parse(HookReader.Fake(3, 0)) != null) throw new Exception("a block being written was read"); });
+            step("hook: no block", () => { if (HookReader.Open(System.Diagnostics.Process.GetCurrentProcess().Id) != null) throw new Exception("found a block that is not there"); });
+
             // Every saved bug report (tests\reports): its asked settings and proof lines through the settings check.
             step("saved bug reports", () =>
             {
