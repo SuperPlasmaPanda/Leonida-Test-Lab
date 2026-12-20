@@ -33,7 +33,7 @@ namespace Ltl
     {
         public class Row
         {
-            public string Label, Group, Status, ToolSet = ""; public bool Finished, Usable;
+            public string Label, Group, Status, ToolSet = ""; public bool Finished, Usable; public RunKind Kind;
             public double? Fps, FpsMedian, Low1, Low01, Stutters, Ram, Vram, VramGame, Shared, Commit, Priv, PrivRam, Win, WinOver, Luma;
             public bool? LikeForLike; public bool DeckSeen;
             public string MemoryLine, WindowsLine, Window; public List<string> Flags = new List<string>(); public List<string> Picture = new List<string>();
@@ -114,11 +114,12 @@ namespace Ltl
 
             // The same work measured: the route, timing and input of every usable run (Measurement). Runs that measured
             // different work, or with different capture tools, get the table but no verdict.
+            // Console mode and timer too, and a run whose work was not recorded matches nothing (RunKind.Differ).
             var usable = rows.Where(r => r.Usable).ToList();
-            var work = usable.Select(r => Measurement.ForRun(r.Label)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            string notComparable = usable.Select(r => r.ToolSet).Distinct().Count() > 1 ? "the runs used different capture tools"
-                : work.Count > 1 ? "the runs measured different work (route, timing or input differ)" : null;
-            if (work.Count > 1) setFlags.Add("set: the runs measured different work (route, timing or input differ): " + string.Join("; ", usable.GroupBy(r => Measurement.ForRun(r.Label) ?? "(not recorded)", StringComparer.OrdinalIgnoreCase).Select(g => string.Join(", ", g.Select(r => r.Label).Take(4)))));
+            var work = usable.Select(r => r.Kind.Work).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            string notComparable = RunKind.Differ(usable.Select(r => r.Kind));
+            if (work.Count > 1) setFlags.Add("set: the runs measured different work (route, timing or input differ): " + string.Join("; ", usable.GroupBy(r => r.Kind.Work ?? "(not recorded)", StringComparer.OrdinalIgnoreCase).Select(g => string.Join(", ", g.Select(r => r.Label).Take(4)))));
+            else if (notComparable != null && !notComparable.Contains("capture tools")) setFlags.Add("set: not like for like: " + notComparable);
 
             // Means and the difference.
             Func<List<Row>, D> means = g =>
@@ -216,8 +217,13 @@ namespace Ltl
             r.ToolSet = SavedResult.FromReport(saved)?.Tools ?? RunTools.Of(label);
             // (a run with a saved result says itself whether it counts: that wins over the words of its status)
             bool savedSays = Json.S(saved, "result_schema") == "1", savedCounted = savedSays && Json.B(saved, "counted");
-            r.Usable = r.Fps != null && deckTimed && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)
+            // (the timer its saved result names wins over the words of its status too)
+            bool savedPm = !savedSays || Json.S(saved, "method") == "PresentMon";
+            r.Usable = r.Fps != null && deckTimed && savedPm && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)
             if (r.Fps != null && savedSays && !savedCounted) r.Flags.Add("counted: its saved result says it is not counted: left out of the means");
+            if (r.Fps != null && deckTimed && !savedPm) r.Flags.Add($"timing: its saved result says it was timed by {Json.S(saved, "method") ?? "an unknown timer"}, not PresentMon: left out of the means");
+            // What it measured, on which console, with which timer and tools (RunKind), from the result already read.
+            r.Kind = RunKind.Of(label, saved, "PresentMon", r.ToolSet);
             if (r.Fps == null) return r;
 
             // PC activity (the timed seconds), commit.

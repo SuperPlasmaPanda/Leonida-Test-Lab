@@ -307,6 +307,7 @@ namespace Ltl
                     throw new Exception("Mismatched sample caused a regression alert.");
             });
             Report5Checks.Run(step);   // (GitHub issue #5: A/B summary)
+            Report18Checks.Run(step);   // (GitHub issue #18: the guard and ab_summary compare only like with like)
             step("integrity and confidence", () =>
             {
                 var good = Enumerable.Repeat(20.0, 1500).ToArray();

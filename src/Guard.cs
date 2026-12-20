@@ -10,6 +10,22 @@ namespace Ltl
     {
         public class Check { public string What, Verdict; public double Mine, Ref; }
         public static double Mid(IEnumerable<double> v) { var s = v.OrderBy(x => x).ToList(); return s.Count == 0 ? double.NaN : s[s.Count / 2]; }
+        // The same, of numbers as saved (text): one a run did not record (missing, blank, not a number) is left out, never
+        // read as 0; none at all: NaN (that check is not known).
+        public static double MidOf(IEnumerable<string> saved) => Mid(saved.Select(x => U.TryD(x, out var v) && !double.IsNaN(v) ? (double?)v : null).Where(x => x != null).Select(x => x.Value));
+        // Which runs the guard compares (oldest first in each list): only runs like for like (RunKind) with the build's newest
+        // run that recorded its work, then up to three newest of each side. null, or why there is nothing to compare.
+        public static string Match(IList<RunKind> mine, IList<RunKind> refs, string build, string reference, out List<string> mineOut, out List<string> refsOut, out bool leftOut)
+        {
+            mineOut = new List<string>(); refsOut = new List<string>(); leftOut = false;
+            var like = mine.Select(k => k.Key).LastOrDefault(k => k != null);
+            if (like == null) return $"The runs of '{build}' do not record what they measured (timed seconds, route, input), so no reference run can be matched to them. Run it again with this Test Lab.";
+            var m = mine.Where(k => k.Key == like).ToList(); var r = refs.Where(k => k.Key == like).ToList();
+            if (r.Count == 0) return $"No run of '{reference}' is like for like with the newest run of '{build}' (the same timed seconds, route, input, console mode, frame timer and capture tools). Queue the reference the same way.";
+            leftOut = mine.Skip(Math.Max(0, mine.Count - 3)).Any(k => k.Key != like) || refs.Skip(Math.Max(0, refs.Count - 3)).Any(k => k.Key != like);
+            mineOut = m.Skip(Math.Max(0, m.Count - 3)).Select(k => k.Label).ToList(); refsOut = r.Skip(Math.Max(0, r.Count - 3)).Select(k => k.Label).ToList();
+            return null;
+        }
         // (a number that should be as high as the reference's: fps)
         public static Check Higher(string what, double mine, double reference, double allowed) =>
             new Check { What = what, Mine = mine, Ref = reference, Verdict = double.IsNaN(mine) || double.IsNaN(reference) ? null : mine < reference - allowed ? "worse" : mine > reference + allowed ? "better" : "ok" };
