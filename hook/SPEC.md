@@ -101,6 +101,28 @@ Entry: `name u8[64]` (UTF-8, NUL-padded, cut at a whole character), `a f32`, `b 
 
 A build that is not larp-family can carry the hook by writing the same block.
 
+## Names of the card's work
+
+The Lab shows the card's time in rows that mean the same thing in every build. A build helps by following three rules.
+Nothing here needs a shader rebuild.
+
+1. **Say the game's pass.** Card work recorded while the title records one of its render phases goes under that phase:
+   an outermost card zone named `phase <n>: <name>`, with `<n>` the title's own phase number. The number is what makes
+   builds comparable; the Lab names the pass itself and ignores the build's wording. A build that records the title's
+   lists later on its own threads (deferred lists) carries the phase along with the recorded calls, so the work is
+   still timed under it.
+2. **Name programs by the game's shader.** A kind of work named by its program uses the first 16 hex digits of the
+   BLAKE3 of the title's own shader bytes (as `cardzones` does: `compute 776d835da5ffa646`). Those bytes are the same
+   in every build, so one shared list in the Lab (`Data\Names\shaders.txt`, hash, a tab, a name) names them for all
+   builds at once. Work named by what it draws into keeps `draws <W>x<H>, <n> targets[ and depth]` or
+   `draws <W>x<H>, depth only`; the Lab guesses from that shape and says it is a guess.
+3. **Tag what the build adds.** The build's own work is named `layer: <tag>: <its own words>`, with `<tag>` one of:
+   `Upscaler`, `Ray reconstruction`, `Sharpening`, `Frame generation`, `Ray-tracing structures`, `Copies and uploads`,
+   `Emulation upkeep`. Older names without a tag are sorted by their words.
+
+The Lab adds an "other" row for the card's busy time that no row explains, so the rows always add up to the card's
+total.
+
 ## Measured cost
 
 VODKA 0.8.1, 2560x1440, DLSS Quality with Ray Reconstruction, the Lab's world-spin benchmark, RTX card, Dec 20 2026.

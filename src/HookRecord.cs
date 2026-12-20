@@ -14,11 +14,11 @@ namespace Ltl
 {
     public static class HookRecord
     {
-        public class Avg { public string Name; public int Kind; public double Ms, Count, Longest; }
+        public class Avg { public string Name; public int Kind; public double Ms, Count, Longest; public string Top; }
         public class Summary
         {
             public int Readings; public double Seconds, Presents, GameFrames; public string Build;
-            public List<Avg> Phases = new List<Avg>(), Works = new List<Avg>(), Cpu = new List<Avg>();
+            public List<Avg> Phases = new List<Avg>(), Works = new List<Avg>(), Cpu = new List<Avg>(), Rows = new List<Avg>();
         }
 
         // Starts reading the game's block for the timed seconds (null when the game has none).
@@ -77,6 +77,20 @@ namespace Ltl
                 }
             }
             foreach (var a in acc.Values) { a.Ms /= Math.Max(weight, 1); a.Count /= Math.Max(weight, 1); }
+            // The same in every build: the game's passes, the build's additions by tag (CardNames).
+            var rows = new Dictionary<string, Avg>(); double rw = 0;
+            foreach (var s in snaps)
+            {
+                double w = s.GameFrames > 0 ? s.GameFrames : s.Presents; if (w <= 0 || !s.Entries.Any(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work)) continue; rw += w;
+                foreach (var r in CardNames.Breakdown(s.Entries, 0))
+                {
+                    var key = r.Kind + "|" + r.Name;
+                    if (!rows.TryGetValue(key, out var a)) rows[key] = a = new Avg { Name = r.Name, Kind = r.Kind == "phase" ? 1 : r.Kind == "tag" ? 2 : 3, Top = r.Top };
+                    a.Ms += r.Ms * w; if (a.Top == null) a.Top = r.Top;
+                }
+            }
+            foreach (var a in rows.Values) a.Ms /= Math.Max(rw, 1);
+            sum.Rows = rows.Values.OrderByDescending(a => a.Ms).ToList();
             Func<int, int, List<Avg>> top = (kind, n) => acc.Values.Where(a => a.Kind == kind).OrderByDescending(a => a.Ms).Take(n).ToList();
             sum.Phases = top(HookReader.Phase, 64); sum.Works = top(HookReader.Work, 30); sum.Cpu = top(HookReader.CpuZone, 30);
             return sum;
@@ -89,6 +103,7 @@ namespace Ltl
             {
                 ["build"] = s.Build, ["readings"] = s.Readings, ["seconds"] = Math.Round(s.Seconds, 1),
                 ["frames_shown_per_s"] = s.Seconds > 0 ? Math.Round(s.Presents / s.Seconds, 2) : 0, ["game_frames_per_s"] = s.Seconds > 0 ? Math.Round(s.GameFrames / s.Seconds, 2) : 0,
+                ["card_rows"] = (s.Rows ?? new List<Avg>()).Select(a => (object)new Dictionary<string, object> { ["name"] = a.Name, ["kind"] = a.Kind == 1 ? "game pass" : a.Kind == 2 ? "build addition" : "other work", ["top"] = a.Top, ["ms_a_frame"] = Math.Round(a.Ms, 3) }).ToList(),
                 ["card_by_game_phase"] = list(s.Phases), ["card_work"] = list(s.Works), ["cpu_jobs"] = list(s.Cpu),
             };
         }

@@ -661,6 +661,10 @@ namespace Ltl
                         add("Where the card's time goes, as the build tells it (Lab hook)", $"The build carries the Lab hook: its own timer, over the timed seconds ({hkFrames}). Game phases where the build records them on the game's thread, else the kind of work (its targets' size).", "analysis-hook-card.png",
                             new[] { "| On the card | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(card.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_card");
                     }
+                    var rows = items("card_rows");
+                    if (rows.Count > 0)
+                        add("The card's time by the game's own passes (Lab hook)", "The same rows in every build: the game's passes by their number in the game, the build's additions by a standard tag, the rest by the game's shader or by what it draws into (\"probably\": a guess from its shape). Each pass shows its heaviest work.", null,
+                            new[] { "| On the card | What | Heaviest in it | ms a frame |", "|---|---|---|---|" }.Concat(rows.Take(25).Select(d => $"| {nm(d)} | {Json.S(d, "kind")} | {(Json.S(d, "top") ?? "").Replace("|", "/")} | {ms(d):0.00} |")).ToList(), "lab_hook_rows");
                     if (cpu.Count > 0)
                         add("The build's own CPU jobs (Lab hook)", "Time a frame in each named job of the build, summed over all its threads (so jobs on several threads can add up to more than a frame).", null,
                             new[] { "| Job | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(cpu.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_cpu");
