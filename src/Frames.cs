@@ -112,19 +112,15 @@ namespace Ltl
             return r;
         }
 
-        // The nvidia-smi row for second s of the run: by its timestamp from the first row (rows come every
-        // second, or 10 times a second with DEEP=1); row s when the timestamps cannot be read.
+        // The nvidia-smi row for second s of the run: the first row whose time (CardSeconds.RowTimes: by timestamp, from
+        // the first row; rows come every second, or 10 times a second with DEEP=1) is at s or later. A row whose time is
+        // not known is never picked; row s when the file has no timestamps at all.
+        double[] nTimes;
         public Dictionary<string, string> NAt(int s)
         {
             if (N.Count == 0) return null;
-            DateTime first;
-            if (!DateTime.TryParse(N[0].Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out first))
-                return s < N.Count ? N[s] : null;
-            foreach (var row in N)
-            {
-                DateTime t;
-                if (DateTime.TryParse(row.Get("timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) && (t - first).TotalSeconds >= s) return row;
-            }
+            var at = nTimes ?? (nTimes = CardSeconds.RowTimes(N));
+            for (int k = 0; k < N.Count; k++) if (at[k] >= 0 && at[k] >= s) return N[k];
             return null;
         }
     }
