@@ -909,6 +909,7 @@ std::string Narrow(const char* a, const wchar_t* w)
 void CardLost(HRESULT why)
 {
     static std::mutex one; static bool done = false;
+    Log("card lost: told (thread %lu)", GetCurrentThreadId());
     std::lock_guard<std::mutex> l(one); if (done || !g_dev) return; done = true;   // (a second caller, such as the game's way out, waits for the first to finish)
     HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r == S_OK) r = why;
     const char* what = r == DXGI_ERROR_DEVICE_HUNG ? "the card stopped responding (hung: work took too long, or waited forever)"
@@ -943,7 +944,8 @@ void CardLost(HRESULT why)
                     if (n->pBreadcrumbContexts[c].BreadcrumbIndex <= last && n->pBreadcrumbContexts[c].BreadcrumbIndex + 8 >= last)
                     { std::string t = Narrow(nullptr, n->pBreadcrumbContexts[c].pContextString); if (!t.empty()) { out += "Marked by the game near there: " + t + "\n"; } }
             }
-            snprintf(b, sizeof b, "\n%d lists were still known to the card; %d of them unfinished are shown.\n", lists, shown); out += b;
+            if (lists == 0) out += "\nWindows recorded no work in progress on the card: it was lost between pieces of work (as a test removal is), not while running one.\n";
+            else { snprintf(b, sizeof b, "\n%d lists were still known to the card; %d of them unfinished are shown.\n", lists, shown); out += b; }
         }
         D3D12_DRED_PAGE_FAULT_OUTPUT1 pf{};
         if (SUCCEEDED(ID3D12DeviceRemovedExtendedData1_GetPageFaultAllocationOutput1(d1, &pf)) && pf.PageFaultVA)
@@ -961,8 +963,16 @@ void CardLost(HRESULT why)
 }
 
 typedef void(WINAPI* ExitProcess_t)(UINT); ExitProcess_t r_ExitProcess = nullptr;
+typedef BOOL(WINAPI* TerminateProcess_t)(HANDLE, UINT); TerminateProcess_t r_TerminateProcess = nullptr;
+BOOL WINAPI I_TerminateProcess(HANDLE p, UINT code)
+{
+    if ((p == GetCurrentProcess() || GetProcessId(p) == GetCurrentProcessId()) && g_dev)
+    { Log("the game is ending itself (code 0x%08X)", code); if (ID3D12Device_GetDeviceRemovedReason(g_dev) != S_OK) CardLost(ID3D12Device_GetDeviceRemovedReason(g_dev)); }
+    return r_TerminateProcess(p, code);
+}
 void WINAPI I_ExitProcess(UINT code)
 {
+    Log("the game is closing (exit code 0x%08X)", code);
     if (g_dev && ID3D12Device_GetDeviceRemovedReason(g_dev) != S_OK) CardLost(ID3D12Device_GetDeviceRemovedReason(g_dev));
     r_ExitProcess(code);
 }
@@ -1075,7 +1085,7 @@ DWORD WINAPI Keep(void*)
             static double removeAt = -1; if (removeAt < 0) { wchar_t v[16]; removeAt = GetEnvironmentVariableW(L"LTL_TEST_REMOVE_DEVICE", v, 16) ? _wtof(v) : 0; }
             static bool removed = false; ID3D12Device5* d5 = nullptr;
             if (!removed && removeAt > 0 && g_dev && (NowMs() - g_startMs) / 1000.0 >= removeAt && SUCCEEDED(ID3D12Device_QueryInterface(g_dev, IID_ID3D12Device5, (void**)&d5)))
-            { removed = true; Log("test: removing the card from the game (GPUCRASHTEST)"); ID3D12Device5_RemoveDevice(d5); ID3D12Device5_Release(d5); }
+            { removed = true; Log("test: removing the card from the game (GPUCRASHTEST)"); ID3D12Device5_RemoveDevice(d5); ID3D12Device5_Release(d5); Log("test: removed: reason 0x%08lX", (unsigned long)ID3D12Device_GetDeviceRemovedReason(g_dev)); }
         }
         { static uint64_t lostAt = 0; if (g_dev && now - lostAt >= 500) { lostAt = now; HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r != S_OK) CardLost(r); } }
         uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire);
@@ -1177,7 +1187,12 @@ void Start()
     Log("waits watched: %d imports", w);
     // A game that finds its card lost may close at once, before the Lab looks: its way out reads the crash first.
     r_ExitProcess = (ExitProcess_t)GetProcAddress(k32, "ExitProcess");
-    int x = 0; for (const char* dll : { "kernel32.dll", "api-ms-win-core-processthreads-l1-1-0.dll" }) if (r_ExitProcess) x += PatchImport(exe, dll, "ExitProcess", (void*)I_ExitProcess);
+    r_TerminateProcess = (TerminateProcess_t)GetProcAddress(k32, "TerminateProcess");
+    int x = 0; for (const char* dll : { "kernel32.dll", "api-ms-win-core-processthreads-l1-1-0.dll" })
+    {
+        if (r_ExitProcess) x += PatchImport(exe, dll, "ExitProcess", (void*)I_ExitProcess);
+        if (r_TerminateProcess) x += PatchImport(exe, dll, "TerminateProcess", (void*)I_TerminateProcess);
+    }
     Log("way out watched: %d imports", x);
     CloseHandle(CreateThread(nullptr, 0, Keep, nullptr, 0, nullptr));
 }
