@@ -459,6 +459,7 @@ namespace Ltl
             });
             Report7Checks.Run(step);   // (GitHub issue #7: time alignment)
             Report19Checks.Run(step);   // (GitHub issue #19: seconds, freezes and files without times)
+            Report27Checks.Run(step);   // (GitHub issue #27: exact seconds from microsecond times)
             step("measurement fingerprints", () =>
             {
                 var dir = Lab.R("selftest-input-" + Guid.NewGuid().ToString("N"));
