@@ -32,7 +32,7 @@ namespace Ltl
                 (d.LatencyKind == "present to screen" ? "Present to screen: from the game's present call until the frame was on screen (PresentMon's until-displayed). Input latency is not known on this run." : d.LatencyKind == "PC latency" ? "PC latency: input received until the frame went to the display (PresentMon, with the game's Reflex markers)" : "From any input until it showed on screen (PresentMon)") + (r?.LatencyMs != null ? $"\n#1: {r.LatencyMs:0} ms" : ""));
             item("Smooth", d.SmoothPct != null ? F1(d.SmoothPct, "0") + "%" : null, false, "Frames within ±10% of the median frame time: higher is steadier" + (d.AnimErrMs != null ? $"\nAnimation error (how far motion on screen was off from the game's own timing): {d.AnimErrMs:0.0} ms" : ""));
             if (d.DisplayedFps != null) item("On screen", F1(d.DisplayedFps) + " fps" + (d.Dropped > 0 ? $" · {d.Dropped} not shown" : ""), d.Dropped > d.Spikes.Count + 5, "What reached the display (PresentMon's time between display changes), and frames presented but never shown");
-            if (d.GenPct != null) item("Frame gen", $"{d.GenPct:0}% generated · {F1(d.RealFps)} real fps", false, "PresentMon's frame types: frames made by frame generation vs drawn by the game. Real fps is what the game itself rendered");
+            if (d.GenPct != null) item("Frame gen", $"{d.GenPct:0}% generated · " + (d.RealFps != null ? $"{F1(d.RealFps)} real fps" : $"real fps not known ({d.UnknownTypePct:0}% of frames of unknown type)"), false, "PresentMon's frame types: frames made by frame generation vs drawn by the game. Real fps is what the game itself rendered, given only when every frame shown has a known type");
             item("Throttled", d.ThrottlePct != null ? (d.ThrottlePct < 0.5 ? "never" : F1(d.ThrottlePct, "0") + "% of the time") : null, d.ThrottlePct >= 5 && (r?.ThrottlePct == null || d.ThrottlePct > r.ThrottlePct + 5),
                 d.ThrottlePct == null ? null : (d.ThrottleWhy != "" ? "Why: " + d.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power limit, heat, hardware slowdown), from the card's own readings" + (r?.ThrottlePct != null ? $"\n#1: {r.ThrottlePct:0}%" : ""));
             item("Heat", d.TempStart != null ? $"{d.TempStart:0} → {d.TempEnd:0} °C" : null, d.TempEnd - d.TempStart >= 8, "The GPU's temperature at the start and at the end of the timed seconds: a big rise means it had not warmed up, and a hot card clocks lower");
@@ -99,14 +99,14 @@ namespace Ltl
         // the GPU's clock and use, second by second, under the frame-time chart (the same time axis)
         FrameworkElement ClockStrip(string label)
         {
-            var d = DeepOf(label); if (d == null || d.ClockSec.Length < 3) return null;
-            var cv = new Canvas { Height = 34, ClipToBounds = true, Background = Brushes.Transparent, ToolTip = $"GPU clock (line) and use (bars) each second, from the card's own readings. Median {U.Median(d.ClockSec):0} MHz" };
+            var d = DeepOf(label); var clk = d?.ClockSec.Where(c => c != null).Select(c => c.Value).ToList(); if (d == null || clk.Count < 3) return null;
+            var cv = new Canvas { Height = 34, ClipToBounds = true, Background = Brushes.Transparent, ToolTip = $"GPU clock (line) and use (bars) each second, from the card's own readings. Median {U.Median(clk):0} MHz" };
             Action draw = () =>
             {
                 cv.Children.Clear(); double w = cv.ActualWidth, h = cv.ActualHeight; if (w < 80) return;
-                double x0 = 30, pw = w - x0 - 4, secs = Math.Max(d.Secs, d.ClockSec.Length); double cMax = d.ClockSec.Max(), cMin = Math.Min(d.ClockSec.Min(), cMax * 0.7);
-                for (int i = 0; i < d.UseSec.Length; i++) { double bh = (h - 4) * d.UseSec[i] / 100; var r = new Rectangle { Width = Math.Max(1, pw / secs - 1), Height = bh, Fill = Brush(ColB), Opacity = 0.10 }; Canvas.SetLeft(r, x0 + pw * i / secs); Canvas.SetTop(r, h - bh); cv.Children.Add(r); }
-                var pts = new PointCollection(d.ClockSec.Select((c, i) => new Point(x0 + pw * (i + 0.5) / secs, 2 + (h - 6) * (1 - (c - cMin) / Math.Max(1, cMax - cMin)))));
+                double x0 = 30, pw = w - x0 - 4, secs = Math.Max(d.Secs, d.ClockSec.Length); double cMax = clk.Max(), cMin = Math.Min(clk.Min(), cMax * 0.7);
+                for (int i = 0; i < d.UseSec.Length; i++) { if (d.UseSec[i] == null) continue; double bh = (h - 4) * d.UseSec[i].Value / 100; var r = new Rectangle { Width = Math.Max(1, pw / secs - 1), Height = bh, Fill = Brush(ColB), Opacity = 0.10 }; Canvas.SetLeft(r, x0 + pw * i / secs); Canvas.SetTop(r, h - bh); cv.Children.Add(r); }
+                var pts = new PointCollection(d.ClockSec.Select((c, i) => new { c, i }).Where(p => p.c != null).Select(p => new Point(x0 + pw * (p.i + 0.5) / secs, 2 + (h - 6) * (1 - (p.c.Value - cMin) / Math.Max(1, cMax - cMin)))));
                 cv.Children.Add(new Polyline { Points = pts, Stroke = Brush(ColB), StrokeThickness = 1.2, Opacity = 0.9 });
                 var lb = Tx("GPU", 11, Txt3C); Canvas.SetLeft(lb, 0); Canvas.SetTop(lb, h / 2 - 8); cv.Children.Add(lb);
             };
