@@ -93,7 +93,8 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
-            Report4Checks.Run(step);   // (GitHub issue #4: blank crash report)
+            Report4Checks.Run(step);
+            Report12Checks.Run(step);   // (GitHub issues #12-#15: crash reports from 2.0.9)   // (GitHub issue #4: blank crash report)
             step("start-up self-test", () => { var r = StartupCheck.Run(); if (!r.StartsWith("ok ")) throw new Exception(r); });
             step("camera-flight files", () =>
             {

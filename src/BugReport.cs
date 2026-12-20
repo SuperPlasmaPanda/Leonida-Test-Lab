@@ -103,12 +103,20 @@ namespace Ltl
             foreach (var i in c.Items.Where(x => x.Ok == false))
                 Queue(Make("settings", i.Name, build, exe, string.Join(", ", i.Asked), i.Said, i.Proof));
         }
+        // Is a crash record worth a report? Not when the game ended with a normal exit code (0, 1 or -1, as for Play):
+        // a person closing the game's window ends it so, and so does a build that quits on its own, with no crash.
+        public static bool Worth(string[] lines)
+        {
+            var m = lines.Select(l => Regex.Match(l, @"^exit code: 0x[0-9a-f]{8} \((-?\d+)\)")).FirstOrDefault(x => x.Success);
+            return m == null || !PlayRecord.NormalEnd(int.Parse(m.Groups[1].Value));
+        }
         // A crash record's likely cause; a record with none (or a blank one, from before 2.0.9) says it is not known.
         public static string CrashCause(string[] lines) { var c = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14); return string.IsNullOrWhiteSpace(c) ? Crash.NoSign : c.Trim(); }
         public static void FromCrash(string crashFile, string build, string exe)
         {
             if (!On || !File.Exists(crashFile)) return;
             var lines = U.Lines(crashFile); var cause = CrashCause(lines);
+            if (!Worth(lines)) return;
             Queue(Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, lines.Skip(2).Take(5)));
         }
         public static void FromLabError(string what)

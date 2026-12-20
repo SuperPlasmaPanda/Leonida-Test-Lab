@@ -25,7 +25,8 @@ namespace Ltl
             try
             {
                 if (exitCode != null) o.Add(ExitLine(exitCode.Value));
-                if (last != null) o.Add($"card at the end: {last.Gpu:0}% busy, the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : ""));
+                // (Vram -1: Windows gave no reading of the game's video memory, which is not 0 MB)
+                if (last != null) o.Add($"card at the end: {last.Gpu:0}% busy, " + (last.Vram < 0 ? "the game's video memory not known" : $"the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : "")));
                 if (commitPct > 0) o.Add($"windows memory at the end: {commitPct:0}% of the commit limit");
                 string name = Path.GetFileName(exe ?? "");
                 // Application log: a crashed program (Application Error 1000), Windows Error Reporting (1001), a hang (1002).
@@ -69,6 +70,10 @@ namespace Ltl
             var vram = Regex.Match(record, @"\((\d+)% of the card's"); var commit = Regex.Match(record, @"windows memory at the end: (\d+)%");
             var exc = Regex.Match(record, @"exception: (0x[0-9a-f]+) in ([^\r\n(]+)"); string code = exc.Groups[1].Value, mod = exc.Groups[2].Value.Trim();
             string head = record.Split(new[] { "last lines of the game's own output:" }, StringSplitOptions.None)[0], tail = record.Substring(head.Length);
+            // (a game that ends on a DirectX error returns that error as its exit code: DXGI's device removed 0x887a0005,
+            //  hung 0x887a0006, reset 0x887a0007 are read the same as when Windows reports them)
+            var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)"); string exitHex = exit.Success ? exit.Groups[1].Value : "";
+            if (code == "" && Regex.IsMatch(exitHex, "^0x887a000[5-7]$")) code = exitHex;
             if (Regex.IsMatch(head, @"(?i)display driver .*(stopped responding|has stopped|reset|TDR|recovered)") || code == "0x887a0006" || code == "0x887a0007")
                 return "the graphics driver stopped answering and Windows reset it (a driver reset). Often an unstable overclock, heat, or a driver bug the build triggers";
             if (code == "0x887a0005" || Regex.IsMatch(tail, "DEVICE_REMOVED|DEVICE_HUNG|(?i)device removed"))
@@ -89,11 +94,11 @@ namespace Ltl
             if (Regex.IsMatch(tail, "panicked")) return "the build's own code stopped (a panic; see the last lines)";
             // Last: the exit code alone (every program has one). A Windows error code (0xC...) says how it crashed; 0 is a
             // program that ended itself as if asked to quit; any other is the build's own code for why it stopped.
-            var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)");
             if (exit.Success)
             {
                 string hex = exit.Groups[1].Value; long n = Convert.ToInt64(hex, 16);
                 if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + ", with no error report from Windows";
+                if (n >= 0x80000000L) return $"the game stopped on the error code {hex}, a Windows or DirectX error, with no error report from Windows";
                 if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from Windows and nothing in its own output";
                 return $"the game stopped with its own exit code {exit.Groups[2].Value} ({hex}) and no error from Windows";
             }
