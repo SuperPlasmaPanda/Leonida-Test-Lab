@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -181,6 +182,42 @@ namespace Ltl
             Report12Checks.Run(step);   // (GitHub issues #12-#15: crash reports from 2.0.9)   // (GitHub issue #4: blank crash report)
             Report17Checks.Run(step);   // (GitHub issue #17: the comparison export's middle run and winner)
             step("start-up self-test", () => { var r = StartupCheck.Run(); if (!r.StartsWith("ok ")) throw new Exception(r); });
+            // Intel cards: XeSS in the settings check, Intel's shader cache, its runtimes and its card readings (from a made-up block)
+            step("intel: xess, cache, readings", () =>
+            {
+                var vodka = new[] { "dlss           XeSS not there: Could not find libxess.dll beside vodka.exe", "dlss           frame generation by DLSS not there: no streamline", "INFO dlss: upscaler: made render=1706x960 output=2560x1440 ray_reconstruction=true" };
+                var r = SettingsCheck.Run(new[] { "LARP_UPSCALER=dlss-rr", "LARP_UPSCALER_SCALE=0.6667" }, vodka);
+                if (r.Ok != true || r.Upscaler?.NoDlss != null || r.Upscaler?.NoXess == null || r.Upscaler?.Kind != "dlss") throw new Exception("DLSS run with XeSS missing: " + r.Why);
+                r = SettingsCheck.Run(new[] { "LARP_UPSCALER=xess" }, vodka);
+                if (r.Items.First(i => i.Name == "Upscaler / RR").Ok != false) throw new Exception("XeSS asked, log says not there, yet not failed: " + r.Why);
+                var xess = new[] { "dlss           XeSS 3.0.2: made render=1706x960 output=2560x1440" };
+                r = SettingsCheck.Run(new[] { "LARP_UPSCALER=xess", "LARP_UPSCALER_SCALE=0.6667" }, xess);
+                if (r.Ok != true || r.Upscaler?.Kind != "xess" || r.Upscaler?.Mode != "quality") throw new Exception("XeSS Quality run not confirmed: " + r.Why);
+                r = SettingsCheck.Run(new[] { "LARP_UPSCALER=dlss" }, xess);
+                if (r.Items.First(i => i.Name == "Upscaler / RR").Ok != false) throw new Exception("a XeSS picture passed as DLSS");
+                if (Runtimes.ComponentsFor(new Card { Vendor = "intel" }) != "D3D12,XeSS,SDL3") throw new Exception("intel components");
+                var ll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"AppData\LocalLow\Intel\ShaderCache");
+                if (Directory.Exists(ll) && !Gpu.DriverCacheDirs(new Card { Vendor = "intel" }).Contains(ll, StringComparer.OrdinalIgnoreCase)) throw new Exception("Intel's LocalLow shader cache not counted");
+                // two telemetry blocks 1 s apart: 30 J of chip energy, 0.5 s of 3D busy, 2400 MHz, 70 C, power limited
+                var t = Marshal.AllocHGlobal(1024);
+                try
+                {
+                    void blk(double time, double joules, double busy)
+                    {
+                        for (int i = 0; i < 1024; i++) Marshal.WriteByte(t, i, 0);
+                        void d(int at, double v) { Marshal.WriteByte(t, at, 1); Marshal.WriteInt32(t, at + 8, 9); Marshal.WriteInt64(t, at + 16, BitConverter.DoubleToInt64Bits(v)); }
+                        d(8, time); d(32, joules); d(152, busy); d(80, 2400); d(104, 70); Marshal.WriteByte(t, 200, 1);
+                    }
+                    var a1 = new CardReading(); blk(1000, 500, 10); Gpu.Igcl.Fill(t, null, out var l1, a1);
+                    var a2 = new CardReading(); blk(1001, 530, 10.5); Gpu.Igcl.Fill(t, l1, out _, a2);
+                    if (a1.PowerW != null) throw new Exception("power from one block");
+                    if (a2.PowerW == null || Math.Abs(a2.PowerW.Value - 30) > 0.01 || a2.PowerKind != "chip") throw new Exception("chip power " + a2.PowerW);
+                    if (a2.Busy == null || Math.Abs(a2.Busy.Value - 50) > 0.01) throw new Exception("busy " + a2.Busy);
+                    if (a2.CoreMhz != 2400 || a2.Temp != 70 || a2.Throttle != 0x4) throw new Exception($"clock {a2.CoreMhz} temp {a2.Temp} throttle {a2.Throttle}");
+                    if (Gpu.Igcl.Luid(0, 0xEB92) != "0x00000000_0x0000EB92") throw new Exception("luid " + Gpu.Igcl.Luid(0, 0xEB92));
+                }
+                finally { Marshal.FreeHGlobal(t); }
+            });
             step("camera-flight files", () =>
             {
                 var name = "selftest-route-" + Guid.NewGuid().ToString("N");

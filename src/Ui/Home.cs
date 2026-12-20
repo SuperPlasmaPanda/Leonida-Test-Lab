@@ -591,7 +591,7 @@ namespace Ltl
                 }
                 rows.Add(new CmpRow { Name = name, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
             };
-            foreach (var c in CheckRule.All) add(c.Name, c.KeyRx, c.Find(log), c.Judge);
+            foreach (var c in CheckRule.All) add(c.Name, c.KeyRx, c.Find(log, val(asked.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList())), c.Judge);
             table.ItemsSource = rows; E<ItemsControl>("PlayCheck").ItemsSource = rows; TB("PlayCheckNote").Text = runDir == null ? "No game log was kept for its newest test, so nothing can be checked." : "What its newest test asked for, and whether the game's own log shows it took effect. Hover a row for the log line.";
             note.Text = $"{Shown(row.Key)} ({row.Build}), its newest run" + (runDir == null ? ": no game log was kept for it, so nothing can be checked." : ". Mark another build A on the leaderboard to check that one instead.");
         }

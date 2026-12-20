@@ -163,7 +163,8 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
 // Everything shown is the MIDDLE PC of a group, never the best; a "faster" claim is made only on PCs that ran both.
 const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board";
 const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
-const PICTURE = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr"];
+const PICTURE = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr"];
+const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
 let ROWS = [], MADE = null;
 
 // ---------- helpers (text always goes in as text, never as markup) ----------
@@ -189,7 +190,7 @@ const changesMark = r => !(r.changes && r.changes.length) ? null :
     h("div", {}, h("b", {}, "Changed from the build's defaults:"),
       h("ul", {}, r.changes.map(x => h("li", {}, `${x.setting} = ${x.value}` + (x.why ? `, ${x.why}` : ""))))));
 const buildLink = r => [link(["build", r.build_name], buildOf(r)), changesMark(r)];
-const picOf = r => `${r.height}p DLSS ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
+const picOf = r => `${r.height}p ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const LIMIT_TIP = { CPU: "The processor was busy longer than the graphics card each frame: a faster card won't help this build here.", GPU: "The graphics card was busy longer than the processor each frame.", both: "The processor and the graphics card were busy about the same." };

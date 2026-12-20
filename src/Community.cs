@@ -74,7 +74,7 @@ namespace Ltl
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
-            if (Upscale(check) == null) return "can't tell the DLSS mode from the game's log";
+            if (Upscale(check) == null) return "can't tell the upscaler's mode from the game's log";
             var asked = Asked(run); var u = Json.At(check, "upscaler"); int lw = (int)(Json.N(u, "output_width") ?? 0), lh = (int)(Json.N(u, "output_height") ?? 0);
             if (asked != null && lw > 0 && (asked.Item1 != lw || asked.Item2 != lh)) return $"the game's log shows {lw}x{lh}, not the {asked.Item1}x{asked.Item2} it was set to";
             if (Size(run, check) == null) return "can't tell the picture size (not in the game's log or the run's settings)";
@@ -114,7 +114,12 @@ namespace Ltl
         // every timed benchmark has that now.
         public static bool IsCommunityTest(object run) => Json.B(run, "community");
 
-        // the DLSS mode as the relay names it, from what the game's log showed (null: the log didn't show one)
+        // which upscaler made the picture, as the relay names it (dlss, xess, fsr), from the game's log; a log that doesn't say
+        // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did
+        public static string Upscaler(object check) { var k = Json.S(Json.At(check, "upscaler"), "kind"); return k == "xess" || k == "fsr" ? k : "dlss"; }
+
+        // the upscaler's mode as the relay names it (its field is still called dlss_mode), from what the game's log showed
+        // (null: the log didn't show one)
         public static string Upscale(object check)
         {
             var u = Json.At(check, "upscaler"); if (u == null) return null;
@@ -135,7 +140,7 @@ namespace Ltl
             {
                 ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
-                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["rr"] = Json.B(u, "ray_reconstruction"),
+                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
                 // (the card the game drew on, read while it ran; else the PC's main card)
                 ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
@@ -303,7 +308,7 @@ namespace Ltl
         }
 
         // The same setup: test, save, picture, PC parts (card AND processor: a CPU-bound build's number is the processor's) and build.
-        public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
+        public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
         // What a board row changed from its build's defaults ("changes" from the relay: [{setting, value, why}], the *), and
         // the part of its setup's key they make (settings and values, sorted; "" for a base run): never mixed with base runs.
         public static List<object> ChangesOf(object row) => Json.L(row, "changes").Where(c => Json.S(c, "setting") != null).ToList();

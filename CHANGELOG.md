@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased: Intel Arc cards
+
+Intel graphics cards get the same treatment as NVIDIA and AMD cards. Built and checked without an Intel card (see the self test); the card readings still need a run on a real Arc card.
+
+- Card readings on Intel cards come from Intel's own graphics control library (part of every Intel driver), the way Intel's PresentMon reads them: power in watts, clocks, temperatures, fan, how busy the card is, and why it held its clock back (power, heat, current). Before, an Intel card had only Windows' basic readings.
+- Intel's shader cache is found where its driver really keeps it (AppData\LocalLow\Intel\ShaderCache, and the shared one in ProgramData). The Lab looked in AppData\Local, so shader compiling and warm-ups went unseen on Intel cards.
+- Builds that download their own runtimes (VODKA, Tequila) get Intel XeSS on an Intel card, as they get DLSS on NVIDIA and FSR on AMD.
+- The settings check knows XeSS and FSR: a run that asked for XeSS passes only when the game's log shows XeSS made the picture, and fails when the log says XeSS is missing. A run that asked for DLSS no longer passes when another upscaler made the picture. "DLSS mode" is now "Upscaler mode".
+- A "DLSS not there" line about DLSS frame generation, or a line under the game's "dlss" heading about XeSS or FSR, no longer counts as DLSS itself being missing.
+- The community board keeps XeSS and FSR runs apart from DLSS ones (the picture column says XeSS or FSR). The relay needs its database column added once before it groups them (tools/report-relay/migrate-2.0.13-upscaler.sql); until then it stores every run as DLSS, as before.
+
 ## 2.0.12 (hotfix)
 
 Fixes for two bug reports (issues #27 and #28). No new features.

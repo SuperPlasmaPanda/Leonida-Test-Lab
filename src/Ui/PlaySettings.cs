@@ -155,7 +155,7 @@ namespace Ltl
                 else
                 {
                     var pv = passed.TryGetValue(key, out var x) ? x : null; var rule = CheckRule.All.FirstOrDefault(c => Regex.IsMatch(key, c.KeyRx, RegexOptions.IgnoreCase));
-                    var said = rule == null || pv == null ? "" : rule.Find(log); bool? ok = said == "" ? null : rule.Judge(pv.ToLowerInvariant(), said.ToLowerInvariant());
+                    var said = rule == null || pv == null ? "" : rule.Find(log, pv.ToLowerInvariant()); bool? ok = said == "" ? null : rule.Judge(pv.ToLowerInvariant(), said.ToLowerInvariant());
                     row.Last = pv == null ? "last play: not set" : ok == true ? "last play: " + pv + " · took effect" : ok == false ? "last play: " + pv + " · log says no" : "last play: " + pv;
                     row.LastColor = Brush(ok == true ? "#4FD1A5" : ok == false ? "#FF7A7A" : "#B5ACC4");
                     if (said != "") row.Tip += "\nThe game's log: " + said;
