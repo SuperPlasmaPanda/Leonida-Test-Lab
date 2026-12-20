@@ -513,8 +513,8 @@ namespace Ltl
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
-                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
-                waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
+                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop));
+                waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Gpu.GameCard(pid); cardStop = false;
@@ -695,9 +695,17 @@ namespace Ltl
                             if (routeResult == null && why.Contains("bench route: finished:")) why = "not counted: invalid route summary: " + why;
                             if (timedFrom >= 0)
                             {
-                                // (the capture runs its full length: wait for it, the game still showing the route's last view)
+                                // (the timing ends with the route: PresentMon's session is stopped, so its file ends now, and the
+                                //  PC's, card's, threads' and hook readings stop with it; the game is not left on the route's last view)
                                 r.Progress("Flight done: PresentMon finishing", 96);
-                                while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && LabProc.Alive(pid)) Sleep(500);
+                                Volatile.Write(ref cardStop, true);
+                                // (PresentMon tells a frame once it has been shown, a few frames after it started: the session is
+                                //  stopped once a frame that started after the flight's end is in its file, so none of the flight's own is lost)
+                                var flightEnd = FlightTrim.Clocks(File.Exists(routeResultsFile) ? File.ReadAllLines(routeResultsFile) : null).Select(z => z.Item2).DefaultIfEmpty(0).Max();
+                                for (int w = 0; w < 40 && flightEnd > 0 && FlightTrim.LastQpc(Lab.R(r.Label + "-presentmon.csv")) <= flightEnd && LabProc.Alive(pid); w++) Sleep(250);
+                                var ended = Helper.Request("time_end", new string[0], 20000);
+                                if (!ended.StartsWith("ok")) Event($"{r.Label}: PresentMon could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
+                                while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && LabProc.Alive(pid)) Sleep(250);
                                 ReadTiming();
                                 why = routeFinishedLine;
                                 if (routeResult == null) ms = null;

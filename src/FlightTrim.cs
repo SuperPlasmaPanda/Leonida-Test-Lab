@@ -63,6 +63,31 @@ namespace Ltl
             return outl;
         }
 
+        // The counter value of the last frame PresentMon has written so far (0 when none can be read yet): read while it still
+        // writes, shared, from the end of the file.
+        internal static long LastQpc(string csv)
+        {
+            try
+            {
+                using (var fs = new FileStream(csv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    string head; using (var sr0 = new StreamReader(fs, System.Text.Encoding.UTF8, false, 4096, true)) head = sr0.ReadLine();
+                    int qi = head == null ? -1 : Array.FindIndex(head.Split(','), h => h.Trim().StartsWith("CPUStartQPC", StringComparison.OrdinalIgnoreCase));
+                    if (qi < 0) return 0;
+                    long from = Math.Max(0, fs.Length - 16384); fs.Seek(from, SeekOrigin.Begin);
+                    var tail = new StreamReader(fs).ReadToEnd().Split('\n');
+                    // (whole lines only: the last piece may be half written, the first cut by the seek)
+                    for (int i = tail.Length - 2; i >= (from > 0 ? 1 : 0); i--)
+                    {
+                        var p = tail[i].Split(',');
+                        if (p.Length > qi && long.TryParse(p[qi].Trim(), NumberStyles.Integer, Inv, out var q)) return q;
+                    }
+                    return 0;
+                }
+            }
+            catch { return 0; }
+        }
+
         // The flight's seconds (the zones' lengths added up).
         internal static double Seconds(List<Tuple<long, long>> zones, double qpcPerSecond) => zones.Sum(z => (z.Item2 - z.Item1) / qpcPerSecond);
 
