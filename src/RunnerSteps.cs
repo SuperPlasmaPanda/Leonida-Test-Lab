@@ -973,7 +973,7 @@ namespace Ltl
                 // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
                 // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
                 string timer = r.Has("TIMER=0") ? null : CardTimer.Dll();
-                if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; }
+                if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
                 try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
                 if (timer != null)

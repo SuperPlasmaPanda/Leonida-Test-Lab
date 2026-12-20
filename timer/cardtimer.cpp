@@ -1053,6 +1053,12 @@ DWORD WINAPI Keep(void*)
         Sleep(20);
         Land();
         uint64_t now = GetTickCount64();
+        {   // (a test of the crash report: GPUCRASHTEST=<seconds> in a run removes the card from the game, as a crash does, with no harm to the PC)
+            static double removeAt = -1; if (removeAt < 0) { wchar_t v[16]; removeAt = GetEnvironmentVariableW(L"LTL_TEST_REMOVE_DEVICE", v, 16) ? _wtof(v) : 0; }
+            static bool removed = false; ID3D12Device5* d5 = nullptr;
+            if (!removed && removeAt > 0 && g_dev && (NowMs() - g_startMs) / 1000.0 >= removeAt && SUCCEEDED(ID3D12Device_QueryInterface(g_dev, IID_ID3D12Device5, (void**)&d5)))
+            { removed = true; Log("test: removing the card from the game (GPUCRASHTEST)"); ID3D12Device5_RemoveDevice(d5); ID3D12Device5_Release(d5); }
+        }
         { static uint64_t lostAt = 0; if (g_dev && now - lostAt >= 500) { lostAt = now; HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r != S_OK) CardLost(r); } }
         uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire);
         uint32_t asked = ((std::atomic<uint32_t>*)(g_block + LEVEL_AT))->load(std::memory_order_relaxed);
