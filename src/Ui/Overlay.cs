@@ -656,7 +656,7 @@ namespace Ltl
                             if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC RAM free|{freeMb / 1024:0.0} GB|" + (freeMb < 1024 ? "b" : freeMb < 2048 ? "w" : ""));
                         }
                         if (readMbS >= 0 && Show("cpu")) t.Add($"R|Disk reads|{readMbS:0} MB/s");
-                        if (coreNow != null && Show("cores")) t.Add("C|Each CPU thread|" + string.Join(",", coreNow.Select(v => v.ToString("0", CultureInfo.InvariantCulture))));
+                        if (coreNow != null && Show("cores")) t.Add("C|Each CPU thread, whole PC|" + string.Join(",", coreNow.Select(v => v.ToString("0", CultureInfo.InvariantCulture))));
                         if (snap != null && hook != null && !hook.Outside && Show("build"))
                         {
                             t.Add("H|The build's own counts|");
