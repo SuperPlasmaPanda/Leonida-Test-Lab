@@ -562,14 +562,18 @@ namespace Ltl
                     // A benchmark's timing: how far it is, and this run so far against the best earlier run of the same test.
                     if (bench != null && onBench)
                     {
-                        var tf = U.Lines(Lab.R(bench + "-timed.txt")); var sk = U.Key(tf, "start_utc"); int.TryParse(U.Key(tf, "seconds"), out var secs);
+                        // (a flight: its zone's own length, not PresentMon's capture, which is only a limit; "Flying" before the
+                        // zone starts and after it ends)
+                        var rf = Lab.R(bench + "-route-now.txt"); bool flight = File.Exists(rf) || File.Exists(Lab.R(bench + "-route.txt"));
+                        var tf = U.Lines(flight ? rf : Lab.R(bench + "-timed.txt")); var sk = U.Key(tf, "start_utc"); double.TryParse(U.Key(tf, "seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var secsD); int secs = (int)Math.Round(secsD);
+                        string what = flight ? "Flight, " + (U.Key(tf, "zone") ?? "") : "Timing";
                         if (sk != null && secs > 0 && DateTime.TryParse(sk, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var st))
                         {
                             double el = Math.Max(0, Math.Min(secs, (DateTime.UtcNow - st).TotalSeconds));
                             if (DateTime.UtcNow > bestAt) { bestAt = DateTime.UtcNow.AddSeconds(10); bestFps = OverlayMath.BestEarlier(bench); }
                             var fr = live.Frames.Select(f => f.Ms).OrderBy(v => v).ToList(); double now = fr.Count > 30 ? 1000 / fr[fr.Count / 2] : double.NaN;
                             string vs = double.IsNaN(bestFps) || double.IsNaN(now) ? "" : $"{(now / bestFps - 1) * 100:+0;-0;0}% vs best ({bestFps:0.0})";
-                            t.Add($"P|Timing {el:0} of {secs} s|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
+                            t.Add($"P|{what.Trim()} {el:0} of {secs} s|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
                         }
                     }
                     if (Mode == "detailed")
