@@ -35,6 +35,20 @@ namespace Ltl
         }
 
         // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.
+        // A file the game loaded, as people know it: the upscaler or frame generation it comes with.
+        public static string UpscalerName(string dll)
+        {
+            switch (dll.ToLowerInvariant())
+            {
+                case "nvngx_dlss.dll": return "DLSS";
+                case "nvngx_dlssd.dll": return "DLSS Ray Reconstruction";
+                case "nvngx_dlssg.dll": case "sl.dlss_g.dll": return "DLSS Frame Generation";
+                case "amd_fidelityfx_dx12.dll": case "amd_fidelityfx_upscaler_dx12.dll": return "FSR";
+                case "amd_fidelityfx_framegeneration_dx12.dll": return "FSR Frame Generation";
+                case "libxess.dll": return "XeSS";
+                default: return null;
+            }
+        }
         public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs, bool streaming = false)
         {
             if (compiling) return "shader compile";
@@ -293,7 +307,7 @@ namespace Ltl
         void Read()
         {
             var live = new LiveFrames(Lab.R(bench != null ? bench + "-presentmon.csv" : "live-presentmon.csv")); if (bench != null) { liveAsked = liveOk = true; }
-            HookReader hook = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue;
+            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; var keep = new Dictionary<string, PerformanceCounter>();
@@ -309,6 +323,9 @@ namespace Ltl
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
+                    // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
+                    if (hook != null && hook.Outside) tsnap = snap;
+                    else if (hook != null) { if (timer == null && DateTime.UtcNow > hookTry.AddSeconds(-4)) timer = HookReader.OpenTimer(pid); if (timer != null) { timer.Passive = true; var ts = timer.Read(); if (ts != null) tsnap = ts; } }
                     // Once a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk.
                     if (DateTime.UtcNow > slowAt)
                     {
@@ -333,7 +350,13 @@ namespace Ltl
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
-                    foreach (var f in added.Where(f => all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
+                    if (tsnap != null)   // (the card timer says what happened in each stutter: its word, not a guess)
+                        foreach (var m in tsnap.Messages.Where(m => m.Value.StartsWith("stutter: ") && timerSeen.Add(m.Key)))
+                        {
+                            var why = m.Value.Substring(m.Value.IndexOf("): ") + 3); var ms = System.Text.RegularExpressions.Regex.Match(m.Value, @"stutter: (\d+) ms");
+                            stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
+                        }
+                    foreach (var f in added.Where(f => tsnap == null && all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
                     {
                         bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
                         stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, OverlayMath.StutterCause(snap?.Compiling == true, loading, cardMb > 0 && vram > 0 ? vram / cardMb : 0, f.Cpu, f.Gpu, readMbS > 200) + $" ({f.Ms:0} ms)"));
@@ -371,6 +394,17 @@ namespace Ltl
                             var old = vramHist.Count > 0 ? vramHist.Peek().Value : vram; var trend = vram - old > 256 ? " \u2191" : old - vram > 256 ? " \u2193" : "";
                             t.Add($"R|Video memory (the game's)|{vram / 1024:0.0}" + (cardMb > 0 ? $" of {cardMb / 1024:0} GB" : " GB") + trend);
                         }
+                        if (tsnap != null)
+                        {
+                            float P(string n, int i = 0) { var e = tsnap.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == n); return e == null ? 0 : i == 0 ? e.A : i == 1 ? e.B : e.C; }
+                            if (P("render size") > 0) t.Add($"R|Drawn at → shown at|{P("render size"):0}x{P("render size", 1):0} → {P("output size"):0}x{P("output size", 1):0}");
+                            bool rt = P("ray tracing", 1) > 0 || P("ray tracing") > 0;
+                            var up = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && x.Name.StartsWith("loaded: ")).Select(x => OverlayMath.UpscalerName(x.Name.Substring(8))).Where(x => x != null).Distinct().ToList();
+                            t.Add("R|Ray tracing" + (up.Count > 0 ? " · " + string.Join(", ", up) : "") + "|" + (rt ? $"on ({P("ray tracing", 1):0.#} sends a frame)" : "off"));
+                            var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && (x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools") && x.A >= 64).OrderByDescending(x => x.A).Take(3).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0} GB").ToList();
+                            if (kinds.Count > 0) t.Add("R|" + string.Join(" · ", kinds) + "|");
+                            t.Add($"R|CPU waiting for the card|{P("waits"):0.0} ms" + (P("waits", 1) >= 1 ? $" · present {P("waits", 1):0.0} ms" : ""));
+                        }
                         if (cpuPct >= 0 || ramGb > 0)
                         {
                             t.Add("H|CPU and memory|");
@@ -379,7 +413,7 @@ namespace Ltl
                         t.Add("H|The build|" + (snap != null && hook != null && !hook.Outside ? "Lab-ready" : ""));
                         if (snap != null)
                         {
-                            t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
+                            t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : tsnap?.Plot("pipelines made") is float tm ? $"{tm:0.#} a second" : snap.Compiling ? "yes" : "0"));
                             if (snap.Plot("draws dropped") is float dd) t.Add($"R|Draws dropped (missing shaders)|{dd:0}");
                             if (snap.GameFrames > 0 && snap.PeriodMs > 0) t.Add($"R|Game frames / shown|{snap.GameFrames * 1000 / snap.PeriodMs:0} / {snap.Presents * 1000 / snap.PeriodMs:0}");
                         }
@@ -408,7 +442,7 @@ namespace Ltl
                 }
             }
             catch (Exception ex) { Runner.Event("overlay: stopped reading: " + ex.Message); }
-            finally { hook?.Dispose(); foreach (var k in keep.Values) try { k.Dispose(); } catch { } }
+            finally { hook?.Dispose(); timer?.Dispose(); foreach (var k in keep.Values) try { k.Dispose(); } catch { } }
         }
     }
 }

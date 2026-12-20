@@ -119,31 +119,6 @@ namespace Ltl
             if (!Worth(lines)) return;
             Queue(Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, lines.Skip(2).Take(5)));
         }
-        // The card's work that the Lab could not name in a build it timed from outside (its card timer): what it drew into
-        // and how long it took, so the names can be learned and sent out with the shared list (CardNames.SharedFile).
-        // One report a build and Lab version; only when at least 30% of the card's time stayed unnamed.
-        public static void FromCardNames(string hookJson, string build, string exe)
-        {
-            try
-            {
-                if (!On || !File.Exists(hookJson)) return;
-                var j = Json.Parse(File.ReadAllText(hookJson));
-                if (Json.S(j, "build") != "card timer") return;   // (a build with the Lab hook names its own work)
-                var rows = Json.L(j, "card_rows"); double total = rows.Sum(x => Json.N(x, "ms_a_frame") ?? 0), named = rows.Where(x => Json.S(x, "kind") == "game pass").Sum(x => Json.N(x, "ms_a_frame") ?? 0);
-                if (total < 1 || named / total >= 0.7) return;
-                var work = Json.L(j, "card_work").Select(x => (name: Json.S(x, "name") ?? "", ms: Json.N(x, "ms_a_frame") ?? 0)).Where(x => x.name != "").OrderByDescending(x => x.ms).ToList();
-                var (rw, rh) = CardNames.RenderSize(work.Select(x => new KeyValuePair<string, double>(x.name, x.ms)));
-                var r = Make("card-names", "card names: unnamed work", build, exe, $"render size {rw}x{rh}", $"{named:0.0} of {total:0.0} ms a frame under named game passes ({named / total:0%})",
-                    rows.Where(x => Json.S(x, "kind") != "game pass").Take(5).Select(x => $"{Json.N(x, "ms_a_frame") ?? 0:0.00} ms  {Json.S(x, "name")}"));
-                r["work"] = work.Take(60).Select(x =>
-                {
-                    var raw = x.name.StartsWith("compute after draws ") ? x.name.Substring(14) : x.name;
-                    return (object)new Dictionary<string, object> { ["name"] = x.name, ["key"] = CardNames.LearnKey(raw, rw, rh), ["ms"] = Math.Round(x.ms, 3), ["pass"] = raw.StartsWith("draws ") ? CardNames.LearnedPass(raw, rw, rh) ?? "" : "" };
-                }).ToList();
-                Queue(r);
-            }
-            catch (Exception e) { Diagnostics.Log("card names report", e); }
-        }
         public static void FromLabError(string what)
         {
             if (!On || string.IsNullOrEmpty(what)) return;

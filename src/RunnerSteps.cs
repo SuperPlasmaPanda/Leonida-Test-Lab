@@ -305,7 +305,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -973,7 +973,7 @@ namespace Ltl
                 // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
                 // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
                 string timer = r.Has("TIMER=0") ? null : CardTimer.Dll();
-                if (timer != null) env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log");
+                if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; }
                 try { pid = LabProc.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), LabProc.EnvBlock(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
                 if (timer != null)

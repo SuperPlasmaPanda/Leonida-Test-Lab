@@ -225,7 +225,7 @@ namespace Ltl
         static void Read(string f, Dictionary<string, string> d)
         {
             if (!File.Exists(f)) return;
-            foreach (var l in File.ReadAllLines(f)) { var p = l.TrimEnd('\r').Split('\t'); if (p.Length >= 3 && !l.StartsWith("#") && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share >= 0.5) d[p[0]] = Phase(p[1]); }
+            foreach (var l in File.ReadAllLines(f)) { var p = l.TrimEnd('\r').Split('\t'); if (p.Length >= 3 && !l.StartsWith("#") && double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share >= 0.7) d[p[0]] = Phase(p[1]); }   // (only kinds of work the Lab is sure of)
         }
         static string LearnedPassKey(string work)
         {
@@ -286,6 +286,9 @@ namespace Ltl
                 if (r == null) rows.Add(r = new Row { Name = name, Kind = kind, Top = tag != null ? Work(w.Name) : null });
                 r.Ms += w.A;
             }
+            // Work the Lab cannot name for sure is not guessed at: it goes into one line.
+            var unsure = rows.Where(r => r.Kind == "work").ToList();
+            if (unsure.Count > 0) { rows.RemoveAll(r => r.Kind == "work"); rows.Add(new Row { Name = "Other work (not named)", Kind = "work", Ms = unsure.Sum(r => r.Ms) }); }
             rows = rows.OrderByDescending(r => r.Ms).ToList();
             double sum = rows.Sum(r => r.Ms);
             if (cardBusyMs > 0 && cardBusyMs - sum > 0.05) rows.Add(new Row { Name = "Other (not told by the build)", Kind = "other", Ms = cardBusyMs - sum });

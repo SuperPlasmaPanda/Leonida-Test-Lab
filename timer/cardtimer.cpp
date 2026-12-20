@@ -24,6 +24,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -31,7 +32,8 @@ namespace {
 // ---- the block (as hook/larp/lab.rs) ----
 constexpr size_t SIZE = 131072, PID_AT = 12, WRITER_AT = 16, READER_AT = 24, SEQ_AT = 32, BUILD_AT = 40, LEVEL_AT = 104;
 constexpr size_t SNAP_AT = 4096, ENTRIES_AT = SNAP_AT + 64, ENTRY = 80, NAME = 64, MAX_ENTRIES = 1024;
-constexpr uint16_t WORK = 2, NO_PHASE = 0xFFFF;
+constexpr uint16_t WORK = 2, PLOT = 4, NO_PHASE = 0xFFFF;
+constexpr size_t MSGS_AT = ENTRIES_AT + ENTRY * MAX_ENTRIES, MSG = 128, MAX_MSGS = 64;
 constexpr uint64_t STALE_MS = 1000, PUBLISH_MS = 250, SAMPLE_EVERY = 4;
 
 uint8_t* g_block = nullptr;
@@ -280,8 +282,10 @@ void STDMETHODCALLTYPE H_SetPipelineState(ID3D12GraphicsCommandList* l, ID3D12Pi
     if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) r->pso = p;
     o_(SetPipelineState, l)(l, p);
 }
+void NoteRenderSize(UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, bool depth);
 void STDMETHODCALLTYPE H_OMSetRenderTargets(ID3D12GraphicsCommandList* l, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, BOOL range, const D3D12_CPU_DESCRIPTOR_HANDLE* ds)
 {
+    if (n >= 3 && rt && !range) NoteRenderSize(n, rt, ds != nullptr);
     if (g_level.load(std::memory_order_relaxed) == 2)
         if (Rec* r = RecOf(l))
         {
@@ -308,6 +312,7 @@ void NoteView(std::unordered_map<SIZE_T, Target>& m, ID3D12Resource* res, SIZE_T
 void STDMETHODCALLTYPE H_CreateRenderTargetView(ID3D12Device* d, ID3D12Resource* r, const D3D12_RENDER_TARGET_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_rtv, r, h.ptr); o_(CreateRenderTargetView, d)(d, r, v, h); }
 void STDMETHODCALLTYPE H_CreateDepthStencilView(ID3D12Device* d, ID3D12Resource* r, const D3D12_DEPTH_STENCIL_VIEW_DESC* v, D3D12_CPU_DESCRIPTOR_HANDLE h) { NoteView(g_dsv, r, h.ptr); o_(CreateDepthStencilView, d)(d, r, v, h); }
 
+void SubmitTook(double ms); void HookRays(ID3D12GraphicsCommandList* l);
 // Lists run: after them, a signal of a fence of ours on the queue, so the read-back thread knows when they are done.
 struct Flight { Rec* rec; ID3D12Fence* fence; uint64_t value; double tickMs; };
 std::mutex g_flightsLock; std::deque<Flight> g_flights;
@@ -326,7 +331,9 @@ void STDMETHODCALLTYPE H_ExecuteCommandLists(ID3D12CommandQueue* q, UINT n, ID3D
         }
         ReleaseSRWLockExclusive(&g_recsLock);
     }
+    LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
     o_(ExecuteCommandLists, q)(q, n, lists);
+    QueryPerformanceCounter(&t1); SubmitTook((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart);
     if (mine.empty()) return;
     std::lock_guard<std::mutex> l(g_fencesLock);
     auto& f = g_fences[q];
@@ -383,7 +390,8 @@ void Land()
 }
 
 HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b);
-void Presented()
+void FrameEnded(double ms, IDXGISwapChain* s);
+void Presented(IDXGISwapChain* sc)
 {
     uint64_t f = g_frame.fetch_add(1) + 1;
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
@@ -397,10 +405,32 @@ void Presented()
         }
         g_lastPresent = now;
     }
+    {
+        static LARGE_INTEGER last{}; double ms = last.QuadPart ? (double)(now.QuadPart - last.QuadPart) * 1000.0 / (double)g_qpf.QuadPart : 0; last = now;
+        FrameEnded(ms, sc);
+    }
     g_sampled.store(f % SAMPLE_EVERY == 0, std::memory_order_relaxed);
 }
-HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b) { HRESULT hr = o_(Present, s)(s, a, b); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
-HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const DXGI_PRESENT_PARAMETERS* p) { HRESULT hr = o_(Present1, s)(s, a, b, p); if (!(b & DXGI_PRESENT_TEST)) Presented(); return hr; }
+void PresentTook(double ms); void CardLost(HRESULT why);
+inline bool Lost(HRESULT hr) { return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG; }
+HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b)
+{
+    LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+    HRESULT hr = o_(Present, s)(s, a, b);
+    QueryPerformanceCounter(&t1);
+    if (Lost(hr)) CardLost(hr);
+    if (!(b & DXGI_PRESENT_TEST)) { PresentTook((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart); Presented(s); }
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const DXGI_PRESENT_PARAMETERS* p)
+{
+    LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+    HRESULT hr = o_(Present1, s)(s, a, b, p);
+    QueryPerformanceCounter(&t1);
+    if (Lost(hr)) CardLost(hr);
+    if (!(b & DXGI_PRESENT_TEST)) { PresentTook((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart); Presented((IDXGISwapChain*)s); }
+    return hr;
+}
 
 // ---- putting hooks into vtables ----
 void PatchSlot(void** vt, size_t slot, void* hook)
@@ -481,7 +511,7 @@ uint8_t* NearAlloc(uint8_t* to, size_t n)
 int InsnLen(const uint8_t* p, int& rip)
 {
     rip = -1; int i = 0; bool w = false, opsz = false;
-    while (p[i] == 0x66 || p[i] == 0xF2 || p[i] == 0xF3) { if (p[i] == 0x66) opsz = true; i++; }
+    while (p[i] == 0x66 || p[i] == 0xF2 || p[i] == 0xF3 || p[i] == 0xF0) { if (p[i] == 0x66) opsz = true; i++; }
     if ((p[i] & 0xF0) == 0x40) { w = (p[i] & 8) != 0; i++; }
     uint8_t op = p[i++]; int imm = 0; bool modrm = false;
     if (op >= 0x50 && op <= 0x5F) return i;
@@ -502,7 +532,7 @@ int InsnLen(const uint8_t* p, int& rip)
     case 0x0F:
     {
         uint8_t o2 = p[i++];
-        if (o2 == 0xB6 || o2 == 0xB7 || o2 == 0xBE || o2 == 0xBF || o2 == 0x1F || o2 == 0x10 || o2 == 0x11 || o2 == 0x28 || o2 == 0x29 || o2 == 0x57 || o2 == 0x18 || o2 == 0x0D || (o2 >= 0x40 && o2 <= 0x4F)) { modrm = true; break; }
+        if (o2 == 0xC1 || o2 == 0xB1 || o2 == 0xB6 || o2 == 0xB7 || o2 == 0xBE || o2 == 0xBF || o2 == 0x1F || o2 == 0x10 || o2 == 0x11 || o2 == 0x28 || o2 == 0x29 || o2 == 0x57 || o2 == 0x18 || o2 == 0x0D || (o2 >= 0x40 && o2 <= 0x4F)) { modrm = true; break; }
         return 0;
     }
     default: return 0;
@@ -563,6 +593,7 @@ void HookList(ID3D12GraphicsCommandList* l)
     if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(l, IID_ID3D12GraphicsCommandList6, (void**)&l6))) { INLINE(l6, V, DispatchMesh, DispatchMesh); ID3D12GraphicsCommandList6_Release(l6); }
     INLINE(l, V, CopyBufferRegion, CopyBufferRegion); INLINE(l, V, CopyTextureRegion, CopyTextureRegion); INLINE(l, V, CopyResource, CopyResource);
     INLINE(l, V, SetPipelineState, SetPipelineState); INLINE(l, V, OMSetRenderTargets, OMSetRenderTargets);
+    HookRays(l);
     INLINE(l, V, Reset, Reset);   // (last: it says the list hooks are in)
 }
 void HookQueue(ID3D12CommandQueue* q) { PATCH(q, ID3D12CommandQueueVtbl, ExecuteCommandLists, ExecuteCommandLists); }
@@ -604,14 +635,359 @@ HRESULT STDMETHODCALLTYPE H_CreateCommandQueue(ID3D12Device* d, const D3D12_COMM
     return hr;
 }
 
+// ======== readings that need no names: the same in every build, counters only (cheap at every level) ========
+inline double NowMs() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart * 1000.0 / (double)g_qpf.QuadPart; }
+double g_startMs = 0;
+struct Counts { std::atomic<uint64_t> pipelines{0}, pipelineUs{0}, madeBytes{0}, waitUs{0}, submitUs{0}, presentUs{0}, rays{0}, builds{0}, frames{0}; };
+Counts g_fr;   // the frame going on now (taken at each present)
+Counts g_pd;   // since the last publish
+std::atomic<uint64_t> g_pipelineLongestUs{0};
+inline void Add(std::atomic<uint64_t> Counts::* m, uint64_t v) { (g_fr.*m).fetch_add(v, std::memory_order_relaxed); (g_pd.*m).fetch_add(v, std::memory_order_relaxed); }
+inline uint64_t Take(Counts& c, std::atomic<uint64_t> Counts::* m) { return (c.*m).exchange(0, std::memory_order_relaxed); }
+
+// Messages for the Lab (the block's message list): stutters and their causes, the card's crash.
+std::mutex g_msgLock; std::deque<std::pair<uint64_t, std::string>> g_msgs;
+void Say(const std::string& m)
+{
+    Log("%s", m.c_str());
+    std::lock_guard<std::mutex> l(g_msgLock);
+    g_msgs.push_back({(uint64_t)(NowMs() - g_startMs), m}); while (g_msgs.size() > 64) g_msgs.pop_front();
+}
+
+std::atomic<uint32_t> g_renderW{0}, g_renderH{0}, g_renderTargets{0}, g_outW{0}, g_outH{0};
+void PresentTook(double ms) { Add(&Counts::presentUs, (uint64_t)(ms * 1000)); }
+void SubmitTook(double ms) { Add(&Counts::submitUs, (uint64_t)(ms * 1000)); }
+
+// A frame that took much longer than the frames before it: a stutter, with what the Lab saw happen in it.
+void FrameEnded(double ms, IDXGISwapChain* sc)
+{
+    static double usual = 0; static uint64_t n = 0;
+    uint64_t pipes = Take(g_fr, &Counts::pipelines), pipeUs = Take(g_fr, &Counts::pipelineUs), made = Take(g_fr, &Counts::madeBytes),
+             waitUs = Take(g_fr, &Counts::waitUs), subUs = Take(g_fr, &Counts::submitUs), presUs = Take(g_fr, &Counts::presentUs);
+    Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds);
+    g_pd.frames.fetch_add(1, std::memory_order_relaxed);
+    if (ms <= 0) return;
+    n++;
+    bool spike = n > 30 && usual > 0 && ms > 40 && ms > usual * 2.5;
+    if (spike)
+    {
+        char b[256]; std::string why;
+        auto add = [&](const char* t) { if (!why.empty()) why += ", "; why += t; };
+        if (pipes) { snprintf(b, sizeof b, "%llu shader pipeline%s made (%.0f ms)", (unsigned long long)pipes, pipes == 1 ? "" : "s", pipeUs / 1000.0); add(b); }
+        if (made >= (8ull << 20)) { snprintf(b, sizeof b, "%.0f MB of video memory made", made / 1048576.0); add(b); }
+        if (waitUs >= 5000) { snprintf(b, sizeof b, "waited %.0f ms for the card", waitUs / 1000.0); add(b); }
+        if (presUs >= 10000) { snprintf(b, sizeof b, "showing the frame took %.0f ms", presUs / 1000.0); add(b); }
+        if (subUs >= 5000) { snprintf(b, sizeof b, "handing work to the card took %.0f ms", subUs / 1000.0); add(b); }
+        if (why.empty()) why = "nothing the Lab sees on the card's side: the game's own work on the CPU";
+        snprintf(b, sizeof b, "stutter: %.0f ms frame (usually %.0f): ", ms, usual);
+        Say(std::string(b) + why);
+    }
+    else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
+    // the output size (the swap chain), now and then
+    static uint64_t sizeAt = 0;
+    if (sc && n - sizeAt >= 120) { sizeAt = n; DXGI_SWAP_CHAIN_DESC d{}; if (SUCCEEDED(IDXGISwapChain_GetDesc(sc, &d))) { g_outW = d.BufferDesc.Width; g_outH = d.BufferDesc.Height; } }
+}
+
+// ---- the render size: what the draws with the most targets draw into (the g-buffer) ----
+void NoteRenderSize(UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, bool depth)
+{
+    uint32_t score = n * 2 + (depth ? 1 : 0);
+    if (score < g_renderTargets.load(std::memory_order_relaxed)) return;
+    AcquireSRWLockShared(&g_viewsLock);
+    auto it = g_rtv.find(rt[0].ptr); Target t{}; bool ok = it != g_rtv.end(); if (ok) t = it->second;
+    ReleaseSRWLockShared(&g_viewsLock);
+    if (!ok || !t.w) return;
+    g_renderTargets = score; g_renderW = (uint32_t)t.w; g_renderH = t.h;
+}
+
+// ---- shader pipelines made (compiled, or taken from a cache) ----
+template <class F> HRESULT TimedPipeline(F f)
+{
+    double t = NowMs(); HRESULT hr = f(); uint64_t us = (uint64_t)((NowMs() - t) * 1000);
+    Add(&Counts::pipelines, 1); Add(&Counts::pipelineUs, us);
+    uint64_t was = g_pipelineLongestUs.load(std::memory_order_relaxed);
+    while (us > was && !g_pipelineLongestUs.compare_exchange_weak(was, us)) {}
+    return hr;
+}
+ORIG(CreateGraphicsPipelineState, HRESULT, ID3D12Device*, const D3D12_GRAPHICS_PIPELINE_STATE_DESC*, REFIID, void**)
+ORIG(CreateComputePipelineState, HRESULT, ID3D12Device*, const D3D12_COMPUTE_PIPELINE_STATE_DESC*, REFIID, void**)
+ORIG(CreatePipelineState, HRESULT, ID3D12Device2*, const D3D12_PIPELINE_STATE_STREAM_DESC*, REFIID, void**)
+ORIG(CreateStateObject, HRESULT, ID3D12Device5*, const D3D12_STATE_OBJECT_DESC*, REFIID, void**)
+HRESULT STDMETHODCALLTYPE H_CreateGraphicsPipelineState(ID3D12Device* d, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* a, REFIID r, void** o) { return TimedPipeline([&] { return o_(CreateGraphicsPipelineState, d)(d, a, r, o); }); }
+HRESULT STDMETHODCALLTYPE H_CreateComputePipelineState(ID3D12Device* d, const D3D12_COMPUTE_PIPELINE_STATE_DESC* a, REFIID r, void** o) { return TimedPipeline([&] { return o_(CreateComputePipelineState, d)(d, a, r, o); }); }
+HRESULT STDMETHODCALLTYPE H_CreatePipelineState(ID3D12Device2* d, const D3D12_PIPELINE_STATE_STREAM_DESC* a, REFIID r, void** o) { return TimedPipeline([&] { return o_(CreatePipelineState, d)(d, a, r, o); }); }
+HRESULT STDMETHODCALLTYPE H_CreateStateObject(ID3D12Device5* d, const D3D12_STATE_OBJECT_DESC* a, REFIID r, void** o) { return TimedPipeline([&] { return o_(CreateStateObject, d)(d, a, r, o); }); }
+
+// ---- video memory by kind: what the game makes, less what it lets go ----
+enum { K_TEX, K_TARGETS, K_RAY, K_BUF, K_STAGE, K_N };
+const char* kKind[K_N] = { "video memory: textures", "video memory: render targets", "video memory: ray tracing", "video memory: buffers", "memory: upload and read-back" };
+std::atomic<int64_t> g_kindBytes[K_N]; std::atomic<int64_t> g_poolBytes{0};
+SRWLOCK g_memLock = SRWLOCK_INIT;
+std::unordered_map<void*, std::pair<int, uint64_t>> g_res;            // committed and placed resources
+std::unordered_map<void*, std::pair<uint64_t, bool>> g_pools;         // heaps: their size, on the CPU's side
+ID3D12Device* g_dev = nullptr;
+bool CpuSide(const D3D12_HEAP_PROPERTIES* p) { return p && (p->Type == D3D12_HEAP_TYPE_UPLOAD || p->Type == D3D12_HEAP_TYPE_READBACK || (p->Type == D3D12_HEAP_TYPE_CUSTOM && p->MemoryPoolPreference == D3D12_MEMORY_POOL_L0)); }
+int KindOf(const D3D12_RESOURCE_DESC* d, bool cpu, D3D12_RESOURCE_STATES st)
+{
+    if (cpu) return K_STAGE;
+    if (d->Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) return (d->Flags & D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE) || st == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE ? K_RAY : K_BUF;
+    return (d->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) ? K_TARGETS : K_TEX;
+}
+uint64_t SizeOf(const D3D12_RESOURCE_DESC* d)
+{
+    if (!g_dev || !d) return 0;
+    if (d->Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) return d->Width;
+    D3D12_RESOURCE_ALLOCATION_INFO i{}; ID3D12Device_GetResourceAllocationInfo(g_dev, &i, 0, 1, d);
+    return i.SizeInBytes == UINT64_MAX ? 0 : i.SizeInBytes;
+}
+void HookRelease(void* obj);
+void NoteResource(void* obj, const D3D12_RESOURCE_DESC* d, bool cpu, D3D12_RESOURCE_STATES st, bool committed)
+{
+    if (!obj || !d) return;
+    int k = KindOf(d, cpu, st); uint64_t b = SizeOf(d);
+    AcquireSRWLockExclusive(&g_memLock);
+    auto& e = g_res[obj]; if (e.second) g_kindBytes[e.first] -= (int64_t)e.second;
+    e = {k, b}; g_kindBytes[k] += (int64_t)b;
+    ReleaseSRWLockExclusive(&g_memLock);
+    if (committed) Add(&Counts::madeBytes, b);
+    HookRelease(obj);
+}
+void NotePool(void* obj, const D3D12_HEAP_DESC* d)
+{
+    if (!obj || !d) return;
+    bool cpu = CpuSide(&d->Properties);
+    AcquireSRWLockExclusive(&g_memLock); g_pools[obj] = {d->SizeInBytes, cpu}; if (!cpu) g_poolBytes += (int64_t)d->SizeInBytes; ReleaseSRWLockExclusive(&g_memLock);
+    Add(&Counts::madeBytes, d->SizeInBytes);
+    HookRelease(obj);
+}
+bool PoolCpu(ID3D12Heap* h) { AcquireSRWLockShared(&g_memLock); auto it = g_pools.find(h); bool c = it != g_pools.end() && it->second.second; ReleaseSRWLockShared(&g_memLock); return c; }
+void Forget(void* obj)
+{
+    if (g_res.empty() && g_pools.empty()) return;
+    AcquireSRWLockExclusive(&g_memLock);
+    auto it = g_res.find(obj);
+    if (it != g_res.end()) { g_kindBytes[it->second.first] -= (int64_t)it->second.second; g_res.erase(it); }
+    else { auto h = g_pools.find(obj); if (h != g_pools.end()) { if (!h->second.second) g_poolBytes -= (int64_t)h->second.first; g_pools.erase(h); } }
+    ReleaseSRWLockExclusive(&g_memLock);
+}
+// Release, hooked in the function (each kind of object may have its own): a count of 0 is the object let go.
+typedef ULONG(STDMETHODCALLTYPE* Release_t)(IUnknown*);
+void* g_relAt[4]; void* g_relTr[4]; std::atomic<int> g_relN{0}; std::mutex g_relLock;
+template <int I> ULONG STDMETHODCALLTYPE H_Rel(IUnknown* o) { ULONG n = ((Release_t)g_relTr[I])(o); if (n == 0) Forget(o); return n; }
+void* g_relHooks[4] = { (void*)H_Rel<0>, (void*)H_Rel<1>, (void*)H_Rel<2>, (void*)H_Rel<3> };
+void HookRelease(void* obj)
+{
+    void* fn = (*(void***)obj)[2];
+    int n = g_relN.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++) if (g_relAt[i] == fn) return;
+    std::lock_guard<std::mutex> l(g_relLock);
+    n = g_relN.load(); for (int i = 0; i < n; i++) if (g_relAt[i] == fn) return;
+    if (n >= 4) return;
+    void* tr = InlineHook((uint8_t*)fn, g_relHooks[n], "Release");
+    g_relAt[n] = fn; g_relTr[n] = tr;   // (not hooked: remembered all the same, not tried again)
+    g_relN.store(n + 1, std::memory_order_release);
+}
+ORIG(CreateCommittedResource, HRESULT, ID3D12Device*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID, void**)
+ORIG(CreateHeap, HRESULT, ID3D12Device*, const D3D12_HEAP_DESC*, REFIID, void**)
+ORIG(CreatePlacedResource, HRESULT, ID3D12Device*, ID3D12Heap*, UINT64, const D3D12_RESOURCE_DESC*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID, void**)
+ORIG(CreateCommittedResource1, HRESULT, ID3D12Device4*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, ID3D12ProtectedResourceSession*, REFIID, void**)
+ORIG(CreateHeap1, HRESULT, ID3D12Device4*, const D3D12_HEAP_DESC*, ID3D12ProtectedResourceSession*, REFIID, void**)
+ORIG(CreateCommittedResource2, HRESULT, ID3D12Device8*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC1*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, ID3D12ProtectedResourceSession*, REFIID, void**)
+ORIG(CreatePlacedResource1, HRESULT, ID3D12Device8*, ID3D12Heap*, UINT64, const D3D12_RESOURCE_DESC1*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID, void**)
+ORIG(CreateCommittedResource3, HRESULT, ID3D12Device10*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC1*, D3D12_BARRIER_LAYOUT, const D3D12_CLEAR_VALUE*, ID3D12ProtectedResourceSession*, UINT32, const DXGI_FORMAT*, REFIID, void**)
+ORIG(CreatePlacedResource2, HRESULT, ID3D12Device10*, ID3D12Heap*, UINT64, const D3D12_RESOURCE_DESC1*, D3D12_BARRIER_LAYOUT, const D3D12_CLEAR_VALUE*, UINT32, const DXGI_FORMAT*, REFIID, void**)
+// (D3D12_RESOURCE_DESC1 begins as D3D12_RESOURCE_DESC: its size is asked with that part)
+HRESULT STDMETHODCALLTYPE H_CreateCommittedResource(ID3D12Device* d, const D3D12_HEAP_PROPERTIES* p, D3D12_HEAP_FLAGS f, const D3D12_RESOURCE_DESC* r, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, REFIID i, void** o)
+{ HRESULT hr = o_(CreateCommittedResource, d)(d, p, f, r, s, c, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, r, CpuSide(p), s, true); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreateHeap(ID3D12Device* d, const D3D12_HEAP_DESC* h, REFIID i, void** o)
+{ HRESULT hr = o_(CreateHeap, d)(d, h, i, o); if (SUCCEEDED(hr) && o) NotePool(*o, h); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreatePlacedResource(ID3D12Device* d, ID3D12Heap* h, UINT64 at, const D3D12_RESOURCE_DESC* r, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, REFIID i, void** o)
+{ HRESULT hr = o_(CreatePlacedResource, d)(d, h, at, r, s, c, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, r, PoolCpu(h), s, false); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreateCommittedResource1(ID3D12Device4* d, const D3D12_HEAP_PROPERTIES* p, D3D12_HEAP_FLAGS f, const D3D12_RESOURCE_DESC* r, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, ID3D12ProtectedResourceSession* ps, REFIID i, void** o)
+{ HRESULT hr = o_(CreateCommittedResource1, d)(d, p, f, r, s, c, ps, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, r, CpuSide(p), s, true); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreateHeap1(ID3D12Device4* d, const D3D12_HEAP_DESC* h, ID3D12ProtectedResourceSession* ps, REFIID i, void** o)
+{ HRESULT hr = o_(CreateHeap1, d)(d, h, ps, i, o); if (SUCCEEDED(hr) && o) NotePool(*o, h); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreateCommittedResource2(ID3D12Device8* d, const D3D12_HEAP_PROPERTIES* p, D3D12_HEAP_FLAGS f, const D3D12_RESOURCE_DESC1* r, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, ID3D12ProtectedResourceSession* ps, REFIID i, void** o)
+{ HRESULT hr = o_(CreateCommittedResource2, d)(d, p, f, r, s, c, ps, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, (const D3D12_RESOURCE_DESC*)r, CpuSide(p), s, true); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreatePlacedResource1(ID3D12Device8* d, ID3D12Heap* h, UINT64 at, const D3D12_RESOURCE_DESC1* r, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, REFIID i, void** o)
+{ HRESULT hr = o_(CreatePlacedResource1, d)(d, h, at, r, s, c, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, (const D3D12_RESOURCE_DESC*)r, PoolCpu(h), s, false); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreateCommittedResource3(ID3D12Device10* d, const D3D12_HEAP_PROPERTIES* p, D3D12_HEAP_FLAGS f, const D3D12_RESOURCE_DESC1* r, D3D12_BARRIER_LAYOUT l, const D3D12_CLEAR_VALUE* c, ID3D12ProtectedResourceSession* ps, UINT32 nf, const DXGI_FORMAT* fs, REFIID i, void** o)
+{ HRESULT hr = o_(CreateCommittedResource3, d)(d, p, f, r, l, c, ps, nf, fs, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, (const D3D12_RESOURCE_DESC*)r, CpuSide(p), D3D12_RESOURCE_STATE_COMMON, true); return hr; }
+HRESULT STDMETHODCALLTYPE H_CreatePlacedResource2(ID3D12Device10* d, ID3D12Heap* h, UINT64 at, const D3D12_RESOURCE_DESC1* r, D3D12_BARRIER_LAYOUT l, const D3D12_CLEAR_VALUE* c, UINT32 nf, const DXGI_FORMAT* fs, REFIID i, void** o)
+{ HRESULT hr = o_(CreatePlacedResource2, d)(d, h, at, r, l, c, nf, fs, i, o); if (SUCCEEDED(hr) && o) NoteResource(*o, (const D3D12_RESOURCE_DESC*)r, PoolCpu(h), D3D12_RESOURCE_STATE_COMMON, false); return hr; }
+
+// ---- ray tracing: structures built and rays sent, from the lists (in the function, as the other list calls) ----
+ORIG(DispatchRays, void, ID3D12GraphicsCommandList4*, const D3D12_DISPATCH_RAYS_DESC*)
+ORIG(BuildRaytracingAccelerationStructure, void, ID3D12GraphicsCommandList4*, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC*, UINT, const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC*)
+void STDMETHODCALLTYPE H_DispatchRays(ID3D12GraphicsCommandList4* l, const D3D12_DISPATCH_RAYS_DESC* d) { g_pd.rays.fetch_add(1, std::memory_order_relaxed); o_(DispatchRays, l)(l, d); }
+void STDMETHODCALLTYPE H_BuildRaytracingAccelerationStructure(ID3D12GraphicsCommandList4* l, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC* d, UINT n, const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC* p)
+{ g_pd.builds.fetch_add(1, std::memory_order_relaxed); o_(BuildRaytracingAccelerationStructure, l)(l, d, n, p); }
+
+// ---- waiting for the card: the game's waits on events its fences set ----
+ORIG(CreateFence, HRESULT, ID3D12Device*, UINT64, D3D12_FENCE_FLAGS, REFIID, void**)
+ORIG(SetEventOnCompletion, HRESULT, ID3D12Fence*, UINT64, HANDLE)
+SRWLOCK g_evLock = SRWLOCK_INIT; std::unordered_set<HANDLE> g_cardEvents; std::atomic<int> g_cardEventsN{0};
+HRESULT STDMETHODCALLTYPE H_SetEventOnCompletion(ID3D12Fence* f, UINT64 v, HANDLE e)
+{
+    if (!e)   // (no event: the call itself waits)
+    {
+        double t = NowMs(); HRESULT hr = o_(SetEventOnCompletion, f)(f, v, e); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return hr;
+    }
+    AcquireSRWLockShared(&g_evLock); bool known = g_cardEvents.count(e) != 0; ReleaseSRWLockShared(&g_evLock);
+    if (!known) { AcquireSRWLockExclusive(&g_evLock); if (g_cardEvents.size() < 4096) g_cardEvents.insert(e); g_cardEventsN = (int)g_cardEvents.size(); ReleaseSRWLockExclusive(&g_evLock); }
+    return o_(SetEventOnCompletion, f)(f, v, e);
+}
+inline bool CardEvent(HANDLE h)
+{
+    if (!g_cardEventsN.load(std::memory_order_relaxed)) return false;
+    AcquireSRWLockShared(&g_evLock); bool k = g_cardEvents.count(h) != 0; ReleaseSRWLockShared(&g_evLock); return k;
+}
+typedef DWORD(WINAPI* Wait1_t)(HANDLE, DWORD); typedef DWORD(WINAPI* Wait1Ex_t)(HANDLE, DWORD, BOOL); typedef DWORD(WINAPI* WaitN_t)(DWORD, const HANDLE*, BOOL, DWORD);
+Wait1_t r_Wait1 = nullptr; Wait1Ex_t r_Wait1Ex = nullptr; WaitN_t r_WaitN = nullptr;
+DWORD WINAPI I_WaitForSingleObject(HANDLE h, DWORD ms) { if (!CardEvent(h)) return r_Wait1(h, ms); double t = NowMs(); DWORD r = r_Wait1(h, ms); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r; }
+DWORD WINAPI I_WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { if (!CardEvent(h)) return r_Wait1Ex(h, ms, a); double t = NowMs(); DWORD r = r_Wait1Ex(h, ms, a); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r; }
+DWORD WINAPI I_WaitForMultipleObjects(DWORD n, const HANDLE* hs, BOOL all, DWORD ms)
+{
+    bool card = false; for (DWORD i = 0; i < n && !card; i++) card = CardEvent(hs[i]);
+    if (!card) return r_WaitN(n, hs, all, ms);
+    double t = NowMs(); DWORD r = r_WaitN(n, hs, all, ms); Add(&Counts::waitUs, (uint64_t)((NowMs() - t) * 1000)); return r;
+}
+HRESULT STDMETHODCALLTYPE H_CreateFence(ID3D12Device* d, UINT64 v, D3D12_FENCE_FLAGS fl, REFIID i, void** o)
+{
+    HRESULT hr = o_(CreateFence, d)(d, v, fl, i, o);
+    if (SUCCEEDED(hr) && o && *o && !tr_SetEventOnCompletion)
+    {
+        ID3D12Fence* f = nullptr;
+        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)*o, IID_ID3D12Fence, (void**)&f))) { std::lock_guard<std::mutex> g(g_listHookLock); INLINE(f, ID3D12FenceVtbl, SetEventOnCompletion, SetEventOnCompletion); ID3D12Fence_Release(f); }
+    }
+    return hr;
+}
+
+// ---- the card's crash: Windows' own breadcrumbs (DRED), turned on before the game makes its device ----
+bool g_dred = false;
+void TurnOnBreadcrumbs(HMODULE d3d12)
+{
+    wchar_t v[8]; if (GetEnvironmentVariableW(L"LTL_DRED", v, 8) && v[0] == L'0') { Log("card crash breadcrumbs: off (DRED=0)"); return; }
+    typedef HRESULT(WINAPI* GetDebugInterface_t)(REFIID, void**);
+    auto gdi = (GetDebugInterface_t)GetProcAddress(d3d12, "D3D12GetDebugInterface"); if (!gdi) return;
+    ID3D12DeviceRemovedExtendedDataSettings1* s1 = nullptr; ID3D12DeviceRemovedExtendedDataSettings* s = nullptr;
+    if (SUCCEEDED(gdi(IID_ID3D12DeviceRemovedExtendedDataSettings1, (void**)&s1)))
+    {
+        ID3D12DeviceRemovedExtendedDataSettings1_SetAutoBreadcrumbsEnablement(s1, D3D12_DRED_ENABLEMENT_FORCED_ON);
+        ID3D12DeviceRemovedExtendedDataSettings1_SetPageFaultEnablement(s1, D3D12_DRED_ENABLEMENT_FORCED_ON);
+        ID3D12DeviceRemovedExtendedDataSettings1_SetBreadcrumbContextEnablement(s1, D3D12_DRED_ENABLEMENT_FORCED_ON);
+        ID3D12DeviceRemovedExtendedDataSettings1_Release(s1); g_dred = true;
+    }
+    else if (SUCCEEDED(gdi(IID_ID3D12DeviceRemovedExtendedDataSettings, (void**)&s)))
+    {
+        ID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement(s, D3D12_DRED_ENABLEMENT_FORCED_ON);
+        ID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement(s, D3D12_DRED_ENABLEMENT_FORCED_ON);
+        ID3D12DeviceRemovedExtendedDataSettings_Release(s); g_dred = true;
+    }
+    Log("card crash breadcrumbs: %s", g_dred ? "on" : "not available");
+}
+const char* OpName(int op)
+{
+    static const char* n[] = { "a marker", "an event start", "an event end", "a draw", "an indexed draw", "indirect work (ExecuteIndirect)", "compute work (Dispatch)",
+        "a buffer copy", "a texture copy", "a resource copy", "a tile copy", "a resolve", "a render target clear", "a clear of a writable view", "a depth clear",
+        "a barrier", "a bundle", "a present", "a query read-back", "the start of a submission", "the end of a submission", "video decode", "video processing",
+        "an atomic copy", "an atomic copy", "a resolve", "a buffer write", "video decode", "a protected session", "video decode", "video processing",
+        "a ray tracing structure build", "a ray tracing structure size query", "a ray tracing structure copy", "rays sent (DispatchRays)",
+        "a driver command start", "a driver command (meta command)", "motion estimation", "motion vector resolve", "a pipeline switch",
+        "a driver extension start", "a driver extension command (upscaler or driver feature)", "a mesh draw", "video encode", "video encode", "a barrier",
+        "the start of a list", "a work graph", "a program switch" };
+    return op >= 0 && op < (int)(sizeof n / sizeof *n) ? n[op] : "another step";
+}
+std::string Narrow(const char* a, const wchar_t* w)
+{
+    if (a && *a) return a;
+    if (w && *w) { char b[256]; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b, nullptr, nullptr); return b; }
+    return "";
+}
+void CardLost(HRESULT why)
+{
+    static std::atomic<bool> once{false}; if (once.exchange(true)) return;
+    if (!g_dev) return;
+    HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r == S_OK) r = why;
+    const char* what = r == DXGI_ERROR_DEVICE_HUNG ? "the card stopped responding (hung: work took too long, or waited forever)"
+        : r == DXGI_ERROR_DEVICE_RESET ? "the card was reset (bad commands from the game)"
+        : r == DXGI_ERROR_DRIVER_INTERNAL_ERROR ? "the driver hit an internal error"
+        : r == DXGI_ERROR_INVALID_CALL ? "the game gave the card something invalid"
+        : "the card was removed from the game (device removed)";
+    char b[512]; std::string out;
+    snprintf(b, sizeof b, "The graphics card crashed at %.1f s: %s (0x%08lX).\n", (NowMs() - g_startMs) / 1000.0, what, (unsigned long)r); out += b;
+    ID3D12DeviceRemovedExtendedData1* d1 = nullptr;
+    if (!g_dred) out += "Breadcrumbs were off, so where it was is not known.\n";
+    else if (SUCCEEDED(ID3D12Device_QueryInterface(g_dev, IID_ID3D12DeviceRemovedExtendedData1, (void**)&d1)))
+    {
+        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 bc{};
+        if (SUCCEEDED(ID3D12DeviceRemovedExtendedData1_GetAutoBreadcrumbsOutput1(d1, &bc)))
+        {
+            int shown = 0, lists = 0;
+            for (auto* n = bc.pHeadAutoBreadcrumbNode; n; n = n->pNext)
+            {
+                lists++;
+                UINT last = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+                if (last >= n->BreadcrumbCount || shown >= 4) continue;   // (finished lists, or enough shown)
+                shown++;
+                std::string name = Narrow(n->pCommandListDebugNameA, n->pCommandListDebugNameW), queue = Narrow(n->pCommandQueueDebugNameA, n->pCommandQueueDebugNameW);
+                snprintf(b, sizeof b, "\nA list the card had not finished%s%s%s%s: %u of its %u steps done. The step it was on: %s.\n",
+                    name.empty() ? "" : " (", name.c_str(), name.empty() ? "" : ")", queue.empty() ? "" : (" on queue " + queue).c_str(), last, n->BreadcrumbCount, OpName(n->pCommandHistory[last]));
+                out += b;
+                out += "Steps before it:";
+                for (UINT i = last >= 6 ? last - 6 : 0; i < last; i++) { out += " "; out += OpName(n->pCommandHistory[i]); out += (i + 1 < last ? "," : "."); }
+                out += "\n";
+                for (UINT c = 0; c < n->BreadcrumbContextsCount; c++)
+                    if (n->pBreadcrumbContexts[c].BreadcrumbIndex <= last && n->pBreadcrumbContexts[c].BreadcrumbIndex + 8 >= last)
+                    { std::string t = Narrow(nullptr, n->pBreadcrumbContexts[c].pContextString); if (!t.empty()) { out += "Marked by the game near there: " + t + "\n"; } }
+            }
+            snprintf(b, sizeof b, "\n%d lists were still known to the card; %d of them unfinished are shown.\n", lists, shown); out += b;
+        }
+        D3D12_DRED_PAGE_FAULT_OUTPUT1 pf{};
+        if (SUCCEEDED(ID3D12DeviceRemovedExtendedData1_GetPageFaultAllocationOutput1(d1, &pf)) && pf.PageFaultVA)
+        {
+            snprintf(b, sizeof b, "\nThe card read or wrote memory it should not have (a page fault at 0x%llX).\n", (unsigned long long)pf.PageFaultVA); out += b;
+            int k = 0; for (auto* a = pf.pHeadExistingAllocationNode; a && k < 4; a = a->pNext, k++) { std::string nm = Narrow(a->ObjectNameA, a->ObjectNameW); snprintf(b, sizeof b, "There: a live object (kind %d)%s%s\n", (int)a->AllocationType, nm.empty() ? "" : ": ", nm.c_str()); out += b; }
+            k = 0; for (auto* a = pf.pHeadRecentFreedAllocationNode; a && k < 4; a = a->pNext, k++) { std::string nm = Narrow(a->ObjectNameA, a->ObjectNameW); snprintf(b, sizeof b, "There: an object the game had just let go (kind %d)%s%s: memory used after it was freed\n", (int)a->AllocationType, nm.empty() ? "" : ": ", nm.c_str()); out += b; }
+        }
+        ID3D12DeviceRemovedExtendedData1_Release(d1);
+    }
+    Say(std::string("the graphics card crashed: ") + what);
+    wchar_t path[MAX_PATH];
+    if (GetEnvironmentVariableW(L"LTL_GPU_CRASH", path, MAX_PATH)) if (FILE* f = _wfopen(path, L"w")) { fputs(out.c_str(), f); fclose(f); }
+    Log("%s", out.c_str());
+}
+
+void HookRays(ID3D12GraphicsCommandList* l)
+{
+    ID3D12GraphicsCommandList4* l4 = nullptr;
+    if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(l, IID_ID3D12GraphicsCommandList4, (void**)&l4)))
+    {
+        INLINE(l4, ID3D12GraphicsCommandList4Vtbl, DispatchRays, DispatchRays);
+        INLINE(l4, ID3D12GraphicsCommandList4Vtbl, BuildRaytracingAccelerationStructure, BuildRaytracingAccelerationStructure);
+        ID3D12GraphicsCommandList4_Release(l4);
+    }
+}
+
 void HookDevice(ID3D12Device* dev)
 {
     PATCH(dev, ID3D12DeviceVtbl, CreateRenderTargetView, CreateRenderTargetView);
     PATCH(dev, ID3D12DeviceVtbl, CreateDepthStencilView, CreateDepthStencilView);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandList, CreateCommandList);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandQueue, CreateCommandQueue);
+    if (!g_dev) { g_dev = dev; ID3D12Device_AddRef(dev); }   // (kept: the card's crash is read from it, and sizes asked of it)
+    PATCH(dev, ID3D12DeviceVtbl, CreateGraphicsPipelineState, CreateGraphicsPipelineState);
+    PATCH(dev, ID3D12DeviceVtbl, CreateComputePipelineState, CreateComputePipelineState);
+    PATCH(dev, ID3D12DeviceVtbl, CreateCommittedResource, CreateCommittedResource);
+    PATCH(dev, ID3D12DeviceVtbl, CreateHeap, CreateHeap);
+    PATCH(dev, ID3D12DeviceVtbl, CreatePlacedResource, CreatePlacedResource);
+    PATCH(dev, ID3D12DeviceVtbl, CreateFence, CreateFence);
+    ID3D12Device2* d2 = nullptr; if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device2, (void**)&d2))) { PATCH(d2, ID3D12Device2Vtbl, CreatePipelineState, CreatePipelineState); ID3D12Device2_Release(d2); }
+    ID3D12Device5* d5 = nullptr; if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device5, (void**)&d5))) { PATCH(d5, ID3D12Device5Vtbl, CreateStateObject, CreateStateObject); ID3D12Device5_Release(d5); }
+    ID3D12Device8* d8 = nullptr; if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device8, (void**)&d8))) { PATCH(d8, ID3D12Device8Vtbl, CreateCommittedResource2, CreateCommittedResource2); PATCH(d8, ID3D12Device8Vtbl, CreatePlacedResource1, CreatePlacedResource1); ID3D12Device8_Release(d8); }
+    ID3D12Device10* d10 = nullptr; if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device10, (void**)&d10))) { PATCH(d10, ID3D12Device10Vtbl, CreateCommittedResource3, CreateCommittedResource3); PATCH(d10, ID3D12Device10Vtbl, CreatePlacedResource2, CreatePlacedResource2); ID3D12Device10_Release(d10); }
     ID3D12Device4* d4 = nullptr;
-    if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device4, (void**)&d4))) { PATCH(d4, ID3D12Device4Vtbl, CreateCommandList1, CreateCommandList1); ID3D12Device4_Release(d4); }
+    if (SUCCEEDED(ID3D12Device_QueryInterface(dev, IID_ID3D12Device4, (void**)&d4))) { PATCH(d4, ID3D12Device4Vtbl, CreateCommandList1, CreateCommandList1); PATCH(d4, ID3D12Device4Vtbl, CreateCommittedResource1, CreateCommittedResource1); PATCH(d4, ID3D12Device4Vtbl, CreateHeap1, CreateHeap1); ID3D12Device4_Release(d4); }
     g_rtvStep = ID3D12Device_GetDescriptorHandleIncrementSize(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     Log("device hooked");
     ID3D12CommandAllocator* a = nullptr; ID3D12GraphicsCommandList* l = nullptr;
@@ -629,6 +1005,7 @@ CreateDevice_t r_CreateDevice = nullptr; CreateFactory1_t r_CreateFactory1 = nul
 
 HRESULT WINAPI I_D3D12CreateDevice(IUnknown* a, D3D_FEATURE_LEVEL fl, REFIID riid, void** out)
 {
+    static bool once = false; if (!once) { once = true; TurnOnBreadcrumbs(GetModuleHandleW(L"d3d12.dll")); }
     HRESULT hr = r_CreateDevice(a, fl, riid, out);
     if (SUCCEEDED(hr) && out && *out)
     {
@@ -676,6 +1053,7 @@ DWORD WINAPI Keep(void*)
         Sleep(20);
         Land();
         uint64_t now = GetTickCount64();
+        { static uint64_t lostAt = 0; if (g_dev && now - lostAt >= 500) { lostAt = now; HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r != S_OK) CardLost(r); } }
         uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire);
         uint32_t asked = ((std::atomic<uint32_t>*)(g_block + LEVEL_AT))->load(std::memory_order_relaxed);
         int is = reader && now - reader <= STALE_MS ? (int)(asked > 2 ? 2 : asked) : 0;
@@ -690,10 +1068,30 @@ DWORD WINAPI Keep(void*)
         std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end());
         std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; });
         if (w.size() > 512) w.resize(512);
+        // The readings that need no names (plots: a, b, c as the Lab reads them; see hook\SPEC.md, "Card timer readings").
+        struct P { std::string n; float a, b, c; }; std::vector<P> plots;
+        double secs = elapsed / 1000.0; g_pd.frames.exchange(0);
+        uint64_t nfr = s.presents ? s.presents : 1;
+        uint64_t pipes = Take(g_pd, &Counts::pipelines), pipeUs = Take(g_pd, &Counts::pipelineUs), made = Take(g_pd, &Counts::madeBytes), waitUs = Take(g_pd, &Counts::waitUs),
+                 subUs = Take(g_pd, &Counts::submitUs), presUs = Take(g_pd, &Counts::presentUs), rays = Take(g_pd, &Counts::rays), builds = Take(g_pd, &Counts::builds);
+        plots.push_back({"pipelines made", (float)(pipes / secs), (float)(pipeUs / 1000.0 / secs), (float)(g_pipelineLongestUs.exchange(0) / 1000.0)});
+        plots.push_back({"memory made", (float)(made / 1048576.0 / secs), 0, 0});
+        plots.push_back({"waits", (float)(waitUs / 1000.0 / nfr), (float)(presUs / 1000.0 / nfr), (float)(subUs / 1000.0 / nfr)});
+        plots.push_back({"ray tracing", (float)((double)builds / nfr), (float)((double)rays / nfr), 0});
+        plots.push_back({"render size", (float)g_renderW.load(), (float)g_renderH.load(), 0});
+        plots.push_back({"output size", (float)g_outW.load(), (float)g_outH.load(), 0});
+        g_renderTargets = 0;   // (found again each period: a changed resolution shows)
+        for (int k = 0; k < K_N; k++) plots.push_back({kKind[k], (float)(g_kindBytes[k].load() / 1048576.0), 0, 0});
+        plots.push_back({"video memory: pools", (float)(g_poolBytes.load() / 1048576.0), 0, 0});
+        plots.push_back({"crash breadcrumbs", g_dred ? 1.f : 0.f, 0, 0});
+        for (const char* m : { "nvngx_dlss.dll", "nvngx_dlssd.dll", "nvngx_dlssg.dll", "sl.dlss_g.dll", "amd_fidelityfx_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll", "libxess.dll" })
+            if (GetModuleHandleA(m)) plots.push_back({std::string("loaded: ") + m, 1, 0, 0});
+        if (w.size() + plots.size() > MAX_ENTRIES) w.resize(MAX_ENTRIES - plots.size());
+        std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
         auto* seq = (std::atomic<uint64_t>*)(g_block + SEQ_AT); uint64_t q = seq->load(std::memory_order_relaxed);
         seq->store(q + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
         uint8_t* b = g_block + SNAP_AT;
-        float period = (float)elapsed, avg = s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, mx = (float)s.frameMsMax; uint32_t pres = (uint32_t)s.presents, gf = 0, state = 0, nEnt = (uint32_t)w.size(), nMsg = 0;
+        float period = (float)elapsed, avg = s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, mx = (float)s.frameMsMax; uint32_t pres = (uint32_t)s.presents, gf = 0, state = 0, nEnt = (uint32_t)(w.size() + plots.size()), nMsg = (uint32_t)msgs.size();
         memcpy(b, &period, 4); memcpy(b + 4, &pres, 4); memcpy(b + 8, &gf, 4); memcpy(b + 12, &avg, 4); memcpy(b + 16, &mx, 4); memcpy(b + 20, &state, 4); memcpy(b + 24, &nEnt, 4); memcpy(b + 28, &nMsg, 4);
         for (size_t i = 0; i < w.size(); i++)
         {
@@ -701,6 +1099,18 @@ DWORD WINAPI Keep(void*)
             memcpy(e, w[i].first.data(), w[i].first.size() < NAME - 1 ? w[i].first.size() : NAME - 1);
             float a = (float)(w[i].second.ms / timed), bb = (float)((double)w[i].second.n / timed), c = (float)w[i].second.longest; uint16_t k = WORK, x = NO_PHASE;
             memcpy(e + 64, &a, 4); memcpy(e + 68, &bb, 4); memcpy(e + 72, &c, 4); memcpy(e + 76, &k, 2); memcpy(e + 78, &x, 2);
+        }
+        for (size_t i = 0; i < plots.size(); i++)
+        {
+            uint8_t* e = g_block + ENTRIES_AT + (w.size() + i) * ENTRY; memset(e, 0, ENTRY);
+            memcpy(e, plots[i].n.data(), plots[i].n.size() < NAME - 1 ? plots[i].n.size() : NAME - 1);
+            uint16_t k = PLOT, x = NO_PHASE;
+            memcpy(e + 64, &plots[i].a, 4); memcpy(e + 68, &plots[i].b, 4); memcpy(e + 72, &plots[i].c, 4); memcpy(e + 76, &k, 2); memcpy(e + 78, &x, 2);
+        }
+        for (size_t i = 0; i < msgs.size(); i++)
+        {
+            uint8_t* m = g_block + MSGS_AT + i * MSG; memset(m, 0, MSG);
+            memcpy(m, &msgs[i].first, 8); memcpy(m + 8, msgs[i].second.data(), msgs[i].second.size() < MSG - 9 ? msgs[i].second.size() : MSG - 9);
         }
         ((std::atomic<uint64_t>*)(g_block + WRITER_AT))->store(now, std::memory_order_relaxed);
         seq->store(q + 2, std::memory_order_release);
@@ -729,6 +1139,17 @@ void Start()
     int b = r_CreateFactory1 ? PatchImport(exe, "dxgi.dll", "CreateDXGIFactory1", (void*)I_CreateDXGIFactory1) : 0;
     int c = r_CreateFactory2 ? PatchImport(exe, "dxgi.dll", "CreateDXGIFactory2", (void*)I_CreateDXGIFactory2) : 0;
     Log("card timer in pid %lu: imports patched: device %d, factory1 %d, factory2 %d", pid, a, b, c);
+    g_startMs = NowMs();
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    r_Wait1 = (Wait1_t)GetProcAddress(k32, "WaitForSingleObject"); r_Wait1Ex = (Wait1Ex_t)GetProcAddress(k32, "WaitForSingleObjectEx"); r_WaitN = (WaitN_t)GetProcAddress(k32, "WaitForMultipleObjects");
+    int w = 0;
+    for (const char* dll : { "kernel32.dll", "kernelbase.dll", "api-ms-win-core-synch-l1-1-0.dll", "api-ms-win-core-synch-l1-2-0.dll" })
+    {
+        if (r_Wait1) w += PatchImport(exe, dll, "WaitForSingleObject", (void*)I_WaitForSingleObject);
+        if (r_Wait1Ex) w += PatchImport(exe, dll, "WaitForSingleObjectEx", (void*)I_WaitForSingleObjectEx);
+        if (r_WaitN) w += PatchImport(exe, dll, "WaitForMultipleObjects", (void*)I_WaitForMultipleObjects);
+    }
+    Log("waits watched: %d imports", w);
     CloseHandle(CreateThread(nullptr, 0, Keep, nullptr, 0, nullptr));
 }
 

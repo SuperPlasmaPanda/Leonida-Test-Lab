@@ -50,6 +50,8 @@ namespace Ltl
         // A build's own hook first; else the Lab's card timer, put into a game the Lab started (timer\cardtimer.cpp),
         // which writes the same block for the card's work only.
         public static HookReader Open(int pid, int level = Frames) => Open(pid, level, "LTL-hook-") ?? Open(pid, level, "LTL-timer-");
+        // The Lab's card timer alone (in a build with its own hook too: its readings that need no names).
+        public static HookReader OpenTimer(int pid, int level = Frames) => Open(pid, level, "LTL-timer-");
         // Whether this is the Lab's own card timer, not the build's hook.
         public bool Outside { get; private set; }
         static HookReader Open(int pid, int level, string prefix)

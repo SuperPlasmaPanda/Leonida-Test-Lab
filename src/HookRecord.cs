@@ -21,6 +21,9 @@ namespace Ltl
             public List<Avg> Phases = new List<Avg>(), Works = new List<Avg>(), Cpu = new List<Avg>(), Rows = new List<Avg>();
             // Each kind of work by the game's pass it ran in (builds that say: what the Lab learns pass names from).
             public Dictionary<string, Dictionary<string, double>> WorkPhases = new Dictionary<string, Dictionary<string, double>>();
+            // The card timer's readings that need no names (plots), averaged, and its events (stutters and their causes, a crash).
+            public Dictionary<string, double[]> Values = new Dictionary<string, double[]>();   // a, b, c averaged; the most a
+            public List<KeyValuePair<double, string>> Events = new List<KeyValuePair<double, string>>();
         }
 
         // Starts reading the game's block for the timed seconds (null when the game has none).
@@ -32,9 +35,10 @@ namespace Ltl
             Recording = gamePid;
             if (r.Outside) say?.Invoke($"{label}: the Lab's card timer is in the game: the card's work is recorded" + (level == HookReader.Detail ? ", timed on one frame in four" : " (not timed: the run does not read it in detail)"));
             else say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
+            var timer = r.Outside ? null : HookReader.OpenTimer(gamePid, HookReader.Frames);   // (a build with its own hook: the timer's readings too)
             var t = new Thread(() =>
             {
-                var snaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
+                var snaps = new List<HookSnapshot>(); var tsnaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
                 try
                 {
                     using (r)
@@ -43,6 +47,7 @@ namespace Ltl
                         csv.WriteLine("utc,period_ms,presents,game_frames,frame_ms_avg,frame_ms_max,state,top_phase,top_phase_ms");
                         while (DateTime.UtcNow < until && !stop())
                         {
+                            if (timer != null) { var ts = timer.Read(); if (ts != null) tsnaps.Add(ts); }
                             var s = r.Read();
                             if (s != null)
                             {
@@ -53,11 +58,12 @@ namespace Ltl
                         }
                     }
                     var sum = Summarize(snaps); sum.Build = r.Build;
+                    if (timer != null) { var ts = Summarize(tsnaps); sum.Values = ts.Values; sum.Events = ts.Events; }
                     if (!r.Outside) CardNames.Learn(sum.WorkPhases);   // (a build that says its passes teaches the Lab their names)
                     U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
                 }
                 catch (Exception ex) { say?.Invoke($"{label}: Lab hook recording stopped: {ex.Message}"); }
-                finally { if (Recording == gamePid) Recording = 0; }
+                finally { try { timer?.Dispose(); } catch { } if (Recording == gamePid) Recording = 0; }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }
@@ -107,6 +113,18 @@ namespace Ltl
             sum.Rows = rows.Values.OrderByDescending(a => a.Ms).ToList();
             Func<int, int, List<Avg>> top = (kind, n) => acc.Values.Where(a => a.Kind == kind).OrderByDescending(a => a.Ms).Take(n).ToList();
             sum.Phases = top(HookReader.Phase, 64); sum.Works = top(HookReader.Work, 30); sum.Cpu = top(HookReader.CpuZone, 30);
+            var pc = new Dictionary<string, int>(); var seen = new HashSet<string>();
+            foreach (var s in snaps)
+            {
+                foreach (var e in s.Entries.Where(e => e.Kind == HookReader.PlotValue))
+                {
+                    if (!sum.Values.TryGetValue(e.Name, out var v)) { sum.Values[e.Name] = v = new double[4]; pc[e.Name] = 0; }
+                    v[0] += e.A; v[1] += e.B; v[2] += e.C; v[3] = Math.Max(v[3], e.A); pc[e.Name]++;
+                }
+                foreach (var m in s.Messages) if (seen.Add(m.Key + "|" + m.Value)) sum.Events.Add(new KeyValuePair<double, string>(m.Key / 1000.0, m.Value));
+            }
+            foreach (var kv in sum.Values) for (int i = 0; i < 3; i++) kv.Value[i] /= Math.Max(pc[kv.Key], 1);
+            sum.Events = sum.Events.OrderBy(e => e.Key).ToList();
             return sum;
         }
 
@@ -119,6 +137,8 @@ namespace Ltl
                 ["frames_shown_per_s"] = s.Seconds > 0 ? Math.Round(s.Presents / s.Seconds, 2) : 0, ["game_frames_per_s"] = s.Seconds > 0 ? Math.Round(s.GameFrames / s.Seconds, 2) : 0,
                 ["card_rows"] = (s.Rows ?? new List<Avg>()).Select(a => (object)new Dictionary<string, object> { ["name"] = a.Name, ["kind"] = a.Kind == 1 ? "game pass" : a.Kind == 2 ? "build addition" : "other work", ["top"] = a.Top, ["ms_a_frame"] = Math.Round(a.Ms, 3) }).ToList(),
                 ["card_by_game_phase"] = list(s.Phases), ["card_work"] = list(s.Works), ["cpu_jobs"] = list(s.Cpu),
+                ["timer_readings"] = s.Values.ToDictionary(kv => kv.Key, kv => (object)new Dictionary<string, object> { ["a"] = Math.Round(kv.Value[0], 3), ["b"] = Math.Round(kv.Value[1], 3), ["c"] = Math.Round(kv.Value[2], 3), ["most_a"] = Math.Round(kv.Value[3], 3) }),
+                ["events"] = s.Events.Select(e => (object)new Dictionary<string, object> { ["t"] = Math.Round(e.Key, 1), ["text"] = e.Value }).ToList(),
             };
         }
 
