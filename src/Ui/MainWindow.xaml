@@ -953,6 +953,9 @@
             </ScrollViewer>
           </DockPanel>
         </TabItem>
+        <TabItem Header="COMMUNITY">
+          <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="CommunityBox" Margin="2,0,16,8"/></ScrollViewer>
+        </TabItem>
       </TabControl>
      </Grid>
     </Border>

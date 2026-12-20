@@ -41,7 +41,15 @@ namespace Ltl
                 if (Community.Pinned(72, Enumerable.Repeat(1000 / 72.0, 500).ToArray(), 144) != 72) throw new Exception("half of 144 Hz not found");
                 if (Community.Pinned(60, Spread(60), 144) != null) throw new Exception("a free run that happens to give 60 was called held");
                 if (Community.Pinned(41.2, Enumerable.Repeat(1000 / 41.2, 500).ToArray(), 144) != null) throw new Exception("a steady 41 fps was called held");
+                if (Community.Pinned(138, Enumerable.Repeat(1000 / 138.0, 500).ToArray(), 144) != 144) throw new Exception("a variable-refresh cap under 144 Hz not found");
                 if (Community.Pinned(60, null, 144) != 60) throw new Exception("a flight (no frame times) at 60 was not called held");
+            });
+            step("community: a community test asks for no cap", () =>
+            {
+                var l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "unlimited" || w == "LARP_VSYNC"));
+                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0") throw new Exception("bandaid/LMB: " + l);
+                l = string.Join(" ", Community.NoCapLines("LARP_", w => false));
+                if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
             });
             step("community: the upload holds only what the design lists", () =>
             {

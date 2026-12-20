@@ -38,10 +38,22 @@ namespace Ltl
         {
             var rates = Rates.Concat(refreshHz > 0 ? new[] { refreshHz, refreshHz / 2 } : new double[0]);
             var near = rates.Where(r => Math.Abs(fpsMedian - r) <= r * 0.02).Cast<double?>().FirstOrDefault();
+            // (variable refresh: a driver or build cap that keeps a few fps under the screen's refresh rate)
+            if (near == null && refreshHz > 0 && fpsMedian >= refreshHz * 0.88 && fpsMedian <= refreshHz * 1.02) near = refreshHz;
             if (near == null) return null;
             if (frameMs == null || frameMs.Length < 30) return near;
             double med = 1000 / fpsMedian;
             return frameMs.Count(m => Math.Abs(m - med) <= med * 0.03) > frameMs.Length / 2 ? near : null;
+        }
+
+        // The lines a community test adds: no frame cap and V-sync off, by the build's own setting names (env: its prefix,
+        // has: does its program know this word). "unlimited" where the build takes it, else a cap no card reaches (VODKA
+        // takes 1 to 1000, and 0 does not remove its cap). Whatever a build does with them, Why refuses a run held at a rate.
+        public static List<string> NoCapLines(string env, Func<string, bool> has)
+        {
+            var l = new List<string> { env + "FRAME_RATE=" + (has("unlimited") ? "unlimited" : "1000") };
+            if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
+            return l;
         }
 
         // run: run.json; check: settings-check.json; frameMs: its frame times (null for a camera flight).
@@ -186,7 +198,7 @@ namespace Ltl
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
         public static List<Row> Group(IEnumerable<object> pcRows) =>
-            pcRows.GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k)))).Select(g =>
+            pcRows.GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? ""))).Select(g =>
             {
                 var x = new Row { Pcs = g.Count(), Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)), PcRows = g.ToList() };
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);
