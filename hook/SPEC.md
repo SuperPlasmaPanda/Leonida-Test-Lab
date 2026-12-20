@@ -100,4 +100,14 @@ A build that is not larp-family can carry the hook by writing the same block.
 
 ## Measured cost
 
-(filled in after the VODKA measurements)
+VODKA 0.8.1, 2560x1440, DLSS Quality with Ray Reconstruction, the Lab's world-spin benchmark, RTX card, Dec 20 2026.
+Three runs of each, taking turns (fps average; this PC varies by about 1 fps from run to run):
+
+| Build | Runs | Average fps | Against the original |
+|---|---|---|---|
+| Original (no hook) | 36.2, 35.9, 35.9 | 36.0 | |
+| Hook, not read | 36.9, 34.8, 37.1 | 36.3 | none |
+| Hook, level 1 (benchmarks) | 36.5, 34.1, 35.4 | 35.3 | not told apart from run-to-run change |
+| Hook, level 2 (detail) | 35.0, 35.2, 34.7 | 35.0 | about 3% (the card busy about 1 ms more a frame: its timestamps) |
+
+Shader cache: the same key as the original (`vodka.exe shader-key`), and no shaders made in any run.
