@@ -16,7 +16,18 @@ card zones, frame marks, plots and messages go. The hook is a second receiver th
 1. Copy `larp/lab.rs` to `crates/larp-tracy/src/lab.rs`.
 2. Apply `larp/larp-tracy.patch` from the build's root: `git apply --ignore-whitespace path\to\larp-tracy.patch` (it changes
    `crates/larp-tracy/src/lib.rs` and `Cargo.toml` only).
-3. Build as usual. `cargo test -p larp-tracy` runs the hook's own tests.
+3. Make the build's own profiling ask at run time. larp-tracy's `ON` stays what it was (a Tracy client or not); it
+   gains three functions, and every `larp_tracy::ON` outside larp-tracy becomes one of them:
+   - `larp_tracy::on()`: the build's own profiling (card timestamps, submission and phase zones, and anything that
+     keeps work it would otherwise skip, such as not dropping empty lists). On only while the Lab reads in detail.
+   - `larp_tracy::counting()`: the per-frame counters behind the plots. On while the Lab reads at all.
+   - `larp_tracy::may()`: hooks placed at the start that then ask `on()` each time (the render-phase hook).
+   A choice made when a piece of work begins and relied on when it ends (whether a list may carry timestamps) is
+   kept from its beginning. `callers-vodka-0.8.1.patch` and `callers-bandaid-0.0.4.patch` are this step for those
+   two builds. With it, a build with the hook runs exactly as the same build without it unless the Lab asks for detail.
+4. Check out the source as the build's maker does (`git config core.autocrlf false` on Windows): some larp caches
+   (bandaid's texture store) are keyed on source files' bytes, and a CRLF checkout starts them over.
+5. Build as usual. `cargo test -p larp-tracy` runs the hook's own tests.
 
 With the `tracy` cargo feature on, the build is a Tracy client and the hook stays off.
 

@@ -88,6 +88,13 @@ pub fn reading() -> bool {
     level() >= FRAMES
 }
 
+/// Whether the program started with the hook on (`LTL_HOOK=1` and its block made): whether the
+/// Lab may read it at all this run.
+pub fn started() -> bool {
+    level();
+    STARTED.load(Ordering::Relaxed) == 2
+}
+
 /// Whether the Lab reads the block in detail: whether to time zones and the card's rows.
 #[inline(always)]
 pub fn detailed() -> bool {

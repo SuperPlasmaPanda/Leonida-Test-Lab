@@ -1,0 +1,103 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index 9878ccc..f510631 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -1367,5 +1367,5 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
+ /// they are. Call before the title runs.
+ pub fn render_phases(blake3_hex: &str, base: usize) {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return;
+     }
+diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
+index f82669f..56ec75c 100644
+--- a/apps/larp/src/translate.rs
++++ b/apps/larp/src/translate.rs
+@@ -227,5 +227,5 @@ pub fn run(
+                 for _ in 0..threads.min(jobs.len()) {
+                     s.spawn(|| {
+-                        if larp_tracy::ON {
++                        if larp_tracy::on() {
+                             let n = named.fetch_add(1, Ordering::Relaxed);
+                             larp_tracy::thread_name(&format!("larp-translate-{n}"));
+diff --git a/crates/larp-gpu/src/cardzones.rs b/crates/larp-gpu/src/cardzones.rs
+index 9e8eb5f..a3e6c32 100644
+--- a/crates/larp-gpu/src/cardzones.rs
++++ b/crates/larp-gpu/src/cardzones.rs
+@@ -1,4 +1,4 @@
+ //! Where the card's time goes: as zones in the profiler (builds that are
+-//! its client, `larp_tracy::ON`), and in any build with
++//! its client, `larp_tracy::on()`), and in any build with
+ //! `LARP_CARD_TIMES` set as sums by what ran, printed with the frame
+ //! line ([`report`]). Nothing otherwise.
+@@ -139,5 +139,5 @@ pub(crate) fn times() -> bool {
+ #[inline(always)]
+ fn on() -> bool {
+-    larp_tracy::ON || times()
++    larp_tracy::on() || times()
+ }
+ 
+@@ -703,5 +703,5 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
+         });
+     }
+-    if !larp_tracy::ON || !larp_tracy::connected() {
++    if !larp_tracy::on() || !larp_tracy::connected() {
+         return;
+     }
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 6e46909..5d1c415 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18100,5 +18100,5 @@ impl Plots {
+     fn read() -> [u64; PLOTTED] {
+         let mut v = [0; PLOTTED];
+-        if !larp_tracy::ON {
++        if !larp_tracy::counting() {
+             return v;
+         }
+@@ -18129,5 +18129,5 @@ impl Plots {
+     /// A frame was presented: its plots.
+     fn frame(&mut self) {
+-        if !larp_tracy::ON {
++        if !larp_tracy::counting() {
+             return;
+         }
+diff --git a/crates/larp-gpu/src/submitzones.rs b/crates/larp-gpu/src/submitzones.rs
+index cf0eec5..1d6911f 100644
+--- a/crates/larp-gpu/src/submitzones.rs
++++ b/crates/larp-gpu/src/submitzones.rs
+@@ -1,4 +1,4 @@
+ //! The submit path's zones in the profiler (builds that are its client,
+-//! `larp_tracy::ON`; nothing otherwise): the title's queue calls and
++//! `larp_tracy::on()`; nothing otherwise): the title's queue calls and
+ //! present, the frame event wait, the layer's places around a submission
+ //! ([`enter`]), the stages of a submission one after another inside it
+@@ -140,5 +140,5 @@ pub(crate) struct Opened {
+ /// In `place` until the guard goes.
+ pub(crate) fn enter(place: Place) -> Opened {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return Opened { zone: None, outer: None };
+     }
+@@ -150,5 +150,5 @@ pub(crate) fn enter(place: Place) -> Opened {
+ /// `Host::submit` until the guard goes: its first stage is the lock.
+ pub(crate) fn submission() -> Opened {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return Opened { zone: None, outer: None };
+     }
+@@ -160,5 +160,6 @@ pub(crate) fn submission() -> Opened {
+ impl Drop for Opened {
+     fn drop(&mut self) {
+-        if !larp_tracy::ON {
++        // Opened while profiling was on: closed even if it went off since.
++        if self.zone.is_none() {
+             return;
+         }
+@@ -174,5 +175,5 @@ impl Drop for Opened {
+ /// The next stage of a submission (or the next part of a place).
+ pub(crate) fn to(place: Place) {
+-    if !larp_tracy::ON {
++    if !larp_tracy::on() {
+         return;
+     }
