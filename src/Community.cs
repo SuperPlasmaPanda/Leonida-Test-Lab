@@ -88,7 +88,7 @@ namespace Ltl
             return ratio > 0 ? "other" : null;
         }
 
-        public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint)
+        public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
             var p = U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "");
@@ -108,8 +108,14 @@ namespace Ltl
                 ["stutters"] = Json.N(fr, "stutters") is double s ? (object)(int)s : null, ["frametime_p99_ms"] = r1("frametime_p99_ms"), ["seconds"] = r1("seconds"),
                 // (how long the CPU and the card were busy per frame: what held this PC back)
                 ["cpu_busy_ms"] = r1("cpu_busy_ms_median"), ["gpu_busy_ms"] = r1("gpu_busy_ms_median"),
+                // (the frame times themselves, as counts per half millisecond: the relay works the summary out again from them)
+                ["frame_hist"] = Hist(frameMs),
             };
         }
+
+        // Frame times as [[half-ms bucket, frames], ...], fewest buckets first used; null without frame times (a camera flight).
+        public static List<object> Hist(double[] frameMs) => frameMs == null || frameMs.Length == 0 ? null
+            : frameMs.GroupBy(m => (int)Math.Min(20000, Math.Floor(m * 2))).OrderBy(g => g.Key).Select(g => (object)new List<object> { g.Key, g.Count() }).ToList();
 
         // The saved game the test started from, as a short hash of its files: results from different saves are never compared.
         public static string SaveFingerprint(string folder)
@@ -138,7 +144,7 @@ namespace Ltl
                 if (why != null) { Log($"not shared {label}: {why}"); return; }
                 var route = (Json.S(run, "route") ?? "") != "";
                 var save = SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
-                var r = Make(run, check, BugReport.LabId(), save);
+                var r = Make(run, check, BugReport.LabId(), save, ms);
                 lock (gate)
                 {
                     if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return;
@@ -202,8 +208,9 @@ namespace Ltl
         public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
+        // (unconfirmed rows: a new outlier the relay holds until a second PC comes near it; never counted)
         public static List<Row> Group(IEnumerable<object> pcRows) =>
-            pcRows.GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? ""))).Select(g =>
+            pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? ""))).Select(g =>
             {
                 var x = new Row { Pcs = g.Count(), Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)), PcRows = g.ToList() };
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);

@@ -90,3 +90,35 @@ const b = await worker.fetch(new Request("https://relay.test/board"), { RESULTS_
 assert.equal(b.headers.get("Access-Control-Allow-Origin"), "*");
 const bj = await b.json(); assert.equal(bj.rows.length, 1); assert.equal(bj.rows[0].fps_median, 41.2);
 console.log("routes: all good");
+
+// ---------- tampering ----------
+import { checkHist, vet } from "./results.js";
+assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
+assert.equal(validateResult({ ...res, frametime_p99_ms: 20 }), "low_1 doesn't fit frametime_p99_ms");
+assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
+assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
+// frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms
+const hist = (med, slow, n) => { const m = new Map(); for (let i = 0; i < n; i++) { const ms = i % 100 === 0 ? slow : med; const b = Math.floor(ms * 2); m.set(b, (m.get(b) || 0) + 1); } return [...m]; };
+const good = { ...res, frame_hist: hist(24.27, 33.9, 1800) };
+assert.equal(typeof validateResult(good), "object", validateResult(good));
+assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p99_ms: 33.9, cpu_busy_ms: 18, gpu_busy_ms: 19, fps_average: 49 }), "fps_median doesn't fit the frame times");
+assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 200) }), "too few frames");
+assert.equal(validateResult({ ...good, frame_hist: [[1, -5]] }), "bad frame_hist");
+// a new outlier waits; a second PC near it confirms it; hidden PCs leave
+const pr = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, runs: 1 });
+let vt = vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31), pr("cccccccc", 80)]);
+assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, true, "an 80 fps outlier among 30s was counted");
+assert.equal(vt.find(r => r.pc === "aaaaaaaa").unconfirmed, false);
+assert.equal(groupBoard(vt)[0].fps_median, 30.5, "the outlier moved the board");
+vt = vet([pr("aaaaaaaa", 30), pr("cccccccc", 80), pr("dddddddd", 78)]);
+assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, false, "a confirmed fast result stayed held");
+assert.equal(vet([pr("aaaaaaaa", 30)])[0].unconfirmed, false, "the first PC with a setup must count");
+assert.equal(vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31)], ["bbbbbbbb"]).length, 1, "a hidden PC stayed");
+// hide links need the secret
+const kv = new Map(); const KV = { get: async k => kv.get(k) ?? null, put: async (k, val) => { kv.set(k, val); } };
+const hideReq = q => worker.fetch(new Request("https://relay.test/hide?" + q), { REPORTS_KV: KV, ADMIN_KEY: "0123456789abcdef0123" });
+assert.equal((await hideReq("pc=aaaaaaaa&key=wrong")).status, 403);
+assert.equal((await worker.fetch(new Request("https://relay.test/hide?pc=aaaaaaaa&key="), { REPORTS_KV: KV })).status, 403, "no ADMIN_KEY must refuse");
+assert.equal((await hideReq("pc=aaaaaaaa&key=0123456789abcdef0123")).status, 200);
+assert.deepEqual(JSON.parse(kv.get("hidden-pcs")), ["aaaaaaaa"]);
+console.log("tampering: all good");

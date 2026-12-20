@@ -54,7 +54,7 @@ namespace Ltl
             step("community: the upload holds only what the design lists", () =>
             {
                 var r = Community.Make(RunOf(41.2, route: ""), Check(), "fedcba9876543210", "0011223344556677");
-                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms";
+                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms frame_hist";
                 var got = string.Join(" ", r.Keys); if (got != want) throw new Exception("fields: " + got);
                 var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
                 if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
@@ -71,6 +71,10 @@ namespace Ltl
                 var cpu2 = (Dictionary<string, object>)pc("e", 40); cpu2["cpu"] = "Core i9-14900K";
                 if (Community.Group(new[] { pc("a", 30), cpu2 }).Count != 2) throw new Exception("two processors were mixed");
                 if (g[0].LimitedBy != "CPU") throw new Exception("limited by: " + g[0].LimitedBy);
+                var held = (Dictionary<string, object>)pc("f", 99); held["unconfirmed"] = true;
+                if (Community.Group(new[] { pc("a", 30), held })[0].Fps != 30) throw new Exception("an unconfirmed outlier was counted");
+                var h = Community.Hist(new[] { 16.6, 16.7, 16.9, 33.4 });
+                if (Json.Write(h, false) != "[[33,3],[66,1]]") throw new Exception("frame times: " + Json.Write(h, false));
                 if (Community.LimitedBy(20, 21) != "both" || Community.LimitedBy(20, 30) != "GPU") throw new Exception("limited by rule");
             });
         }

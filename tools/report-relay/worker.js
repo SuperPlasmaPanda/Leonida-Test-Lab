@@ -6,7 +6,7 @@
 // of its own, labelled user-bug or user-request, with their recent logs folded under it.
 // The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
-import { validateResult, pcRows, RESULTS_PER_DAY } from "./results.js";
+import { validateResult, pcRows, vet, RESULTS_PER_DAY } from "./results.js";
 
 const MAX_BYTES = 64 * 1024;
 const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
@@ -114,7 +114,7 @@ const OPEN = { "Access-Control-Allow-Origin": "*" };   // (the board is public: 
 async function postResult(req, env) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503);
   const text = await req.text();
-  if (text.length > 8 * 1024) return json({ ok: false, error: "too big" }, 413);
+  if (text.length > 32 * 1024) return json({ ok: false, error: "too big" }, 413);
   let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
   const v = validateResult(r, scrub); if (typeof v === "string") return json({ ok: false, error: v }, 400);
   const day = new Date().toISOString().slice(0, 10);
@@ -136,14 +136,28 @@ async function getBoard(req, env, ctx) {
   const cache = typeof caches !== "undefined" ? caches.default : null;
   const hit = cache && await cache.match(req); if (hit) return hit;
   const { results } = await env.RESULTS_DB.prepare("SELECT * FROM results ORDER BY id DESC LIMIT 20000").all();
-  const res = json({ ok: true, made: new Date().toISOString(), rows: pcRows(results || []) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
+  const hidden = env.REPORTS_KV ? JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]") : [];
+  const res = json({ ok: true, made: new Date().toISOString(), rows: vet(pcRows(results || []), hidden) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
   if (cache && ctx) ctx.waitUntil(cache.put(req, res.clone()));
   return res;
+}
+
+// GET /hide?pc=<8-letter code from the board>&key=<ADMIN_KEY> (or /unhide): Max's private link to take one PC off the board.
+// ADMIN_KEY is a Worker secret; without it these links do nothing.
+async function hide(req, env, on) {
+  const u = new URL(req.url), pc = u.searchParams.get("pc") || "", key = u.searchParams.get("key") || "";
+  if (!env.ADMIN_KEY || key.length < 16 || key !== env.ADMIN_KEY) return json({ ok: false, error: "not allowed" }, 403);
+  if (!/^[0-9a-f]{8}$/.test(pc) || !env.REPORTS_KV) return json({ ok: false, error: "bad pc" }, 400);
+  const list = new Set(JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]"));
+  if (on) list.add(pc); else list.delete(pc);
+  await env.REPORTS_KV.put("hidden-pcs", JSON.stringify([...list]));
+  return json({ ok: true, hidden: [...list], note: "The board shows this within 5 minutes." });
 }
 
 export default {
   async fetch(req, env, ctx) {
     const path = new URL(req.url).pathname.replace(/\/+$/, "");
+    if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
     if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
     if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
     if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);

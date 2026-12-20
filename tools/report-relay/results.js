@@ -45,8 +45,33 @@ export function validateResult(r, scrub = s => s) {
   // how long the CPU and the card were busy per frame (medians, PresentMon): what held this PC back
   for (const k of ["cpu_busy_ms", "gpu_busy_ms"]) if (r[k] != null && !num(r[k], 0, 2000)) return "bad " + k;
   if (r.ram_gb != null && !num(r.ram_gb, 0, 4096)) return "bad ram_gb";
+  // the numbers must agree with each other (a hand-typed fake rarely gets them all to line up)
+  const ft = 1000 / r.fps_median;
+  if (r.fps_average != null && (r.fps_average > r.fps_median * 1.3 || r.fps_average < r.fps_median * 0.6)) return "fps_average doesn't fit fps_median";
+  if (r.frametime_p99_ms != null && Math.abs(1000 / r.frametime_p99_ms - r.low_1) > r.low_1 * 0.05 + 0.2) return "low_1 doesn't fit frametime_p99_ms";
+  if (r.cpu_busy_ms != null && r.gpu_busy_ms != null) {
+    // (busy can't be much longer than a frame; uncapped, the part that holds it back is busy for most of each frame)
+    if (Math.max(r.cpu_busy_ms, r.gpu_busy_ms) > ft * 1.3) return "busy times longer than a frame";
+    if (Math.max(r.cpu_busy_ms, r.gpu_busy_ms) < ft * 0.4) return "busy times too short for an uncapped run";
+  }
+  // the frame times themselves (PresentMon, every frame), as counts per half millisecond: the summary is worked out again from them
+  if (r.frame_hist != null) { const why = checkHist(r); if (why) return why; }
   for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
   return out;
+}
+
+// frame_hist: [[half-ms bucket, frames], ...] (bucket b = frame times from b/2 to b/2 + 0.5 ms)
+export function checkHist(r) {
+  const h = r.frame_hist;
+  if (!Array.isArray(h) || h.length > 4000 || h.some(p => !Array.isArray(p) || p.length !== 2 || !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0] < 0 || p[0] > 20000 || p[1] < 1)) return "bad frame_hist";
+  const sorted = [...h].sort((a, b) => a[0] - b[0]), n = sorted.reduce((a, p) => a + p[1], 0);
+  if (n < 30 * 20) return "too few frames";
+  const at = q => { let c = 0; for (const [b, k] of sorted) { c += k; if (c > n * q) return b / 2 + 0.25; } return sorted[sorted.length - 1][0] / 2 + 0.25; };
+  const med = at(0.5), p99 = at(0.99), secs = sorted.reduce((a, [b, k]) => a + (b / 2 + 0.25) * k, 0) / 1000;
+  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3) return "fps_median doesn't fit the frame times";
+  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3) return "low_1 doesn't fit the frame times";
+  if (Math.abs(secs - r.seconds) > r.seconds * 0.1 + 1) return "seconds don't fit the frame times";
+  return null;
 }
 
 export function median(xs) {
@@ -80,10 +105,26 @@ export function pcRows(rows) {
   });
 }
 
+// Hidden PCs (hidden: short pc codes Max hid) leave the board; a new outlier waits: a PC much faster (over 35%) than the
+// other PCs with the same card, build and picture setting, with no other PC near it (within 10%), is "unconfirmed" until one is.
+// The website and the Lab show unconfirmed rows apart and never count them.
+export const OUTLIER = 1.35;
+export function vet(rows, hidden = []) {
+  const shown = rows.filter(r => !hidden.includes(r.pc));
+  const peerKey = r => ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).join("\u0001");
+  const by = new Map(); for (const r of shown) (by.get(peerKey(r)) || by.set(peerKey(r), []).get(peerKey(r))).push(r);
+  for (const r of shown) {
+    const others = by.get(peerKey(r)).filter(x => x.pc !== r.pc);
+    const mid = median(others.map(x => x.fps_median));
+    r.unconfirmed = others.length > 0 && r.fps_median > mid * OUTLIER && !others.some(x => Math.abs(x.fps_median - r.fps_median) <= r.fps_median * 0.1);
+  }
+  return shown;
+}
+
 // PC rows -> one row per setup: the middle of the PCs' medians, the spread across PCs, and how many PCs
 export function groupBoard(rows) {
   const by = new Map();
-  for (const r of rows) { const k = keyOf(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keyOf(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
   return [...by.values()].map(g => {
     const out = {}; for (const k of SETUP) out[k] = g[0][k];
     out.pcs = g.length; out.runs = g.reduce((a, r) => a + r.runs, 0);
