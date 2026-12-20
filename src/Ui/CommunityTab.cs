@@ -97,11 +97,11 @@ namespace Ltl
 
             var grid = new Grid(); // (a column with nothing in it is left out: no slowest-fastest with one PC a row; no held back by on camera flights)
             bool anyRange = board.Any(r => r.Pcs > 1), anyLim = board.Any(r => r.LimitedBy != null);
-            foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, anyLim ? 0.9 : 0, 0.7, anyRange ? 1.0 : 0 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
+            foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, anyLim ? 0.9 : 0, 0.7, anyRange ? 1.0 : 0, 0.8 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
             int ri = 0;
             void cell(int c, string t, string col = TxtC, bool bold = false, string tip = null) { var x = Tx(t, 12.5, col, bold ? FontWeights.SemiBold : FontWeights.Normal); x.Margin = new Thickness(0, 3, 8, 3); x.ToolTip = tip ?? t; Grid.SetRow(x, ri); Grid.SetColumn(x, c); grid.Children.Add(x); }
             grid.RowDefinitions.Add(new RowDefinition());
-            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("FPS", 5, "fps", "The middle PC's fps (each PC's own middle run first)"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same. Only deck spins record this"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
+            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("FPS", 5, "fps", "The middle PC's fps (each PC's own middle run first)"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same. Only deck spins record this"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row"), ("LAB VERSION", 10, "", "The Test Lab version the testers measured with") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
             {
                 var on = k != "" && commSort == k;
                 var t = Tx(h + (on ? (commDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold); t.Margin = new Thickness(0, 3, 8, 3); t.ToolTip = (tip == "" ? "" : tip + "\n") + (k == "" ? "" : "Click to sort");
@@ -117,7 +117,7 @@ namespace Ltl
                 cell(3, double.IsNaN(r.Ram) ? "" : r.Ram.ToString("0", U.Inv), Txt2C);
                 cell(4, $"{Json.S(r.Key, "height")}p {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C, false, $"{Json.S(r.Key, "width")}x{Json.S(r.Key, "height")}, DLSS {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? ", ray reconstruction on" : "")}");
                 cell(5, r.Fps.ToString("0.0", U.Inv), AccC, true); cell(6, r.Low1.ToString("0.0", U.Inv));
-                if (anyLim) cell(7, r.LimitedBy ?? "-", Txt2C); cell(8, r.Pcs.ToString()); if (anyRange) cell(9, r.Pcs > 1 ? $"{r.FpsMin:0.0} to {r.FpsMax:0.0}" : "", Txt2C);
+                if (anyLim) cell(7, r.LimitedBy ?? "-", Txt2C); cell(8, r.Pcs.ToString()); if (anyRange) cell(9, r.Pcs > 1 ? $"{r.FpsMin:0.0} to {r.FpsMax:0.0}" : "", Txt2C); cell(10, string.IsNullOrEmpty(r.LabVersions) ? "-" : r.LabVersions, Txt2C);
             }
             box.Children.Add(grid);
             box.Children.Add(Note("One row per build and PC setup (graphics card and processor). Each number is the middle PC, never the best one. Only fair, uncapped runs are on the board."));
