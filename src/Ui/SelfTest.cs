@@ -55,6 +55,29 @@ namespace Ltl
                 }
                 finally { try { File.Delete(f); } catch { } }
             });
+            step("card names: the same rows in every build", () =>
+            {
+                if (CardNames.Phase("phase 25: cascade shadows 2") != "Cascade shadows 2") throw new Exception("a known pass");
+                if (CardNames.Phase("phase 91: something new") != "Something new" || CardNames.Phase("phase 92") != "Game pass 92") throw new Exception("an unknown pass");
+                if (CardNames.Tag("layer: DLSS Ray Reconstruction") != "Ray reconstruction" || CardNames.Tag("layer: upscaler (FSR)") != "Upscaler") throw new Exception("tag by words");
+                if (CardNames.Tag("layer: Frame generation: XeFG copies") != "Frame generation") throw new Exception("a tag the build gave");
+                if (CardNames.Tag("draws 1712x960, 6 targets and depth") != null) throw new Exception("the game's work tagged");
+                if (CardNames.Shape(1024, 4096, 0, true, 1712, 960) != "Probably shadow maps") throw new Exception("shadow atlas");
+                if (CardNames.Shape(1712, 960, 6, true, 1712, 960) != "Probably the scene's g-buffer") throw new Exception("g-buffer");
+                if (!CardNames.Work("draws 1712x960, 6 targets and depth").StartsWith("Probably")) throw new Exception("a guess not said as one");
+                var e = new List<HookEntry>
+                {
+                    new HookEntry { Name = "phase 35: g-buffer", A = 4, Kind = HookReader.Phase },
+                    new HookEntry { Name = "phase 22: cascade shadows", A = 2, Kind = HookReader.Phase },
+                    new HookEntry { Name = "draws 1712x960, 6 targets and depth", A = 3, Kind = HookReader.Work, Extra = 0 },
+                    new HookEntry { Name = "layer: DLSS Ray Reconstruction", A = 3, Kind = HookReader.Work, Extra = 0xFFFF },
+                    new HookEntry { Name = "layer: DLSS upscale", A = 1, Kind = HookReader.Work, Extra = 0xFFFF },
+                };
+                var rows = CardNames.Breakdown(e, 12);
+                if (rows[0].Name != "G-buffer" || rows[0].Top == null) throw new Exception("pass first, with its heaviest work: " + rows[0].Name);
+                if (!rows.Any(r => r.Name == "Ray reconstruction" && r.Kind == "tag")) throw new Exception("RR by its tag");
+                var other = rows.FirstOrDefault(r => r.Kind == "other"); if (other == null || Math.Abs(other.Ms - 2) > 0.01) throw new Exception("rows do not add up to the card's time");
+            });
             step("overlay: stutter cause", () =>
             {
                 if (OverlayMath.StutterCause(true, false, 0.5, 40, 10) != "shader compile") throw new Exception("compile");

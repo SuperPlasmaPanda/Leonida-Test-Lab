@@ -385,11 +385,17 @@ namespace Ltl
                         }
                         if (readMbS >= 0) t.Add($"R|Reading from disk|{readMbS:0} MB/s");
                         // The heaviest work on the card: only while the hook is read in detail (Play's Detailed, or a HOOK=2 run).
-                        var heavy = snap?.Entries.Where(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work).OrderByDescending(e => e.A).Take(4).ToList();
-                        if (heavy != null && heavy.Count > 0)
+                        // The card's time by the game's own passes, then the build's additions by tag, then "other": the same
+                        // rows in every build (CardNames), adding up to the card's busy time.
+                        double cardBusy = sec.Count > 0 ? sec.Average(f => f.Gpu) : 0; if (double.IsNaN(cardBusy)) cardBusy = 0;
+                        var rows = snap == null ? null : CardNames.Breakdown(snap.Entries, cardBusy);
+                        if (rows != null && rows.Count > 0 && rows.Any(r => r.Kind != "other"))
                         {
-                            t.Add("H|Heaviest on the card|per frame");
-                            foreach (var e in heavy) t.Add($"R|{HookSnapshot.Plain(e.Name).Replace("layer: ", "")}|{e.A:0.0} ms");
+                            t.Add("H|Where the card's time goes|per frame");
+                            var shown = rows.Where(r => r.Kind != "other").Take(5).ToList();
+                            foreach (var r in shown) t.Add($"R|{r.Name}" + (r.Top != null ? $"  \u00B7  {r.Top}" : "") + $"|{r.Ms:0.0} ms");
+                            double rest = rows.Except(shown).Sum(r => r.Ms);
+                            if (rest > 0.05) t.Add($"R|Everything else|{rest:0.0} ms");
                         }
                         if (stutters.Count > 0)
                         {
