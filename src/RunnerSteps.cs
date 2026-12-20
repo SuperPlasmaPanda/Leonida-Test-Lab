@@ -22,6 +22,7 @@ namespace Ltl
             internal string Status, Finished;
             internal bool Started;
             internal RouteResult Result;
+            string zoneSecs, zoneName;
             string source;
             long lastLength = -1;
             int seen;
@@ -62,6 +63,14 @@ namespace Ltl
                             Finished = line;
                         }
                         Status = line;
+                        // (the flight's own timed part, for the overlay's progress: a zone announces its length ("zone 1
+                        // downtown: loading (7 s), then 67 s") and its start; PresentMon's capture is longer only as a
+                        // limit, and is cut to the flight when it ends)
+                        var zl = Regex.Match(line, @"zone (\d+) ([^:]+): loading \([\d.]+ s\), then ([\d.]+) s");
+                        if (zl.Success) { zoneName = "zone " + zl.Groups[1].Value + " " + zl.Groups[2].Value.Trim(); zoneSecs = zl.Groups[3].Value; }
+                        if (zoneSecs != null && Regex.IsMatch(line, @"zone \d+ .* start$"))
+                            try { U.Write(Lab.R(label + "-route-now.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={zoneSecs}\r\nzone={zoneName}\r\n"); } catch { }
+                        if (Finished != null) try { File.Delete(Lab.R(label + "-route-now.txt")); } catch { }
                         if (line.Contains("zone ") || Finished != null) Event($"{label}: {line}");
                     }
                     seen++;
@@ -305,7 +314,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
