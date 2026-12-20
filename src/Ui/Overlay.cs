@@ -35,28 +35,32 @@ namespace Ltl
         }
 
         // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.
-        public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs)
+        public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs, bool streaming = false)
         {
             if (compiling) return "shader compile";
             if (loading) return "loading";
+            if (streaming) return "streaming";
             if (vramFrac >= 0.97) return "video memory full";
             if (!double.IsNaN(gpuMs) && !double.IsNaN(cpuMs) && gpuMs > cpuMs * 1.15) return "graphics card spike";
             return "CPU stall";
         }
 
         // 1% low as benchmarks count it: 1000 over the 99th percentile frame time.
-        public static double Low1(IList<double> ms)
+        public static double Low1(IList<double> ms) => Low(ms, 0.99, 10);
+        // 0.1% low the same way (1000 over the 99.9th percentile), once there are enough frames for it to mean something.
+        public static double Low01(IList<double> ms) => Low(ms, 0.999, 1000);
+        static double Low(IList<double> ms, double pct, int min)
         {
-            if (ms.Count < 10) return double.NaN;
-            var s = ms.OrderBy(v => v).ToArray(); return 1000 / s[Math.Min(s.Length - 1, (int)Math.Floor(s.Length * 0.99))];
+            if (ms.Count < min) return double.NaN;
+            var s = ms.OrderBy(v => v).ToArray(); return 1000 / s[Math.Min(s.Length - 1, (int)Math.Floor(s.Length * pct))];
         }
     }
 
     // PresentMon's live file, read as it grows.
     sealed class LiveFrames
     {
-        public struct F { public double T, Ms, Cpu, Gpu; }
-        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1;
+        public struct F { public double T, Ms, Cpu, Gpu, ToScreen; }
+        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1;
         public readonly List<F> Frames = new List<F>();   // (the last 60 s)
         public LiveFrames(string path) { this.path = path; }
 
@@ -78,10 +82,10 @@ namespace Ltl
                 foreach (var raw in text.Substring(0, last).Split('\n'))
                 {
                     var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
-                    if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); if (iT < 0) iT = h.IndexOf("TimeInSeconds"); continue; }
+                    if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed"); if (iT < 0) iT = h.IndexOf("TimeInSeconds"); continue; }
                     if (c.Length <= Math.Max(iT, iMs)) continue;
                     double N(int i) => i >= 0 && i < c.Length && double.TryParse(c[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
-                    var f = new F { T = N(iT), Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu) }; if (!(f.Ms > 0)) continue;
+                    var f = new F { T = N(iT), Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow) }; if (!(f.Ms > 0)) continue;
                     Frames.Add(f); added?.Add(f);
                 }
             }
@@ -111,7 +115,7 @@ namespace Ltl
             {
                 var p = Process.GetProcessById(pid);
                 ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
-                U.Write(Lab.R(label + "-overlay.txt"), $"overlay=on ({BenchOverlayMode}: shown over the game; reads the run's own frame times and the hook at the run's level, nothing more captured)");   // (into its tools file: WriteTools)
+                U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the hook read in detail for the card's heaviest work, about 1% fps; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
             }
             catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
         }
@@ -168,7 +172,7 @@ namespace Ltl
         string Mode => bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode;
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel();
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
-        bool liveAsked, liveOk, keyOn; string hiddenWhy = "";
+        bool liveAsked, liveOk, keyOn; string[] shown; string hiddenWhy = "";
 
         public Overlay(Process game, string bench = null)
         {
@@ -222,7 +226,7 @@ namespace Ltl
             if (why != hiddenWhy) { if (Mode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
             bool show = Mode != "off" && why == null;
             if (!show) { if (IsVisible) Hide(); return; }
-            var t = text; if (lines.Children.Count != t.Length || !lines.Children.OfType<TextBlock>().Select(b => b.Text).SequenceEqual(t)) Fill(t);
+            var t = text; if (shown == null || !shown.SequenceEqual(t)) { Fill(t); shown = t; }
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
             // Below the game's health and stamina bars in its top left corner, wherever the window is and whatever its shape:
             // from its own picture's size (a 4:3 picture is as tall as a 16:9 one, so the height decides how far down).
@@ -232,20 +236,69 @@ namespace Ltl
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
 
+        static readonly FontFamily Ui = new FontFamily("Segoe UI");
+        static SolidColorBrush Br(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
+        static readonly SolidColorBrush Ink = Br(0xEE, 0xE8, 0xF2), Soft = Br(0xC9, 0xC1, 0xD6), Muted = Br(0x8E, 0x85, 0xA0), Rule = Br(0x3A, 0x33, 0x46), Cpu = Br(0x8F, 0xB8, 0xFF), Card = Br(0xFF, 0xA4, 0x5C), Warn = Br(0xFF, 0xC8, 0x6B);
+        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null) => new TextBlock { Text = s, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
+        UIElement Pair(UIElement l, UIElement r, double top)
+        {
+            var d = new DockPanel { LastChildFill = true, Margin = new Thickness(0, top, 0, 0), MinWidth = 300 };
+            if (r != null) { DockPanel.SetDock(r, Dock.Right); d.Children.Add(r); ((FrameworkElement)r).Margin = new Thickness(14, 0, 0, 0); }
+            d.Children.Add(l); return d;
+        }
         void Fill(string[] t)
         {
             lines.Children.Clear();
-            for (int i = 0; i < t.Length; i++)
-                lines.Children.Add(new TextBlock { Text = t[i], FontFamily = new FontFamily("Segoe UI"), FontSize = i == 0 ? 15 : 12.5, FontWeight = i == 0 ? FontWeights.SemiBold : FontWeights.Normal, Foreground = new SolidColorBrush(i == 0 ? Color.FromRgb(0xEE, 0xE8, 0xF2) : Color.FromRgb(0xC9, 0xC1, 0xD6)), Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0) });
+            foreach (var line in t)
+            {
+                var c = line.Split('|');
+                switch (c[0])
+                {
+                    case "T": lines.Children.Add(Pair(Tx(c[1], 17, Ink, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 12, Soft) : null, 0)); break;
+                    case "H": lines.Children.Add(Pair(Tx(c[1].ToUpperInvariant(), 10, Muted, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 10.5, Muted) : null, 8)); break;
+                    case "R": lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), c.Length > 2 && c[2] != "" ? Tx(c[2], 12.5, Ink) : null, 1)); break;
+                    case "W": lines.Children.Add(Pair(Tx(c[1], 12.5, Warn), c.Length > 2 && c[2] != "" ? Tx(c[2], 11.5, Muted) : null, 1)); break;
+                    case "B":
+                        {
+                            lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), Tx(c[2], 12.5, Ink), 1));
+                            double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var fill);
+                            var bar = new Grid { Height = 4, Margin = new Thickness(0, 2, 0, 3) };
+                            bar.Children.Add(new Border { Background = Rule, CornerRadius = new CornerRadius(2) });
+                            bar.Children.Add(new Border { Background = c[4] == "0" ? Cpu : Card, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, 300 * Math.Min(1, fill)) });
+                            lines.Children.Add(bar); break;
+                        }
+                    case "G": lines.Children.Add(Graph(graph)); break;
+                }
+            }
+        }
+        // The last 10 s of frame times, newest on the right; its scale fits the worst frame, with a line at 2x the median.
+        UIElement Graph(double[] ms)
+        {
+            const double W = 300, H = 40; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 6, 0, 2), ClipToBounds = true };
+            if (ms.Length < 2) return cv;
+            var sorted = ms.OrderBy(v => v).ToArray(); double med = sorted[sorted.Length / 2], max = Math.Max(med * 2.5, sorted[sorted.Length - 1]) * 1.05;
+            double y2 = H - H * (2 * med) / max;
+            cv.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = y2, Y2 = y2, Stroke = Rule, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 3 } });
+            var lbl = Tx($"{2 * med:0} ms", 9, Muted); Canvas.SetLeft(lbl, 0); Canvas.SetTop(lbl, Math.Max(0, y2 - 12)); cv.Children.Add(lbl);
+            var pl = new System.Windows.Shapes.Polyline { Stroke = Card, StrokeThickness = 1.3, StrokeLineJoin = PenLineJoin.Round };
+            for (int i = 0; i < ms.Length; i++) pl.Points.Add(new Point(W * i / (ms.Length - 1), H - H * Math.Min(ms[i], max) / max));
+            cv.Children.Add(pl); return cv;
         }
 
-        // The readings, four times a second, off the window's thread.
+        // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
+        // "R|left|right", "B|left|right|fill 0-1|colour 0 CPU 1 card", "W|warning", "G" (the frame-time graph: graph[]).
+        volatile double[] graph = new double[0];
+        [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
+        [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
         void Read()
         {
-            var live = new LiveFrames(Lab.R(bench != null ? bench + "-presentmon.csv" : "live-presentmon.csv")); if (bench != null) { liveAsked = liveOk = true; } HookReader hook = null; DateTime hookTry = DateTime.MinValue, vramAt = DateTime.MinValue;
+            var live = new LiveFrames(Lab.R(bench != null ? bench + "-presentmon.csv" : "live-presentmon.csv")); if (bench != null) { liveAsked = liveOk = true; }
+            HookReader hook = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue;
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
-            DateTime? stutterAt = null; string stutterWhy = null; var added = new List<LiveFrames.F>();
-            try { cardMb = Gpu.GameCard(pid)?.VramMb ?? 0; } catch { }
+            var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
+            Card card = null; CardReading cr = null; var keep = new Dictionary<string, PerformanceCounter>();
+            double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; DateTime lastSlow = DateTime.UtcNow; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
+            try { card = Gpu.GameCard(pid); cardMb = card?.VramMb ?? 0; } catch { }
             try
             {
                 while (!closing)
@@ -254,51 +307,102 @@ namespace Ltl
                     if (Mode == "off") { text = new string[0]; continue; }
                     if (!liveAsked) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
-                    if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = bench == null && Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }
+                    if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
-                    if (DateTime.UtcNow > vramAt) { vramAt = DateTime.UtcNow.AddSeconds(2); vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(DateTime.UtcNow, vram)); while (vramHist.Count > 0 && (DateTime.UtcNow - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); } }
+                    // Once a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk.
+                    if (DateTime.UtcNow > slowAt)
+                    {
+                        var now = DateTime.UtcNow; double dt = (now - lastSlow).TotalSeconds; slowAt = now.AddSeconds(1);
+                        vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(now, vram)); while (vramHist.Count > 0 && (now - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); }
+                        if (Mode == "detailed")
+                        {
+                            try { cr = Gpu.Read(card, keep); } catch { }
+                            try
+                            {
+                                game.Refresh(); var cpu = game.TotalProcessorTime; ramGb = game.PrivateMemorySize64 / 1073741824.0;
+                                if (lastCpu != TimeSpan.Zero && dt > 0) cpuPct = (cpu - lastCpu).TotalSeconds / dt / Environment.ProcessorCount * 100; lastCpu = cpu;
+                                double best = 0; var seen = new Dictionary<int, TimeSpan>();
+                                foreach (ProcessThread th in game.Threads) try { var tt = th.TotalProcessorTime; seen[th.Id] = tt; if (lastThreads.TryGetValue(th.Id, out var was) && dt > 0) best = Math.Max(best, (tt - was).TotalSeconds / dt * 100); } catch { }
+                                if (lastThreads.Count > 0) threadPct = Math.Min(100, best); lastThreads = seen;
+                                if (GetProcessIoCounters(game.Handle, out var io)) { if (lastRead > 0 && dt > 0) readMbS = (io.ReadBytes - lastRead) / 1048576.0 / dt; lastRead = io.ReadBytes; }
+                            }
+                            catch { }
+                        }
+                        lastSlow = now;
+                    }
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
                     foreach (var f in added.Where(f => all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
                     {
-                        stutterAt = DateTime.UtcNow; bool loading = snap != null && !snap.World && !snap.Menu;
-                        stutterWhy = OverlayMath.StutterCause(snap?.Compiling == true, loading, cardMb > 0 && vram > 0 ? vram / cardMb : 0, f.Cpu, f.Gpu) + $" ({f.Ms:0} ms)";
+                        bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
+                        stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, OverlayMath.StutterCause(snap?.Compiling == true, loading, cardMb > 0 && vram > 0 ? vram / cardMb : 0, f.Cpu, f.Gpu, readMbS > 200) + $" ({f.Ms:0} ms)"));
                     }
+                    stutters.RemoveAll(x => (DateTime.UtcNow - x.Key).TotalMinutes > 5);
                     var t = new List<string>();
+                    var w30 = live.Last(30000).Select(f => f.Ms).ToList();
                     if (sec.Count > 0)
                     {
-                        // Now (the last second), then the average and 1% low of the same last 30 s: a low is never set
+                        // Now (the last second), then the average and lows of the same last 30 s: a low is never set
                         // against a different stretch of time than its average.
-                        var w30 = live.Last(30000).Select(f => f.Ms).ToList();
-                        double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), avg = w30.Count * 1000 / Math.Max(1, w30.Sum()), low = OverlayMath.Low1(w30);
-                        t.Add($"{fps:0} fps" + (double.IsNaN(low) || w30.Count < 100 ? "" : $"  \u00B7  30 s: avg {avg:0}, 1% low {low:0}"));
+                        double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), avg = w30.Count * 1000 / Math.Max(1, w30.Sum()), low = OverlayMath.Low1(w30), low01 = OverlayMath.Low01(w30);
+                        t.Add($"T|{fps:0} fps|" + (double.IsNaN(low) || w30.Count < 100 ? "" : $"30 s: avg {avg:0} \u00B7 1% {low:0}" + (double.IsNaN(low01) ? "" : $" \u00B7 0.1% {low01:0}")));
                     }
-                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"{1000 / snap.FrameMsAvg:0} fps (the build's count)");
-                    else t.Add(have ? "Waiting for frames\u2026" : "Starting frame timing\u2026");
+                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0} fps|the build's count");
+                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Frame times start with the timing" : "Starting frame timing\u2026") + "|");
                     if (Mode == "detailed")
                     {
+                        var g10 = live.Last(10000).Select(f => f.Ms).ToArray(); graph = g10; if (g10.Length > 10) t.Add("G");
                         if (sec.Count > 0)
                         {
-                            double fm = sec.Average(f => f.Ms), cpu = sec.Average(f => f.Cpu), gpu = sec.Average(f => f.Gpu);
-                            var by = OverlayMath.HeldBackBy(fm, cpu, gpu);
-                            var top = snap?.Entries.Where(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work).OrderByDescending(e => e.A).FirstOrDefault();   // (the heaviest on the card: a game phase, or a kind of work where the build records the phases elsewhere)
-                            if (by != null) t.Add("Held back by: " + by + (by == "graphics card" && top != null ? $" (heaviest: {HookSnapshot.Plain(top.Name).Replace("layer: ", "")} {top.A:0.0} ms)" : ""));
+                            double fm = sec.Average(f => f.Ms), cpu = sec.Average(f => f.Cpu), gpu = sec.Average(f => f.Gpu), scr = sec.Where(f => f.ToScreen > 0).Select(f => f.ToScreen).DefaultIfEmpty(double.NaN).Average();
+                            var by = OverlayMath.HeldBackBy(fm, cpu, gpu); double top = Math.Max(fm, Math.Max(cpu, gpu));
+                            t.Add("H|Holding the frame back|" + (by ?? ""));
+                            if (!double.IsNaN(cpu)) t.Add($"B|CPU busy|{cpu:0.0} ms|{cpu / top:0.000}|0");
+                            if (!double.IsNaN(gpu)) t.Add($"B|Graphics card busy|{gpu:0.0} ms|{gpu / top:0.000}|1");
+                            if (!double.IsNaN(scr)) t.Add($"R|From present to the screen|{scr:0} ms");
                         }
-                        if (snap != null && snap.GameFrames > 0 && snap.Presents > snap.GameFrames * 1.2 && snap.PeriodMs > 0) t.Add($"Game frames {snap.GameFrames * 1000 / snap.PeriodMs:0}/s, shown {snap.Presents * 1000 / snap.PeriodMs:0}/s");
-                        if (snap != null && snap.Compiling) t.Add("Shaders compiling" + (snap.Plot("pipelines being made") is float pm ? $" ({pm:0} being made)" : ""));
+                        t.Add("H|Graphics card|" + (card?.Name ?? "").Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", ""));
+                        var parts = new List<string>();
+                        if (cr?.Busy != null) parts.Add($"busy {cr.Busy:0}%"); if (cr?.CoreMhz > 0) parts.Add($"{cr.CoreMhz / 1000:0.00} GHz"); if (cr?.Temp > 0) parts.Add($"{cr.Temp:0}\u00B0C"); if (cr?.PowerW > 0) parts.Add($"{cr.PowerW:0} W"); else if (cr?.PowerShare > 0) parts.Add($"power {cr.PowerShare:0}%");
+                        if (parts.Count > 0) t.Add("R|" + string.Join(" \u00B7 ", parts) + "|");
                         if (vram > 0)
                         {
-                            var old = vramHist.Count > 0 ? vramHist.Peek().Value : vram; var trend = vram - old > 256 ? " climbing \u2191" : old - vram > 256 ? " falling \u2193" : "";
-                            t.Add($"Video memory {vram / 1024:0.0}" + (cardMb > 0 ? $" / {cardMb / 1024:0} GB" : " GB") + trend);
+                            var old = vramHist.Count > 0 ? vramHist.Peek().Value : vram; var trend = vram - old > 256 ? " \u2191" : old - vram > 256 ? " \u2193" : "";
+                            t.Add($"R|Video memory (the game's)|{vram / 1024:0.0}" + (cardMb > 0 ? $" of {cardMb / 1024:0} GB" : " GB") + trend);
                         }
-                        if (stutterAt != null) t.Add($"Last stutter {(DateTime.UtcNow - stutterAt.Value).TotalSeconds:0} s ago: {stutterWhy}");
+                        if (cpuPct >= 0 || ramGb > 0)
+                        {
+                            t.Add("H|CPU and memory|");
+                            if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"RAM {ramGb:0.0} GB" : ""));
+                        }
+                        t.Add("H|The build|" + (snap != null ? "Lab-ready" : ""));
+                        if (snap != null)
+                        {
+                            t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
+                            if (snap.Plot("draws dropped") is float dd) t.Add($"R|Draws dropped (missing shaders)|{dd:0}");
+                            if (snap.GameFrames > 0 && snap.PeriodMs > 0) t.Add($"R|Game frames / shown|{snap.GameFrames * 1000 / snap.PeriodMs:0} / {snap.Presents * 1000 / snap.PeriodMs:0}");
+                        }
+                        if (readMbS >= 0) t.Add($"R|Reading from disk|{readMbS:0} MB/s");
+                        // The heaviest work on the card: only while the hook is read in detail (Play's Detailed, or a HOOK=2 run).
+                        var heavy = snap?.Entries.Where(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work).OrderByDescending(e => e.A).Take(4).ToList();
+                        if (heavy != null && heavy.Count > 0)
+                        {
+                            t.Add("H|Heaviest on the card|per frame");
+                            foreach (var e in heavy) t.Add($"R|{HookSnapshot.Plain(e.Name).Replace("layer: ", "")}|{e.A:0.0} ms");
+                        }
+                        if (stutters.Count > 0)
+                        {
+                            t.Add($"H|Stutters, last 5 min: {stutters.Count}|");
+                            var causes = stutters.GroupBy(x => System.Text.RegularExpressions.Regex.Replace(x.Value, @" \(\d+ ms\)$", "")).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}");
+                            t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|last {(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
+                        }
                     }
                     text = t.ToArray();
                 }
             }
             catch (Exception ex) { Runner.Event("overlay: stopped reading: " + ex.Message); }
-            finally { hook?.Dispose(); }
+            finally { hook?.Dispose(); foreach (var k in keep.Values) try { k.Dispose(); } catch { } }
         }
     }
 }

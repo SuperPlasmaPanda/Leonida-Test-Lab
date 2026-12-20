@@ -512,7 +512,7 @@ namespace Ltl
                 tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                 waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
-                hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") ? HookReader.Detail : HookReader.Frames, () => stop, Event);
+                hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (MainUi.BenchOverlayMode == "detailed" && MainUi.Current != null && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop, Event);   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Gpu.GameCard(pid); cardStop = false;
