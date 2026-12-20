@@ -44,6 +44,12 @@ namespace Ltl
                 var r2 = RunOf(41.2); ((List<object>)r2["extra_settings"]).Add("LARP_RESOLUTION=1920x1080");
                 if (Community.Why(r2, Check(), Spread(41.2), 144) == null) throw new Exception("a log size unlike the size the run set was shared");
             });
+            step("community: a run with the Lab's card timer in it is not shared", () =>
+            {
+                var r = RunOf(41.2); r["tools"] = D("card-timer", "on (the Lab's timer in the game)");
+                var why = Community.Why(r, Check(), Spread(41.2), 144); if (why == null || !why.Contains("card timer")) throw new Exception("a run with the card timer on was shared: " + why);
+                r["tools"] = D("nvidia-smi", "on (default)"); if (Community.Why(r, Check(), Spread(41.2), 144) != null) throw new Exception("a run without the timer was refused");
+            });
             step("community: only Community tests go out on their own", () =>
             {
                 if (Community.IsCommunityTest(RunOf(41.2))) throw new Exception("a run with no no-cap line counted as a Community test");
@@ -73,9 +79,9 @@ namespace Ltl
             step("community: a community test asks for no cap", () =>
             {
                 var l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "unlimited" || w == "LARP_VSYNC"));
-                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0") throw new Exception("bandaid/LMB: " + l);
+                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0 TIMER=0") throw new Exception("bandaid/LMB: " + l);
                 l = string.Join(" ", Community.NoCapLines("LARP_", w => false));
-                if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
+                if (l != "LARP_FRAME_RATE=1000 TIMER=0") throw new Exception("VODKA: " + l);
             });
             step("community: the upload holds only what the design lists", () =>
             {
