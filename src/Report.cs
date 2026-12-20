@@ -26,6 +26,7 @@ namespace Ltl
         public DateTime Started;
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
         public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
+        public double? InFrontS, TimedSeenS; public int ScreenHz;   // (the game's window in front while timed: seconds of the seconds looked at; the screen's refresh)
     }
 
     // RouteBench measures script ticks. Its low is based on the mean of the slowest
@@ -264,6 +265,9 @@ namespace Ltl
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
                 ["background"] = x.Background ?? "", ["pc"] = Hardware(),
+                // (was the game the window in front while timed: the Test Lab gives the keyboard back to the person, and some
+                //  builds slow down in the background. RunQuality.Focus refuses a run that was also held at a rate not asked for)
+                ["game_in_front"] = x.TimedSeenS > 0 ? new Dictionary<string, object> { ["seconds"] = Math.Round(x.InFrontS ?? 0), ["of_seconds"] = Math.Round(x.TimedSeenS.Value), ["pct"] = Math.Round(100 * (x.InFrontS ?? 0) / x.TimedSeenS.Value) } : null,
                 // (the card this game drew on, read while it ran: on a PC with two cards, the one its numbers are of)
                 ["gpu_card"] = U.Lines(Lab.R(label + "-gpu-card.txt")).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => (object)p[1]),
                 // (the capture tools it used decide its leaderboard: "" = none, the plain boards)
@@ -356,6 +360,7 @@ namespace Ltl
             }
             catch { }
             if (!string.IsNullOrEmpty(x.Background)) md.AddRange(new[] { "", "## Other programs using the CPU during the timing", "", x.Background });
+            if (x.TimedSeenS > 0) md.AddRange(new[] { "", $"The game was the window in front for {Math.Round(x.InFrontS ?? 0)} of {Math.Round(x.TimedSeenS.Value)} s of the timing (the Test Lab gives the keyboard back to the person; the game stays on top)." });
             if (warn.Count > 0) { md.AddRange(new[] { "", "## Game warnings and errors (most frequent first, full list in game-warnings.txt)", "", "```" }); md.AddRange(warn.Take(15)); md.Add("```"); }
             U.Write(Path.Combine(dir, "run.md"), string.Join("\r\n", md) + "\r\n");
             var bmd = new List<string> { "# " + b, "", "- Source: " + src, "- Commit: " + commit, $"- Started by: {run["launcher"]} {run["launcher_arguments"]}", "", "## Settings its launcher gives the game", "" };

@@ -625,6 +625,12 @@ namespace Ltl
             catch { }
             return modesCache = l;
         }
+        // The main screen's refresh rate now (Hz; 0 when Windows does not say).
+        internal static int PrimaryHz()
+        {
+            try { var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) }; return EnumDisplaySettings(null, -1, ref dm) && dm.dmDisplayFrequency > 1 ? dm.dmDisplayFrequency : 0; }
+            catch { return 0; }
+        }
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct DEVMODE
         {

@@ -503,6 +503,7 @@ namespace Ltl
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
+            FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });

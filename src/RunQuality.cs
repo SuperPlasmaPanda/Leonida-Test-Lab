@@ -25,6 +25,24 @@ namespace Ltl
             return null;
         }
 
+        // The game's window in front: the Test Lab gives the keyboard back to the person once the game's window opens
+        // (the game stays visible on top), so a game timed while the person uses the PC is a window in the background.
+        // Some builds slow themselves down then (LarpMoreBetter's background_fps: 30 fps, 20 Dec 2026). A run is refused
+        // only when both hold: the game was not in front for more than 2 s of the timing, and its frames were held at a
+        // rate the test did not ask for (not a frame cap of its lines, not the screen's refresh). Frames sorted or not.
+        internal static string Focus(double notInFrontS, double[] frameMs, double refreshHz, System.Collections.Generic.IEnumerable<string> lines)
+        {
+            if (notInFrontS <= 2 || frameMs == null || frameMs.Length < 30) return null;
+            var sorted = frameMs.OrderBy(m => m).ToArray(); double fps = 1000 / sorted[sorted.Length / 2];
+            var held = Community.Pinned(fps, sorted, 0);
+            if (held == null) return null;
+            var asked = (lines ?? new string[0]).Select(l => System.Text.RegularExpressions.Regex.Match(l ?? "", @"^\w*" + Community.CapRx + @"\s*(\d+(\.\d+)?)\s*$"))
+                .Where(m => m.Success).Select(m => U.D(m.Groups[2].Value)).Where(v => v > 0).ToList();
+            if (refreshHz > 0) asked.Add(refreshHz);
+            if (asked.Any(a => Math.Abs(held.Value - a) <= a * 0.02)) return null;
+            return $"the game was not the window in front for {U.F(notInFrontS, "0")} s while timed and its frames were held at {U.F(held.Value, "0")} fps, a rate the test did not ask for (a build's own cap for a window in the background)";
+        }
+
         // Independent repeated runs. Conservative t critical values using the smaller
         // sample's degrees of freedom, rounded down to a tabulated row.
         static double Critical(int df)
