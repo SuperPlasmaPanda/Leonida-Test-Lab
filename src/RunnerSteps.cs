@@ -20,7 +20,7 @@ namespace Ltl
         internal sealed class RouteProgress
         {
             internal string Status, Finished;
-            internal bool Started;
+            internal bool Started, Flying;   // (Flying: between a zone's start and its end, the part the result is made of)
             internal RouteResult Result;
             string zoneSecs, zoneName;
             string source;
@@ -70,6 +70,8 @@ namespace Ltl
                         if (zl.Success) { zoneName = "zone " + zl.Groups[1].Value + " " + zl.Groups[2].Value.Trim(); zoneSecs = zl.Groups[3].Value; }
                         if (zoneSecs != null && Regex.IsMatch(line, @"zone \d+ .* start$"))
                             try { U.Write(Lab.R(label + "-route-now.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={zoneSecs}\r\nzone={zoneName}\r\n"); } catch { }
+                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) Flying = true;
+                        if (Regex.IsMatch(line, @"zone \d+ .* end:") || Finished != null) Flying = false;
                         if (Finished != null) try { File.Delete(Lab.R(label + "-route-now.txt")); } catch { }
                         if (line.Contains("zone ") || Finished != null) Event($"{label}: {line}");
                     }
@@ -329,6 +331,9 @@ namespace Ltl
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
+            // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
+            // its first benchmark (BuildPrep.cs). With the run's environment so far: its switches and caches, no input script.
+            { var prepWhy = PrepareBuild(r, exe, gameArgs, workDir, env, eng.Env); if (prepWhy != null) { r.Done(prepWhy); Event($"done: {r.Label} ({prepWhy})"); return null; } }
             var presetScript = r.Key("INPUT_SCRIPT");
             if (presetScript != null && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT", StringComparison.OrdinalIgnoreCase)))
             {
@@ -620,6 +625,7 @@ namespace Ltl
                 }
             }
 
+            int flyTicks = 0, flyCompiling = 0;
             void CheckTimedScene()
             {
                 // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
@@ -679,6 +685,8 @@ namespace Ltl
                     if (routeMode)
                     {
                         flight.Poll(r.Label, routeResultsFile);
+                        // (shaders made during the flight itself: the watch's own verdict each second while the camera flies)
+                        if (flight.Flying) { flyTicks++; if (watch.State.Contains("compiling")) flyCompiling++; }
                         var routeFinishedLine = flight.Finished;
                         if (routeFinishedLine != null)
                         {
@@ -687,6 +695,16 @@ namespace Ltl
                             why = routeFinishedLine;
                             routeResult = flight.Result ?? RouteResult.Parse(routeFinishedLine);
                             if (routeResult == null && why.Contains("bench route: finished:")) why = "not counted: invalid route summary: " + why;
+                            // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
+                            // not counted and run once more; a second time it is kept, with a note. (At least 5 s of it: a
+                            // pipeline or two is not a compile.)
+                            else if (routeResult != null && flyCompiling >= 5)
+                            {
+                                int redo = int.TryParse(r.Key("REDO"), out var rdF) ? rdF : 0;
+                                string what = $"the game was compiling shaders for {flyCompiling} of the {flyTicks} s it flew";
+                                if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: {what}; run once more (" + why + ")"; routeResult = null; Event($"{r.Label}: {why}"); }
+                                else why += $" ({what}, a second time: kept)";
+                            }
                             break;
                         }
                         r.Progress(flight.Status ?? "Loading route benchmark", Math.Min(95, 10 + 80 * Math.Min(1, secs / 360)));
