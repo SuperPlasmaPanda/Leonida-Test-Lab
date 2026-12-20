@@ -41,6 +41,20 @@ namespace Ltl
                 if (OverlayMath.HeldBackBy(33, 30, 15) != "CPU") throw new Exception("CPU-bound frame not named");
                 if (OverlayMath.HeldBackBy(16.7, 8, 9) != "the frame limit") throw new Exception("capped frame not named");
             });
+            step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
+            {
+                var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");
+                try
+                {
+                    File.WriteAllText(f, "Application,TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy\r\nvodka.exe,100.0,16.5,10.0,12.0\r\nvodka.exe,11", System.Text.Encoding.Unicode);
+                    var lf = new LiveFrames(f); var added = new List<LiveFrames.F>(); lf.Update(added);
+                    if (added.Count != 1 || added[0].Ms != 16.5 || added[0].Gpu != 12.0) throw new Exception("first part: " + added.Count + " frames");
+                    File.AppendAllText(f, "6.5,17.0,9.0,11.0\r\n", System.Text.Encoding.Unicode);
+                    added.Clear(); lf.Update(added);
+                    if (added.Count != 1 || added[0].T != 116.5 || added[0].Ms != 17.0) throw new Exception("the line written in two parts: " + added.Count + " frames");
+                }
+                finally { try { File.Delete(f); } catch { } }
+            });
             step("overlay: stutter cause", () =>
             {
                 if (OverlayMath.StutterCause(true, false, 0.5, 40, 10) != "shader compile") throw new Exception("compile");
