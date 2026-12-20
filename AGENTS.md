@@ -331,6 +331,7 @@ The keys:
 | `TIMED=<n>` | seconds timed (10 to 180; default 30). Benchmarks use 44: two full turns of the spinning camera (one is 22 s, and fps differs by a third with the direction). Compare only runs timed the same length |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `HOOK=0` | do not ask a Lab-ready build for anything (the Lab hook, `hook/SPEC.md`); for measuring what the hook costs. `HOOK=2`: ask it for its timings by pass and job too (detail; costs a few percent of fps, so not for fps comparisons). Default: frames and shader state only |
+| `TIMER=0` | leave out the Lab's card timer (`timer/cardtimer.cpp`), which is in every run by default and costs no measurable fps. It reads, in any build: the card's time by pass, the render and output size, ray tracing, video memory by kind, shaders built, waits, stutters and what happened in them, and the card's crash (Windows' DRED breadcrumbs, into `<run>-gpu-crash.txt`). Community board runs leave it out. `DRED=0`: the timer without crash breadcrumbs. `GPUCRASHTEST=<seconds>`: the timer removes the card from the game at that time, as a card crash does (harmless to the PC), to test the crash report. |
 | `REDO=<n>` | set by the runner when a run is redone |
 
 Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`, `NSYS`, `NSYS_METRICS`) are ignored or refused (`NSYS=1`:

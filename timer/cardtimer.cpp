@@ -675,13 +675,13 @@ void FrameEnded(double ms, IDXGISwapChain* sc)
     {
         char b[256]; std::string why;
         auto add = [&](const char* t) { if (!why.empty()) why += ", "; why += t; };
-        if (pipes) { snprintf(b, sizeof b, "%llu shader pipeline%s made (%.0f ms of work, on all threads)", (unsigned long long)pipes, pipes == 1 ? "" : "s", pipeUs / 1000.0); add(b); }
-        if (made >= (8ull << 20)) { snprintf(b, sizeof b, "%.0f MB of video memory made", made / 1048576.0); add(b); }
-        if (waitUs >= 5000) { snprintf(b, sizeof b, "the frame's thread waited %.0f ms for the card", waitUs / 1000.0); add(b); }
-        if (presUs >= 10000) { snprintf(b, sizeof b, "showing the frame took %.0f ms", presUs / 1000.0); add(b); }
-        if (subUs >= 5000) { snprintf(b, sizeof b, "handing work to the card took %.0f ms", subUs / 1000.0); add(b); }
-        if (why.empty()) why = "nothing the Lab sees on the card's side: the game's own work on the CPU";
-        snprintf(b, sizeof b, "stutter: %.0f ms frame (usually %.0f): ", ms, usual);
+        if (pipes) { snprintf(b, sizeof b, "%llu shader%s built (%.1f s across threads)", (unsigned long long)pipes, pipes == 1 ? "" : "s", pipeUs / 1e6); add(b); }
+        if (made >= (8ull << 20)) { snprintf(b, sizeof b, "%.0f MB video memory made", made / 1048576.0); add(b); }
+        if (waitUs >= 5000) { snprintf(b, sizeof b, "waited %.0f ms for the card", waitUs / 1000.0); add(b); }
+        if (presUs >= 10000) { snprintf(b, sizeof b, "present took %.0f ms", presUs / 1000.0); add(b); }
+        if (subUs >= 5000) { snprintf(b, sizeof b, "submit took %.0f ms", subUs / 1000.0); add(b); }
+        if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
+        snprintf(b, sizeof b, "stutter: %.0f ms (usually %.0f): ", ms, usual);
         Say(std::string(b) + why);
     }
     else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
