@@ -181,6 +181,7 @@ namespace Ltl
                     if (MainUi.OverlayMode == "off") { text = new string[0]; continue; }
                     if (!liveAsked) { liveAsked = true; var a = Helper.Request("live", new[] { pid.ToString() }, 15000); if (!a.StartsWith("ok")) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
+                    if (hook != null) hook.Level = MainUi.OverlayMode == "detailed" ? HookReader.Detail : HookReader.Frames;
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     if (DateTime.UtcNow > vramAt) { vramAt = DateTime.UtcNow.AddSeconds(2); vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(DateTime.UtcNow, vram)); while (vramHist.Count > 0 && (DateTime.UtcNow - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); } }
                     added.Clear(); bool have = live.Update(added);
@@ -205,8 +206,8 @@ namespace Ltl
                         {
                             double fm = sec.Average(f => f.Ms), cpu = sec.Average(f => f.Cpu), gpu = sec.Average(f => f.Gpu);
                             var by = OverlayMath.HeldBackBy(fm, cpu, gpu);
-                            var top = snap?.Phases.OrderByDescending(p => p.A).FirstOrDefault();
-                            if (by != null) t.Add("Held back by: " + by + (by == "graphics card" && top != null ? $" ({HookSnapshot.Plain(top.Name)} {top.A:0.0} ms)" : ""));
+                            var top = snap?.Entries.Where(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work).OrderByDescending(e => e.A).FirstOrDefault();   // (the heaviest on the card: a game phase, or a kind of work where the build records the phases elsewhere)
+                            if (by != null) t.Add("Held back by: " + by + (by == "graphics card" && top != null ? $" (heaviest: {HookSnapshot.Plain(top.Name).Replace("layer: ", "")} {top.A:0.0} ms)" : ""));
                         }
                         if (snap != null && snap.GameFrames > 0 && snap.Presents > snap.GameFrames * 1.2 && snap.PeriodMs > 0) t.Add($"Game frames {snap.GameFrames * 1000 / snap.PeriodMs:0}/s, shown {snap.Presents * 1000 / snap.PeriodMs:0}/s");
                         if (snap != null && snap.Compiling) t.Add("Shaders compiling" + (snap.Plot("pipelines being made") is float pm ? $" ({pm:0} being made)" : ""));

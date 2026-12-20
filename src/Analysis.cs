@@ -644,6 +644,30 @@ namespace Ltl
                 }
             }
             catch { }
+            // The build's own timings through the Lab hook (hook\SPEC.md), when it carries it: <run>-hook.json (HookRecord).
+            try
+            {
+                var hk = HookRecord.Load(Json.S(run, "label") ?? "");
+                if (hk != null)
+                {
+                    Func<string, List<Dictionary<string, object>>> items = key => (Json.At(hk, key) as List<object> ?? new List<object>()).OfType<Dictionary<string, object>>().ToList();
+                    Func<Dictionary<string, object>, string> nm = d => (Json.S(d, "name") ?? "").Replace("|", "/");
+                    Func<Dictionary<string, object>, double> ms = d => Json.N(d, "ms_a_frame") ?? 0;
+                    var card = items("card_by_game_phase").Concat(items("card_work")).OrderByDescending(ms).ToList(); var cpu = items("cpu_jobs").Where(d => nm(d) != "idle").ToList();
+                    string hkFrames = $"{Json.N(hk, "game_frames_per_s") ?? 0:0.0} game frames and {Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second";
+                    if (card.Count > 0)
+                    {
+                        BarChart(F("analysis-hook-card.png"), "The card's time, as the build tells it (ms a frame)", card.Take(20).Select(d => Tuple.Create(nm(d).Length > 60 ? nm(d).Substring(0, 60) : nm(d), ms(d))).ToList(), "ms");
+                        add("Where the card's time goes, as the build tells it (Lab hook)", $"The build carries the Lab hook: its own timer, over the timed seconds ({hkFrames}). Game phases where the build records them on the game's thread, else the kind of work (its targets' size).", "analysis-hook-card.png",
+                            new[] { "| On the card | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(card.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_card");
+                    }
+                    if (cpu.Count > 0)
+                        add("The build's own CPU jobs (Lab hook)", "Time a frame in each named job of the build, summed over all its threads (so jobs on several threads can add up to more than a frame).", null,
+                            new[] { "| Job | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(cpu.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_cpu");
+                    json["lab_hook"] = hk;
+                }
+            }
+            catch { }
             if (logTable != null)
                 add("Everything the build's log counts", "Repeated log lines and the median of each number. Full list with early and late values in log-metrics.csv.", null, logTable, "log_metrics");
             // Shaders (pipelines) made per second.

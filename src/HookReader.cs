@@ -34,15 +34,20 @@ namespace Ltl
     {
         public const string Magic = "LTLHOOK1";
         public const int Size = 131072, Phase = 1, Work = 2, CpuZone = 3, PlotValue = 4;
-        const int ReaderAt = 24, SeqAt = 32, BuildAt = 40, SnapAt = 4096, EntriesAt = SnapAt + 64, Entry = 80, MaxEntries = 1024, MsgsAt = EntriesAt + Entry * MaxEntries, Msg = 128, MaxMsgs = 64;
+        const int ReaderAt = 24, LevelAt = 104, SeqAt = 32, BuildAt = 40, SnapAt = 4096, EntriesAt = SnapAt + 64, Entry = 80, MaxEntries = 1024, MsgsAt = EntriesAt + Entry * MaxEntries, Msg = 128, MaxMsgs = 64;
         [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
 
         MemoryMappedFile map; MemoryMappedViewAccessor view; long lastSeq = -1;
         public int Pid { get; private set; }
         public string Build { get; private set; }
 
+        // How much the game gathers while read: Frames (frames, the game's own frames, plots, messages: costs nothing
+        // measurable) or Detail (also the card's time by phase and work and every named CPU job: costs a few percent of fps).
+        public const int Frames = 1, Detail = 2;
+        public int Level { get; set; } = Frames;
+
         // The block of the game with this process id; null when it has none (no hook, or not started with LTL_HOOK=1).
-        public static HookReader Open(int pid)
+        public static HookReader Open(int pid, int level = Frames)
         {
             try
             {
@@ -50,7 +55,7 @@ namespace Ltl
                 var v = m.CreateViewAccessor(0, Size, MemoryMappedFileAccess.ReadWrite);
                 var head = new byte[104]; v.ReadArray(0, head, 0, head.Length);
                 if (Encoding.ASCII.GetString(head, 0, 8) != Magic || BitConverter.ToInt32(head, 12) != pid) { v.Dispose(); m.Dispose(); return null; }
-                var r = new HookReader { map = m, view = v, Pid = pid, Build = Text(head, BuildAt, 64) };
+                var r = new HookReader { map = m, view = v, Pid = pid, Build = Text(head, BuildAt, 64), Level = level };
                 r.Beat(); return r;
             }
             catch (FileNotFoundException) { return null; }
@@ -59,7 +64,7 @@ namespace Ltl
         }
 
         // Tells the game the Lab reads it (call at least every second; it stops gathering a second after the last).
-        public void Beat() { try { view.Write(ReaderAt, (long)GetTickCount64()); } catch (ObjectDisposedException) { } }
+        public void Beat() { try { view.Write(LevelAt, Level); view.Write(ReaderAt, (long)GetTickCount64()); } catch (ObjectDisposedException) { } }
 
         // The newest snapshot, or null when there is none new since the last call (or it was being written: three tries).
         public HookSnapshot Read()

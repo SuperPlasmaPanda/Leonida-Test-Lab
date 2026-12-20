@@ -5,7 +5,11 @@
 //! nothing unless the program starts with `LTL_HOOK=1`. Then it makes a
 //! block of shared memory, `Local\LTL-hook-<pid>`, and a thread that
 //! keeps it, and gathers only while the Lab says it reads the block: the
-//! Lab writes the time (`GetTickCount64`) into it at least every second.
+//! Lab writes the time (`GetTickCount64`) into it at least every second,
+//! and how much to gather: level 1 frames, plots and messages only (costs
+//! nothing measurable), level 2 also the zones and the card's rows (what
+//! [`crate::connected`] answers; the build's own timing costs a few
+//! percent of fps).
 //! Four times a second, while read, the thread puts there what was
 //! gathered since the last time: frames presented and the title's own,
 //! the card's time by the title's render phase and by kind of work in it,
@@ -16,7 +20,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -31,6 +35,7 @@ const WRITER_AT: usize = 16;
 const READER_AT: usize = 24;
 const SEQ_AT: usize = 32;
 const BUILD_AT: usize = 40;
+const LEVEL_AT: usize = 104;
 const SNAP_AT: usize = 4096;
 const ENTRIES_AT: usize = SNAP_AT + 64;
 const ENTRY: usize = 80;
@@ -59,24 +64,39 @@ pub const COMPILING: u32 = 1;
 pub const MENU: u32 = 2;
 pub const WORLD: u32 = 4;
 
+/// Levels of gathering: what the Lab asks for.
+pub const FRAMES: u8 = 1;
+pub const DETAIL: u8 = 2;
+
 /// 0: not looked at yet; 1: off (no `LTL_HOOK=1`, or the block could not be made); 2: on.
 static STARTED: AtomicU8 = AtomicU8::new(0);
-/// Whether the Lab reads the block now (kept by the block's thread).
-static READING: AtomicBool = AtomicBool::new(false);
+/// How much the Lab reads now: 0 not at all, [`FRAMES`] or [`DETAIL`] (kept by the block's thread).
+static LEVEL: AtomicU8 = AtomicU8::new(0);
 
-/// Whether the Lab reads the block now: whether to gather.
 #[inline(always)]
-pub fn reading() -> bool {
+fn level() -> u8 {
     match STARTED.load(Ordering::Relaxed) {
-        2 => READING.load(Ordering::Relaxed),
-        1 => false,
+        2 => LEVEL.load(Ordering::Relaxed),
+        1 => 0,
         _ => start(),
     }
 }
 
+/// Whether the Lab reads the block now: whether to count frames, plots and messages.
+#[inline(always)]
+pub fn reading() -> bool {
+    level() >= FRAMES
+}
+
+/// Whether the Lab reads the block in detail: whether to time zones and the card's rows.
+#[inline(always)]
+pub fn detailed() -> bool {
+    level() == DETAIL
+}
+
 #[cold]
 #[inline(never)]
-fn start() -> bool {
+fn start() -> u8 {
     static ONCE: OnceLock<bool> = OnceLock::new();
     let on = *ONCE.get_or_init(|| {
         if std::env::var("LTL_HOOK").map_or(true, |v| v.trim() != "1") {
@@ -91,7 +111,7 @@ fn start() -> bool {
         }
     });
     STARTED.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-    false
+    0
 }
 
 /// What was gathered since the last publish.
@@ -305,6 +325,16 @@ fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapsho
     }
     let mut cpu: Vec<_> = sums.cpu.into_iter().collect();
     cpu.sort_by(|a, b| b.1.ms.total_cmp(&a.1.ms));
+    // A build that records the title's lists later on other threads (deferred) times few phases on the card; the
+    // title's recording of each phase ("title records phase 35: g-buffer") is a zone on the CPU all the same.
+    for (name, _) in &cpu {
+        if name.starts_with("title records phase") && name.ends_with(": front end") {
+            snap.state |= MENU;
+        }
+        if name.starts_with("title records phase") && name.contains("g-buffer") {
+            snap.state |= WORLD;
+        }
+    }
     for (name, acc) in cpu.iter().take(256) {
         snap.entries.push(per(acc, CPU, 0, name));
     }
@@ -415,22 +445,33 @@ fn fresh(reader: u64, now: u64) -> bool {
     reader != 0 && now.saturating_sub(reader) < STALE_MS
 }
 
-/// The block's thread: keeps [`READING`] and publishes while read.
+/// The level gathered for a reader's time and asked level (0, or above [`DETAIL`]: [`FRAMES`]).
+fn level_for(reader: u64, asked: u32, now: u64) -> u8 {
+    match (fresh(reader, now), asked) {
+        (false, _) => 0,
+        (true, 2) => DETAIL,
+        (true, _) => FRAMES,
+    }
+}
+
+/// The block's thread: keeps [`LEVEL`] and publishes while read.
 fn keep(view: block::View) {
     let mut since = Instant::now();
-    let mut was = false;
+    let mut was = 0;
     loop {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let now = block::ticks();
-        let is = fresh(view.atomic(READER_AT).load(Ordering::Acquire), now);
+        let reader = view.atomic(READER_AT).load(Ordering::Acquire);
+        let asked = view.level().load(Ordering::Relaxed);
+        let is = level_for(reader, asked, now);
         if is != was {
             // A new reading starts from nothing.
             *SUMS.lock().unwrap_or_else(|e| e.into_inner()) = None;
             since = Instant::now();
-            READING.store(is, Ordering::Relaxed);
+            LEVEL.store(is, Ordering::Relaxed);
             was = is;
         }
-        if !is || since.elapsed().as_millis() < u128::from(PUBLISH_MS) {
+        if is == 0 || since.elapsed().as_millis() < u128::from(PUBLISH_MS) {
             continue;
         }
         let period = since.elapsed().as_secs_f64() * 1e3;
@@ -454,7 +495,7 @@ fn keep(view: block::View) {
 }
 
 mod block {
-    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::{AtomicU32, AtomicU64};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_ALL_ACCESS, MapViewOfFile, PAGE_READWRITE};
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -473,6 +514,11 @@ mod block {
         pub fn atomic(&self, at: usize) -> &AtomicU64 {
             // SAFETY: 8-aligned offsets inside the mapped block, which lives as long as the process.
             unsafe { &*(self.0.add(at) as *const AtomicU64) }
+        }
+        /// The level the reader asks for (it writes it before its time).
+        pub fn level(&self) -> &AtomicU32 {
+            // SAFETY: a 4-aligned offset inside the mapped block, which lives as long as the process.
+            unsafe { &*(self.0.add(super::LEVEL_AT) as *const AtomicU32) }
         }
         /// # Safety
         /// Only the block's thread writes the bytes.
@@ -562,12 +608,28 @@ mod tests {
     }
 
     #[test]
+    fn levels() {
+        assert_eq!(level_for(10_000, 2, 10_500), DETAIL);
+        assert_eq!(level_for(10_000, 1, 10_500), FRAMES);
+        // A reader that writes no level gets the cheap one.
+        assert_eq!(level_for(10_000, 0, 10_500), FRAMES);
+        assert_eq!(level_for(10_000, 2, 11_500), 0);
+    }
+
+    #[test]
     fn state_bits() {
         let mut sums = Sums::default();
         sums.plots.insert("pipelines being made", 3.0);
         sums.phases.insert((0, "phase 31: front end".into()), Acc { ms: 1.0, n: 1, longest: 1.0 });
         let snap = snapshot(sums, 250.0, vec![]);
         assert_eq!(snap.state, COMPILING | MENU);
+    }
+
+    #[test]
+    fn state_from_recorded_phases() {
+        let mut sums = Sums::default();
+        sums.cpu.insert(Cow::Borrowed("title records phase 65: g-buffer, depth prepass"), Acc { ms: 6.0, n: 1, longest: 6.0 });
+        assert_eq!(snapshot(sums, 250.0, vec![]).state, WORLD);
     }
 
     #[test]

@@ -347,7 +347,7 @@ namespace Ltl
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
             // The Lab hook (hook\SPEC.md): a build that carries it keeps its block for the Lab; one without it ignores this.
-            // HOOK=0: not asked (what the hook costs when a build carries it and nothing reads it).
+            // HOOK=0: not asked (what the hook costs when a build carries it and nothing reads it). HOOK=2 (or CARDTIMES=1): read in detail.
             if (!r.Has("HOOK=0")) env["LTL_HOOK"] = "1";
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
@@ -519,7 +519,7 @@ namespace Ltl
                 tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop);
                 waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop);
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
-                hookT = HookRecord.Start(pid, timedSecs, r.Label, () => stop, Event);
+                hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") ? HookReader.Detail : HookReader.Frames, () => stop, Event);
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Gpu.GameCard(pid); cardStop = false;

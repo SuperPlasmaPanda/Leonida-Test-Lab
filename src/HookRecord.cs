@@ -22,10 +22,10 @@ namespace Ltl
         }
 
         // Starts reading the game's block for the timed seconds (null when the game has none).
-        public static Thread Start(int gamePid, int seconds, string label, Func<bool> stop, Action<string> say)
+        public static Thread Start(int gamePid, int seconds, string label, int level, Func<bool> stop, Action<string> say)
         {
-            var r = HookReader.Open(gamePid); if (r == null) return null;
-            say?.Invoke($"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded");
+            var r = HookReader.Open(gamePid, level); if (r == null) return null;
+            say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
             var t = new Thread(() =>
             {
                 var snaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
