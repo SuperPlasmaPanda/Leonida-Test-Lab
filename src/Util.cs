@@ -99,7 +99,7 @@ namespace Ltl
         static readonly Dictionary<string, string> knownNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             { { "larpcity", "LarpCity" }, { "larpception", "LarpCeption" }, { "vodka", "VODKA" }, { "popstar", "Popstar" }, { "bandaid", "bandaid" },
               { "dilih", "dilih" }, { "darner", "Darner" }, { "onehome", "OneHome" }, { "pengvin", "PengVIn" }, { "victory", "VIctory" }, { "larp", "Larp" } };
-        static readonly HashSet<string> upperWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rr", "rt", "ds", "rc", "hwrt", "lto", "vi", "dlss", "fsr", "xcl", "gpu", "tracy" };
+        static readonly HashSet<string> upperWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rr", "rt", "ds", "rc", "hwrt", "lto", "vi", "dlss", "fsr", "xcl", "gpu", "tracy", "lmb", "cnf", "ltl" };
         static bool IsVersionPart(string t) => Regex.IsMatch(t, @"^(v?\d+(\.\d+)+|rc\d+|\d+|(?=[0-9a-f]*\d)[0-9a-f]{7,40})$", RegexOptions.IgnoreCase);
         // Names the person gave builds (right-click > Rename): display only, kept in Results\display-names.txt ("build=name").
         static Dictionary<string, string> names;

@@ -101,7 +101,11 @@ namespace Ltl
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; } }
                 if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
-                if (s.Rr == null) { if (Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*true|upscaler=""?dlss ray reconstruction", RegexOptions.IgnoreCase)) s.Rr = true; else if (Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*false", RegexOptions.IgnoreCase)) s.Rr = false; }
+                // Ray Reconstruction: some builds make two DLSS contexts, a plain one and the RR one, in either order (Beer: a plain
+                // one for the first frame before its G-buffer is seen). An RR context anywhere means RR is on, and its preset is the one used.
+                if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction", RegexOptions.IgnoreCase))
+                { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Regex.Match(rp.Value, @"[A-Z]$").Value; }
+                else if (s.Rr == null && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(false|off)\b", RegexOptions.IgnoreCase)) s.Rr = false;
                 if (s.NoDlss == null && Regex.IsMatch(l, @"\bDLSS\b.{0,30}\b(not there|not available|unavailable|not supported)\b|none of DLSS", RegexOptions.IgnoreCase)) s.NoDlss = l.Length > 300 ? l.Substring(0, 300) + "…" : l;
                 if (s.Hdr == null) { var h = Regex.Match(l, @"\bhdr\s*[=:]\s*(true|false|on|off)", RegexOptions.IgnoreCase); if (h.Success) s.Hdr = Regex.IsMatch(h.Groups[1].Value, "true|on", RegexOptions.IgnoreCase); }
             }
