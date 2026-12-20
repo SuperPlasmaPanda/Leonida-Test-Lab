@@ -187,7 +187,13 @@ namespace Ltl
         void ShowNotes(string title, string text)
         {
             var w = LabFrame(title, 720, 640);
-            var sp = new StackPanel { Margin = new Thickness(36, 28, 36, 36), MaxWidth = 680 };
+            var sp = NotesPanel(text); sp.Margin = new Thickness(36, 28, 36, 36); sp.MaxWidth = 680;
+            SetFrame(w, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp, Background = Brush(BgC) });
+            w.Show();
+        }
+        StackPanel NotesPanel(string text)
+        {
+            var sp = new StackPanel();
             Func<string, TextBlock> para = s =>
             {
                 var tb = new TextBlock { FontSize = 13.5, Foreground = Brush("#D9D2E2"), TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
@@ -218,8 +224,7 @@ namespace Ltl
                 }
                 var p = para(l.Trim()); p.Margin = new Thickness(0, 2, 0, 2); sp.Children.Add(p);
             }
-            SetFrame(w, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp, Background = Brush(BgC) });
-            w.Show();
+            return sp;
         }
         Button Tool(string text, string icon, Action click, string tip)
         {

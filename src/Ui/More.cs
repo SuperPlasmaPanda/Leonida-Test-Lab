@@ -230,6 +230,20 @@ namespace Ltl
             Version mine, theirs; if (!Version.TryParse(Report.Version, out mine) || !Version.TryParse(tag.Contains(".") ? tag : tag + ".0", out theirs)) return null;
             return theirs > mine ? tag : null;
         }
+        // The GitHub notes of every published release newer than this one, newest first, as "## Version x" sections
+        // (each release's install lines, "Already on ..." and the zip's SHA-256, left out: the box has its own)
+        public static string NotesSince(string mine)
+        {
+            Version.TryParse(mine, out var me); var sb = new System.Text.StringBuilder();
+            foreach (var r in Json.Parse(Net.Get("https://api.github.com/repos/" + Repo + "/releases?per_page=30")) as List<object> ?? new List<object>())
+            {
+                var tm = System.Text.RegularExpressions.Regex.Match(Json.S(r, "tag_name") ?? "", @"\d+(\.\d+){1,3}");
+                if (Json.B(r, "draft") || Json.B(r, "prerelease") || !tm.Success || !Version.TryParse(tm.Value.Contains(".") ? tm.Value : tm.Value + ".0", out var v) || (me != null && v <= me)) continue;
+                var body = string.Join("\n", (Json.S(r, "body") ?? "").Replace("\r", "").Split('\n').Where(l => !l.StartsWith("Already on ") && !l.StartsWith("SHA-256 of the zip"))).Trim();
+                sb.Append($"## Version {tm.Value}\n\n{(body == "" ? "No notes." : body)}\n\n");
+            }
+            return sb.ToString().Trim();
+        }
         void CheckUpdate()
         {
             string page = "https://github.com/" + Repo + "/releases";
