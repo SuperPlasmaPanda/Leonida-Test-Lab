@@ -26,12 +26,12 @@ namespace Ltl
         public string PresentMode, Tearing, Sync; public bool SlowMode;                          // Composed flip is slower than Independent flip
         public double? CpuWaitMs, GpuWaitMs, CpuBusyMs, GpuBusyMs, FrameMs;
         public double? SmoothPct, AnimErrMs;                                                      // frames within ±10% of the median; animation error
-        public double? DisplayedFps; public int Dropped; public double? GenPct, RealFps;   // frame generation: generated share, real (app) fps                                          // what reached the screen; frames never shown
+        public double? DisplayedFps; public int Dropped; public double? GenPct, RealFps, UnknownTypePct;   // frame generation: generated share, real (app) fps                                          // what reached the screen; frames never shown
         public double? TempStart, TempEnd, PowerW, FpsPerWatt;
         public string PowerKind = "", Card = "";   // (board: the whole card; chip: the graphics chip alone, older AMD cards; Gpu.cs)
         public string Pcie; public bool PcieLow; public int PcieGen, PcieMax;
         public double? DiskMbS, DiskPeakMbS, CopyPct, DpcPct, HardFaults;
-        public double[] ClockSec = new double[0], UseSec = new double[0];
+        public double?[] ClockSec = new double?[0], UseSec = new double?[0];                    // each second of the card's readings; null: none read that second
         public double Secs;
     }
 
@@ -85,7 +85,8 @@ namespace Ltl
             {
                 // (FrameGen: the same reading as the frame-generation check and the analysis; an unknown type is not generated)
                 var ft = FrameGen.Classify(rows.Select(i => t.S(i, "FrameType")));
-                if (ft.Generated > 0 && ft.Typed > 0) { d.GenPct = ft.GeneratedPct; if (d.Secs > 0) d.RealFps = (rows.Count - ft.Generated) / d.Secs; }
+                // (real fps: the game's own frames, only when every frame shown has a known type; else the share not known)
+                if (ft.Generated > 0 && ft.Typed > 0) { d.GenPct = ft.GeneratedPct; d.RealFps = FrameGen.RealFps(ft, rows.Count, d.Secs); d.UnknownTypePct = FrameGen.UnknownPct(ft, rows.Count); }
             }
             // ---- per second: PC counters and nvidia-smi ----
             var tel = U.Csv(Lab.R(label + "-telemetry.csv")); if (tel.Count == 0 && dir != null) tel = U.Csv(Path.Combine(dir, "pc-activity.csv"));
@@ -102,13 +103,20 @@ namespace Ltl
             var nvPath = Data.CardCsv(label, dir);
             var nvRows = NvRows(nvPath);
             Func<string, List<double>> nc = c => nvRows.Select(r => NvNum(r, c)).Where(v => v != null).Select(v => v.Value).ToList();
-            var clk = nc("clocks.current.graphics"); if (clk.Count == 0) clk = nc("clocks.gr");
-            d.ClockSec = clk.ToArray(); d.UseSec = nc("utilization.gpu").ToArray();
+            // (each reading stays with its own row and second, CardSeconds: a reading that could not be read is left out
+            // of that second only, never moving later readings onto earlier seconds)
+            var nvAt = CardSeconds.RowTimes(nvRows);
+            var clkCol = nc("clocks.current.graphics").Count > 0 ? "clocks.current.graphics" : "clocks.gr"; var clk = nc(clkCol);
+            Func<string, Func<IEnumerable<double>, double>, double?[]> perSec = (c, f) => CardSeconds.PerSecond(nvRows.Select(r => NvNum(r, c)).ToList(), nvAt, f);
+            d.ClockSec = perSec(clkCol, v => v.Average()); d.UseSec = perSec("utilization.gpu", v => v.Average());
+            var clkLow = perSec(clkCol, v => v.Min());
             var temp = nc("temperature.gpu"); if (temp.Count >= 4) { d.TempStart = temp.Take(3).Average(); d.TempEnd = temp.Skip(temp.Count - 3).Average(); }
             var pw = nc("power.draw"); if (pw.Count > 0) { d.PowerW = U.Median(pw.ToArray()); if (d.PowerW > 1 && med > 0) d.FpsPerWatt = 1000 / med / d.PowerW; }
             d.PowerKind = nvRows.Select(r => NvStr(r, "power.kind")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (pw.Count > 0 ? "board" : "");   // (nvidia-smi: the whole card)
             d.Card = nvRows.Select(r => NvStr(r, "card")).FirstOrDefault(x => x != null && x != "[N/A]") ?? (Regex.Match(U.Read(Lab.R(label + "-gpu-card.txt")), @"(?m)^name=(.*)$").Groups[1].Value.Trim());
             var thr = nvRows.Select(r => NvStr(r, "clocks_event_reasons.active") ?? NvStr(r, "clocks_throttle_reasons.active")).ToList();
+            // (the throttle reasons of each second: every row of that second)
+            Func<int, IEnumerable<string>> thrAt = s => Enumerable.Range(0, thr.Count).Where(k => thr[k] != null && k < nvAt.Length && (int)Math.Floor(nvAt[k]) == s).Select(k => thr[k]);
             var whys = new List<string>();
             if (thr.Any(x => x != null))
             {
@@ -141,6 +149,7 @@ namespace Ltl
                     double s = (lt - startUtc).TotalSeconds; if (s < -1 || s > d.Secs + 1) continue;
                     logEv.Add(Tuple.Create(s, Regex.Replace(l.Substring(sp).Trim(), @"^(INFO|WARN|DEBUG|ERROR)\s+\S+:\s*", "")));
                 }
+            var evAt = logEv.Select(e => e.Item1).OrderBy(x => x).ToArray();   // (sorted once: each spike counts its events by two binary searches)
             d.CompileEvents = logEv.Count; d.CompileLines = logEv.Take(8).Select(e => $"{e.Item1:0.0} s: {e.Item2}").ToList();
 
             // ---- spikes (over 2× the median, as the chart's dots) and what was going on then ----
@@ -149,16 +158,17 @@ namespace Ltl
             {
                 if (ms[i] <= 2 * med) continue;
                 var s = new Spike { Index = i, T = at[i], Ms = ms[i] }; int sec = (int)Math.Floor(at[i]);
-                var ev = logEv.Where(e => Math.Abs(e.Item1 - at[i]) <= 1.5).ToList();
-                if (ev.Count > 0) s.Causes.Add(ev.Count == 1 ? "shader/pipeline work in the log" : $"{ev.Count} shader/pipeline lines in the log");
+                int ev = CardSeconds.Within(evAt, at[i], 1.5);
+                if (ev > 0) s.Causes.Add(ev == 1 ? "shader/pipeline work in the log" : $"{ev} shader/pipeline lines in the log");
                 var dr = new[] { sec - 1, sec, sec + 1 }.Select(k => T(k, "game_disk_read_mb_s")).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Max();
                 if (dr >= 20 && dr > diskMed * 2) s.Causes.Add($"disk reads {dr:0} MB/s");
                 var hfv = new[] { sec - 1, sec, sec + 1 }.Select(k => T(k, "hard_page_faults_per_s")).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Max();
                 if (hfv >= 100 && hfv > hfMed * 3) s.Causes.Add($"{hfv:0} hard page faults/s (memory read back from disk)");
                 var s0 = T(sec - 1, "game_shared_gpu_mb"); var s1 = T(sec + 1, "game_shared_gpu_mb") ?? T(sec, "game_shared_gpu_mb");
                 if (s0 != null && s1 != null && s1 - s0 > 64) s.Causes.Add($"shared GPU memory up {s1 - s0:0} MB (spilling out of the card)");
-                if (clkMed > 0 && sec >= 0 && sec < clk.Count && clk[sec] < clkMed * 0.85) s.Causes.Add($"GPU clock down to {clk[sec]:0} MHz");
-                if (sec >= 0 && sec < thr.Count && thr[sec] != null && long.TryParse(thr[sec].Replace("0x", ""), NumberStyles.HexNumber, U.Inv, out var tb) && ThrottleNames(tb).Count > 0) s.Causes.Add("the card throttled (" + string.Join(", ", ThrottleNames(tb)) + ")");
+                if (clkMed > 0 && sec >= 0 && sec < clkLow.Length && clkLow[sec] < clkMed * 0.85) s.Causes.Add($"GPU clock down to {clkLow[sec]:0} MHz");
+                var tn = thrAt(sec).SelectMany(x => long.TryParse(x.Replace("0x", ""), NumberStyles.HexNumber, U.Inv, out var tb) ? ThrottleNames(tb) : new List<string>()).Distinct().ToList();
+                if (tn.Count > 0) s.Causes.Add("the card throttled (" + string.Join(", ", tn) + ")");
                 var dp = (T(sec, "cpu_dpc_pct") ?? 0) + (T(sec, "cpu_interrupt_pct") ?? 0); if (dp >= 3) s.Causes.Add($"driver time {dp:0.0}% (DPC/interrupts)");
                 var cpuW = t.N(rows[i], "MsCPUBusy"); var gpuB = t.N(rows[i], "MsGPUBusy");
                 if (s.Causes.Count == 0 && cpuW != null && gpuB != null) s.Causes.Add(cpuW > gpuB ? $"nothing outside the game; its CPU side took {cpuW:0} ms" : $"nothing outside the game; the card was busy {gpuB:0} ms");

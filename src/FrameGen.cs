@@ -37,6 +37,12 @@ namespace Ltl
             public double GeneratedPct => Typed > 0 ? 100.0 * Generated / Typed : 0;
             public string Names => string.Join(", ", Generators.OrderByDescending(kv => kv.Value).Select(kv => kv.Key));
         }
+        // The game's own frames per second: only when every frame shown has a known type (the game's, or a generator's);
+        // with frames of unknown or missing type the rate is not known (null), as those may be either.
+        public static double? RealFps(Types t, int framesShown, double seconds) =>
+            t == null || seconds <= 0 || framesShown <= 0 || t.Unknown > 0 || t.Real + t.Generated < framesShown ? (double?)null : t.Real / seconds;
+        // The share of frames shown whose type is not known (unknown, or none written), in %.
+        public static double UnknownPct(Types t, int framesShown) => t == null || framesShown <= 0 ? 0 : 100.0 * Math.Max(0, framesShown - t.Real - t.Generated) / framesShown;
         public static Types Classify(IEnumerable<string> frameTypes)
         {
             var t = new Types();
