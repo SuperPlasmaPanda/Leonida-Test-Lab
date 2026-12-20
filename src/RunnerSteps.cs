@@ -225,7 +225,10 @@ namespace Ltl
             // (a fork's launcher writes its settings under the fork's own prefix, LARP_ or DARNER_: those count too)
             string own = eng != Engine.Victory && !string.IsNullOrEmpty(eng.Env) ? eng.Env : null;
             Func<string, string> asVictory = k => own != null && k.StartsWith(own) ? "VICTORY_" + k.Substring(own.Length) : k;
-            foreach (var l in launcherLines.Where(l => !benchKeys.Contains(asVictory(l.Split('=')[0]))).Concat(r.Lines.Skip(1)))
+            // (a launcher's cap for a game in the background is left out, as the benchmark's own keys are: the Test Lab gives
+            //  the keyboard back to the person, so a timed game is often a background window. LarpMoreBetter's
+            //  background_fps = 30 held its flights at 30 fps, 20 Dec 2026. A test's own line still counts.)
+            foreach (var l in launcherLines.Where(l => !benchKeys.Contains(asVictory(l.Split('=')[0])) && !BackgroundCapKey(l.Split('=')[0])).Concat(r.Lines.Skip(1)))
             {
                 if (!Regex.IsMatch(l, @"^VICTORY_\w+=") && !(own != null && Regex.IsMatch(l, "^" + Regex.Escape(own) + @"\w+="))) continue;
                 var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1];
@@ -467,6 +470,16 @@ namespace Ltl
                 if (now != inputTick && ZWin.FrontProcess() == (uint)pid) { inputAt = secs; Event($"{r.Label}: a person's keyboard or mouse reached the game's window at {(int)secs} s, while timed: not counted"); }
                 inputTick = now;
             }
+            // Was the game the window in front while timed? (the Test Lab gives the keyboard back to the person once the game's
+            // window opens: a person using the PC leaves the game in the background, and some builds slow down there)
+            double focusAt = -1;
+            void WatchFocus(double secs)
+            {
+                if (secs > timingStart + timedSecs) return;
+                double dt = focusAt < 0 ? 0 : Math.Min(5, secs - focusAt); focusAt = secs;
+                facts.TimedSeenS = (facts.TimedSeenS ?? 0) + dt;
+                if (ZWin.FrontProcess() == (uint)pid) facts.InFrontS = (facts.InFrontS ?? 0) + dt;
+            }
             void ObserveScene(double secs, IntPtr gw)
             {
                 if ((int)secs - memTick >= 5)
@@ -513,7 +526,7 @@ namespace Ltl
                 if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); return false; }
                 double secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
                 facts.Measurement.Trigger = byWorld || worldTimed ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
-                facts.Measurement.Seconds = timedSecs;
+                facts.Measurement.Seconds = timedSecs; facts.ScreenHz = MainUi.PrimaryHz();
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
@@ -726,7 +739,7 @@ namespace Ltl
                     else r.Progress($"Timing: {(int)Math.Min(timedSecs, secs - timingStart)} of {timedSecs} s", 86 + 12 * Math.Min(1, (secs - timingStart) / timedSecs));
                     var gw = ZWin.Largest((uint)pid);
                     ObserveScene(secs, gw);
-                    if (timedFrom >= 0) WatchInput(secs);
+                    if (timedFrom >= 0) { WatchInput(secs); WatchFocus(secs); }
                     // A build whose program is a launcher (AnyXboxX builds and starts a VIctory of its own): the game is then
                     // another process. The one with a window, started after this run began, from the Builds folder, is followed instead.
                     if (gw == IntPtr.Zero && timedFrom < 0 && secs >= 6 && !adopted)
@@ -1142,6 +1155,9 @@ namespace Ltl
             if (File.Exists(spin)) env[prefix + "INPUT_SCRIPT"] = spin;
         }
 
+        // A setting that caps a game whose window is in the background (LARP_UNFOCUSED_FPS, ..._BACKGROUND_FPS), any prefix.
+        internal static bool BackgroundCapKey(string key) => Regex.IsMatch((key ?? "").Trim(), @"^[A-Z0-9]+_(UNFOCUSED|BACKGROUND)_(FPS|FRAME_RATE|FRAME_CAP)$", RegexOptions.IgnoreCase);
+
         static void RecordTiming(Run r, RunFacts facts, RouteResult routeResult, double[] ms, int timedSecs, ref string why)
         {
             bool caption = why.Contains("window title");
@@ -1161,7 +1177,8 @@ namespace Ltl
             if (routeResult != null || (ms != null && ms.Length > 0))
             {
                 facts.Rejection = facts.Rejection ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult)
-                    ?? (flightPm ? RunQuality.Check(ms, timedSecs, false, null) : null);   // (a flight timed by PresentMon: its frames checked as a deck spin's are)
+                    ?? (flightPm ? RunQuality.Check(ms, timedSecs, false, null) : null)   // (a flight timed by PresentMon: its frames checked as a deck spin's are)
+                    ?? (caption ? null : RunQuality.Focus((facts.TimedSeenS ?? 0) - (facts.InFrontS ?? 0), ms, facts.ScreenHz, r.Lines.Skip(1)));   // (in the background and held at a rate not asked for)
                 if (facts.Rejection != null)
                 {
                     why = "not counted: " + facts.Rejection;
