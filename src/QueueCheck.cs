@@ -23,6 +23,8 @@ namespace Ltl
             "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR", "WPR_CSV",
             "PREPARE", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
+            // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
+            "HOOK",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
             "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files

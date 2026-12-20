@@ -100,6 +100,7 @@ struct Sums {
     presents: u64,
     game_frames: u64,
     frame_ms_sum: f64,
+    intervals: u64,
     frame_ms_max: f64,
     last_present: Option<Instant>,
     cpu: HashMap<Cow<'static, str>, Acc>,
@@ -169,6 +170,7 @@ pub fn frame() {
         if let Some(last) = s.last_present {
             let ms = now.duration_since(last).as_secs_f64() * 1e3;
             s.frame_ms_sum += ms;
+            s.intervals += 1;
             s.frame_ms_max = s.frame_ms_max.max(ms);
         }
         s.last_present = Some(now);
@@ -268,7 +270,7 @@ fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapsho
         period_ms: period_ms as f32,
         presents: sums.presents as u32,
         game_frames: sums.game_frames as u32,
-        frame_ms_avg: if sums.presents > 1 { (sums.frame_ms_sum / (sums.presents - 1) as f64) as f32 } else { 0.0 },
+        frame_ms_avg: if sums.intervals > 0 { (sums.frame_ms_sum / sums.intervals as f64) as f32 } else { 0.0 },
         frame_ms_max: sums.frame_ms_max as f32,
         messages,
         ..Default::default()
