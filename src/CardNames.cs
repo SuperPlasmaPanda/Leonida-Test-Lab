@@ -89,7 +89,7 @@ namespace Ltl
                 return "Compute after " + (after.Length > 0 ? char.ToLowerInvariant(after[0]) + after.Substring(1) : after);
             }
             if (raw.StartsWith("compute ")) return phase != null ? $"Compute in {phase}" : "Compute work";
-            if (raw.StartsWith("draws ") && LearnedPass(raw) is string learned) return learned;
+            if (raw.StartsWith("draws ") && LearnedPass(raw, renderW, renderH) is string learned) return learned;
             var d = Regex.Match(raw, @"^draws (\d+)x(\d+), (?:(\d+) targets?|depth only)( and depth)?");
             if (d.Success)
             {
@@ -138,6 +138,33 @@ namespace Ltl
         // its pass in builds that do not say.
         public static string PassFile => Path.Combine(Lab.Data, "Names", "passes.txt");
         static Dictionary<string, string> passes; static DateTime passesAt;
+        // The frame's render size: what the draws with the most targets draw into (the g-buffer), the same pass in every
+        // build whatever its resolution.
+        public static (int w, int h) RenderSize(IEnumerable<KeyValuePair<string, double>> works)
+        {
+            int bw = 0, bh = 0, bt = -1; double bms = -1;
+            foreach (var kv in works)
+            {
+                var m = Regex.Match(kv.Key, @"^draws (\d+)x(\d+), (\d+) targets? and depth");
+                if (!m.Success) continue;
+                int t = int.Parse(m.Groups[3].Value);
+                if (t > bt || (t == bt && kv.Value > bms)) { bt = t; bms = kv.Value; bw = int.Parse(m.Groups[1].Value); bh = int.Parse(m.Groups[2].Value); }
+            }
+            return (bw, bh);
+        }
+        // A kind of drawing as the same words in every build: its size as a share of the render size where it is one
+        // (1, 1/2, 1/4 ...), else its shape (shadow maps: their side's share of the longer side), and what it draws into.
+        public static string LearnKey(string raw, int rw, int rh)
+        {
+            var m = Regex.Match(raw ?? "", @"^draws (\d+)x(\d+), (.*)$");
+            if (!m.Success) return raw;
+            int w = int.Parse(m.Groups[1].Value), h = int.Parse(m.Groups[2].Value); var rest = m.Groups[3].Value;
+            if (rw > 0 && rh > 0)
+                for (int k = 1; k <= 64; k *= 2)
+                    if (Math.Abs(w - (rw + k - 1) / k) <= 1 && Math.Abs(h - (rh + k - 1) / k) <= 1) return k == 1 ? $"draws the render size, {rest}" : $"draws 1/{k} of the render size, {rest}";
+            int a = Math.Max(w, h), b = Math.Min(w, h);
+            return $"draws {(w >= h ? "wide" : "tall")} {(a % b == 0 ? $"{a / b}:1" : $"{(double)a / b:0.00}:1")}, {rest}";
+        }
         public static void Learn(Dictionary<string, Dictionary<string, double>> workPhases)
         {
             try
@@ -146,19 +173,29 @@ namespace Ltl
                 var lines = new List<string> { "# Learned from runs of builds with the Lab hook: work, the game's pass it ran in, its share of that work's time." };
                 var have = new Dictionary<string, string>();
                 if (File.Exists(PassFile)) foreach (var l in File.ReadAllLines(PassFile)) { var p = l.Split('\t'); if (p.Length >= 3 && !l.StartsWith("#")) have[p[0]] = l; }
+                var (rw, rh) = RenderSize(workPhases.Select(kv => new KeyValuePair<string, double>(kv.Key, kv.Value.Values.Sum())));
+                var byKey = new Dictionary<string, Dictionary<string, double>>();
                 foreach (var kv in workPhases)
                 {
                     if (!kv.Key.StartsWith("draws ")) continue;   // (only work that looks the same in every build)
+                    var key = LearnKey(kv.Key, rw, rh);
+                    if (!byKey.TryGetValue(key, out var by)) byKey[key] = by = new Dictionary<string, double>();
+                    foreach (var p in kv.Value) by[p.Key] = (by.TryGetValue(p.Key, out var v) ? v : 0) + p.Value;
+                }
+                foreach (var kv in byKey)
+                {
                     double all = kv.Value.Values.Sum(); if (all <= 0) continue;
                     var top = kv.Value.OrderByDescending(x => x.Value).First();
                     have[kv.Key] = $"{kv.Key}\t{top.Key}\t{top.Value / all:0.00}";
                 }
+                foreach (var k in have.Keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k, @"^draws \d+x\d+")).ToList()) have.Remove(k);   // (older lists: by exact size)
                 lines.AddRange(have.Values.OrderBy(x => x));
                 Directory.CreateDirectory(Path.GetDirectoryName(PassFile)); File.WriteAllLines(PassFile, lines);
             }
             catch { }
         }
-        public static string LearnedPass(string work)
+        public static string LearnedPass(string work, int rw, int rh) => LearnedPassKey(LearnKey(work, rw, rh));
+        static string LearnedPassKey(string work)
         {
             try
             {
@@ -182,6 +219,7 @@ namespace Ltl
         public static List<Row> Breakdown(IEnumerable<HookEntry> entries, double cardBusyMs, int renderW = 0, int renderH = 0)
         {
             var list = entries?.ToList() ?? new List<HookEntry>(); var rows = new List<Row>();
+            if (renderW <= 0) (renderW, renderH) = RenderSize(list.Where(e => e.Kind == HookReader.Work).Select(e => new KeyValuePair<string, double>(e.Name, e.A)));
             var phases = list.Where(e => e.Kind == HookReader.Phase).ToList();
             var works = list.Where(e => e.Kind == HookReader.Work).ToList();
             // A work's phase: its extra is the index of its phase among the phases (HookReader).
@@ -198,7 +236,7 @@ namespace Ltl
             {
                 // A build that does not say its passes (the Lab's card timer): drawing whose pass the Lab learned, and
                 // compute that follows it, go under that pass.
-                var pass = w.Name.StartsWith("draws ") ? LearnedPass(w.Name) : w.Name.StartsWith("compute after draws ") ? LearnedPass(w.Name.Substring(14)) : null;
+                var pass = w.Name.StartsWith("draws ") ? LearnedPass(w.Name, renderW, renderH) : w.Name.StartsWith("compute after draws ") ? LearnedPass(w.Name.Substring(14), renderW, renderH) : null;
                 if (pass != null)
                 {
                     var piece = w.Name.StartsWith("compute") ? "Compute" : "Drawing";
