@@ -199,13 +199,17 @@ namespace Ltl
         // bench: the benchmark run it is over (null: Play). In a benchmark it reads the run's own PresentMon file and the hook
         // along with the run's own reader: nothing more is captured, and the hook stays at the run's level.
         readonly string bench;
-        string Mode => bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode;
+        // (Settings read at most twice a second: every row asks, and a timed run's disk should stay quiet)
+        string Mode { get { var n = DateTime.UtcNow; if (n > modeAt) { modeNow = bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode; modeAt = n.AddMilliseconds(500); } return modeNow; } }
+        volatile string modeNow = "off"; DateTime modeAt = DateTime.MinValue;
         // The sections a person switched off in Settings (OverlayHide, a comma list of their ids: OverlaySections).
         public static readonly string[][] OverlaySections = {
             new[] { "graph", "Frame-time graph" }, new[] { "limits", "What limits the frame" }, new[] { "screen", "On the screen" }, new[] { "card", "Graphics card" },
             new[] { "given", "What the game asks of the card" }, new[] { "cpu", "CPU and memory" }, new[] { "cores", "Each CPU thread" }, new[] { "build", "The build's own counts" },
             new[] { "cardtime", "Card time per frame" }, new[] { "stutters", "Stutters" } };
-        static bool Show(string id) => !("," + Lab.Get("OverlayHide", "") + ",").Contains("," + id + ",");
+        // (read from Settings once a second, not per row: the overlay must not keep the disk busy while a run is timed)
+        static volatile string hide = "," + Lab.Get("OverlayHide", "") + ",";
+        static bool Show(string id) => !hide.Contains("," + id + ",");
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel { Width = PanelW };   // (a fixed width: one long line never stretches the panel and pushes the values off the screen)
         const double PanelW = 330;
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
@@ -238,7 +242,7 @@ namespace Ltl
         {
             if (bench != null) return;
             var next = MainUi.OverlayMode == "off" ? "small" : MainUi.OverlayMode == "small" ? "detailed" : "off";
-            Lab.Set("Overlay", next); Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
+            Lab.Set("Overlay", next); modeAt = DateTime.MinValue; Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
         }
 
         // Over the game's top left corner while it is in front and the mode is on; hidden otherwise.
@@ -477,6 +481,7 @@ namespace Ltl
                     if (DateTime.UtcNow > slowAt)
                     {
                         var now = DateTime.UtcNow; double dt = (now - lastSlow).TotalSeconds; slowAt = now.AddSeconds(1);
+                        hide = "," + Lab.Get("OverlayHide", "") + ",";
                         vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(now, vram)); while (vramHist.Count > 0 && (now - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); }
                         if (Mode == "detailed")
                         {
