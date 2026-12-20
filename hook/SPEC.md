@@ -39,8 +39,11 @@ picks one of two levels:
 - **1, frames:** frames shown and the game's own, and plots (so whether shaders are being compiled). One count a frame. The Lab
   reads this in every benchmark.
 - **2, detail:** also the card's time by phase and kind of work (GPU timestamps between kinds of work) and every
-  named CPU job, the menu and world state and the build's messages. This is the build's own profiling and costs a few percent of fps, so the Lab asks for it only in
-  runs made for it (`HOOK=2` or `CARDTIMES=1`), in the overlay's Detailed mode and from `hook_read`.
+  named CPU job, the menu and world state and the build's messages. This is the build's own profiling, so it times
+  one frame in four (`SAMPLE_EVERY`) and scales the sums to all frames: averages over a reading are the same, the
+  cost is a quarter. The Lab asks for it only in runs made for it (`HOOK=2` or `CARDTIMES=1`), in the overlay's
+  Detailed mode and from `hook_read`. (`on()` is true all through detail; `connected()`, which takes card marks and
+  zones, only on timed frames; card marks taken on a timed frame are fed when they land, whatever the frame then.)
 
 Measured cost: see the end of this file.
 

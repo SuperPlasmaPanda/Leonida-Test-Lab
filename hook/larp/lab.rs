@@ -20,7 +20,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -95,10 +95,23 @@ pub fn started() -> bool {
     STARTED.load(Ordering::Relaxed) == 2
 }
 
-/// Whether the Lab reads the block in detail: whether to time zones and the card's rows.
+/// Whether the Lab reads the block in detail: whether the build's own profiling runs (what
+/// [`crate::on`] answers).
 #[inline(always)]
 pub fn detailed() -> bool {
     level() == DETAIL
+}
+
+/// In detail, one frame in this many is timed (zones and the card's marks), and the sums are
+/// scaled to all frames: the timing's cost is paid that much less often.
+pub const SAMPLE_EVERY: u64 = 4;
+/// Whether the frame going on now is timed (kept by [`frame`]).
+static SAMPLED: AtomicBool = AtomicBool::new(true);
+
+/// Whether to time now: in detail, on a sampled frame (what [`crate::connected`] answers).
+#[inline(always)]
+pub fn timing() -> bool {
+    detailed() && SAMPLED.load(Ordering::Relaxed)
 }
 
 #[cold]
@@ -125,6 +138,8 @@ fn start() -> u8 {
 #[derive(Default)]
 struct Sums {
     presents: u64,
+    /// Presents that ended a timed frame (in detail: one in [`SAMPLE_EVERY`]).
+    sampled: u64,
     game_frames: u64,
     frame_ms_sum: f64,
     intervals: u64,
@@ -202,6 +217,12 @@ pub fn frame() {
         }
         s.last_present = Some(now);
         s.presents += 1;
+        if detailed() {
+            s.sampled += u64::from(SAMPLED.load(Ordering::Relaxed));
+            SAMPLED.store(s.presents % SAMPLE_EVERY == 0, Ordering::Relaxed);
+        } else {
+            SAMPLED.store(true, Ordering::Relaxed);
+        }
     });
 }
 
@@ -293,6 +314,8 @@ pub struct Entry {
 /// where it gave any, else over those presented.
 fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapshot {
     let frames = if sums.game_frames > 0 { sums.game_frames } else { sums.presents }.max(1) as f64;
+    // Timed on some frames only: their sums stand for that share of the frames.
+    let timed = if sums.sampled > 0 && sums.presents > 0 { frames * sums.sampled as f64 / sums.presents as f64 } else { frames };
     let mut snap = Snapshot {
         period_ms: period_ms as f32,
         presents: sums.presents as u32,
@@ -307,8 +330,8 @@ fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapsho
     }
     let per = |acc: &Acc, kind: u16, extra: u16, name: &str| Entry {
         name: name.to_owned(),
-        a: (acc.ms / frames) as f32,
-        b: (acc.n as f64 / frames) as f32,
+        a: (acc.ms / timed) as f32,
+        b: (acc.n as f64 / timed) as f32,
         c: acc.longest as f32,
         kind,
         extra,
@@ -612,6 +635,15 @@ mod tests {
         assert!(fresh(10_000, 10_500));
         assert!(!fresh(10_000, 11_500));
         assert!(!fresh(0, 500));
+    }
+
+    #[test]
+    fn sampled_sums_stand_for_all_frames() {
+        let mut sums = Sums { presents: 40, sampled: 10, ..Default::default() };
+        sums.phases.insert((0, "phase 22: cascade shadows".into()), Acc { ms: 20.0, n: 10, longest: 2.5 });
+        let snap = snapshot(sums, 250.0, vec![]);
+        assert_eq!(snap.entries[0].a, 2.0);
+        assert_eq!(snap.entries[0].b, 1.0);
     }
 
     #[test]

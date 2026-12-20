@@ -21,7 +21,7 @@ index f82669f..56ec75c 100644
                              let n = named.fetch_add(1, Ordering::Relaxed);
                              larp_tracy::thread_name(&format!("larp-translate-{n}"));
 diff --git a/crates/larp-gpu/src/cardzones.rs b/crates/larp-gpu/src/cardzones.rs
-index 9e8eb5f..a3e6c32 100644
+index 9e8eb5f..8d0ba46 100644
 --- a/crates/larp-gpu/src/cardzones.rs
 +++ b/crates/larp-gpu/src/cardzones.rs
 @@ -1,4 +1,4 @@
@@ -37,11 +37,12 @@ index 9e8eb5f..a3e6c32 100644
 +    larp_tracy::on() || times()
  }
  
-@@ -703,5 +703,5 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
+@@ -703,5 +703,6 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
          });
      }
 -    if !larp_tracy::ON || !larp_tracy::connected() {
-+    if !larp_tracy::on() || !larp_tracy::connected() {
++    // (marks taken while timing are fed whenever they land: timing may be off by then)
++    if !larp_tracy::on() {
          return;
      }
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
