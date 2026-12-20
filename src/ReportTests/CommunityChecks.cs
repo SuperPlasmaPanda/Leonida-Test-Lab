@@ -50,6 +50,16 @@ namespace Ltl
                 if (Community.IsCommunityTest(RunOf(41.2, cap: "60"))) throw new Exception("a 60-capped run counted as a Community test");
                 if (!Community.IsCommunityTest(RunOf(41.2, cap: "unlimited")) || !Community.IsCommunityTest(RunOf(41.2, cap: "1000"))) throw new Exception("a Community test was not seen");
             });
+            step("community: ray reconstruction is seen whichever DLSS context comes first", () =>
+            {
+                var plainFirst = new[] { "INFO dlss: made render=1707x960 output=2560x1440 preset=K ray_reconstruction=false", "INFO dlss: made render=1707x960 output=2560x1440 preset=F ray_reconstruction=true" };
+                foreach (var log in new[] { plainFirst, plainFirst.Reverse().ToArray() })
+                {
+                    var u = Upscale.Read(log);
+                    if (u?.Rr != true || u.Preset != "F") throw new Exception($"RR {u?.Rr}, preset {u?.Preset} from: " + string.Join(" / ", log));
+                }
+                if (Upscale.Read(new[] { "INFO dlss: made render=1707x960 output=2560x1440 preset=K ray_reconstruction=false" })?.Rr != false) throw new Exception("plain DLSS read as RR");
+            });
             step("community: frames held at one rate are found", () =>
             {
                 var held = Enumerable.Range(0, 1000).Select(i => i % 10 == 0 ? 25.0 : 16.67).ToArray();
