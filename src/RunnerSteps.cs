@@ -340,7 +340,8 @@ namespace Ltl
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (!r.Has("GUARD=0")) env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";
             // The Lab hook (hook\SPEC.md): a build that carries it keeps its block for the Lab; one without it ignores this.
-            env["LTL_HOOK"] = "1";
+            // HOOK=0: not asked (what the hook costs when a build carries it and nothing reads it).
+            if (!r.Has("HOOK=0")) env["LTL_HOOK"] = "1";
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
