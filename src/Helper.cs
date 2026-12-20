@@ -203,6 +203,19 @@ namespace Ltl
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
+                case "time_end":
+                    {
+                        // A capture ended before its time is up (a camera flight ends when its route does): PresentMon's own way,
+                        // its trace session stopped, so the PresentMon timing the run ends as it would at the end of --timed (its
+                        // file complete, its done file written).
+                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
+                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        using (var stopper = LabProc.StartTracked(pm, "--terminate_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R("presentmon-stop.log"), Lab.R("presentmon-stop.err")))
+                        {
+                            for (int i = 0; i < 150 && !stopper.HasExited; i++) Thread.Sleep(100);
+                            return stopper.HasExited ? "ok" : "error: PresentMon did not stop its session";
+                        }
+                    }
                 // (no "game" request any more: games are started by the window, never as administrator for whoever asks)
                 case "kill":
                     // Only the games named ("<id> <start>" lines from the window's own list, both checked) and those this
