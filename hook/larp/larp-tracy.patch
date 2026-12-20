@@ -14,7 +14,7 @@ index a6508e7..8d6ccb9 100644
 +tracy = ["dep:tracy-client", "dep:tracy-client-sys"]
  
 diff --git a/crates/larp-tracy/src/lib.rs b/crates/larp-tracy/src/lib.rs
-index 73d4536..4ff040e 100644
+index 73d4536..48e7d3c 100644
 --- a/crates/larp-tracy/src/lib.rs
 +++ b/crates/larp-tracy/src/lib.rs
 @@ -30,5 +30,12 @@ pub use tracy_client as __client;
@@ -36,7 +36,7 @@ index 73d4536..4ff040e 100644
 @@ -43,3 +50,3 @@ pub fn connected() -> bool {
      {
 -        false
-+        lab::reading()
++        lab::detailed()
      }
 @@ -97,5 +104,7 @@ pub fn fine() -> bool {
  pub type Location = tracy_client::SpanLocation;
@@ -114,7 +114,7 @@ index 73d4536..4ff040e 100644
 @@ -312,2 +340,6 @@ pub fn frame_mark() {
      }
 +    #[cfg(not(feature = "tracy"))]
-+    if connected() {
++    if lab::reading() {
 +        lab::frame();
 +    }
  }
@@ -122,7 +122,7 @@ index 73d4536..4ff040e 100644
  macro_rules! frame_mark_named {
 -    ($name:literal) => {};
 +    ($name:literal) => {
-+        if $crate::connected() {
++        if $crate::lab::reading() {
 +            $crate::lab::frame_named($name);
 +        }
 +    };
@@ -131,7 +131,7 @@ index 73d4536..4ff040e 100644
      ($name:literal, $value:expr) => {
 -        if false {
 -            let _ = $value;
-+        if $crate::connected() {
++        if $crate::lab::reading() {
 +            $crate::lab::plot($name, ($value) as f64);
          }
 @@ -373,4 +409,4 @@ macro_rules! message {

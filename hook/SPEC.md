@@ -22,15 +22,24 @@ With the `tracy` cargo feature on, the build is a Tracy client and the hook stay
 
 ## What it costs
 
-Nothing unless the game starts with `LTL_HOOK=1` and the Lab reads it: each zone asks one atomic flag. While read,
-the build takes card timestamps between kinds of work and sums its zones. Measured cost: see the end of this file.
+Nothing unless the game starts with `LTL_HOOK=1` and the Lab reads it: each zone asks one atomic flag. The reader
+picks one of two levels:
+
+- **1, frames:** frames shown and the game's own, and plots (so whether shaders are being compiled). One count a frame. The Lab
+  reads this in every benchmark.
+- **2, detail:** also the card's time by phase and kind of work (GPU timestamps between kinds of work) and every
+  named CPU job, the menu and world state and the build's messages. This is the build's own profiling and costs a few percent of fps, so the Lab asks for it only in
+  runs made for it (`HOOK=2` or `CARDTIMES=1`), in the overlay's Detailed mode and from `hook_read`.
+
+Measured cost: see the end of this file.
 
 ## Contract
 
 - Turned on by the environment variable `LTL_HOOK=1` (the same name in every fork; the Lab sets it on every start).
 - The build makes a paging-file mapping named `Local\LTL-hook-<pid>` of 131072 bytes and keeps it until it exits.
-- The reader writes `GetTickCount64()` into `reader_tick` at least once a second. The build gathers only while that
-  time is under 1000 ms old, and starts from nothing each time reading begins.
+- The reader writes the level (`level`, 1 or 2; anything else counts as 1) and then `GetTickCount64()` into
+  `reader_tick` at least once a second. The build gathers only while that time is under 1000 ms old, and starts from
+  nothing each time reading begins or the level changes.
 - While read, the build publishes a snapshot every 250 ms under a sequence lock: `seq` is made odd, the snapshot is
   written, then `seq` is made even (and larger). A reader copies the block, then checks `seq` is even and unchanged.
 
@@ -45,6 +54,7 @@ All numbers are little-endian.
 | 24 | u64 | reader_tick: written by the reader |
 | 32 | u64 | seq |
 | 40 | u8[64] | the program's file name, UTF-8, NUL-padded |
+| 104 | u32 | level: written by the reader, 1 frames, 2 detail |
 | 4096 | | snapshot |
 
 Snapshot:
@@ -56,7 +66,7 @@ Snapshot:
 | +8 | u32 | game_frames: the game's own frames (frame generation shows more than it makes) |
 | +12 | f32 | frame_ms_avg: average time between frames shown |
 | +16 | f32 | frame_ms_max |
-| +20 | u32 | state: 1 compiling shaders, 2 menu drawn, 4 world drawn (none: loading) |
+| +20 | u32 | state: 1 compiling shaders; at level 2 also 2 menu drawn, 4 world drawn (none: loading) |
 | +24 | u32 | entry count (at most 1024) |
 | +28 | u32 | message count (at most 64) |
 | +64 | Entry[1024] | 80 bytes each |

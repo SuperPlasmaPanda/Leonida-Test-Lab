@@ -903,7 +903,7 @@ namespace Ltl
                 var pids = a != null && Json.N(a, "pid") != null ? new[] { I(a, "pid", 0) } : System.Diagnostics.Process.GetProcesses().Select(p => p.Id).ToArray();
                 var res = new List<object>();
                 foreach (var pid in pids)
-                    using (var r = HookReader.Open(pid))
+                    using (var r = HookReader.Open(pid, HookReader.Detail))
                     {
                         if (r == null) continue;
                         HookSnapshot last = null; var until = DateTime.UtcNow.AddSeconds(I(a, "seconds", 3));
