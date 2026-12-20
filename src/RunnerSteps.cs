@@ -660,7 +660,7 @@ namespace Ltl
                 }
             }
 
-            int flyTicks = 0, flyCompiling = 0;
+            double flyFrom = -1, flyTo = -1;
             void CheckTimedScene()
             {
                 // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
@@ -729,8 +729,11 @@ namespace Ltl
                             if (!StartTiming()) break;
                             facts.Measurement.Trigger = "route";
                         }
-                        // (shaders made during the flight itself: the watch's own verdict each second while the camera flies)
-                        if (flight.Flying) { flyTicks++; if (watch.State.Contains("compiling")) flyCompiling++; }
+                        // (the route says when its world is shown: the watch is told, so its states and "how it went" are the
+                        //  world's; a camera that flies a fixed path never shows the signs the watch looks for itself)
+                        if (flight.InWorld && watch.WorldAt == null) { watch.WorldAt = secs; watch.WorldWhy = "the route benchmark showed its world"; worldSeen = secs; }
+                        // (the flight's own seconds, for the compile check when it ends)
+                        if (flight.Flying) { if (flyFrom < 0) flyFrom = secs; flyTo = secs; }
                         var routeFinishedLine = flight.Finished;
                         if (routeFinishedLine != null)
                         {
@@ -758,10 +761,15 @@ namespace Ltl
                             // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
                             // not counted and run once more; a second time it is kept, with a note. (At least 5 s of it: a
                             // pipeline or two is not a compile.)
-                            if (routeResult != null && flyCompiling >= 5)
+                            // Shaders made while the camera flew: the result has compile hitches in it. Told as for a world or deck
+                            // run (CheckTimedScene): the game's median disk writes over the flight's own seconds at the compile rate
+                            // (compiled shaders are written to its caches; a warm flight writes next to nothing). Not counted and
+                            // run once more; a second time it is kept, with a note.
+                            double flyWrite = flyFrom >= 0 && flyTo > flyFrom ? watch.MedianWrite(flyFrom, flyTo) : 0;
+                            if (routeResult != null && flyWrite >= GameWatch.CompileWrite)
                             {
                                 int redo = int.TryParse(r.Key("REDO"), out var rdF) ? rdF : 0;
-                                string what = $"the game was compiling shaders for {flyCompiling} of the {flyTicks} s it flew";
+                                string what = $"the game wrote {flyWrite:0.0} MB/s to disk while it flew (shaders being compiled)";
                                 if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: {what}; run once more (" + why + ")"; routeResult = null; ms = null; Event($"{r.Label}: {why}"); }
                                 else why += $" ({what}, a second time: kept)";
                             }
