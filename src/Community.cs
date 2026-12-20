@@ -240,7 +240,7 @@ namespace Ltl
 
         // The same setup: test, save, picture, PC parts (card AND processor: a CPU-bound build's number is the processor's) and build.
         public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
-        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy; public List<object> PcRows = new List<object>(); }
+        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy, LabVersions; public List<object> PcRows = new List<object>(); }
         // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
         public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
@@ -255,6 +255,8 @@ namespace Ltl
                 x.Fps = Math.Round(Median(f), 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
                 x.Low1 = Math.Round(Median(g.Select(r => Json.N(r, "low_1") ?? 0)), 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
                 x.LimitedBy = LimitedBy(Median(g.Select(r => Json.N(r, "cpu_busy_ms")).Where(v => v != null).Select(v => v.Value)), Median(g.Select(r => Json.N(r, "gpu_busy_ms")).Where(v => v != null).Select(v => v.Value))); x.Low01 = Math.Round(Median(g.Select(r => Json.N(r, "low_01")).Where(v => v != null).Select(v => v.Value)), 1);
+                // (the Lab versions the PCs measured with, newest first)
+                x.LabVersions = string.Join(", ", g.Select(r => Json.S(r, "lab_version")).Where(v => !string.IsNullOrEmpty(v)).Distinct().OrderByDescending(v => Version.TryParse(Regex.Replace(v, @"[^\d.].*$", ""), out var pv) ? pv : new Version(0, 0)));
                 return x;
             }).OrderByDescending(r => r.Fps).ToList();
 

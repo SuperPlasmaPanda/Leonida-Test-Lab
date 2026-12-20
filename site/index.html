@@ -91,6 +91,7 @@
   table.board td.fps { color: var(--acc); font-weight:600; font-size: 15px; }
   table.board td.b a { font-weight: 600; text-decoration: none; }
   table.board td a { text-decoration: none; }
+  table.board td.n { white-space: nowrap; }
   table.board td a:hover { text-decoration: underline; }
   table.board tr.dim td { color: var(--t3); }
   .pill { display:inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 5px; background: var(--raised); }
@@ -187,7 +188,8 @@ function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PIC
     const f = g.map(x => x.fps_median);
     const c = median(g.map(x => x.cpu_busy_ms)), gg = median(g.map(x => x.gpu_busy_ms));
     return { ...g[0], rows: g, pcs: g.length, fps: median(f), low_1: median(g.map(x => x.low_1)), low_01: median(g.map(x => x.low_01)), ram: median(g.map(x => x.ram_gb)),
-      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(c, gg), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)) };
+      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(c, gg), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
+      ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
 }
 
@@ -270,8 +272,8 @@ function findFor(gpu, cpu) {
 const COLS = [
   ["build", "Build", r => buildOf(r)], ["gpu", "Graphics card", r => r.gpu], ["cpu", "Processor", r => r.cpu], ["ram", "RAM", r => r.ram, "n"],
   ["pic", "Picture", r => picOf(r)], ["fps", "FPS", r => r.fps, "n"], ["low", "1% low", r => r.low_1, "n"], ["low01", "0.1% low", r => r.low_01, "n"],
-  ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["range", "Slowest–fastest tester", r => r.max - r.min, "n"]];
-const TIPS = { pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
+  ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest tester", r => r.max - r.min, "n"]];
+const TIPS = { pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
   low01: "The slowest 0.1% of frames, as fps. Only deck spins record every frame; camera flights don't yet.", limited: "Whether the processor or the graphics card was busy longer each frame. Only deck spins record this; camera flights don't yet." };
 const CELLS = {
   build: r => h("td", { class: "b" }, link(["build", r.build_name], buildOf(r))),
@@ -284,6 +286,7 @@ const CELLS = {
   low01: r => h("td", { class: "n hide-sm" }, f1(r.low_01)),
   limited: r => h("td", { "data-l": "Held back by" }, pill(r.limited)),
   pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
+  ltl: r => h("td", { class: "t2 hide-sm", title: r.ltl.length > 1 ? "Lab versions: " + r.ltl.join(", ") : null }, r.ltl.length ? r.ltl[0] + (r.ltl.length > 1 ? ` +${r.ltl.length - 1}` : "") : "–"),
   range: r => h("td", { class: "n t2 hide-sm" }, r.pcs > 1 ? `${f1(r.min)}–${f1(r.max)}` : "") };
 // Columns with nothing in them on this page are left out (no range with one PC a row; no 0.1% low or held back on camera flights).
 function shownCols(groups) {
@@ -293,7 +296,7 @@ function shownCols(groups) {
 function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort } = {}) {
   const cols = shownCols(groups);
   const head = h("tr", {}, cols.map(([k, label, , cls]) =>
-    h("th", { class: (cls || "") + (["low01", "range", "ram"].includes(k) ? " hide-sm" : ""), title: TIPS[k] || null, "aria-sort": sortable && sort === k ? (desc ? "descending" : "ascending") : null }, sortable ? h("button", { onclick: () => onSort(k) }, label + (sort === k ? (desc ? " ↓" : " ↑") : "")) : label)));
+    h("th", { class: (cls || "") + (["low01", "range", "ram", "ltl"].includes(k) ? " hide-sm" : ""), title: TIPS[k] || null, "aria-sort": sortable && sort === k ? (desc ? "descending" : "ascending") : null }, sortable ? h("button", { onclick: () => onSort(k) }, label + (sort === k ? (desc ? " ↓" : " ↑") : "")) : label)));
   const body = h("tbody", {}, groups.map(r => h("tr", {}, cols.map(([k]) => CELLS[k](r)))));
   if (!groups.length) body.append(h("tr", {}, h("td", { colspan: cols.length, class: "empty" }, "No results for this choice.")));
   return h("table", { class: "board" }, h("thead", {}, head), body);
