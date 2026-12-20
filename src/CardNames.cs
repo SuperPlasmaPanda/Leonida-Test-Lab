@@ -178,7 +178,7 @@ namespace Ltl
 
         // The card's time a frame by row, for the overlay and run reports: the game's passes first (each with its
         // heaviest named work), the build's additions by tag, then "other" so the rows add up to the card's busy time.
-        public sealed class Row { public string Name, Kind, Top; public double Ms; }
+        public sealed class Row { public string Name, Kind, Top; public double Ms; internal Dictionary<string, double> Pieces = new Dictionary<string, double>(); }
         public static List<Row> Breakdown(IEnumerable<HookEntry> entries, double cardBusyMs, int renderW = 0, int renderH = 0)
         {
             var list = entries?.ToList() ?? new List<HookEntry>(); var rows = new List<Row>();
@@ -196,6 +196,19 @@ namespace Ltl
             // Work under no phase: the build's additions by tag; the rest by its own name.
             foreach (var w in works.Where(w => w.Extra < 0 || w.Extra >= phases.Count))
             {
+                // A build that does not say its passes (the Lab's card timer): drawing whose pass the Lab learned, and
+                // compute that follows it, go under that pass.
+                var pass = w.Name.StartsWith("draws ") ? LearnedPass(w.Name) : w.Name.StartsWith("compute after draws ") ? LearnedPass(w.Name.Substring(14)) : null;
+                if (pass != null)
+                {
+                    var piece = w.Name.StartsWith("compute") ? "Compute" : "Drawing";
+                    var pr = rows.FirstOrDefault(x => x.Kind == "phase" && x.Name == pass);
+                    if (pr == null) rows.Add(pr = new Row { Name = pass, Kind = "phase" });
+                    pr.Ms += w.A;
+                    if (!pr.Pieces.ContainsKey(piece)) pr.Pieces[piece] = 0; pr.Pieces[piece] += w.A;
+                    pr.Top = "mostly " + pr.Pieces.OrderByDescending(x => x.Value).First().Key.ToLowerInvariant();
+                    continue;
+                }
                 var tag = Tag(w.Name); var name = tag ?? Work(w.Name, renderW, renderH); var kind = tag != null ? "tag" : "work";
                 var r = rows.FirstOrDefault(x => x.Kind == kind && x.Name == name);
                 if (r == null) rows.Add(r = new Row { Name = name, Kind = kind, Top = tag != null ? Work(w.Name) : null });
