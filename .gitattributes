@@ -5,3 +5,6 @@
 *.bat text eol=crlf
 *.md text eol=lf
 *.json text eol=lf
+
+# The hook bundle is applied to other repositories as is.
+hook/larp/* text eol=lf
