@@ -1,5 +1,12 @@
 # Changes
 
+## 2.0.12 (hotfix)
+
+Fixes for two bug reports (issues #27 and #28). No new features.
+
+- Frames per second second by second are exact for frame times written to the microsecond. A frame exactly one second after the first could be counted in the second before (51 and 49 frames instead of 50 and 50), depending on when the capture started.
+- The deep view no longer puts a graphics card reading with a blank timestamp at the wrong time (row 25 of a ten-a-second file went to 25 s instead of 2.5 s), which could move a clock drop or power limit onto the wrong stutter. A blank timestamp is filled in only when the readings around it are evenly spaced; otherwise that reading is left out.
+
 ## 2.0.11 (hotfix)
 
 Fixes for four bug reports (issues #17 to #20). No new features.
