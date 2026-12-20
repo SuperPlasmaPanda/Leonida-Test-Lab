@@ -205,8 +205,8 @@ namespace Ltl
                         {
                             double fm = sec.Average(f => f.Ms), cpu = sec.Average(f => f.Cpu), gpu = sec.Average(f => f.Gpu);
                             var by = OverlayMath.HeldBackBy(fm, cpu, gpu);
-                            var top = snap?.Phases.OrderByDescending(p => p.A).FirstOrDefault();
-                            if (by != null) t.Add("Held back by: " + by + (by == "graphics card" && top != null ? $" ({HookSnapshot.Plain(top.Name)} {top.A:0.0} ms)" : ""));
+                            var top = snap?.Entries.Where(e => e.Kind == HookReader.Phase || e.Kind == HookReader.Work).OrderByDescending(e => e.A).FirstOrDefault();   // (the heaviest on the card: a game phase, or a kind of work where the build records the phases elsewhere)
+                            if (by != null) t.Add("Held back by: " + by + (by == "graphics card" && top != null ? $" (heaviest: {HookSnapshot.Plain(top.Name).Replace("layer: ", "")} {top.A:0.0} ms)" : ""));
                         }
                         if (snap != null && snap.GameFrames > 0 && snap.Presents > snap.GameFrames * 1.2 && snap.PeriodMs > 0) t.Add($"Game frames {snap.GameFrames * 1000 / snap.PeriodMs:0}/s, shown {snap.Presents * 1000 / snap.PeriodMs:0}/s");
                         if (snap != null && snap.Compiling) t.Add("Shaders compiling" + (snap.Plot("pipelines being made") is float pm ? $" ({pm:0} being made)" : ""));

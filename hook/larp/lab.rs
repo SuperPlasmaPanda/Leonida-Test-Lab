@@ -305,6 +305,16 @@ fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapsho
     }
     let mut cpu: Vec<_> = sums.cpu.into_iter().collect();
     cpu.sort_by(|a, b| b.1.ms.total_cmp(&a.1.ms));
+    // A build that records the title's lists later on other threads (deferred) times few phases on the card; the
+    // title's recording of each phase ("title records phase 35: g-buffer") is a zone on the CPU all the same.
+    for (name, _) in &cpu {
+        if name.starts_with("title records phase") && name.ends_with(": front end") {
+            snap.state |= MENU;
+        }
+        if name.starts_with("title records phase") && name.contains("g-buffer") {
+            snap.state |= WORLD;
+        }
+    }
     for (name, acc) in cpu.iter().take(256) {
         snap.entries.push(per(acc, CPU, 0, name));
     }
@@ -568,6 +578,13 @@ mod tests {
         sums.phases.insert((0, "phase 31: front end".into()), Acc { ms: 1.0, n: 1, longest: 1.0 });
         let snap = snapshot(sums, 250.0, vec![]);
         assert_eq!(snap.state, COMPILING | MENU);
+    }
+
+    #[test]
+    fn state_from_recorded_phases() {
+        let mut sums = Sums::default();
+        sums.cpu.insert(Cow::Borrowed("title records phase 65: g-buffer, depth prepass"), Acc { ms: 6.0, n: 1, longest: 6.0 });
+        assert_eq!(snapshot(sums, 250.0, vec![]).state, WORLD);
     }
 
     #[test]
