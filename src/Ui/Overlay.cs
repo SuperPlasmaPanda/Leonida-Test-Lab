@@ -276,7 +276,16 @@ namespace Ltl
             double aspect = outAspect > 0.5 ? outAspect : 16.0 / 9, picW = Math.Min(cw, ch * aspect), picH = picW / aspect, offX = (cw - picW) / 2, offY = (ch - picH) / 2;
             // (measured at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px between bars:
             // the panel starts one such gap below it)
-            Left = (p.X + offX + Math.Max(12, picH * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + offY + Math.Max(12, picH * 0.112)) / dpi.DpiScaleY; Opacity = 1;
+            Left = (p.X + offX + Math.Max(12, picH * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + offY + Math.Max(12, picH * 0.112)) / dpi.DpiScaleY; 
+            // Never past the picture's foot: with every section on, the panel is shrunk to the room left below the bars.
+            if (Content is FrameworkElement body)
+            {
+                double room = (picH - Math.Max(12, picH * 0.112) - Math.Max(12, picH * 0.03)) / dpi.DpiScaleY;
+                body.LayoutTransform = Transform.Identity; body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double need = body.DesiredSize.Height, f = need > room && room > 100 ? Math.Max(0.6, room / need) : 1;
+                body.LayoutTransform = f < 1 ? new ScaleTransform(f, f) : Transform.Identity;
+            }
+            Opacity = 1;
             if (!IsVisible) Show();
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
