@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leonida Test Lab · Community results</title>
+<meta name="description" content="How GTA VI PC builds run on real PCs: fair, uncapped benchmark results shared from the Leonida Test Lab, by graphics card, CPU and build.">
+<style>
+  :root { --bg:#0F0D14; --surf:#17141E; --raised:#1F1B28; --line:#2A2533; --t1:#EEE8F2; --t2:#B5ACC4; --t3:#7E7590; --acc:#FFA45C; --good:#4FD1A5; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--t1); font:13px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--t2); margin: 0 0 20px; max-width: 760px; }
+  .filters { display:flex; flex-wrap:wrap; gap: 12px 16px; margin-bottom: 16px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:600; color:var(--t3); text-transform:uppercase; letter-spacing:.03em; }
+  select, input { background:var(--raised); color:var(--t1); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:13px "Segoe UI", system-ui, sans-serif; min-width: 170px; }
+  table { width:100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align:left; font-size:11px; font-weight:600; color:var(--t3); text-transform:uppercase; padding:6px 10px 6px 0; border-bottom:1px solid var(--line); cursor:pointer; user-select:none; white-space:nowrap; }
+  td { padding:7px 10px 7px 0; border-bottom:1px solid var(--line); vertical-align: top; }
+  td.n, th.n { text-align:right; }
+  td.fps { color: var(--acc); font-weight:600; }
+  .name { font-weight:600; }
+  .meta { color: var(--t3); font-size: 11px; }
+  .t2 { color: var(--t2); }
+  .note { color: var(--t2); margin-top: 16px; }
+  .empty { color: var(--t2); padding: 24px 0; }
+  a { color: var(--acc); }
+  @media (max-width: 760px) { .hide-sm { display:none; } select, input { min-width: 140px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Community results</h1>
+  <p class="sub">How GTA VI PC builds run on real PCs, shared from the <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab">Leonida Test Lab</a> by people who turned on <em>Share my benchmark results</em>. Only fair, uncapped runs count: the settings showed in the game's log, no frame generation, no frame cap or V-sync holding the numbers. Each number is the <strong>middle</strong> PC (each PC's own middle run first), never the best one.</p>
+
+  <div class="filters">
+    <label>Test <select id="f-test"></select></label>
+    <label>Graphics card <select id="f-gpu"></select></label>
+    <label>CPU <select id="f-cpu"></select></label>
+    <label>Build <select id="f-build"></select></label>
+    <label>Picture <select id="f-pic"></select></label>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th data-k="build">Build</th><th data-k="gpu">Graphics card</th><th data-k="pic" class="hide-sm">Picture</th>
+      <th data-k="fps" class="n">FPS</th><th data-k="low_1" class="n">1% low</th><th data-k="low_01" class="n hide-sm">0.1% low</th>
+      <th data-k="pcs" class="n">PCs</th><th data-k="range" class="n hide-sm">Range</th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="8" class="empty">Reading the board...</td></tr></tbody>
+  </table>
+  <p class="note" id="made"></p>
+</main>
+<script>
+"use strict";
+const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board";
+const SETUP = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "gpu", "build_name", "build_version"];
+const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
+let pcRows = [], sort = { k: "fps", desc: true };
+
+const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinite(x)).sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const r1 = x => x == null ? "" : x.toFixed(1);
+const pic = r => `${r.width}x${r.height}, DLSS ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
+const build = r => `${r.build_name} ${r.build_version}`;
+
+// PC rows -> one row per setup: the middle of the PCs (the relay's groupBoard, the Lab's Community.Group)
+function group(rows) {
+  const by = new Map();
+  for (const r of rows) { const k = SETUP.map(x => r[x]).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  return [...by.values()].map(g => {
+    const f = g.map(x => x.fps_median);
+    return { ...g[0], pcs: g.length, fps: median(f), low_1: median(g.map(x => x.low_1)), low_01: median(g.map(x => x.low_01)), min: Math.min(...f), max: Math.max(...f),
+      cpus: [...new Set(g.map(x => x.cpu))] };
+  });
+}
+
+function options(id, values, all) {
+  const sel = document.getElementById(id), keep = sel.value;
+  sel.replaceChildren();
+  if (all) { const o = document.createElement("option"); o.value = ""; o.textContent = all; sel.append(o); }
+  for (const [v, t] of values) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); }
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+
+function filtersFrom(rows) {
+  const uniq = f => [...new Set(rows.map(f))].sort((a, b) => String(a).localeCompare(String(b)));
+  options("f-test", uniq(r => r.test).map(t => [t, TESTS[t] || t]), null);
+  const t = document.getElementById("f-test").value, inTest = rows.filter(r => r.test === t);
+  const u = f => [...new Set(inTest.map(f))].sort((a, b) => String(a).localeCompare(String(b))).map(v => [v, v]);
+  options("f-gpu", u(r => r.gpu), "Every card");
+  options("f-cpu", u(r => r.cpu), "Every CPU");
+  options("f-build", u(build), "Every build");
+  options("f-pic", u(pic), "Every picture");
+}
+
+function draw() {
+  const v = id => document.getElementById(id).value;
+  const rows = pcRows.filter(r => r.test === v("f-test") && (!v("f-gpu") || r.gpu === v("f-gpu")) && (!v("f-cpu") || r.cpu === v("f-cpu"))
+    && (!v("f-build") || build(r) === v("f-build")) && (!v("f-pic") || pic(r) === v("f-pic")));
+  const g = group(rows);
+  const key = { build: build, gpu: r => r.gpu, pic: pic, fps: r => r.fps, low_1: r => r.low_1, low_01: r => r.low_01, pcs: r => r.pcs, range: r => r.max - r.min }[sort.k];
+  g.sort((a, b) => { const x = key(a), y = key(b); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y)); return sort.desc ? -c : c; });
+  const body = document.getElementById("rows"); body.replaceChildren();
+  if (!g.length) { const tr = body.insertRow(), td = tr.insertCell(); td.colSpan = 8; td.className = "empty"; td.textContent = pcRows.length ? "No results for this choice." : "No results yet. Be the first: in the Lab, Settings > Share my benchmark results, then Run a test > Community test."; return; }
+  for (const r of g) {
+    const tr = body.insertRow();
+    const cell = (text, cls, sub) => { const td = tr.insertCell(); if (cls) td.className = cls; const s = document.createElement("div"); s.textContent = text; td.append(s); if (sub) { const m = document.createElement("div"); m.className = "meta"; m.textContent = sub; td.append(m); } };
+    cell(build(r), "name");
+    cell(r.gpu, "", r.cpus.length === 1 ? r.cpus[0] : `${r.cpus.length} different CPUs`);
+    cell(pic(r), "t2 hide-sm");
+    cell(r1(r.fps), "n fps"); cell(r1(r.low_1), "n"); cell(r1(r.low_01), "n hide-sm"); cell(String(r.pcs), "n");
+    cell(r.pcs > 1 ? `${r1(r.min)} to ${r1(r.max)}` : "", "n t2 hide-sm");
+  }
+}
+
+document.querySelectorAll("th[data-k]").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k; sort = { k, desc: sort.k === k ? !sort.desc : !["build", "gpu", "pic", "range"].includes(k) }; draw();
+}));
+document.getElementById("f-test").addEventListener("change", () => { filtersFrom(pcRows); draw(); });
+for (const id of ["f-gpu", "f-cpu", "f-build", "f-pic"]) document.getElementById(id).addEventListener("change", draw);
+
+fetch(BOARD).then(r => r.json()).then(j => {
+  if (!j.ok) throw new Error(j.error || "no board");
+  pcRows = j.rows || [];
+  filtersFrom(pcRows);
+  if (!document.getElementById("f-test").options.length) options("f-test", Object.entries(TESTS), null);
+  draw();
+  document.getElementById("made").textContent = `${pcRows.length} PC result${pcRows.length === 1 ? "" : "s"} · board made ${new Date(j.made).toLocaleString()} · refreshed every 5 minutes`;
+}).catch(e => {
+  const body = document.getElementById("rows"); body.replaceChildren(); const td = body.insertRow().insertCell(); td.colSpan = 8; td.className = "empty"; td.textContent = "The board can't be reached right now. Try again in a minute.";
+});
+</script>
+</body>
+</html>
