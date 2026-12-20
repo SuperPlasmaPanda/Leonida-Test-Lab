@@ -1,5 +1,14 @@
 # Changes
 
+## 2.0.11 (hotfix)
+
+Fixes for four bug reports (issues #17 to #20). No new features.
+
+- Compare's Export, the agent's compare and What Differs take the middle of each test's runs the same way as the leaderboard. With two runs each, they could name the wrong winner. They no longer say which is better for two tests that are not like for like, and a winner is named only when the median and the mean of the runs agree.
+- The guard compares only runs that are like for like (same timed seconds, route, input, console mode, timer and capture tools), and a number a run did not record is no longer read as 0. ab_summary gives no verdict across console modes, timers, or runs whose measured work was not recorded.
+- Frames per second no longer depend on the moment the capture started. A second with no frame at all now shows as the worst second (the game froze) instead of being skipped, and a PresentMon file without times has no second-by-second timeline.
+- The deep view ties the graphics card's readings to the right second, so a clock drop is shown on the right stutter. Real fps is given only when every frame's type is known.
+
 ## 2.0.10 (hotfix)
 
 Fixes for four crash reports sent by 2.0.9 (issues #12 to #15). No new features.
