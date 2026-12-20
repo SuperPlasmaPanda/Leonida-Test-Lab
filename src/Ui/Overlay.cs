@@ -189,7 +189,7 @@ namespace Ltl
             this.game = game; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
-            Content = new Border { Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x12, 0x0F, 0x18)), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 7), Child = lines };
+            Content = new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines };
             SourceInitialized += (s, e) =>
             {
                 var h = new WindowInteropHelper(this).Handle;
@@ -248,15 +248,45 @@ namespace Ltl
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
 
-        static readonly FontFamily Ui = new FontFamily("Segoe UI");
-        static SolidColorBrush Br(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
-        static readonly SolidColorBrush Ink = Br(0xEE, 0xE8, 0xF2), Soft = Br(0xC9, 0xC1, 0xD6), Muted = Br(0x8E, 0x85, 0xA0), Rule = Br(0x3A, 0x33, 0x46), Cpu = Br(0x8F, 0xB8, 0xFF), Card = Br(0xFF, 0xA4, 0x5C), Warn = Br(0xFF, 0xC8, 0x6B);
-        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null) => new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
+        // Look: one quiet ink panel; numbers right-aligned in even-width figures so they line up from row to row; colour
+        // only where it means something (blue CPU, orange graphics card, amber a problem); sections parted by a hairline.
+        static readonly FontFamily Ui = new FontFamily("Segoe UI Variable Text, Segoe UI"), Display = new FontFamily("Segoe UI Variable Display, Segoe UI");
+        static SolidColorBrush Br(byte r, byte g, byte b, byte a = 0xFF) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
+        static readonly SolidColorBrush Ink = Br(0xF3, 0xF0, 0xF7), Soft = Br(0xB8, 0xB1, 0xC6), Muted = Br(0x80, 0x79, 0x91), Rule = Br(0xFF, 0xFF, 0xFF, 0x16),
+            Track = Br(0xFF, 0xFF, 0xFF, 0x12), Panel = Br(0x17, 0x14, 0x1E, 0xE0), Edge = Br(0xFF, 0xFF, 0xFF, 0x1C),
+            Cpu = Br(0x8F, 0xB8, 0xFF), Card = Br(0xFF, 0xA4, 0x5C), CardFill = Br(0xFF, 0xA4, 0x5C, 0x2A), Warn = Br(0xFF, 0xC8, 0x6B);
+        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null)
+        {
+            var x = new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
+            System.Windows.Documents.Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); return x;
+        }
         UIElement Pair(UIElement l, UIElement r, double top)
         {
             var d = new DockPanel { LastChildFill = true, Margin = new Thickness(0, top, 0, 0) };
-            if (r != null) { DockPanel.SetDock(r, Dock.Right); d.Children.Add(r); ((FrameworkElement)r).Margin = new Thickness(14, 0, 0, 0); }
+            if (r != null) { DockPanel.SetDock(r, Dock.Right); d.Children.Add(r); ((FrameworkElement)r).Margin = new Thickness(12, 0, 0, 0); }
             d.Children.Add(l); return d;
+        }
+        // The fps line: the number large, then the 30 s average and lows as three small columns on the right.
+        UIElement Head(string[] c)
+        {
+            var g = new DockPanel { LastChildFill = true };
+            if (c.Length > 2 && c[2] != "")
+            {
+                var stats = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) };
+                void Stat(string v, string label) { if (v == "") return; var p = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
+                    var n = Tx(v, 14, Ink, FontWeights.SemiBold); n.HorizontalAlignment = HorizontalAlignment.Right; var l = Tx(label, 10.5, Muted); l.HorizontalAlignment = HorizontalAlignment.Right;
+                    p.Children.Add(n); p.Children.Add(l); stats.Children.Add(p); }
+                Stat(c[2], "avg"); Stat(c.Length > 3 ? c[3] : "", "1% low"); Stat(c.Length > 4 ? c[4] : "", "0.1% low");
+                DockPanel.SetDock(stats, Dock.Right); g.Children.Add(stats);
+            }
+            var left = new StackPanel { Orientation = Orientation.Horizontal };
+            if (double.TryParse(c[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            {
+                var n = Tx(c[1], 32, Ink, FontWeights.SemiBold); n.FontFamily = Display; left.Children.Add(n);
+                var u = Tx("fps", 13, Muted); u.Margin = new Thickness(5, 0, 0, 7); left.Children.Add(u);
+            }
+            else left.Children.Add(Tx(c[1], 15, Soft));
+            g.Children.Add(left); return g;
         }
         void Fill(string[] t)
         {
@@ -264,19 +294,25 @@ namespace Ltl
             foreach (var line in t)
             {
                 var c = line.Split('|');
+                string R(int i) => c.Length > i ? c[i] : "";
                 switch (c[0])
                 {
-                    case "T": lines.Children.Add(Pair(Tx(c[1], 17, Ink, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 12, Soft) : null, 0)); break;
-                    case "H": lines.Children.Add(Pair(Tx(c[1].ToUpperInvariant(), 10, Muted, FontWeights.SemiBold), c.Length > 2 && c[2] != "" ? Tx(c[2], 10.5, Muted) : null, 8)); break;
-                    case "R": lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), c.Length > 2 && c[2] != "" ? Tx(c[2], 12.5, Ink) : null, 1)); break;
-                    case "W": { var w = Tx(c[1], 12.5, Warn); w.TextWrapping = TextWrapping.Wrap; lines.Children.Add(Pair(w, c.Length > 2 && c[2] != "" ? Tx(c[2], 11.5, Muted) : null, 1)); break; }
+                    case "T": lines.Children.Add(Head(c)); break;
+                    case "H":
+                        {
+                            var h = Pair(Tx(c[1], 11.5, Muted, FontWeights.SemiBold), R(2) != "" ? Tx(R(2), 11, Muted) : null, 0);
+                            lines.Children.Add(new Border { BorderBrush = Rule, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 9, 0, 1), Padding = new Thickness(0, 6, 0, 0), Child = h });
+                            break;
+                        }
+                    case "R": lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), R(2) != "" ? Tx(R(2), 12.5, Ink) : null, 2)); break;
+                    case "W": { var w = Tx(c[1], 12.5, Warn); w.TextWrapping = TextWrapping.Wrap; lines.Children.Add(Pair(w, R(2) != "" ? Tx(R(2), 11, Muted) : null, 3)); break; }
                     case "B":
                         {
-                            lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), Tx(c[2], 12.5, Ink), 1));
+                            lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), Tx(c[2], 12.5, Ink), 3));
                             double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var fill);
-                            var bar = new Grid { Height = 4, Margin = new Thickness(0, 2, 0, 3) };
-                            bar.Children.Add(new Border { Background = Rule, CornerRadius = new CornerRadius(2) });
-                            bar.Children.Add(new Border { Background = c[4] == "0" ? Cpu : Card, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, PanelW * Math.Min(1, fill)) });
+                            var bar = new Grid { Height = 3, Margin = new Thickness(0, 4, 0, 2) };
+                            bar.Children.Add(new Border { Background = Track, CornerRadius = new CornerRadius(1.5) });
+                            bar.Children.Add(new Border { Background = c[4] == "0" ? Cpu : Card, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(3, PanelW * Math.Min(1, fill)) });
                             lines.Children.Add(bar); break;
                         }
                     case "G": lines.Children.Add(Graph(graph)); break;
@@ -286,15 +322,20 @@ namespace Ltl
         // The last 10 s of frame times, newest on the right; its scale fits the worst frame, with a line at 2x the median.
         UIElement Graph(double[] ms)
         {
-            const double W = PanelW, H = 40; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 6, 0, 2), ClipToBounds = true };
+            // (the label sits above the dashed line at the right, inside the canvas: it never covers the trace's start)
+            const double W = PanelW, H = 46, Top = 14; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 4, 0, 0), ClipToBounds = true };
             if (ms.Length < 2) return cv;
             var sorted = ms.OrderBy(v => v).ToArray(); double med = sorted[sorted.Length / 2], max = Math.Max(med * 2.5, sorted[sorted.Length - 1]) * 1.05;
-            double y2 = H - H * (2 * med) / max;
-            cv.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = y2, Y2 = y2, Stroke = Rule, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 3 } });
-            var lbl = Tx($"{2 * med:0} ms", 9, Muted); Canvas.SetLeft(lbl, 0); Canvas.SetTop(lbl, Math.Max(0, y2 - 12)); cv.Children.Add(lbl);
-            var pl = new System.Windows.Shapes.Polyline { Stroke = Card, StrokeThickness = 1.3, StrokeLineJoin = PenLineJoin.Round };
-            for (int i = 0; i < ms.Length; i++) pl.Points.Add(new Point(W * i / (ms.Length - 1), H - H * Math.Min(ms[i], max) / max));
-            cv.Children.Add(pl); return cv;
+            double Y(double v) => H - (H - Top) * Math.Min(v, max) / max;
+            double y2 = Y(2 * med);
+            cv.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = y2, Y2 = y2, Stroke = Rule, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 3 } });
+            var lbl = Tx($"{2 * med:0} ms", 10, Muted); lbl.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(lbl, W - lbl.DesiredSize.Width); Canvas.SetTop(lbl, Math.Max(0, y2 - lbl.DesiredSize.Height - 1)); cv.Children.Add(lbl);
+            var area = new System.Windows.Shapes.Polygon { Fill = CardFill }; var pl = new System.Windows.Shapes.Polyline { Stroke = Card, StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round };
+            area.Points.Add(new Point(0, H));
+            for (int i = 0; i < ms.Length; i++) { var p = new Point(W * i / (ms.Length - 1), Y(ms[i])); pl.Points.Add(p); area.Points.Add(p); }
+            area.Points.Add(new Point(W, H));
+            cv.Children.Add(area); cv.Children.Add(pl); return cv;
         }
 
         // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
@@ -374,9 +415,10 @@ namespace Ltl
                         // Now (the last second), then the average and lows of the same last 30 s: a low is never set
                         // against a different stretch of time than its average.
                         double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), avg = w30.Count * 1000 / Math.Max(1, w30.Sum()), low = OverlayMath.Low1(w30), low01 = OverlayMath.Low01(w30);
-                        t.Add($"T|{fps:0} fps|" + (double.IsNaN(low) || w30.Count < 100 ? "" : $"30 s: avg {avg:0} \u00B7 1% {low:0}" + (double.IsNaN(low01) ? "" : $" \u00B7 0.1% {low01:0}")));
+                        bool lows = !double.IsNaN(low) && w30.Count >= 100;
+                        t.Add($"T|{fps:0}|" + (lows ? $"{avg:0}|{low:0}|" + (double.IsNaN(low01) ? "" : $"{low01:0}") : "||"));
                     }
-                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0} fps|the build's count");
+                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0}|||");
                     else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Starting frame timing\u2026" : "Starting frame timing\u2026") + "|");
                     if (Mode == "detailed")
                     {
@@ -385,11 +427,11 @@ namespace Ltl
                         {
                             double fm = sec.Average(f => f.Ms), cpu = sec.Average(f => f.Cpu), gpu = sec.Average(f => f.Gpu), scr = sec.Where(f => f.ToScreen > 0).Select(f => f.ToScreen).DefaultIfEmpty(double.NaN).Average();
                             var by = OverlayMath.HeldBackBy(fm, cpu, gpu); double top = Math.Max(fm, Math.Max(cpu, gpu));
-                            t.Add("H|Holding the frame back|" + (by ?? ""));
-                            if (!double.IsNaN(cpu)) t.Add($"B|CPU busy|{cpu:0.0} ms|{cpu / top:0.000}|0");
-                            if (!double.IsNaN(gpu)) t.Add($"B|Graphics card busy|{gpu:0.0} ms|{gpu / top:0.000}|1");
+                            t.Add("H|What limits the frame|" + (by ?? ""));
+                            if (!double.IsNaN(cpu)) t.Add($"B|CPU|{cpu:0.0} ms|{cpu / top:0.000}|0");
+                            if (!double.IsNaN(gpu)) t.Add($"B|Graphics card|{gpu:0.0} ms|{gpu / top:0.000}|1");
                             double cw = Avg(sec.Select(f => f.CpuWait)), gw = Avg(sec.Select(f => f.GpuWait));
-                            if (!double.IsNaN(cw) || !double.IsNaN(gw)) t.Add("R|Waiting: CPU for the card · card for the CPU|" + (double.IsNaN(cw) ? "-" : $"{cw:0.0}") + " · " + (double.IsNaN(gw) ? "-" : $"{gw:0.0}") + " ms");
+                            if (!double.IsNaN(cw) || !double.IsNaN(gw)) t.Add("R|Idle: CPU on card · card on CPU|" + (double.IsNaN(cw) ? "-" : $"{cw:0.0}") + " · " + (double.IsNaN(gw) ? "-" : $"{gw:0.0}") + " ms");
                         }
                         // What reaches the screen: frames shown, dropped and generated, pacing, latency and how they get there.
                         var s10 = live.Last(10000).ToList();
@@ -397,62 +439,65 @@ namespace Ltl
                         {
                             t.Add("H|On the screen|last 10 s");
                             double span = Math.Max(1, s10.Sum(f => f.Ms)); int dropped = s10.Count(f => f.Dropped), gen = s10.Count(f => f.Generated);
-                            t.Add($"R|Frames shown a second|{(s10.Count - dropped) * 1000 / span:0}" + (dropped > 0 ? $" · {dropped} never shown" : ""));
-                            if (gen > 0) t.Add($"R|Made by frame generation|{100.0 * gen / s10.Count:0}% of frames");
+                            t.Add($"R|Frames shown per second|{(s10.Count - dropped) * 1000 / span:0}");
+                            if (dropped > 0) t.Add($"R|Frames never shown|{dropped}");
+                            if (gen > 0) t.Add($"R|Generated frames|{100.0 * gen / s10.Count:0}%");
                             var ms = s10.Select(f => f.Ms).OrderBy(v => v).ToList(); double medMs = ms[ms.Count / 2];
                             double onTime = 100.0 * s10.Count(f => Math.Abs(f.Ms - medMs) <= Math.Max(2, medMs * 0.1)) / s10.Count;
-                            t.Add($"R|Frame pacing (within 10% of usual)|{onTime:0}% · worst {ms[ms.Count - 1]:0} ms");
-                            double ae = Avg(s10.Select(f => Math.Abs(f.AnimErr))); if (!double.IsNaN(ae) && ae > 0) t.Add($"R|Animation error (smoothness)|{ae:0.0} ms");
-                            double lat = Avg(s10.Select(f => f.Latency)); if (!double.IsNaN(lat) && lat > 0) t.Add($"R|Input to screen (latency)|{lat:0} ms");
-                            double scr10 = Avg(s10.Select(f => f.ToScreen)); if (!double.IsNaN(scr10)) t.Add($"R|From present to the screen|{scr10:0} ms");
-                            var pm = live.PresentMode; string how = pm.Contains("Independent Flip") ? "straight to the screen" : pm.Contains("Composed") ? "through Windows' compositor (more latency)" : pm;
-                            if (how != "") t.Add($"R|{how}|V-Sync {(live.Sync == "0" ? "off" : live.Sync == "" ? "?" : "on")}" + (live.Tearing == "1" ? " · tearing allowed" : ""));
+                            t.Add($"R|Evenly paced|{onTime:0}%, worst {ms[ms.Count - 1]:0} ms");
+                            double ae = Avg(s10.Select(f => Math.Abs(f.AnimErr))); if (!double.IsNaN(ae) && ae > 0) t.Add($"R|Animation error|{ae:0.0} ms");
+                            double lat = Avg(s10.Select(f => f.Latency)); if (!double.IsNaN(lat) && lat > 0) t.Add($"R|Input latency|{lat:0} ms");
+                            double scr10 = Avg(s10.Select(f => f.ToScreen)); if (!double.IsNaN(scr10)) t.Add($"R|Present to screen|{scr10:0} ms");
+                            var pm = live.PresentMode; string how = pm.Contains("Independent Flip") ? "direct" : pm.Contains("Composed") ? "via compositor" : pm;
+                            if (how != "") t.Add($"R|Presented|{how}" + (live.Sync == "" ? "" : $", V-Sync {(live.Sync == "0" ? "off" : "on")}"));
                         }
                         t.Add("H|Graphics card|" + (card?.Name ?? "").Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", ""));
-                        var parts = new List<string>();
-                        if (cr?.Busy != null) parts.Add($"busy {cr.Busy:0}%"); if (cr?.CoreMhz > 0) parts.Add($"{cr.CoreMhz / 1000:0.00} GHz"); if (cr?.Temp > 0) parts.Add($"{cr.Temp:0}\u00B0C"); if (cr?.PowerW > 0) parts.Add($"{cr.PowerW:0} W"); else if (cr?.PowerShare > 0) parts.Add($"power {cr.PowerShare:0}%");
-                        if (parts.Count > 0) t.Add("R|" + string.Join(" \u00B7 ", parts) + "|");
-                        var p2 = new List<string>();
-                        if (cr?.Hotspot > 0) p2.Add($"hotspot {cr.Hotspot:0}\u00B0C"); if (cr?.MemTemp > 0) p2.Add($"memory {cr.MemTemp:0}\u00B0C"); if (cr?.MemMhz > 0) p2.Add($"memory {cr.MemMhz / 1000:0.00} GHz"); if (cr?.FanPct > 0) p2.Add($"fan {cr.FanPct:0}%"); else if (cr?.FanRpm > 0) p2.Add($"fan {cr.FanRpm:0} rpm");
-                        if (cr?.PowerW > 0 && cr?.PowerLimitW > 0) p2.Add($"power {100 * cr.PowerW / cr.PowerLimitW:0}% of its limit");
-                        if (p2.Count > 0) t.Add("R|" + string.Join(" \u00B7 ", p2) + "|");
-                        if (cr?.Throttle is int thr && (thr & 0x6C) != 0) t.Add("W|Slowed down by the card itself|" + string.Join(", ", new[] { (thr & 0x4) != 0 ? "power limit" : null, (thr & 0x60) != 0 ? "heat" : null, (thr & 0x8) != 0 ? "current" : null }.Where(x => x != null)));
+                        if (cr?.Busy != null) t.Add($"R|Load|{cr.Busy:0}%" + (cr.CoreMhz > 0 ? $" at {cr.CoreMhz / 1000:0.00} GHz" : ""));
+                        if (cr?.Temp > 0) t.Add($"R|Temperature|{cr.Temp:0}\u00B0C" + (cr.Hotspot > 0 ? $", hotspot {cr.Hotspot:0}\u00B0C" : "") + (cr.MemTemp > 0 ? $", memory {cr.MemTemp:0}\u00B0C" : ""));
+                        if (cr?.PowerW > 0) t.Add($"R|Power|{cr.PowerW:0} W" + (cr.PowerLimitW > 0 ? $" of {cr.PowerLimitW:0} W" : ""));
+                        else if (cr?.PowerShare > 0) t.Add($"R|Power|{cr.PowerShare:0}% of its limit");
+                        if (cr?.FanPct > 0) t.Add($"R|Fan|{cr.FanPct:0}%"); else if (cr?.FanRpm > 0) t.Add($"R|Fan|{cr.FanRpm:0} rpm");
+                        if (cr?.Throttle is int thr && (thr & 0x6C) != 0) t.Add("W|Card slowing itself down|" + string.Join(", ", new[] { (thr & 0x4) != 0 ? "power limit" : null, (thr & 0x60) != 0 ? "heat" : null, (thr & 0x8) != 0 ? "current" : null }.Where(x => x != null)));
                         if (vram > 0)
                         {
                             var old = vramHist.Count > 0 ? vramHist.Peek().Value : vram; var trend = vram - old > 256 ? " \u2191" : old - vram > 256 ? " \u2193" : "";
-                            t.Add($"R|Video memory (the game's)|{vram / 1024:0.0}" + (cardMb > 0 ? $" of {cardMb / 1024:0} GB" : " GB") + trend);
+                            t.Add($"R|Video memory, game|{vram / 1024:0.0}" + (cardMb > 0 ? $" of {cardMb / 1024:0} GB" : " GB") + trend);
                         }
                         if (tsnap != null)
                         {
                             // The Lab's card timer: what the card was given, read the same way in every build.
                             float P(string n, int i = 0) { var e = tsnap.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == n); return e == null ? 0 : i == 0 ? e.A : i == 1 ? e.B : e.C; }
-                            t.Add("H|What the card is given|card timer");
-                            if (P("render size") > 0 && P("output size") > 0) t.Add($"R|Drawn at \u2192 shown at|{P("render size"):0}x{P("render size", 1):0} \u2192 {P("output size"):0}x{P("output size", 1):0} ({100 * P("render size") / P("output size"):0}%)");
+                            t.Add("H|What the game asks of the card|");
+                            if (P("render size") > 0 && P("output size") > 0) t.Add($"R|Render \u2192 output|{P("render size"):0}x{P("render size", 1):0} \u2192 {P("output size"):0}x{P("output size", 1):0} ({100 * P("render size") / P("output size"):0}%)");
                             bool rt = P("ray tracing", 1) > 0 || P("ray tracing") > 0;
                             double handed = tsnap.PeriodMs > 0 ? tsnap.Presents * 1000.0 / tsnap.PeriodMs : 0, shownFps = sec.Count > 0 ? sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)) : 0;
                             bool fg = sec.Any(f => f.Generated) || (handed > 0 && shownFps > handed * 1.6);
-                            t.Add("R|Ray tracing \u00B7 frame generation|" + (rt ? "on" : "off") + " \u00B7 " + (handed > 0 && shownFps > 0 ? (fg ? "on" : "off") : "?"));
+                            t.Add("R|Ray tracing, frame generation|" + (rt ? "on" : "off") + ", " + (handed > 0 && shownFps > 0 ? (fg ? "on" : "off") : "?"));
                             var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools" && x.A >= 16).OrderByDescending(x => x.A).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0}").ToList();
-                            if (kinds.Count > 0) t.Add("R|Video memory, GB|" + string.Join(" \u00B7 ", kinds));
-                            float made = P("memory made"); if (made >= 1) t.Add($"R|Video memory being made|{made:0} MB a second");
-                            float pipes = P("pipelines made"); t.Add("R|Shaders built|" + (pipes > 0 ? $"{pipes:0.#} a second" + (P("pipelines made", 2) >= 1 ? $" \u00B7 longest {P("pipelines made", 2):0} ms" : "") : "none"));
-                            t.Add($"R|Waiting for the card: frame's thread \u00B7 others|{P("waits"):0.0} \u00B7 {P("waits on other threads"):0.0} ms");
-                            if (P("waits", 1) >= 1 || P("waits", 2) >= 1) t.Add($"R|Showing a frame \u00B7 handing work to the card|{P("waits", 1):0.0} \u00B7 {P("waits", 2):0.0} ms");
+                            foreach (var k in kinds.Take(3)) { int sp = k.LastIndexOf(' '); t.Add($"R|Video memory, {k.Substring(0, sp)}|{k.Substring(sp + 1)} GB"); }
+                            float made = P("memory made"); if (made >= 1) t.Add($"R|Video memory added|{made:0} MB/s");
+                            float pipes = P("pipelines made"); t.Add("R|Shaders built|" + (pipes > 0 ? $"{pipes:0.#}/s" + (P("pipelines made", 2) >= 1 ? $", longest {P("pipelines made", 2):0} ms" : "") : "none"));
+                            t.Add($"R|Waiting on the card|{P("waits"):0.0} ms");
+                            if (P("waits on other threads") >= 0.1) t.Add($"R|Other threads waiting|{P("waits on other threads"):0.0} ms");
+                            if (P("waits", 1) >= 1) t.Add($"R|Presenting a frame|{P("waits", 1):0.0} ms");
+                            if (P("waits", 2) >= 1) t.Add($"R|Submitting work|{P("waits", 2):0.0} ms");
                         }
                         if (cpuPct >= 0 || ramGb > 0)
                         {
                             t.Add("H|CPU and memory|");
-                            if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"in RAM {ramGb:0.0} GB" : ""));
-                            if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC: RAM free \u00B7 memory in use|{freeMb / 1024:0.0} GB \u00B7 {100 * commitMb / Math.Max(1, limitMb):0}% of its limit");
+                            if (cpuPct >= 0) t.Add($"R|Game CPU|{Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $", busiest thread {threadPct:0}%" : ""));
+                            if (ramGb > 0) t.Add($"R|Game RAM|{ramGb:0.0} GB");
+                            if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC RAM free|{freeMb / 1024:0.0} GB");
                         }
-                        t.Add("H|The build|" + (snap != null && hook != null && !hook.Outside ? "Lab-ready" : ""));
-                        if (snap != null)
+                        if (readMbS >= 0) t.Add($"R|Disk reads|{readMbS:0} MB/s");
+                        if (snap != null && hook != null && !hook.Outside)
                         {
-                            if (hook != null && !hook.Outside) t.Add("R|Shaders being made (the build's count)|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
-                            if (snap.Plot("draws dropped") is float dd) t.Add($"R|Draws dropped (missing shaders)|{dd:0}");
+                            t.Add("H|The build's own counts|");
+                            t.Add("R|Shaders being made|" + (snap.Plot("pipelines being made") is float pm ? $"{pm:0}" : snap.Compiling ? "yes" : "0"));
+                            if (snap.Plot("draws dropped") is float dd) t.Add($"R|Draws skipped|{dd:0}");
                             if (snap.GameFrames > 0 && snap.PeriodMs > 0) t.Add($"R|Game frames / shown|{snap.GameFrames * 1000 / snap.PeriodMs:0} / {snap.Presents * 1000 / snap.PeriodMs:0}");
                         }
-                        if (readMbS >= 0) t.Add($"R|Reading from disk|{readMbS:0} MB/s");
+
                         // The heaviest work on the card: only while the hook is read in detail (Play's Detailed, or a HOOK=2 run).
                         // The card's time by the game's own passes, then the build's additions by tag, then "other": the same
                         // rows in every build (CardNames), adding up to the card's busy time.
@@ -460,7 +505,7 @@ namespace Ltl
                         var rows = snap == null ? null : CardNames.Breakdown(snap.Entries, cardBusy);
                         if (rows != null && rows.Count > 0 && rows.Any(r => r.Kind != "other"))
                         {
-                            t.Add("H|Where the card's time goes|per frame");
+                            t.Add("H|Card time per frame|");
                             var shown = rows.Where(r => r.Kind != "other").Take(5).ToList();
                             foreach (var r in shown) t.Add($"R|{r.Name}" + (r.Top != null ? $"  \u00B7  {r.Top}" : "") + $"|{r.Ms:0.0} ms");
                             double rest = rows.Except(shown).Sum(r => r.Ms);
@@ -468,13 +513,13 @@ namespace Ltl
                         }
                         if (stutters.Count > 0)
                         {
-                            t.Add($"H|Stutters, last 5 min: {stutters.Count}|{stutterTotal} since the start");
+                            t.Add($"H|Stutters|{stutters.Count} in 5 min, {stutterTotal} total");
                             // By kind (shaders built, video memory made, present took ...), the most often first: each stutter's own
                             // numbers differ, so grouping the whole text would list every stutter once.
                             var causes = stutters.SelectMany(x => x.Value.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
                                     .Select(p => System.Text.RegularExpressions.Regex.Replace(p, @"\([^)]*\)|\d[\d.,]*\s*(ms|MB|GB|s)?\b", "").Replace("  ", " ").Trim()).Where(p => p != "").Distinct())
                                 .GroupBy(k => k).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Count()}\u00D7 {g.Key}");
-                            t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|last {(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
+                            t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|{(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
                         }
                     }
                     text = t.ToArray();
