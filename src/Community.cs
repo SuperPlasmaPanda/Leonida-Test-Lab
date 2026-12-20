@@ -1,10 +1,10 @@
-// Community results: the Lab's half of the community board (design: docs/superpowers/specs/2026-12-20-community-board-design.md).
+﻿// Community results: the Lab's half of the community board (design: docs/superpowers/specs/2026-12-20-community-board-design.md).
 // No window code here: the runner calls FromRun after each timed run, the COMMUNITY tab calls Board.
 //   On / Share     the person's switch (ShareResults= in Settings.txt, off unless they turn it on)
 //   Why            may this run be shared? null: yes; else the reason it may not (pure, tested by CommunityChecks)
 //   Pinned         were the frames held at one rate (a cap or V-sync)? the rate, or null (pure)
 //   Make           the upload: PC parts, build, setup, numbers. Nothing else (pure)
-//   FromRun        Why + Make + outbox, then a send in the background. Never throws.
+//   FromRun/Share  Why + Make + outbox, then a send in the background. Never throws.
 //   SendPending    posts the outbox to <relay>/results
 //   Board          GET <relay>/board (one row per PC and setup), kept in Community\board.json for when offline
 //   Group          PC rows -> one row per setup: the MIDDLE of the PCs' medians, as the website does it (pure)
@@ -131,9 +131,13 @@ namespace Ltl
         }
 
         // After a timed run (Report.WriteRun): share it when the switch is on and the run is fair. Logs why not.
-        public static void FromRun(string dir, string label)
+        public static void FromRun(string dir, string label) => Share(dir, label, false);
+
+        // One saved run: null when it was queued (or would be, with dryRun), else why it wasn't. Never throws.
+        // The runner calls it after each timed run; the agent's community_share sends runs saved before sharing was on.
+        public static string Share(string dir, string label, bool dryRun)
         {
-            if (!On) return;
+            if (!On) return "Share my benchmark results is off";
             try
             {
                 var run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); var check = Json.Parse(U.Read(Path.Combine(dir, "settings-check.json")));
@@ -141,19 +145,22 @@ namespace Ltl
                 var ms = t == null ? null : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
                 var hz = Regex.Match(Json.S(Json.At(run, "pc"), "display") ?? "", @"at (\d+(\.\d+)?) Hz");
                 var why = Why(run, check, ms, hz.Success ? U.D(hz.Groups[1].Value) : 0);
-                if (why != null) { Log($"not shared {label}: {why}"); return; }
+                if (why != null) { if (!dryRun) Log($"not shared {label}: {why}"); return why; }
+                if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
+                if (dryRun) return null;
                 var route = (Json.S(run, "route") ?? "") != "";
                 var save = SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
                 var r = Make(run, check, BugReport.LabId(), save, ms);
                 lock (gate)
                 {
-                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return;
+                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
                     Directory.CreateDirectory(Outbox); U.Write(Path.Combine(Outbox, label + ".json"), Json.Write(r));
                 }
                 Log($"queued {label}: {Json.S(r, "build_name")} {Json.S(r, "build_version")}, {Json.S(r, "fps_median")} fps");
                 System.Threading.Tasks.Task.Run(() => SendPending());
+                return null;
             }
-            catch (Exception e) { Diagnostics.Log("community result", e, label); }
+            catch (Exception e) { Diagnostics.Log("community result", e, label); return "couldn't read the run: " + e.Message; }
         }
 
         public static int SendPending()

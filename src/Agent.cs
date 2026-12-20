@@ -981,6 +981,20 @@ namespace Ltl
                 var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard).";
                 Data.SetNote(r.Mode, r.Key, S(a, "note") ?? ""); return new D { ["setup"] = r.Key, ["note"] = Data.Note(r.Mode, r.Key) };
             });
+            Add("community_share", "Sends saved timed runs to the community board (runs from before Share my benchmark results was on). Only fair runs go: the same rules as after each run. Leaves out archived setups unless archived=true.", new[] { "dry_run:boolean:Only list what would go and why the rest wouldn't", "archived:boolean:Also runs of archived setups", "build:string:Only this build" }, null, a =>
+            {
+                if (!Community.On) return "Share my benchmark results is off (Settings, or ShareResults=1 in Settings.txt).";
+                var arch = Data.Archived(); bool dry = B(a, "dry_run", false);
+                var runs = RunsTable().Where(r => !r.Warm && (B(a, "archived", false) || !arch.Contains((r.Console == "series-s" ? "S" : "X") + "|" + r.Setup)) && (S(a, "build") == null || r.Build == S(a, "build"))).ToList();
+                var sent = new List<object>(); var skipped = new List<object>();
+                foreach (var r in runs)
+                {
+                    var why = Community.Share(Path.Combine(Lab.Export, Report.BuildName(r.Label), Report.RunName(r.Label)), r.Label, dry);
+                    if (why == null) sent.Add(new D { ["run"] = r.Label, ["fps"] = r.Fps }); else skipped.Add(new D { ["run"] = r.Label, ["why"] = why });
+                }
+                if (!dry) Community.SendPending();
+                return new D { [dry ? "would_share" : "shared"] = sent, ["not_shared"] = skipped };
+            });
             Add("archive_setup", "Hides a setup from the leaderboards (its results stay on the disk), or brings it back.", new[] { "setup:string:The setup's name", "archived:boolean:true to hide (default), false to bring it back" }, new[] { "setup" }, a =>
             {
                 var r = RowOf(S(a, "setup")); if (r == null) return $"No setup '{S(a, "setup")}' (see leaderboard with archived=true).";
