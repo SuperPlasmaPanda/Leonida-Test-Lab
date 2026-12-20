@@ -73,6 +73,19 @@ namespace Ltl
         }
 
         // PresentMon: the copy that comes with the Test Lab (App\PresentMon), else one in Tools.
+        // Ends the Play overlay's PresentMon capture (Ui\Overlay.cs) and its trace session. Killing PresentMon leaves the
+        // session running in Windows with nothing reading it, and a later capture then gets no frames.
+        static void EndLiveSession()
+        {
+            var pm = PresentMon(); if (pm == null) return;
+            try
+            {
+                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name LeonidaTestLabLive") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
+                    if (!p.WaitForExit(10000)) try { p.Kill(); } catch { }
+            }
+            catch (Exception e) { Diagnostics.Log("end the live PresentMon session", e); }
+        }
+
         public static string PresentMon()
         {
             foreach (var d in new[] { Path.Combine(Lab.AppDir, "PresentMon"), Path.Combine(Lab.Tools, "PresentMon") })
@@ -185,6 +198,7 @@ namespace Ltl
                 case "live_stop":
                     {
                         var done = Lab.R("live-presentmon.done");
+                        EndLiveSession();
                         foreach (var child in kids.Where(k => string.Equals(k.Item2, done, StringComparison.OrdinalIgnoreCase)).ToArray())
                         {
                             try { if (!child.Item1.HasExited) child.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("stop live PresentMon", e); }
@@ -201,6 +215,9 @@ namespace Ltl
                         var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
                         File.Delete(done);
                         File.Delete(csv);
+                        // No benchmark runs during Play: a Play overlay's capture still there was left behind, and it takes the
+                        // graphics events this one needs (it then sees no frames at all).
+                        EndLiveSession();
                         var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_file \"{csv}\" --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R(l[2] + "-presentmon.log"), Lab.R(l[2] + "-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";

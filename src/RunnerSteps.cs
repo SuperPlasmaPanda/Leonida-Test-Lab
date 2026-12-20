@@ -566,8 +566,9 @@ namespace Ltl
                     try { File.WriteAllLines(Lab.R(r.Label + "-caption.csv"), new[] { "ms_per_frame_from_window_title" }.Concat(captionMs.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))); } catch { }
                     why = $"external: timed from the game's window title for {timedSecs} s" + (deckSeen != null ? $" from the deck ({timedFrom} s)" : $" from {timedFrom} s") + " (PresentMon saw no frames: the PC is locked or its screen is off; one value a second, so lows are not comparable)";
                     Event($"{r.Label}: PresentMon saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
+                    PauseForNoFrames(r.Label);
                 }
-                else if (ms.Length == 0) why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)";
+                else if (ms.Length == 0) { why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)"; PauseForNoFrames(r.Label); }
                 // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                 // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
                 if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null)   // (a run the watch saw in the world is the game, whatever its frame rate)
@@ -1025,6 +1026,20 @@ namespace Ltl
 
         internal static string[] WprStopArguments(string label, bool exportCsv) =>
             new[] { "stop", label, exportCsv ? "csv" : "etl-only" };
+
+        // A run whose frames PresentMon did not see: the next ones would not be timed either until the cause is
+        // fixed, so the queue waits (pause_queue resume, or the window) instead of running them all for nothing.
+        static void PauseForNoFrames(string label)
+        {
+            int n = 0;
+            try
+            {
+                Directory.CreateDirectory(Lab.Paused);
+                if (Directory.Exists(Lab.Queue)) foreach (var f in Directory.GetFiles(Lab.Queue, "*.txt")) { try { File.Move(f, Data.FreePath(Lab.Paused, Path.GetFileName(f))); n++; } catch (IOException) { } }
+            }
+            catch (Exception e) { Diagnostics.Log("pause the queue", e); }
+            if (n > 0) Event($"{label}: the queue is paused ({n} tests) because PresentMon saw no frames: the next runs would not be timed either. Resume it once frames are seen again.");
+        }
 
         static void FinishCaptures(Run r, int pid, bool pixOn, bool pixGpu, int pixGpuTool, bool wprOn, bool routeMode)
         {
