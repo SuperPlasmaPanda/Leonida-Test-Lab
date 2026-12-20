@@ -58,6 +58,7 @@ namespace Ltl
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
             var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix), line("rgp", rgp) };
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
+            try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }   // (the overlay over the run: MainUi.BenchOverlayOn)
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save tools.txt: {ex.Message}"); }
         }
 

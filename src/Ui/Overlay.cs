@@ -111,7 +111,7 @@ namespace Ltl
             {
                 var p = Process.GetProcessById(pid);
                 ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
-                File.AppendAllText(Lab.R(label + "-tools.txt"), $"overlay=on ({BenchOverlayMode}: shown over the game; reads the run's own frame times and the hook at the run's level, nothing more captured)\r\n");
+                U.Write(Lab.R(label + "-overlay.txt"), $"overlay=on ({BenchOverlayMode}: shown over the game; reads the run's own frame times and the hook at the run's level, nothing more captured)");   // (into its tools file: WriteTools)
             }
             catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
         }
@@ -224,7 +224,10 @@ namespace Ltl
             if (!show) { if (IsVisible) Hide(); return; }
             var t = text; if (lines.Children.Count != t.Length || !lines.Children.OfType<TextBlock>().Select(b => b.Text).SequenceEqual(t)) Fill(t);
             var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
-            Left = p.X / dpi.DpiScaleX + 12; Top = p.Y / dpi.DpiScaleY + 12; Opacity = 1;
+            // Below the game's health and stamina bars in its top left corner, wherever the window is and whatever its shape:
+            // from its own picture's size (a 4:3 picture is as tall as a 16:9 one, so the height decides how far down).
+            GetClientRect(gw, out var cr); int cw = cr.R - cr.L, ch = cr.B - cr.T;
+            Left = (p.X + Math.Max(12, cw * 0.012)) / dpi.DpiScaleX; Top = (p.Y + Math.Max(12, ch * 0.15)) / dpi.DpiScaleY; Opacity = 1;
             if (!IsVisible) Show();
             if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
         }
