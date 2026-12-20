@@ -155,7 +155,7 @@ namespace Ltl
         void Place()
         {
             if (closing) { tick.Stop(); return; }
-            IntPtr gw = IntPtr.Zero; try { game.Refresh(); if (game.HasExited) { Close(); return; } gw = game.MainWindowHandle; } catch { }
+            IntPtr gw = IntPtr.Zero; try { game.Refresh(); if (game.HasExited) { Close(); return; } gw = ZWin.Largest((uint)pid); } catch { }   // (the game's own window: VODKA puts a larger black, untitled backdrop behind it, and that is often MainWindowHandle)
             // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
             // with a chat on another): never over another window on the game's own screen.
             var fg = GetForegroundWindow(); GetWindowThreadProcessId(fg, out int fgPid);
