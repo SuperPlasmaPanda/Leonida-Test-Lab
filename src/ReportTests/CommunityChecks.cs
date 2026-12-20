@@ -15,8 +15,8 @@ namespace Ltl
             "extra_settings", (cap == null ? new List<object>() : new List<object> { "LARP_FRAME_RATE=" + cap }),
             "pc", D("gpu", "NVIDIA GeForce RTX 5070 Ti", "gpu_vram_gb", 16.0, "cpu", "AMD Ryzen 7 7800X3D", "ram_gb", 32.0, "gpu_driver", "617.14", "windows", "Windows 11 Pro 26100", "display", "2560x1440 at 144 Hz", "motherboard", "SECRET-BOARD"),
             "gpu_card", D("name", "NVIDIA GeForce RTX 5070 Ti"), "launcher", @"E:\Games\GTA 6\x.exe");
-        static Dictionary<string, object> Check(bool? capOk = true, string mode = "quality") => D(
-            "upscaler", mode == null ? null : D("mode", mode, "ratio", 0.667, "ray_reconstruction", true, "output_width", 2560.0, "output_height", 1440.0),
+        static Dictionary<string, object> Check(bool? capOk = true, string mode = "quality", string kind = null) => D(
+            "upscaler", mode == null ? null : D("mode", mode, "ratio", 0.667, "ray_reconstruction", kind == null, "output_width", 2560.0, "output_height", 1440.0, "kind", kind),
             "items", new List<object> { D("name", "Frame cap", "ok", capOk), D("name", "Motion blur", "ok", true) });
         static double[] Spread(double fps) { var r = new Random(1); return Enumerable.Range(0, 1000).Select(i => 1000 / fps * (0.8 + 0.4 * r.NextDouble())).ToArray(); }
 
@@ -86,11 +86,14 @@ namespace Ltl
             step("community: the upload holds only what the design lists", () =>
             {
                 var r = Community.Make(RunOf(41.2, route: ""), Check(), "fedcba9876543210", "0011223344556677");
-                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms frame_hist";
+                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode upscaler rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms frame_hist";
                 var got = string.Join(" ", r.Keys); if (got != want) throw new Exception("fields: " + got);
                 var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
                 if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
                 if ((string)Community.Make(RunOf(41.2, route: "virage"), Check(), "fedcba9876543210", null)["test"] != "camera-flight") throw new Exception("a flight was not called camera-flight");
+                if ((string)r["upscaler"] != "dlss") throw new Exception("a log that doesn't name its upscaler was not counted as DLSS: " + r["upscaler"]);
+                var x = Community.Make(RunOf(41.2, route: ""), Check(kind: "xess"), "fedcba9876543210", null);
+                if ((string)x["upscaler"] != "xess" || (string)x["dlss_mode"] != "quality") throw new Exception("XeSS Quality run: " + Json.Write(x));
             });
             step("community: the board shows the middle PC, one PC counts once", () =>
             {

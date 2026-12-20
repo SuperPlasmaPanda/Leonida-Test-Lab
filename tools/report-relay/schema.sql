@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS results (
   save_fingerprint TEXT NOT NULL DEFAULT '',  -- hash of the save the test started from
   width INTEGER NOT NULL, height INTEGER NOT NULL,
   dlss_mode TEXT NOT NULL, rr INTEGER NOT NULL,
+  upscaler TEXT NOT NULL DEFAULT 'dlss',   -- dlss | xess | fsr: what made the picture (dlss_mode is that upscaler's mode)
   build_name TEXT NOT NULL, build_version TEXT NOT NULL, build_fingerprint TEXT,
   gpu TEXT NOT NULL, gpu_vram_gb REAL, cpu TEXT NOT NULL, ram_gb REAL, driver TEXT, windows_build TEXT,
   fps_median REAL NOT NULL, fps_average REAL, low_1 REAL NOT NULL, low_01 REAL, stutters INTEGER, frametime_p99_ms REAL, seconds REAL,

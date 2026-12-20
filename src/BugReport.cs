@@ -282,6 +282,6 @@ namespace Ltl
         // An open issue labelled build-bug about this build (its name in the title), or null.
         public static Issue BuildBug(string build, List<Issue> issues) => string.IsNullOrEmpty(build) ? null : issues.FirstOrDefault(i => i.State == "open" && i.Labels.Contains("build-bug") && Regex.IsMatch(i.Title, @"(^|[\s\[(])" + Regex.Escape(build) + @"($|[\s\]):,])", RegexOptions.IgnoreCase));
         // A sample, for the first time reports are turned on (what a report holds).
-        public static string Sample() => Json.Write(Make("settings", "DLSS mode", "example-1.0.0", null, "VICTORY_UPSCALER_MODE=quality", "draws at ×0.580 of the shown size: mode balanced", new[] { "INFO dlss: made render=1485x835 output=2560x1440" }, "(your note, if you add one)"));
+        public static string Sample() => Json.Write(Make("settings", "Upscaler mode", "example-1.0.0", null, "VICTORY_UPSCALER_MODE=quality", "draws at ×0.580 of the shown size: mode balanced", new[] { "INFO dlss: made render=1485x835 output=2560x1440" }, "(your note, if you add one)"));
     }
 }

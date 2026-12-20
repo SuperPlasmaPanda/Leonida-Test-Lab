@@ -10,6 +10,8 @@
 //   NVIDIA: nvidia-smi itself, told which card (its PCI bus id).
 //   AMD:    AMD's display library (atiadlxx.dll, part of every AMD driver): board or chip power in watts, temperatures,
 //           clocks, fan, activity and why the card held its clock back; for older cards its Overdrive 5/6 calls.
+//   Intel:  Intel's Graphics Control Library (ControlLib.dll, part of every Intel Arc / Iris Xe driver): chip or board
+//           power in watts (from its energy counters), temperatures, clocks, fan, activity and why the card held its clock back.
 //   Any:    Windows' graphics kernel (temperature, fan, clocks, power as a share of the card's limit) and its counters
 //           (how busy the 3D engine is, memory in use), for a card whose maker gives nothing more.
 // Power is not the same thing on every card: "board" (the whole card, as nvidia-smi and newer AMD cards give it), "chip"
@@ -180,6 +182,7 @@ namespace Ltl
             }
             catch { }
             if (c.Vendor == "amd") try { Adl.Read(c, r); } catch { }
+            if (c.Vendor == "intel") try { Igcl.Read(c, r); } catch { }
             // how busy its 3D engine is (every process), and its memory in use: Windows' counters for this card
             if (keep != null)
                 try
@@ -427,6 +430,136 @@ namespace Ltl
             }
         }
 
+        // ---------------- Intel's Graphics Control Library (ControlLib.dll, installed with every Intel graphics driver) ----------------
+        // As Intel's own PresentMon reads it (IntelPresentMon/ControlLib/igcl/IgclTelemetryProvider.cpp, MIT): ctlInit with
+        // Level Zero, each device matched to its card by LUID (ctlGetDeviceProperties fills it), then ctlPowerTelemetryGet.
+        // Power and activity are counters (joules, busy seconds): the change since the last reading over the time between them.
+        // The structures are read by offset (igcl_api.h, x64): ctl_power_telemetry_t is 1024 bytes, version 1.
+        internal static class Igcl
+        {
+            [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ctlInit(IntPtr args, out IntPtr api);
+            [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ctlEnumerateDevices(IntPtr api, ref uint count, IntPtr handles);
+            [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ctlGetDeviceProperties(IntPtr device, IntPtr props);
+            [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ctlPowerTelemetryGet(IntPtr device, IntPtr telemetry);
+            // offsets (igcl_api.h): init args 36 bytes; device properties 320; telemetry 1024; a telemetry item is 24 bytes
+            // (bSupported at 0, units at 4, type at 8, value at 16)
+            const int InitSize = 36, PropsSize = 320, TeleSize = 1024, ItemSize = 24;
+            const int TypeInt64 = 6, TypeUInt64 = 7, TypeDouble = 9, DeviceGraphics = 1;
+            const int TimeStamp = 8, GpuEnergy = 32, GpuVoltage = 56, GpuClock = 80, GpuTemp = 104, GlobalBusy = 128, RenderBusy = 152,
+                PowerLimited = 200, TempLimited = 201, CurrentLimited = 202, VramClock = 256, VramEffective = 280, VramTemp = 352, CardEnergy = 384, Fans = 688, FanCount = 5;
+
+            static IntPtr api; static bool tried; static readonly object gate = new object();
+            static readonly Dictionary<string, IntPtr> byLuid = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
+            internal sealed class Last { public double Time, GpuJ, CardJ, Busy, Render; public bool HasGpuJ, HasCardJ, HasBusy, HasRender; }
+            static readonly Dictionary<IntPtr, Last> last = new Dictionary<IntPtr, Last>();
+            public static string Problem;   // (why Intel's library could not be used, for the run's events)
+            public static readonly Dictionary<string, string> Diag = new Dictionary<string, string>();   // (per card LUID: what the library gave)
+
+            static bool Ready()
+            {
+                if (tried) return api != IntPtr.Zero; tried = true;
+                var args = Marshal.AllocHGlobal(InitSize);
+                try
+                {
+                    for (int i = 0; i < InitSize; i++) Marshal.WriteByte(args, i, 0);
+                    Marshal.WriteInt32(args, 0, InitSize);
+                    Marshal.WriteInt32(args, 8, (1 << 16) | 1);   // AppVersion: CTL_MAKE_VERSION(1, 1)
+                    Marshal.WriteInt32(args, 12, 1);               // flags: CTL_INIT_FLAG_USE_LEVEL_ZERO (needed for telemetry)
+                    int rc = ctlInit(args, out api);
+                    if (rc != 0 || api == IntPtr.Zero) { api = IntPtr.Zero; Problem = $"Intel's graphics control library did not start (ctlInit 0x{rc:X})"; return false; }
+                    uint n = 0; if (ctlEnumerateDevices(api, ref n, IntPtr.Zero) != 0 || n == 0) return true;
+                    var hs = Marshal.AllocHGlobal(IntPtr.Size * (int)n);
+                    try
+                    {
+                        if (ctlEnumerateDevices(api, ref n, hs) != 0) return true;
+                        for (int i = 0; i < n; i++)
+                        {
+                            var h = Marshal.ReadIntPtr(hs, i * IntPtr.Size); var luid = LuidOf(h);
+                            if (luid != null && !byLuid.ContainsKey(luid)) byLuid[luid] = h;
+                        }
+                    }
+                    finally { Marshal.FreeHGlobal(hs); }
+                    return true;
+                }
+                catch (DllNotFoundException) { api = IntPtr.Zero; Problem = "Intel's graphics control library (ControlLib.dll) is not on this PC"; return false; }
+                catch (EntryPointNotFoundException e) { api = IntPtr.Zero; Problem = "Intel's graphics control library is too old: " + e.Message; return false; }
+                catch (Exception e) { api = IntPtr.Zero; Problem = "Intel's graphics control library: " + e.Message; return false; }
+                finally { Marshal.FreeHGlobal(args); }
+            }
+            // The device's LUID as Windows' counters write it ("0x<high>_0x<low>"), for graphics devices only.
+            static string LuidOf(IntPtr h)
+            {
+                var p = Marshal.AllocHGlobal(PropsSize); var id = Marshal.AllocHGlobal(8);
+                try
+                {
+                    for (int i = 0; i < PropsSize; i++) Marshal.WriteByte(p, i, 0); Marshal.WriteInt64(id, 0);
+                    Marshal.WriteInt32(p, 0, PropsSize); Marshal.WriteIntPtr(p, 8, id); Marshal.WriteInt32(p, 16, 8);
+                    if (ctlGetDeviceProperties(h, p) != 0 || Marshal.ReadInt32(p, 20) != DeviceGraphics) return null;
+                    return Luid((uint)Marshal.ReadInt32(id, 4), (uint)Marshal.ReadInt32(id, 0));
+                }
+                finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(id); }
+            }
+            internal static string Luid(uint high, uint low) => $"0x{high:X8}_0x{low:X8}";
+
+            public static void Read(Card c, CardReading r)
+            {
+                lock (gate)
+                {
+                    if (!Ready()) { Diag[c.Luid] = Problem; return; }
+                    var h = c.Luids.Concat(new[] { c.Luid }).Select(l => byLuid.TryGetValue(l, out var x) ? x : IntPtr.Zero).FirstOrDefault(x => x != IntPtr.Zero);
+                    if (h == IntPtr.Zero) { Diag[c.Luid] = $"{c.Luid} not among Intel's devices ({string.Join(",", byLuid.Keys)})"; return; }
+                    var t = Marshal.AllocHGlobal(TeleSize);
+                    try
+                    {
+                        for (int i = 0; i < TeleSize; i++) Marshal.WriteByte(t, i, 0);
+                        Marshal.WriteInt32(t, 0, TeleSize); Marshal.WriteByte(t, 4, 1);
+                        int rc = ctlPowerTelemetryGet(h, t);
+                        if (rc != 0) { Diag[c.Luid] = $"telemetry_rc=0x{rc:X}"; return; }
+                        Diag[c.Luid] = Fill(t, last.TryGetValue(h, out var prev) ? prev : null, out var now, r);
+                        last[h] = now;
+                    }
+                    finally { Marshal.FreeHGlobal(t); }
+                }
+            }
+            // One telemetry block into a reading (pure: the self test feeds it made-up blocks). prev: the last block's counters.
+            internal static string Fill(IntPtr t, Last prev, out Last now, CardReading r)
+            {
+                now = new Last(); var seen = new List<string>();
+                double? item(int at)
+                {
+                    if (Marshal.ReadByte(t, at) == 0) return null;
+                    int type = Marshal.ReadInt32(t, at + 8);
+                    if (type == TypeDouble) return BitConverter.Int64BitsToDouble(Marshal.ReadInt64(t, at + 16));
+                    if (type == TypeInt64 || type == TypeUInt64) return (double)(ulong)Marshal.ReadInt64(t, at + 16);
+                    return null;
+                }
+                double? time = item(TimeStamp); now.Time = time ?? 0;
+                double dt = time != null && prev != null && prev.Time > 0 ? time.Value - prev.Time : 0;
+                double? rate(double? v, bool had, double was) => v != null && had && dt > 0 && v.Value >= was ? (v.Value - was) / dt : (double?)null;
+                var gj = item(GpuEnergy); var cj = item(CardEnergy); var gb = item(GlobalBusy); var rb = item(RenderBusy);
+                if (gj != null) { now.GpuJ = gj.Value; now.HasGpuJ = true; seen.Add("gpu_energy"); }
+                if (cj != null) { now.CardJ = cj.Value; now.HasCardJ = true; seen.Add("card_energy"); }
+                if (gb != null) { now.Busy = gb.Value; now.HasBusy = true; seen.Add("busy"); }
+                if (rb != null) { now.Render = rb.Value; now.HasRender = true; seen.Add("render_busy"); }
+                // board power where the card gives it, else the chip's (less than the board)
+                var card = rate(cj, prev?.HasCardJ == true, prev?.CardJ ?? 0); var chip = rate(gj, prev?.HasGpuJ == true, prev?.GpuJ ?? 0);
+                if (card > 0.5 && card < 1500) { r.PowerW = card; r.PowerKind = "board"; } else if (chip > 0.5 && chip < 1500) { r.PowerW = chip; r.PowerKind = "chip"; }
+                // how busy: the 3D/compute engines (what Windows' 3D counter means), else any engine
+                var busy = rate(rb, prev?.HasRender == true, prev?.Render ?? 0) ?? rate(gb, prev?.HasBusy == true, prev?.Busy ?? 0);
+                if (busy != null) r.Busy = Math.Max(0, Math.Min(100, busy.Value * 100));
+                var v = item(GpuClock); if (v > 0) { r.CoreMhz = Math.Round(v.Value, 1); seen.Add("clock"); }
+                v = item(VramEffective) ?? item(VramClock); if (v > 0) { r.MemMhz = Math.Round(v.Value, 1); seen.Add("vram_clock"); }
+                v = item(GpuTemp); if (v > 0) { r.Temp = v; seen.Add("temp"); }
+                v = item(VramTemp); if (v > 0) { r.MemTemp = v; seen.Add("vram_temp"); }
+                v = item(GpuVoltage); if (v > 0) { r.Volts = v; seen.Add("volts"); }
+                for (int i = 0; i < FanCount; i++) { v = item(Fans + i * ItemSize); if (v > 0) { r.FanRpm = v; seen.Add("fan"); break; } }
+                // why the card held its clock back, in nvidia-smi's bits: power 0x4, heat 0x20, current 0x8 (hardware slowdown)
+                int o = 0; if (Marshal.ReadByte(t, PowerLimited) != 0) o |= 0x4; if (Marshal.ReadByte(t, TempLimited) != 0) o |= 0x20; if (Marshal.ReadByte(t, CurrentLimited) != 0) o |= 0x8;
+                r.Throttle = o;
+                return "igcl=[" + string.Join(",", seen) + "]";
+            }
+        }
+
         // The driver's own shader cache of a card's maker (the compiled shaders the driver keeps for every game), and its size.
         public static string[] DriverCacheDirs(Card c)
         {
@@ -439,7 +572,12 @@ namespace Ltl
                 var ll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"AppData\LocalLow");
                 dirs.AddRange(new[] { Path.Combine(ll, @"AMD\DxCache"), Path.Combine(ll, @"AMD\DxcCache") });
             }
-            else if (c?.Vendor == "intel") dirs.Add(Path.Combine(la, @"Intel\ShaderCache"));
+            else if (c?.Vendor == "intel")
+            {
+                // Intel's driver keeps its D3D12 cache in LocalLow (AppData\LocalLow\Intel\ShaderCache), and a shared one in ProgramData
+                var ll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"AppData\LocalLow");
+                dirs.AddRange(new[] { Path.Combine(ll, @"Intel\ShaderCache"), Path.Combine(la, @"Intel\ShaderCache"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Intel\ShaderCache") });
+            }
             return dirs.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         public static long DriverCacheBytes(Card c)
@@ -463,9 +601,11 @@ namespace Ltl
                     ["now"] = new Dictionary<string, object> { ["power_w"] = r.PowerW, ["power_kind"] = r.PowerKind, ["power_share_pct"] = r.PowerShare, ["temperature_c"] = r.Temp, ["hotspot_c"] = r.Hotspot,
                         ["core_mhz"] = r.CoreMhz, ["memory_mhz"] = r.MemMhz, ["busy_pct"] = r.Busy, ["memory_used_mb"] = r.MemUsedMb == null ? null : (object)Math.Round(r.MemUsedMb.Value), ["fan_pct"] = r.FanPct, ["fan_rpm"] = r.FanRpm, ["volts"] = r.Volts, ["throttle"] = r.Throttle },
                     ["amd_adl"] = c.Vendor == "amd" && Adl.Diag.TryGetValue(c.Bus, out var dg) ? dg : null,
+                    ["intel_igcl"] = c.Vendor == "intel" && Igcl.Diag.TryGetValue(c.Luid, out var ig) ? ig : null,
                 });
             }
             if (Adl.Problem != null && Cards().Any(c => c.Vendor == "amd")) o.Add(new Dictionary<string, object> { ["note"] = Adl.Problem });
+            if (Igcl.Problem != null && Cards().Any(c => c.Vendor == "intel")) o.Add(new Dictionary<string, object> { ["note"] = Igcl.Problem });
             return o;
         }
     }

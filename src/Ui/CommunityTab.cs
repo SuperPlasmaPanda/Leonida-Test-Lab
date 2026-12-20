@@ -78,7 +78,7 @@ namespace Ltl
             foreach (var g in commMine.Where(m => Same(m, "test", commTest)).GroupBy(SetupKey))
             {
                 var f = g.First(); double myFps = Community.Median(g.Select(m => Json.N(m, "fps_median") ?? 0));
-                bool sameRun(object r) => new[] { "test", "save_fingerprint", "width", "height", "dlss_mode", "rr", "build_name", "build_version" }.All(k => (Json.S(r, k) ?? "") == (Json.S(f, k) ?? ""));
+                bool sameRun(object r) => new[] { "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "build_name", "build_version" }.All(k => (Json.S(r, k) ?? (k == "upscaler" ? "dlss" : "")) == (Json.S(f, k) ?? (k == "upscaler" ? "dlss" : "")));
                 var pool = inTest.Where(sameRun).ToList();
                 string like = "with your card and processor"; var peers = pool.Where(r => Same(r, "gpu", commGpu) && Same(r, "cpu", commCpu)).ToList();
                 if (peers.Count < 2) { var c = pool.Where(r => Same(r, "cpu", commCpu)).ToList(); if (c.Count >= 2) { peers = c; like = "with your processor (no other PC with your exact pair yet)"; } }
@@ -115,7 +115,8 @@ namespace Ltl
                 cell(0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version") + (you ? "  · you" : ""), you ? AccC : TxtC, true);
                 cell(1, Json.S(r.Key, "gpu")); cell(2, Json.S(r.Key, "cpu"));
                 cell(3, double.IsNaN(r.Ram) ? "" : r.Ram.ToString("0", U.Inv), Txt2C);
-                cell(4, $"{Json.S(r.Key, "height")}p {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C, false, $"{Json.S(r.Key, "width")}x{Json.S(r.Key, "height")}, DLSS {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? ", ray reconstruction on" : "")}");
+                var ups = Upscale.Name(Json.S(r.Key, "upscaler") ?? "dlss");
+                cell(4, $"{Json.S(r.Key, "height")}p {(ups == "DLSS" ? "" : ups + " ")}{Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C, false, $"{Json.S(r.Key, "width")}x{Json.S(r.Key, "height")}, {ups} {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? ", ray reconstruction on" : "")}");
                 cell(5, r.Fps.ToString("0.0", U.Inv), AccC, true); cell(6, r.Low1.ToString("0.0", U.Inv));
                 if (anyLim) cell(7, r.LimitedBy ?? "-", Txt2C); cell(8, r.Pcs.ToString()); if (anyRange) cell(9, r.Pcs > 1 ? $"{r.FpsMin:0.0} to {r.FpsMax:0.0}" : "", Txt2C); cell(10, string.IsNullOrEmpty(r.LabVersions) ? "-" : r.LabVersions, Txt2C);
             }

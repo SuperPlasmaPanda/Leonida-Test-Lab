@@ -18,8 +18,21 @@ namespace Ltl
         public static readonly CheckRule[] All =
         {
             new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
-                Read = log => { var u = Upscale.Read(log); return u?.Rr == true ? "DLSS Ray Reconstruction in use (ray reconstruction = true)" : u?.NoDlss != null ? "DLSS not available: " + u.NoDlss.Trim() : null; },   // (else the first line that names it)
-                Judge = (v, lo) => lo.StartsWith("dlss not available") ? (v.Contains("dlss") || v.Contains("rr") ? false : (bool?)null) : v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? Regex.IsMatch(lo, @"dlss|perf_quality\s*=|ray_?reconstruction\s*=\s*true|preset\s*=") : v.Contains("fsr") ? lo.Contains("fsr") : (bool?)null },
+                // (asked for XeSS or FSR: whether the log says it is missing, else the line where it made the picture; else
+                // DLSS: another upscaler made the picture, Ray Reconstruction in use, or DLSS missing; else the first line that names it)
+                Read = (log, asked) =>
+                {
+                    var u = Upscale.Read(log);
+                    foreach (var k in new[] { "xess", "fsr" })
+                        if (Regex.IsMatch(asked, @"(^|[^a-z])" + k + @"([^a-z]|$)"))
+                            return u?.Missing(k) is string no ? Upscale.Name(k) + " not available: " + no.Trim() : u?.Kind == k ? Upscale.Name(k) + " in use: " + u.Text : null;
+                    if (u?.Kind is "xess" || u?.Kind is "fsr") return Upscale.Name(u.Kind) + " in use: " + u.Text;   // (DLSS asked, another upscaler made the picture)
+                    return u?.Rr == true ? "DLSS Ray Reconstruction in use (ray reconstruction = true)" : u?.NoDlss != null ? "DLSS not available: " + u.NoDlss.Trim() : null;
+                },
+                Judge = (v, lo) => Regex.Match(lo, @"^(dlss|xess|fsr) not available") is Match na && na.Success ? (v.Contains(na.Groups[1].Value) || na.Groups[1].Value == "dlss" && v.Contains("rr") ? false : (bool?)null)
+                    : v.Contains("xess") ? (lo.StartsWith("xess in use") || Regex.IsMatch(lo, @"\bxess\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
+                    : v.Contains("fsr") ? (lo.StartsWith("fsr in use") || Regex.IsMatch(lo, @"\bfsr\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
+                    : v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? Regex.IsMatch(lo, @"dlss|perf_quality\s*=|ray_?reconstruction\s*=\s*true|preset\s*=") : (bool?)null },
             new CheckRule { Name = "Frame cap", KeyRx = @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
                 // (true: the log names this cap; false: it names another; null: it says nothing about the cap's value)
                 Judge = (v, lo) =>
@@ -40,22 +53,22 @@ namespace Ltl
                 } },
             // The upscaler's quality mode, from the size it really draws at against the size it shows (any build that logs
             // both sizes), else the mode its log names. Asked as a name (quality, balanced, ...) or a share (0.58).
-            new CheckRule { Name = "DLSS mode", KeyRx = @"(UPSCALER|UPSCALE|DLSS|SR)_?(MODE|QUALITY|SCALE)$|PERF_?QUALITY", LogRx = Upscale.LineRx, Read = log => Upscale.Read(log)?.Text ?? "",
+            new CheckRule { Name = "Upscaler mode", KeyRx = @"(UPSCALER|UPSCALE|DLSS|SR)_?(MODE|QUALITY|SCALE)$|PERF_?QUALITY", LogRx = Upscale.LineRx, Read = (log, asked) => Upscale.Read(log)?.Text ?? "",
                 Judge = (v, said) =>
                 {
                     double want = Upscale.RatioOf(v); if (want <= 0) return null;
                     var r = Regex.Match(said, @"×(\d\.\d+)"); if (r.Success) return Math.Abs(double.Parse(r.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - want) < 0.02;
                     var n = Regex.Match(said, @"mode ([a-z-]+)"); return n.Success && Upscale.RatioOf(n.Groups[1].Value) > 0 ? Math.Abs(Upscale.RatioOf(n.Groups[1].Value) - want) < 0.02 : (bool?)null;
                 } },
-            new CheckRule { Name = "DLSS preset", KeyRx = @"(DLSS|DLSSD|RR|SR)_?PRESET$", LogRx = Upscale.PresetRx, Read = log => Upscale.Read(log)?.Preset is string p ? "preset " + p : "",
+            new CheckRule { Name = "DLSS preset", KeyRx = @"(DLSS|DLSSD|RR|SR)_?PRESET$", LogRx = Upscale.PresetRx, Read = (log, asked) => Upscale.Read(log)?.Preset is string p ? "preset " + p : "",
                 Judge = (v, said) => Regex.IsMatch(v, @"^[a-z]$") ? said.EndsWith(" " + v) : (bool?)null },
         };
-        public Func<IList<string>, string> Read;   // (a rule that reads the log its own way; null from it: Find's first line)
+        public Func<IList<string>, string, string> Read;   // (a rule that reads the log its own way, given the log and the asked values; null from it: Find's first line)
         static string Clean(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
         // The first log line for this rule, quoted around the match (about 110 characters, from a little before it).
-        public string Find(IList<string> log)
+        public string Find(IList<string> log, string asked = "")
         {
-            if (Read != null) { var said = Read(log); if (said != null) return said; }
+            if (Read != null) { var said = Read(log, asked ?? ""); if (said != null) return said; }
             Func<string, bool> ok = x => Regex.IsMatch(x, LogRx, RegexOptions.IgnoreCase) && (Not == null || !Regex.IsMatch(x, Not, RegexOptions.IgnoreCase));
             var l = (Prefer == null ? null : log.FirstOrDefault(x => ok(x) && Regex.IsMatch(x, Prefer, RegexOptions.IgnoreCase))) ?? log.FirstOrDefault(ok); if (l == null) return "";
             var t = Clean(l); var m = Regex.Match(t, LogRx, RegexOptions.IgnoreCase); if (t.Length <= 110 || !m.Success) return t;
@@ -71,7 +84,19 @@ namespace Ltl
     // it shows (the quality mode), the DLSS preset, Ray Reconstruction, HDR. Text is what a check quotes.
     static class Upscale
     {
-        public class Seen { public double Ratio; public int OutW, OutH; public string Mode, Preset, Line, Changed, NoDlss; public bool? Rr, Hdr; public string Text => (Ratio > 0 ? $"draws at ×{Ratio.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} of the shown size" + (Mode != null ? $": mode {Mode}" : "") : Mode != null ? "mode " + Mode : "") + (Changed != null ? $" (later {Changed}: changed in the game)" : ""); }
+        public class Seen
+        {
+            public double Ratio; public int OutW, OutH; public string Mode, Preset, Line, Changed, NoDlss, NoXess, NoFsr; public bool? Rr, Hdr;
+            public string Kind;   // which upscaler made the picture: dlss, xess or fsr (from the line that gave the sizes or mode; null: can't tell)
+            public string Missing(string kind) => kind == "xess" ? NoXess : kind == "fsr" ? NoFsr : kind == "dlss" ? NoDlss : null;
+            public string Text => (Ratio > 0 ? $"draws at ×{Ratio.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} of the shown size" + (Mode != null ? $": mode {Mode}" : "") : Mode != null ? "mode " + Mode : "") + (Changed != null ? $" (later {Changed}: changed in the game)" : "");
+        }
+        public static string Name(string kind) => kind == "xess" ? "XeSS" : kind == "fsr" ? "FSR" : kind == "dlss" ? "DLSS" : kind;
+        // the upscaler a log line is about (xess, fsr, dlss), null when it names none
+        public static string KindOf(string l) => Regex.IsMatch(l, @"\bxess\b", RegexOptions.IgnoreCase) ? "xess" : Regex.IsMatch(l, @"\bfsr\d?\b|fidelityfx", RegexOptions.IgnoreCase) ? "fsr" : Regex.IsMatch(l, @"\bdlss|\bngx\b|ray reconstruction", RegexOptions.IgnoreCase) ? "dlss" : null;
+        // "<upscaler> not there/available": the build said it can't use it. Not "frame generation by X not there", which is only its
+        // frame generation, and not another upscaler's line under a "dlss" heading ("dlss   XeSS not there": XeSS's, not DLSS's).
+        static string NotThere(string l, string name) => Regex.IsMatch(l, @"(?<!generation by )\b" + name + @"\b(?:(?!\b(?:dlss|xess|fsr)).){0,30}\b(not there|not available|unavailable|not supported)\b", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null;
         public static readonly Dictionary<string, double> Modes = new Dictionary<string, double> { ["dlaa"] = 1, ["native"] = 1, ["ultra-quality"] = 0.77, ["quality"] = 0.6667, ["balanced"] = 0.58, ["performance"] = 0.5, ["ultra-performance"] = 0.3333 };
         const string Ctx = @"dlss|upscal|ngx|super ?sampl|ray reconstruction|fsr|xess|render";
         static readonly Regex sizes = new Regex(@"\b(?:max_?)?(render|input|in)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:max_?)?(output|display|upscale|out|target)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
@@ -97,22 +122,26 @@ namespace Ltl
                 if (m.Success && double.TryParse(m.Groups[6].Value, out var oh) && oh > 0)
                 {
                     var r = Math.Round(double.Parse(m.Groups[3].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-                    if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[5].Value); s.OutH = (int)oh; } else if (key != first && s.Changed == null) s.Changed = "×" + key;
+                    if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[5].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
-                if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; } }
+                if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }
                 if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
                 // Ray Reconstruction: some builds make two DLSS contexts, a plain one and the RR one, in either order (Beer: a plain
                 // one for the first frame before its G-buffer is seen). An RR context anywhere means RR is on, and its preset is the one used.
                 if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction", RegexOptions.IgnoreCase))
                 { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Regex.Match(rp.Value, @"[A-Z]$").Value; }
                 else if (s.Rr == null && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(false|off)\b", RegexOptions.IgnoreCase)) s.Rr = false;
-                if (s.NoDlss == null && Regex.IsMatch(l, @"\bDLSS\b.{0,30}\b(not there|not available|unavailable|not supported)\b|none of DLSS", RegexOptions.IgnoreCase)) s.NoDlss = l.Length > 300 ? l.Substring(0, 300) + "…" : l;
+                if (s.NoDlss == null) s.NoDlss = NotThere(l, "DLSS") ?? (Regex.IsMatch(l, @"none of DLSS", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null);
+                if (s.NoXess == null) s.NoXess = NotThere(l, "XeSS");
+                if (s.NoFsr == null) s.NoFsr = NotThere(l, @"FSR\d?");
                 if (s.Hdr == null) { var h = Regex.Match(l, @"\bhdr\s*[=:]\s*(true|false|on|off)", RegexOptions.IgnoreCase); if (h.Success) s.Hdr = Regex.IsMatch(h.Groups[1].Value, "true|on", RegexOptions.IgnoreCase); }
             }
-            if (s.Ratio > 0 || s.Rr == true) s.NoDlss = null;   // (it said so, then made one after all)
-            return s.Ratio == 0 && s.Mode == null && s.Preset == null && s.Rr == null && s.Hdr == null && s.NoDlss == null ? null : s;
+            // (it said so, then made one after all: a picture made by that upscaler; for DLSS also any size line of no other upscaler, or RR)
+            if (s.Kind == "dlss" || (s.Kind == null && s.Ratio > 0) || s.Rr == true) s.NoDlss = null;
+            if (s.Kind == "xess") s.NoXess = null; if (s.Kind == "fsr") s.NoFsr = null;
+            return s.Ratio == 0 && s.Mode == null && s.Preset == null && s.Rr == null && s.Hdr == null && s.NoDlss == null && s.NoXess == null && s.NoFsr == null ? null : s;
         }
-        public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["output_width"] = s.OutW > 0 ? (object)s.OutW : null, ["output_height"] = s.OutH > 0 ? (object)s.OutH : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["line"] = s.Line };
+        public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["output_width"] = s.OutW > 0 ? (object)s.OutW : null, ["output_height"] = s.OutH > 0 ? (object)s.OutH : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["xess_missing"] = s.NoXess, ["fsr_missing"] = s.NoFsr, ["kind"] = s.Kind, ["line"] = s.Line };
     }
 
     static class SettingsCheck
@@ -134,7 +163,7 @@ namespace Ltl
             var r = new Result(); var a0 = Asked(asked); var bad = new List<string>(); int checkedN = 0;
             foreach (var c in CheckRule.All)
             {
-                var a = a0.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log);
+                var a = a0.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log, Val(a));
                 bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(Val(a), said.ToLowerInvariant());
                 if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name);
                 var proof = c.Lines(log, 3); var core = Regex.Replace(said, @"^[^:]*not available: ", "").Trim('…');

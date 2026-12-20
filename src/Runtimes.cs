@@ -1,5 +1,5 @@
 // Runtime downloader for builds that ship scripts\get-runtimes.ps1 (VODKA and similar forks that do not bundle
-// Microsoft's D3D12 Agility SDK, AMD FSR, NVIDIA DLSS/Streamline, or SDL3 due to third-party licensing).
+// Microsoft's D3D12 Agility SDK, AMD FSR, NVIDIA DLSS/Streamline, Intel XeSS, or SDL3 due to third-party licensing).
 // Runs the build's own SHA-256-verified script with the components matching this PC's graphics card, so the player
 // never has to open the build's own launcher.
 using System;
@@ -47,6 +47,7 @@ namespace Ltl
             var v = c?.Vendor;
             if (v == "nvidia") return "D3D12,DLSS,Streamline,SDL3";
             if (v == "amd") return "D3D12,FSR,SDL3";
+            if (v == "intel") return "D3D12,XeSS,SDL3";   // (Intel XeSS: the upscaler Intel cards use)
             return "D3D12,SDL3";
         }
 

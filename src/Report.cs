@@ -472,7 +472,7 @@ namespace Ltl
                 "reaches the game; a run is done again if a person's keyboard or mouse reached the game's window while it was timed (the pictures are not used for this: the camera turns). fps = median;",
                 "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",
                 "Alongside PresentMon, Windows' own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
-                "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; AMD's display library and Windows on others)",
+                "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; AMD's display library or Intel's graphics control library, and Windows, on others)",
                 "where available.", "",
                 "## What the numbers mean", "",
                 "- fps: frames per second, the median over the timed seconds. 1% low and 0.1% low: the fps of the slowest 1% and 0.1% of frames (how bad the dips are).",

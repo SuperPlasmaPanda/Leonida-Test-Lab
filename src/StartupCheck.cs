@@ -15,7 +15,7 @@ namespace Ltl
             {
                 var log = new[] { "INFO dlss: upscaler: made render=1485x835 output=2560x1440 ray_reconstruction=true" };
                 var r = SettingsCheck.Run(new[] { "VICTORY_UPSCALER=dlss-rr", "VICTORY_UPSCALER_MODE=quality" }, log);
-                if (r.Ok != false || r.Items.First(i => i.Name == "DLSS mode").Ok != false || r.Items.First(i => i.Name == "Upscaler / RR").Ok != true) throw new Exception("a Balanced log passed as Quality: " + r.Why);
+                if (r.Ok != false || r.Items.First(i => i.Name == "Upscaler mode").Ok != false || r.Items.First(i => i.Name == "Upscaler / RR").Ok != true) throw new Exception("a Balanced log passed as Quality: " + r.Why);
             }),
             new KeyValuePair<string, Action>("upscaler modes", () => { if (Upscale.RatioOf("balanced") != 0.58 || Upscale.ModeOf(0.667) != "quality" || Upscale.RatioOf("dlss") != 0) throw new Exception("mode table"); }),
             new KeyValuePair<string, Action>("pc state changes", () => { var c = PcState.Changes(new Dictionary<string, object> { ["gpu_driver"] = "1" }, new Dictionary<string, object> { ["gpu_driver"] = "2" }); if (c.Count != 1) throw new Exception("driver change missed"); }),
