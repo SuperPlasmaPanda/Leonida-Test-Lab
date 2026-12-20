@@ -37,9 +37,10 @@ console.log("relay: all ok");
 
 // ---------------- community results (results.js) ----------------
 import { validateResult, pcRows, groupBoard, median, limitedBy } from "./results.js";
+const hist = (med, slow, n) => { const m = new Map(); for (let i = 0; i < n; i++) { const ms = i % 100 === 0 ? slow : med; const b = Math.floor(ms * 2); m.set(b, (m.get(b) || 0) + 1); } return [...m]; };
 const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test: "deck-spin", width: 2560, height: 1440, dlss_mode: "quality", rr: true,
   build_name: "VODKA", build_version: "0.8.1", build_fingerprint: "0123456789abcdef", gpu: "NVIDIA GeForce RTX 5070 Ti", gpu_vram_gb: 16, cpu: "AMD Ryzen 7 7800X3D", ram_gb: 32,
-  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44, cpu_busy_ms: 20.1, gpu_busy_ms: 26.0 };
+  driver: "617.14", windows_build: "26100", fps_median: 41.2, fps_average: 40.8, low_1: 29.5, low_01: 20.1, stutters: 3, frametime_p99_ms: 33.9, seconds: 44, cpu_busy_ms: 20.1, gpu_busy_ms: 26.0, frame_hist: hist(24.27, 33.9, 1800) };
 const rv = validateResult(res, scrub);
 assert.equal(typeof rv, "object", rv);
 assert.equal(rv.rr, 1); assert(!("lab_id" in rv), "the Lab id itself must not be stored");
@@ -94,11 +95,12 @@ console.log("routes: all good");
 // ---------- tampering ----------
 import { checkHist, vet } from "./results.js";
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
-assert.equal(validateResult({ ...res, frametime_p99_ms: 20 }), "low_1 doesn't fit frametime_p99_ms");
+assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
+// a camera flight has no frame times; its 1% low comes from per-second times, so it needn't be 1000 / p99
+assert.equal(typeof validateResult({ ...res, test: "camera-flight", frame_hist: null, low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight was refused");
 assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
 assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
 // frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms
-const hist = (med, slow, n) => { const m = new Map(); for (let i = 0; i < n; i++) { const ms = i % 100 === 0 ? slow : med; const b = Math.floor(ms * 2); m.set(b, (m.get(b) || 0) + 1); } return [...m]; };
 const good = { ...res, frame_hist: hist(24.27, 33.9, 1800) };
 assert.equal(typeof validateResult(good), "object", validateResult(good));
 assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p99_ms: 33.9, cpu_busy_ms: 18, gpu_busy_ms: 19, fps_average: 49 }), "fps_median doesn't fit the frame times");

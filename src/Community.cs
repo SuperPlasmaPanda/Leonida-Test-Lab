@@ -67,6 +67,9 @@ namespace Ltl
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
             if (Upscale(check) == null) return "can't tell the DLSS mode from the game's log";
+            var asked = Asked(run); var u = Json.At(check, "upscaler"); int lw = (int)(Json.N(u, "output_width") ?? 0), lh = (int)(Json.N(u, "output_height") ?? 0);
+            if (asked != null && lw > 0 && (asked.Item1 != lw || asked.Item2 != lh)) return $"the game's log shows {lw}x{lh}, not the {asked.Item1}x{asked.Item2} it was set to";
+            if (Size(run, check) == null) return "can't tell the picture size (not in the game's log or the run's settings)";
             foreach (var l in Json.L(run, "extra_settings").Select(Convert.ToString))
             {
                 var m = Regex.Match(l, CapRx + @"(\d+)$", RegexOptions.IgnoreCase);
@@ -76,6 +79,28 @@ namespace Ltl
             if (p != null) return $"frames held at {p:0} fps (a frame cap or V-sync)";
             return null;
         }
+
+        // The picture size the game drew at: the game's log, else the size the run set (a ...RESOLUTION=WxH line). Never the
+        // monitor's size: the game window is often smaller. null: neither shows one.
+        public static Tuple<int, int> Size(object run, object check)
+        {
+            var u = Json.At(check, "upscaler"); int w = (int)(Json.N(u, "output_width") ?? 0), h = (int)(Json.N(u, "output_height") ?? 0);
+            return w > 0 && h > 0 ? Tuple.Create(w, h) : Asked(run);
+        }
+        public static Tuple<int, int> Asked(object run)
+        {
+            foreach (var l in Json.L(run, "extra_settings").Concat(Json.L(run, "launcher_settings")).Select(Convert.ToString))
+            {
+                var m = Regex.Match(l ?? "", @"RESOLUTION\s*=\s*(\d{3,5})\s*[x×]\s*(\d{3,5})\s*$", RegexOptions.IgnoreCase);
+                if (m.Success) return Tuple.Create(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+            }
+            return null;
+        }
+
+        // A Community test: the run had the build's no-cap line (Run a test > Community test). Only these go out on their own;
+        // other runs (experiments, capped tests) only when the person sends them (agent community_share).
+        public static bool IsCommunityTest(object run) =>
+            Json.L(run, "extra_settings").Select(Convert.ToString).Any(l => Regex.IsMatch(l ?? "", @"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)\s*=\s*(unlimited|1000)\s*$", RegexOptions.IgnoreCase));
 
         // the DLSS mode as the relay names it, from what the game's log showed (null: the log didn't show one)
         public static string Upscale(object check)
@@ -92,8 +117,7 @@ namespace Ltl
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
             var p = U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "");
-            int w = (int)(Json.N(u, "output_width") ?? 0), h = (int)(Json.N(u, "output_height") ?? 0);
-            if (w == 0) { var d = Regex.Match(Json.S(pc, "display") ?? "", @"(\d{3,4})x(\d{3,4})"); if (d.Success) { w = int.Parse(d.Groups[1].Value); h = int.Parse(d.Groups[2].Value); } }
+            var size = Size(run, check); int w = size?.Item1 ?? 0, h = size?.Item2 ?? 0;
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             return new Dictionary<string, object>
             {
@@ -130,8 +154,14 @@ namespace Ltl
             }
         }
 
-        // After a timed run (Report.WriteRun): share it when the switch is on and the run is fair. Logs why not.
-        public static void FromRun(string dir, string label) => Share(dir, label, false);
+        // After a timed run (Report.WriteRun): share it when the switch is on, it was a Community test and it is fair. Logs why not.
+        public static void FromRun(string dir, string label)
+        {
+            if (!On) return;
+            try { if (!IsCommunityTest(Json.Parse(U.Read(Path.Combine(dir, "run.json"))))) { Log($"not shared {label}: not a Community test"); return; } }
+            catch (Exception e) { Diagnostics.Log("community result", e, label); return; }
+            Share(dir, label, false);
+        }
 
         // One saved run: null when it was queued (or would be, with dryRun), else why it wasn't. Never throws.
         // The runner calls it after each timed run; the agent's community_share sends runs saved before sharing was on.

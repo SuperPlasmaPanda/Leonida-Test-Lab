@@ -48,7 +48,9 @@ export function validateResult(r, scrub = s => s) {
   // the numbers must agree with each other (a hand-typed fake rarely gets them all to line up)
   const ft = 1000 / r.fps_median;
   if (r.fps_average != null && (r.fps_average > r.fps_median * 1.3 || r.fps_average < r.fps_median * 0.6)) return "fps_average doesn't fit fps_median";
-  if (r.frametime_p99_ms != null && Math.abs(1000 / r.frametime_p99_ms - r.low_1) > r.low_1 * 0.05 + 0.2) return "low_1 doesn't fit frametime_p99_ms";
+  // A deck spin always carries its frame times, and checkHist works low_1 out again from them. A camera flight has none
+  // (its numbers come from the flight's own per-second times, so low_1 is not 1000 / p99 there).
+  if (r.test === "deck-spin" && r.frame_hist == null) return "a deck spin needs its frame_hist";
   if (r.cpu_busy_ms != null && r.gpu_busy_ms != null) {
     // (busy can't be much longer than a frame; uncapped, the part that holds it back is busy for most of each frame)
     if (Math.max(r.cpu_busy_ms, r.gpu_busy_ms) > ft * 1.3) return "busy times longer than a frame";
