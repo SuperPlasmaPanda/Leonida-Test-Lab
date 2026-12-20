@@ -58,6 +58,11 @@ namespace Ltl
             step("card names: the same rows in every build", () =>
             {
                 if (CardNames.Phase("phase 25: cascade shadows 2") != "Cascade shadows 2") throw new Exception("a known pass");
+                if (CardNames.LearnKey("draws 1712x960, 6 targets and depth", 1712, 960) != "draws the render size, 6 targets and depth"
+                    || CardNames.LearnKey("draws 1280x720, depth only", 2560, 1440) != "draws 1/2 of the render size, depth only"
+                    || CardNames.LearnKey("draws 1024x4096, depth only", 1712, 960) != "draws tall 4:1, depth only"
+                    || CardNames.LearnKey("draws 1280x5120, depth only", 2560, 1440) != "draws tall 4:1, depth only") throw new Exception("learned names by share of the render size");
+                if (CardNames.RenderSize(new[] { new KeyValuePair<string, double>("draws 2560x1440, 6 targets and depth", 1), new KeyValuePair<string, double>("draws 3840x2160, 1 target", 9) }) != (2560, 1440)) throw new Exception("the render size");
                 if (CardNames.Phase("phase 91: something new") != "Something new" || CardNames.Phase("phase 92") != "Game pass 92") throw new Exception("an unknown pass");
                 if (CardNames.Tag("layer: DLSS Ray Reconstruction") != "Ray reconstruction" || CardNames.Tag("layer: upscaler (FSR)") != "Upscaler") throw new Exception("tag by words");
                 if (CardNames.Tag("layer: Frame generation: XeFG copies") != "Frame generation") throw new Exception("a tag the build gave");

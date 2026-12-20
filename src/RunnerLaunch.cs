@@ -59,7 +59,7 @@ namespace Ltl
             var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix), line("rgp", rgp) };
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }
-            try { var tm = Lab.R(r.Label + "-timer.txt"); if (File.Exists(tm)) lines.Add(File.ReadAllText(tm).Trim()); } catch { }   // (the Lab's card timer in the game: TIMER=1)   // (the overlay over the run: MainUi.BenchOverlayOn)
+            try { var tm = Lab.R(r.Label + "-timer.txt"); if (File.Exists(tm)) lines.Add(File.ReadAllText(tm).Trim()); } catch { }   // (the Lab's card timer in the game: on unless TIMER=0)   // (the overlay over the run: MainUi.BenchOverlayOn)
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save tools.txt: {ex.Message}"); }
         }
 

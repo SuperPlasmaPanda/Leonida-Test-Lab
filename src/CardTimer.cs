@@ -6,11 +6,16 @@ namespace Ltl
 {
     public static class CardTimer
     {
-        // The DLL beside the Lab, or null.
+        // The DLL in Data\App (shipped with the Lab: the repo's app\ltl-cardtimer.dll), or beside the Lab; else null.
         public static string Dll()
         {
-            var f = Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "ltl-cardtimer.dll");
-            return File.Exists(f) ? f : null;
+            foreach (var dir in new[] { Lab.AppDir, System.AppDomain.CurrentDomain.BaseDirectory })
+            {
+                if (string.IsNullOrEmpty(dir)) continue;
+                var f = Path.Combine(dir, "ltl-cardtimer.dll");
+                if (File.Exists(f)) return f;
+            }
+            return null;
         }
     }
 }

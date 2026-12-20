@@ -33,4 +33,12 @@ assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
 // limits: automatic and the person's own counted apart; the person's own more generous
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
+// the card's work the Lab could not name
+const cn = { ...ok, kind: "card-names", check: "card names: unnamed work", work: [{ name: "draws 2560x1440, 6 targets and depth", key: "draws the render size, 6 targets and depth", ms: 3.82, pass: "" }, { name: "compute after draws 1280x720, depth only", key: "draws 1/2 of the render size, depth only", ms: 0.63, pass: "Lighting" }] };
+const cv = validate(cn);
+assert.equal(typeof cv, "object", cv); assert.equal(cv.work.length, 2); assert.equal(limitOf("card-names"), "auto");
+assert(body(cv).includes("| 3.82 | draws 2560x1440, 6 targets and depth | draws the render size, 6 targets and depth |  |"), body(cv));
+assert.equal(validate({ ...cn, work: Array(61).fill(cn.work[0]) }), "bad work");
+assert.equal(validate({ ...cn, work: [{ ...cn.work[0], ms: "x" }] }), "bad work");
+assert.equal(validate(ok).work, undefined, "work kept on another kind");
 console.log("relay: all ok");
