@@ -36,7 +36,7 @@ namespace Ltl
                 if (t != null)
                 {
                     s.AllFt.AddRange(Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0));
-                    s.PerSec.Add(PerSecond.Count(t.Times()));
+                    if (t.HasTimes) s.PerSec.Add(PerSecond.Count(t.Times()));   // (no times: no timeline, not every frame in second 0)
                     foreach (var c in new[] { "MsGPUWait", "DisplayLatency", "MsAnimationError", "MsUntilDisplayed" })
                         if (t.Has(c)) { var v = Col(Enumerable.Range(0, t.Count).Select(i => t.N(i, c))); if (v.Length > 0) rn.Extra[c] = Frames.Pct(v, 0.5).Value; }
                     if (t.Has("DisplayedTime")) rn.Extra["never_shown"] = Enumerable.Range(0, t.Count).Count(i => t.S(i, "DisplayedTime") == "NA");
