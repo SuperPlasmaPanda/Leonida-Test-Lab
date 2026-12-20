@@ -348,7 +348,7 @@ namespace Ltl
                 if (sa == null || sb == null) return $"Not found: {string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null))} (use leaderboard or list_runs for names).";
                 var mismatch = MainUi.ComparisonMismatch(left, right);
                 var x = CompareExport.Load(sa); var y = CompareExport.Load(sb);
-                var nums = CompareExport.Rows.Select(d => CompareExport.Row(x, y, d)).Where(r => r != null).Select(r => (object)new D { ["number"] = r[0], ["a"] = r[1], ["b"] = r[2], ["b_vs_a"] = r[3], ["better"] = r[4] }).ToList();
+                var nums = CompareExport.Rows.Select(d => CompareExport.Row(x, y, d, mismatch == null)).Where(r => r != null).Select(r => (object)new D { ["number"] = r[0], ["a"] = r[1], ["b"] = r[2], ["b_vs_a"] = r[3], ["better"] = r[4] }).ToList();
                 var keys = x.Settings.Keys.Concat(y.Settings.Keys).Distinct().OrderBy(k => k);
                 Func<Dictionary<string, string>, string, string> g = (d, k) => d.TryGetValue(k, out var v) ? v : null;
                 return new D { ["a"] = S(a, "a"), ["b"] = S(a, "b"), ["a_runs"] = x.Runs.Select(r => r.Label).ToList(), ["b_runs"] = y.Runs.Select(r => r.Label).ToList(), ["numbers"] = nums,
@@ -907,7 +907,8 @@ namespace Ltl
             Add("export_comparison", "The window's Export of a comparison: writes Results\\Comparisons\\<A> vs <B>\\Compare.md and compare.png, and returns Compare.md.", new[] { "a:string:First setup or run (as on the leaderboard)", "b:string:Second setup or run", "picture:boolean:Also return compare.png as an image" }, new[] { "a", "b" }, a =>
             {
                 string sa = SetupSpec(S(a, "a")), sb = SetupSpec(S(a, "b")); if (sa == null || sb == null) return "Not found: " + string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null));
-                var dir = CompareExport.Export(sa, sb); var r = new D { ["folder"] = dir, ["compare_md"] = TextOf(Path.Combine(dir, "Compare.md")) };
+                var left = RowOf(S(a, "a")); var right = RowOf(S(a, "b"));
+                var dir = CompareExport.Export(sa, sb, left != null && right != null ? MainUi.ComparisonMismatch(left, right) : null); var r = new D { ["folder"] = dir, ["compare_md"] = TextOf(Path.Combine(dir, "Compare.md")) };
                 if (B(a, "picture") && File.Exists(Path.Combine(dir, "compare.png"))) r["__images"] = new List<string> { Path.Combine(dir, "compare.png") };
                 return r;
             });

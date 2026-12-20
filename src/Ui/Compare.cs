@@ -423,7 +423,7 @@ namespace Ltl
             win.Cursor = Cursors.Wait;
             try
             {
-                var dir = CompareExport.Export(CompareExport.Spec(a.Key, a.Mode, a.Labels), CompareExport.Spec(b.Key, b.Mode, b.Labels));
+                var dir = CompareExport.Export(CompareExport.Spec(a.Key, a.Mode, a.Labels), CompareExport.Spec(b.Key, b.Mode, b.Labels), ComparisonMismatch(a, b));
                 if (dir != null && File.Exists(System.IO.Path.Combine(dir, "Compare.md")))
                 {
                     Clipboard.SetText(U.Read(System.IO.Path.Combine(dir, "Compare.md")));
