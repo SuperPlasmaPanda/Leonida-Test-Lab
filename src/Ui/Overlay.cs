@@ -319,7 +319,7 @@ namespace Ltl
                             try { cr = Gpu.Read(card, keep); } catch { }
                             try
                             {
-                                game.Refresh(); var cpu = game.TotalProcessorTime; ramGb = game.PrivateMemorySize64 / 1073741824.0;
+                                game.Refresh(); var cpu = game.TotalProcessorTime; ramGb = game.WorkingSet64 / 1073741824.0;   // (what it holds in RAM: its committed memory counts the console memory it reserves)
                                 if (lastCpu != TimeSpan.Zero && dt > 0) cpuPct = (cpu - lastCpu).TotalSeconds / dt / Environment.ProcessorCount * 100; lastCpu = cpu;
                                 double best = 0; var seen = new Dictionary<int, TimeSpan>();
                                 foreach (ProcessThread th in game.Threads) try { var tt = th.TotalProcessorTime; seen[th.Id] = tt; if (lastThreads.TryGetValue(th.Id, out var was) && dt > 0) best = Math.Max(best, (tt - was).TotalSeconds / dt * 100); } catch { }
@@ -374,7 +374,7 @@ namespace Ltl
                         if (cpuPct >= 0 || ramGb > 0)
                         {
                             t.Add("H|CPU and memory|");
-                            if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"RAM {ramGb:0.0} GB" : ""));
+                            if (cpuPct >= 0) t.Add($"R|Game CPU {Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $" \u00B7 busiest thread {threadPct:0}%" : "") + "|" + (ramGb > 0 ? $"in RAM {ramGb:0.0} GB" : ""));
                         }
                         t.Add("H|The build|" + (snap != null ? "Lab-ready" : ""));
                         if (snap != null)
