@@ -1,4 +1,4 @@
-﻿// Community results: the Lab's half of the community board (design: docs/superpowers/specs/2026-12-20-community-board-design.md).
+// Community results: the Lab's half of the community board (design: docs/superpowers/specs/2026-12-20-community-board-design.md).
 // No window code here: the runner calls FromRun after each timed run, the COMMUNITY tab calls Board.
 //   On / Share     the person's switch (ShareResults= in Settings.txt, off unless they turn it on)
 //   Why            may this run be shared? null: yes; else the reason it may not (pure, tested by CommunityChecks)
@@ -56,7 +56,7 @@ namespace Ltl
             return l;
         }
 
-        // run: run.json; check: settings-check.json; frameMs: its frame times (null for a camera flight).
+        // run: run.json; check: settings-check.json; frameMs: its frame times (a camera flight's cut to the flight: FlightTrim).
         public static string Why(object run, object check, double[] frameMs, double refreshHz)
         {
             if (run == null) return "no run report";
@@ -137,7 +137,7 @@ namespace Ltl
             };
         }
 
-        // Frame times as [[half-ms bucket, frames], ...], fewest buckets first used; null without frame times (a camera flight).
+        // Frame times as [[half-ms bucket, frames], ...], fewest buckets first used; null without frame times (a flight timed before flights were timed by PresentMon).
         public static List<object> Hist(double[] frameMs) => frameMs == null || frameMs.Length == 0 ? null
             : frameMs.GroupBy(m => (int)Math.Min(20000, Math.Floor(m * 2))).OrderBy(g => g.Key).Select(g => (object)new List<object> { g.Key, g.Count() }).ToList();
 

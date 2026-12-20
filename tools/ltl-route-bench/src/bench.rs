@@ -29,6 +29,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Instant;
 
+unsafe extern "system" {
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+}
+
+/// Windows' performance counter now: the clock PresentMon's `--qpc_time` column uses, so the Test Lab can cut its
+/// capture to exactly the frames of each zone.
+fn qpc() -> i64 {
+    let mut n = 0i64;
+    unsafe { QueryPerformanceCounter(&mut n) };
+    n
+}
+
 // Natives (GTA VI 1.0.2.1, `profiles/natives.1.0.2.1.json`); the argument slots read from each handler
 // (docs/title-interfaces.md, "Bench route").
 /// (type hash, position 2 slots, rotation 2 slots, fov f32, active, rotation order) -> camera.
@@ -452,6 +464,7 @@ pub(super) fn tick() {
                 let _ = call(RENDER_SCRIPT_CAMS, &[1, 0, 0, 1, 0, 0]);
                 s.frames.clear();
                 log(&format!("bench route: zone {} {} start", zone + 1, s.route.zones[zone].name));
+                log(&format!("bench route: clock {} start {}", zone + 1, qpc()));
                 s.phase = Phase::Fly(zone, now);
             }
         }
@@ -462,6 +475,7 @@ pub(super) fn tick() {
             let (pos, pitch, yaw) = sample(&s.route.zones[zone].points, t);
             place(s, pos, pitch, yaw, frame);
             if t >= s.route.zones[zone].seconds {
+                log(&format!("bench route: clock {} end {}", zone + 1, qpc()));
                 let (average, low, worst, median, p99) = numbers(&s.frames);
                 log(&format!(
                     "bench route: zone {} {} end: {} frames in {t:.1} s, {average:.1} fps average, 1% low {low:.1} fps, worst frame {worst:.0} ms, median {median:.1} ms, 99th percentile {p99:.1} ms",
