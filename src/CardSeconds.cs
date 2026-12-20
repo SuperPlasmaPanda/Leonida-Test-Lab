@@ -26,28 +26,31 @@ namespace Ltl
             for (int i = 0; i < n; i++) t[i] = rows[i].TryGetValue("timestamp", out var s) && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var v) ? v : (DateTime?)null;
             var good = Enumerable.Range(0, n).Where(i => t[i] != null).ToArray();
             if (good.Length == 0) { for (int i = 0; i < n; i++) o[i] = i; return o; }
-            var sec = new double?[n];
-            foreach (var g in good) sec[g] = (t[g].Value - t[good[0]].Value).TotalSeconds;
-            Func<int, int, double> step = (a, b) => (sec[b].Value - sec[a].Value) / (b - a);
+            // (in ticks, whole numbers, so a reading at exactly 1 s is exactly 1 s: in double, 0.9 s + a 0.1 s step can land a
+            // hair under 1 s, and .NET Framework's TotalSeconds multiplies by 1e-7, which can too)
+            var tk = new long?[n];
+            foreach (var g in good) tk[g] = (t[g].Value - t[good[0]].Value).Ticks;
+            Func<int, int, double> step = (a, b) => (double)(tk[b].Value - tk[a].Value) / (b - a);
             Func<int, bool> ok = i => i >= 0 && i < n && t[i] != null;
             Func<double, double, bool> same = (x, y) => x > 0 && y > 0 && Math.Abs(x - y) <= 0.1 * y;
-            var placed = (double?[])sec.Clone();
+            Func<long, long, int, int, long> along = (from, span, k, m) => from + (long)Math.Round((decimal)span * k / m);
+            var placed = (long?[])tk.Clone();
             for (int i = 0; i < n; i++)
             {
-                if (sec[i] != null) continue;
+                if (tk[i] != null) continue;
                 int p = i - 1; while (p >= 0 && t[p] == null) p--;
                 int q = i + 1; while (q < n && t[q] == null) q++;
                 if (p >= 0 && q < n)
                 {
                     double st = step(p, q);
-                    if ((ok(p - 1) && same(step(p - 1, p), st)) || (ok(q + 1) && same(step(q, q + 1), st))) placed[i] = sec[p] + st * (i - p);
+                    if ((ok(p - 1) && same(step(p - 1, p), st)) || (ok(q + 1) && same(step(q, q + 1), st))) placed[i] = along(tk[p].Value, tk[q].Value - tk[p].Value, i - p, q - p);
                 }
-                else if (p < 0 && ok(q + 1) && ok(q + 2) && same(step(q, q + 1), step(q + 1, q + 2))) placed[i] = sec[q] - step(q, q + 1) * (q - i);
-                else if (q >= n && ok(p - 1) && ok(p - 2) && same(step(p - 1, p), step(p - 2, p - 1))) placed[i] = sec[p] + step(p - 1, p) * (i - p);
+                else if (p < 0 && ok(q + 1) && ok(q + 2) && same(step(q, q + 1), step(q + 1, q + 2))) placed[i] = tk[q].Value - (tk[q + 1].Value - tk[q].Value) * (q - i);
+                else if (q >= n && ok(p - 1) && ok(p - 2) && same(step(p - 1, p), step(p - 2, p - 1))) placed[i] = tk[p].Value + (tk[p].Value - tk[p - 1].Value) * (i - p);
             }
             if (placed[0] == null) { for (int i = 0; i < n; i++) o[i] = -1; return o; }
-            double zero = placed[0].Value;
-            for (int i = 0; i < n; i++) o[i] = placed[i] == null || placed[i] - zero < 0 ? -1 : placed[i].Value - zero;
+            long zero = placed[0].Value;
+            for (int i = 0; i < n; i++) o[i] = placed[i] == null || placed[i] < zero ? -1 : (placed[i].Value - zero) / (double)TimeSpan.TicksPerSecond;
             return o;
         }
 
