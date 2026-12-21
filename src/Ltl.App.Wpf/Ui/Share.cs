@@ -73,7 +73,7 @@ namespace Ltl
         static List<string[]> SettingRows(CompareExport.Side s, BoardRow r, int max)
         {
             var l = new List<string[]> { new[] { "Console mode", "Xbox Series " + r.Mode }, new[] { "Build", r.Build } };
-            var src = Regex.Replace(s.Source ?? "", @"^https?://(github\.com/)?", ""); if (src != "" && !src.Contains(":\\")) l.Add(new[] { "Source", src });
+            var src = Regex.Replace(s.Source ?? "", @"^https?://(github\.com/)?", ""); if (src != "" && !src.Contains(":\\") && !src.StartsWith("/")) l.Add(new[] { "Source", src });
             if (!string.IsNullOrEmpty(s.Commit)) l.Add(new[] { "Version", s.Commit.Split(' ')[0].Substring(0, Math.Min(10, s.Commit.Split(' ')[0].Length)) });
             var last = r.Labels.Split('|').LastOrDefault(x => x != "" && !x.EndsWith("-warm")) ?? "";
             var lines = U.Lines(Lab.R(last + "-switches.txt")).Select(x => x.Trim()).Where(QueueCheck.GameSetting).ToList();

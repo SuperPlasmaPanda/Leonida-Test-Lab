@@ -318,6 +318,11 @@ namespace Ltl
                 if (!Runner.CheckBenchmark(new[] { "prep", "REPO=" + missing, "PREPARE=1" }).Ready)
                     throw new Exception("Benchmark-only prerequisites also blocked preparation.");
             });
+            step("no user folder in what is shared", () =>
+            {
+                foreach (var (from, to) in new[] { (@"C:\Users\Max\Lab", @"C:\Users\<user>\Lab"), ("{\"dir\":\"C:\\\\Users\\\\Max\\\\Lab\"}", "{\"dir\":\"C:\\\\Users\\\\<user>\\\\Lab\"}"), ("/home/Max/ltl, /run/media/Max", "/home/<user>/ltl, /run/media/<user>"), ("Max fps, /Maximum/x", "Max fps, /Maximum/x") })
+                    if (U.NoUserFolder(from, "Max") != to) throw new Exception($"'{from}' became '{U.NoUserFolder(from, "Max")}'");
+            });
             step("diagnostic bundle", () =>
             {
                 var input = "C:\\Users\\Someone\\secret.txt\r\nURL=https://example.test/full\r\nTOKEN=abcdef\r\nfps=42";

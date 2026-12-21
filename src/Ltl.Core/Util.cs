@@ -135,6 +135,12 @@ namespace Ltl
         public static string PrettyFull(string name) { var p = Pretty(name); return p[1] == "" ? p[0] : p[0] + " " + p[1]; }
 
         public static string Leaf(string p) { try { return Path.GetFileName(Paths.Local(p.TrimEnd('\\', '/'))); } catch { return p; } }
+        // For what is made to be shared: this person's name as a folder of a path (C:\Users\<name>\, /home/<name>/, /run/media/<name>/) is taken out.
+        public static string NoUserFolder(string text, string user = null)
+        {
+            user = user ?? Environment.UserName; if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(user)) return text;
+            return Regex.Replace(text, @"(?<=[\\/])" + Regex.Escape(user) + @"(?=[\\/""'\s]|$)", "<user>", Os.Name == "Linux" ? RegexOptions.None : RegexOptions.IgnoreCase);
+        }
         // A build's own name from a path inside it: the folder under Builds\ (Builds\popstar-rr\Larp\bin -> popstar-rr), else
         // the first folder up that is not a generic one (bin, src, target\release, ...).
         public static string BuildName(string p)

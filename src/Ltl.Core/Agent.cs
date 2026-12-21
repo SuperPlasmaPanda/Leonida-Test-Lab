@@ -817,7 +817,10 @@ namespace Ltl
                 int n = 0;
                 using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
                     foreach (var f in Directory.GetFiles(dir).Where(f => (B(a, "with_log") || !Regex.IsMatch(Path.GetFileName(f), "(?i)^(game-log|build-log|crash)\\.")) && !f.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)))
-                    { System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, f, Path.GetFileName(f)); n++; }
+                    {
+                        if (Regex.IsMatch(f, @"(?i)\.(md|json|csv|txt|html?)$")) using (var w = new StreamWriter(z.CreateEntry(Path.GetFileName(f)).Open())) w.Write(U.NoUserFolder(File.ReadAllText(f)));
+                        else System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, f, Path.GetFileName(f)); n++;
+                    }
                 return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
             });
 

@@ -102,7 +102,7 @@ namespace Ltl
             Directory.CreateDirectory(dir);
             var md = new List<string> { $"# {a.Name} vs {b.Name}", "",
                 $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Leonida Test Lab. A = {a.Name} ({a.Console}, {a.Runs.Count} measured runs), B = {b.Name} ({b.Console}, {b.Runs.Count} measured runs). Numbers are the median of each test's runs; the difference is B against A.", "" };
-            foreach (var s in new[] { a, b }) md.Add($"- {(s == a ? "A" : "B")} {s.Name}: {(s.Source != "" ? s.Source : "source not recorded")}{(s.Commit != "" ? ", commit " + s.Commit : "")}");
+            foreach (var s in new[] { a, b }) md.Add($"- {(s == a ? "A" : "B")} {s.Name}: {(s.Source != "" ? U.NoUserFolder(s.Source) : "source not recorded")}{(s.Commit != "" ? ", commit " + s.Commit : "")}");
             if (a.Runs.Count == 0 || b.Runs.Count == 0) { md.Add(""); md.Add("Note: a test without PresentMon frame files has no detailed numbers here."); }
             if (mismatch != null) { md.Add(""); md.Add($"Not like for like: {mismatch}. The numbers are shown, but none of them says which is better."); }
             // Where they differ most: every row with both numbers, by the size of the difference (5% or more), largest first.

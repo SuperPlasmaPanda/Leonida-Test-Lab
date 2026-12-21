@@ -36,7 +36,7 @@ namespace Ltl
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
                 foreach (var d in Os.Crashes.Dumps(since, exe, tree))
                 {
-                    if (d.Length <= DumpLimit && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
+                    if (d.Length <= DumpLimit && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); CopyDump(d.FullName, to); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
                     else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
                 }
                 o.Add("last lines of the game's own output:");
@@ -45,6 +45,13 @@ namespace Ltl
             catch (Exception ex) { o.Add("the record is incomplete: " + ex.Message); }
             o.Insert(1, "likely cause: " + (Cause(string.Join("\n", o)) ?? NoSign));
             try { File.WriteAllLines(outFile, o); } catch { }
+        }
+
+        // (a dump is written read-only on Linux: its copy is this person's to replace and delete, as every file here)
+        static void CopyDump(string from, string to)
+        {
+            if (File.Exists(to)) File.Delete(to); File.Copy(from, to);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(to, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
         // What the Lab's card timer wrote when the card was lost (<run>-gpu-crash.txt), as one line; null: it was not lost.

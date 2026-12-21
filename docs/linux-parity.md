@@ -99,8 +99,8 @@ same code on both systems.
 | Compare tab: A and B, pictures, frame time curve, fps by second, table, verdict; zoom and drag | Compare.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Compare pictures with a divider | Slider.cs | Avalonia window on the same shared code | Lab | done | the divider follows the mouse; looks as on Windows |
 | Picture viewer (zoom, drag); black bars cropped | Crop.cs | Avalonia window on the same shared code; cropping code moved to shared | Lab | done | wheel, drag, double click, Escape: checked 2026-12-21 |
-| Share picture (copied and saved) | Share.cs, clipboard | Avalonia window on the same shared code, Wayland clipboard | Lab | in progress | the card is made and looks as on Windows; copying it to be tried |
-| Copy as text; Export (Compare.md, compare.png) | shared code, Windows drawing | shared code, SkiaSharp drawing | Lab | in progress | export command runs on the same code; not checked with a real pair |
+| Share picture (copied and saved) | Share.cs, clipboard | Avalonia window on the same shared code, Wayland clipboard | Lab | done | checked 2026-12-21: other programs get it from the clipboard as a PNG, and it is saved in Results/Shared. A folder on this PC is never shown as the source. Clipboard checked on an X11 screen |
+| Copy as text; Export (Compare.md, compare.png) | shared code, Windows drawing | shared code, SkiaSharp drawing | Lab | done | checked 2026-12-21 with a real pair: the text is on the clipboard for other programs, both files are written and their folder opens. This person's name is taken out of folder paths |
 | What differs tab | shared code | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Settings check tab | SettingsCheck.cs | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Community tab: board sorted by any column | CommunityTab.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
@@ -254,7 +254,7 @@ same code on both systems.
 | Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
 | Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | in progress | checked with sample lines |
 | What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | the Lab's Vulkan layer: step markers written by the card (VK_AMD_buffer_marker) and VK_EXT_device_fault | Lab, optional extra | done · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts: the steps done, the step it was on, the ones before it, and the address the card should not have touched. Checked with a real fault on the RTX 2026-12-21. Aftermath is not needed for it |
-| Crash dump kept | WER | core dump, size-limited | Lab | not started |  |
+| Crash dump kept | WER | core dump, size-limited | Lab | not 1:1 | checked 2026-12-21 with two crashes in a row (201 MB each): the system's own dump is copied next to the crash record. Not 1:1: a game using more than 300 MB gets no dump (Linux writes all of its memory, Windows a small summary), and only where the system keeps dumps (apport, systemd) |
 | Crash record, build log's last lines, likely cause | Crash.cs | same code | Lab | done |  |
 | NVIDIA shader heap (0x001ABC0F), nvprofile / remove | driver profile through NVAPI | **not needed and not possible**: it is a D3D12 driver setting, native builds use Vulkan descriptor heaps | Lab | done · not 1:1 | the Lab says "skip" and why |
 
