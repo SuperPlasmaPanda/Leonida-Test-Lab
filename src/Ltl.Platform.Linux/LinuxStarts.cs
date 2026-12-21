@@ -32,7 +32,7 @@ namespace Ltl
         {
             var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = dir };
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            psi.Environment[Mark] = Id16; if (game) GameSettings.Add(psi.Environment, exe);
+            psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
@@ -42,6 +42,7 @@ namespace Ltl
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         static void Line(StreamWriter w, string line) { if (line != null) lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
 
+        public List<int> Programs() => Marked();
         List<int> Marked()
         {
             var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && env.Contains(Mark + "=" + Id16) && Os.Processes.Alive(pid)) l.Add(pid); }
@@ -64,10 +65,19 @@ namespace Ltl
     {
         public static void Add(IDictionary<string, string> env, string exe)
         {
-            OnCard(env, Os.Cards.Main()); FrameLayer.Add(env);
+            var card = Os.Cards.Main(); OnCard(env, card); FrameLayer.Add(env);
+            // NVIDIA's driver opens no Wayland window on a desktop that another card draws (its Vulkan then says "out of date" to
+            // every picture asked for): the game is given X11 alone, which works there.
+            if (card?.Vendor == "nvidia" && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }
             // (the build's cache folder of this run, as the runner names it for every system)
             var cache = env.TryGetValue("LOCALAPPDATA", out var c) && c.StartsWith("/") ? c : Path.Combine(Lab.Cache, Engine.CacheName(Path.GetDirectoryName(exe)));
             env.Remove("LOCALAPPDATA"); Shaders(env, cache);
+        }
+        // The maker's number of the card that draws the desktop; null: not told (no Wayland desktop).
+        internal static string DesktopCard()
+        {
+            ulong n; try { n = WaylandWindows.Desktop()?.Card() ?? 0; } catch (Exception e) when (e is IOException || e is TimeoutException) { return null; } if (n == 0) return null;
+            ulong major = (n >> 8 & 0xfff) | (n >> 32 & ~0xffful), minor = (n & 0xff) | (n >> 12 & ~0xfful); return Sys.Text($"/sys/dev/char/{major}:{minor}/device/vendor")?.Trim();
         }
         // Only this card is shown to the game: other makers' Vulkan drivers are not loaded at all, and among cards of one
         // Mesa driver only this one is listed. (With an old second card in the PC, a game that takes the first card it is

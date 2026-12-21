@@ -28,7 +28,9 @@ All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it tw
 | 16 | u64 | written: frames noted so far |
 | 24 | u64 | resolved: frames up to here have all the card times they will get |
 | 32 | i64 | asked: written by the Lab; the card is timed while this is under 2 s old |
-| 40 | u8[24] | the layer's build |
+| 40 | u32 | the game's window: 0 none yet, 1 X11, 2 Wayland |
+| 44 | u32, u32 | width and height of its picture |
+| 56 | u64 | X11: the window's id |
 | 64 | Frame[16384] | frame n (counted from 0) is at n mod 16384 |
 
 Frame, 96 bytes: `start i64, end i64` (the present call), `waited i64, gpu_first i64, gpu_last i64, gpu_busy i64, shown i64`, `submits u32`,

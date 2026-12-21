@@ -23,6 +23,8 @@ namespace Ltl
         // Gone, or ended with its parent not told yet (state Z): not alive.
         public bool Alive(int pid) { var s = Stat(pid); return s != null && s[0] != "Z" && s[0] != "X"; }
         // In clock ticks since the PC started (/proc/<pid>/stat, field 22).
+        // (the kernel counts from the PC's start, in hundredths of a second)
+        public static DateTime Started(int pid) { var t = Os.Processes.StartTicks(pid); return t == 0 ? DateTime.Now : DateTime.Now.AddMilliseconds(t * 10 - Environment.TickCount64); }
         public long StartTicks(int pid) { var s = Stat(pid); return s != null && s.Length > 19 && long.TryParse(s[19], out var t) ? t : 0; }
 
         // The fields of /proc/<pid>/stat from the state on (field 3): the name before it is in brackets and may hold anything.

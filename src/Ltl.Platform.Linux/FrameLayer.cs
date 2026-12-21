@@ -109,6 +109,15 @@ namespace Ltl
         }
         // CLOCK_MONOTONIC in ns: what .NET's Stopwatch counts on Linux.
         public static long Now() => (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
+        // Where the game draws, and how big its picture is; of the program itself or of one the same start brought up. null: not known (yet).
+        public const int X11 = 1, Wayland = 2;
+        public sealed class Place { public int Kind, Width, Height; }
+        public static Place SurfaceOf(int pid)
+        {
+            var start = LinuxStart.Of(pid);
+            foreach (var p in start == null ? new System.Collections.Generic.List<int> { pid } : start.Programs()) using (var r = Open(p)) if (r != null && r.v.ReadInt32(40) != 0) return new Place { Kind = r.v.ReadInt32(40), Width = r.v.ReadInt32(44), Height = r.v.ReadInt32(48) };
+            return null;
+        }
         public long Written => v.ReadInt64(16);
         public long Resolved => v.ReadInt64(24);
         public void Ask() => v.Write(32, Now());

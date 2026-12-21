@@ -3,7 +3,8 @@
 //   LinuxProcesses.cs, LinuxFiles.cs   programs and readings from /proc and /sys
 //   FrameLayer.cs    frame times          LinuxCards.cs, LinuxCounters.cs   the cards; what the game and the PC do
 //   LinuxCrashSigns.cs   what the kernel wrote down about a crash
-//   LinuxWindows.cs  the game's window     LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
+//   LinuxWindows.cs  the game's window, by X11Windows.cs or WaylandWindows.cs (with WaylandWire.cs)
+//   LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
 // A job still missing says so (NotOnThisSystem).
 using System;
 using System.Collections.Generic;

@@ -25,7 +25,7 @@ static int64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t)
 // ---- the block the Lab reads ----
 enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2 };
 typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; uint64_t reserved[2]; _Atomic uint64_t n; } Frame;
-typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; char build[24]; Frame frame[FRAMES]; } Block;
+typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, reserved; uint64_t window; Frame frame[FRAMES]; } Block;
 _Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64, "SPEC.md");
 static Block *block; static char blockName[64];
 static pthread_once_t blockOnce = PTHREAD_ONCE_INIT;
@@ -34,13 +34,18 @@ static void block_make(void)
     snprintf(blockName, sizeof blockName, "/LTL-frames-%d", getpid());
     int f = shm_open(blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, sizeof(Block))) { SAY("no shared memory: %m"); if (f >= 0) close(f); return; }
     Block *b = mmap(0, sizeof(Block), PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (b == MAP_FAILED) { SAY("no shared memory: %m"); return; }
-    b->version = 1; b->pid = getpid(); snprintf(b->build, sizeof b->build, "%s", __DATE__); atomic_thread_fence(memory_order_release); memcpy(b->magic, "LTLFRAM1", 8); block = b;
+    b->version = 1; b->pid = getpid(); atomic_thread_fence(memory_order_release); memcpy(b->magic, "LTLFRAM1", 8); block = b;
 }
 __attribute__((destructor)) static void block_remove(void) { if (block) shm_unlink(blockName); }
 static bool asked(void) { return block && now() - atomic_load_explicit(&block->asked, memory_order_relaxed) < 2000000000ll; }
 
 // ---- instances and devices ----
-typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; } Instance;
+// The calls that make a window's surface, declared here so that no window system's headers are needed: (instance, info, ...).
+// Their infos are alike: sType, pNext, flags, then the connection and the window.
+typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *connection; union { uint64_t xlib; uint32_t xcb; void *wayland; } window; } SurfaceInfo;
+typedef VkResult (VKAPI_PTR *PFN_surface)(VkInstance, const SurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *);
+enum { ON_X11 = 1, ON_WAYLAND = 2 };
+typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; } Instance;
 enum { SLOTS = 2048, WAITING = 1024, SPANS = 512 };
 typedef struct { int64_t from, to; } Span;
 // Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them.
@@ -50,7 +55,7 @@ typedef struct { _Atomic int open; _Atomic bool handed, incomplete; uint64_t num
 typedef struct
 {
     void *key; VkDevice it; VkPhysicalDevice card; PFN_vkGetDeviceProcAddr next; PFN_vkSetDeviceLoaderData setLoader; double period; bool stamps, calibrated;
-    PFN_vkDestroyDevice destroy; PFN_vkGetDeviceQueue getQueue; PFN_vkGetDeviceQueue2 getQueue2; PFN_vkQueueSubmit submit; PFN_vkQueueSubmit2 submit2; PFN_vkQueuePresentKHR present;
+    PFN_vkDestroyDevice destroy; PFN_vkGetDeviceQueue getQueue; PFN_vkGetDeviceQueue2 getQueue2; PFN_vkQueueSubmit submit; PFN_vkQueueSubmit2 submit2; PFN_vkQueuePresentKHR present; PFN_vkCreateSwapchainKHR swapchain;
     PFN_vkAcquireNextImageKHR acquire; PFN_vkAcquireNextImage2KHR acquire2; PFN_vkWaitForFences waitFences; PFN_vkWaitSemaphores waitSemaphores;
     PFN_vkCreateQueryPool createPool; PFN_vkDestroyQueryPool destroyPool; PFN_vkGetQueryPoolResults results; PFN_vkResetQueryPool reset; PFN_vkCreateCommandPool createCommands; PFN_vkDestroyCommandPool destroyCommands;
     PFN_vkAllocateCommandBuffers allocate; PFN_vkBeginCommandBuffer begin; PFN_vkEndCommandBuffer end; PFN_vkCmdWriteTimestamp stamp; PFN_vkGetCalibratedTimestampsKHR calibrate; VkTimeDomainKHR clock;
@@ -186,6 +191,16 @@ WAIT(, acquire2, (VkDevice device, const VkAcquireNextImageInfoKHR *a, uint32_t 
 WAIT(, waitFences, (VkDevice device, uint32_t n, const VkFence *f, VkBool32 all, uint64_t limit), (device, n, f, all, limit))
 WAIT(, waitSemaphores, (VkDevice device, const VkSemaphoreWaitInfo *w, uint64_t limit), (device, w, limit))
 
+// Which window the game draws in, and how big its picture is: the Lab finds the game's window by it.
+static VKAPI_ATTR VkResult VKAPI_CALL swapchain(VkDevice device, const VkSwapchainCreateInfoKHR *info, const VkAllocationCallbacks *a, VkSwapchainKHR *out)
+{
+    VkResult r = device_of(device)->swapchain(device, info, a, out); if (!r && block) { block->width = info->imageExtent.width; block->height = info->imageExtent.height; } return r;
+}
+static void surface_note(uint32_t kind, uint64_t window) { pthread_once(&blockOnce, block_make); if (block) { block->window = window; block->surface = kind; } }
+static VKAPI_ATTR VkResult VKAPI_CALL xlibSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xlib(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xlib); return r; }
+static VKAPI_ATTR VkResult VKAPI_CALL xcbSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xcb(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xcb); return r; }
+static VKAPI_ATTR VkResult VKAPI_CALL waylandSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->wayland(it, s, a, out); if (!r) surface_note(ON_WAYLAND, 0); return r; }
+
 static void queue_note(Device *d, VkQueue q, uint32_t family)
 {
     if (!q) return; pthread_mutex_lock(&tables); int n = atomic_load(&queueCount), i = 0; while (i < n && queues[i].it != q) i++;
@@ -200,7 +215,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createInstance(const VkInstanceCreateInfo 
     VkLayerInstanceCreateInfo *link = (VkLayerInstanceCreateInfo *)info->pNext; while (link && !(link->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && link->function == VK_LAYER_LINK_INFO)) link = (VkLayerInstanceCreateInfo *)link->pNext;
     if (!link) return VK_ERROR_INITIALIZATION_FAILED; PFN_vkGetInstanceProcAddr next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
     VkResult r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(info, a, out); if (r) return r;
-    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance") }; pthread_mutex_unlock(&tables);
+    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR") }; pthread_mutex_unlock(&tables);
     if (i == 16) { SAY("too many Vulkan instances"); return VK_ERROR_INITIALIZATION_FAILED; } return r;
 }
 static VKAPI_ATTR void VKAPI_CALL destroyInstance(VkInstance it, const VkAllocationCallbacks *a) { if (!it) return; Instance *i = instance_of(it); PFN_vkDestroyInstance destroy = i->destroy; i->key = 0; destroy(it, a); }
@@ -225,7 +240,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
 
     Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; pthread_mutex_init(&d->lock, 0);
 #define GET(field, name) d->field = (void *)nextD(*out, name)
-    GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR");
+    GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR"); GET(swapchain, "vkCreateSwapchainKHR");
     GET(acquire, "vkAcquireNextImageKHR"); GET(acquire2, "vkAcquireNextImage2KHR"); GET(waitFences, "vkWaitForFences"); GET(waitSemaphores, "vkWaitSemaphores"); if (!d->waitSemaphores) GET(waitSemaphores, "vkWaitSemaphoresKHR");
     GET(createPool, "vkCreateQueryPool"); GET(destroyPool, "vkDestroyQueryPool"); GET(results, "vkGetQueryPoolResults"); GET(reset, "vkResetQueryPoolEXT"); if (!d->reset) GET(reset, "vkResetQueryPool"); GET(createCommands, "vkCreateCommandPool"); GET(destroyCommands, "vkDestroyCommandPool");
     GET(allocate, "vkAllocateCommandBuffers"); GET(begin, "vkBeginCommandBuffer"); GET(end, "vkEndCommandBuffer"); GET(stamp, "vkCmdWriteTimestamp"); if (clock) GET(calibrate, *clock == 'K' ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT");
@@ -253,7 +268,7 @@ static VKAPI_ATTR void VKAPI_CALL destroyDevice(VkDevice it, const VkAllocationC
 // ---- which calls go through here ----
 static const struct { const char *name; void *here; size_t next; } deviceCalls[] = {
 #define CALL(name, fn) { name, fn, offsetof(Device, fn) }
-    { "vkDestroyDevice", destroyDevice, offsetof(Device, destroy) }, CALL("vkGetDeviceQueue", getQueue), CALL("vkGetDeviceQueue2", getQueue2), CALL("vkQueueSubmit", submit), CALL("vkQueueSubmit2", submit2), CALL("vkQueueSubmit2KHR", submit2), CALL("vkQueuePresentKHR", present),
+    { "vkDestroyDevice", destroyDevice, offsetof(Device, destroy) }, CALL("vkGetDeviceQueue", getQueue), CALL("vkGetDeviceQueue2", getQueue2), CALL("vkQueueSubmit", submit), CALL("vkQueueSubmit2", submit2), CALL("vkQueueSubmit2KHR", submit2), CALL("vkQueuePresentKHR", present), CALL("vkCreateSwapchainKHR", swapchain),
     CALL("vkAcquireNextImageKHR", acquire), CALL("vkAcquireNextImage2KHR", acquire2), CALL("vkWaitForFences", waitFences), CALL("vkWaitSemaphores", waitSemaphores), CALL("vkWaitSemaphoresKHR", waitSemaphores) };
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL deviceProc(VkDevice it, const char *name)
 {
@@ -265,7 +280,9 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL instanceProc(VkInstance it, cons
     if (!strcmp(name, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)instanceProc; if (!strcmp(name, "vkGetDeviceProcAddr")) return (PFN_vkVoidFunction)deviceProc; if (!strcmp(name, "vkCreateInstance")) return (PFN_vkVoidFunction)createInstance;
     if (!strcmp(name, "vkDestroyInstance")) return (PFN_vkVoidFunction)destroyInstance; if (!strcmp(name, "vkCreateDevice")) return (PFN_vkVoidFunction)createDevice;
     for (size_t i = 0; i < sizeof deviceCalls / sizeof *deviceCalls; i++) if (!strcmp(name, deviceCalls[i].name)) return (PFN_vkVoidFunction)deviceCalls[i].here;
-    Instance *in = it ? instance_of(it) : 0; return in ? in->next(it, name) : 0;
+    Instance *in = it ? instance_of(it) : 0; if (!in) return 0;
+    if (!strcmp(name, "vkCreateXlibSurfaceKHR") && in->xlib) return (PFN_vkVoidFunction)xlibSurface; if (!strcmp(name, "vkCreateXcbSurfaceKHR") && in->xcb) return (PFN_vkVoidFunction)xcbSurface; if (!strcmp(name, "vkCreateWaylandSurfaceKHR") && in->wayland) return (PFN_vkVoidFunction)waylandSurface;
+    return in->next(it, name);
 }
 EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v)
 {
