@@ -329,6 +329,7 @@ namespace Ltl
             bool routeMode = routeFile != null;
             StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
+            var detour = Os.Cards.Detour(); if (detour != null) Event($"{r.Label}: {detour}");
             if (Os.Cards.PreferFast(exe)) Event($"{r.Label}: Windows is told to run {Path.GetFileName(exe)} on the fast graphics card (its Settings, Display, Graphics)");
             WaitForThePlayer(r, 10); U.KillGame();   // (only a game of the runner's own: one left from an earlier run)
             r.Progress("Starting the game", 10);

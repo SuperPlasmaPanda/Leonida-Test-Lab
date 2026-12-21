@@ -129,6 +129,7 @@ namespace Ltl
         string[] DriverCacheDirs(Card c);
         long DriverCacheBytes(Card c);
         List<Dictionary<string, object>> Describe();
+        string Detour();                     // why frames of the games' card reach the screen slower than they could; null: they do not
         bool PreferFast(string exe);         // the system's own choice of card for a program; true when it was set now
     }
 

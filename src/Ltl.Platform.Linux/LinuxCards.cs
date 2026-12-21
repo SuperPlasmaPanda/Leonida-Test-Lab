@@ -123,6 +123,12 @@ namespace Ltl
             if (v.Length == 4) { d["temperature_c"] = v[0]; d["power_w"] = v[1]; d["core_mhz"] = v[2]; d["busy_pct"] = v[3]; }
             return d;
         }).ToList();
+        // On a PC with two cards the desktop is drawn by one of them; a game on the other has every picture copied across.
+        public string Detour()
+        {
+            var maker = GameSettings.DesktopCard(); var game = Main(); if (maker == null || game == null || Convert.ToInt32(maker, 16) == game.VendorId) return null;
+            var other = All().FirstOrDefault(c => c.VendorId == Convert.ToInt32(maker, 16)); return $"The desktop is drawn by {other?.Name ?? "another card"}, while games draw on {game.Name}. Every frame is copied from one to the other, which costs fps and adds slow frames. Connect the screens to {game.Name}, or let it draw the desktop (on COSMIC: COSMIC_RENDER_DEVICE).";
+        }
         public bool PreferFast(string exe) => false;   // (nothing to set in the system: every start names its card, GameSettings.OnCard)
     }
 }

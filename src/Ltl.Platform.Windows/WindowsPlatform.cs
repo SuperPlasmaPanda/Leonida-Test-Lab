@@ -80,6 +80,7 @@ namespace Ltl
         public List<Dictionary<string, object>> Describe() => Gpu.Describe();
         // The game draws on the PC's fast graphics card: Windows' own choice for one program (Settings, Display, Graphics,
         // "High performance"), set for this exe unless the person already chose for it. True when it was set now.
+        public string Detour() => null;   // (Windows shows a game on the card its screen is on, and is not asked)
         public bool PreferFast(string exe)
         {
             try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; k.SetValue(exe, "GpuPreference=2;"); return true; } } catch { return false; }

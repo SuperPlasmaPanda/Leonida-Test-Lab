@@ -27,13 +27,21 @@ namespace Ltl
                 {
                     var time = Stopwatch.StartNew(); var w = Find(g); Say(w != mine, "it is not taken for the other window");
                     var s = FrameRing.SurfaceOf(g.Id); Say(w != IntPtr.Zero && s != null, $"found its window in {time.ElapsedMilliseconds} ms: '{Os.Windows.Caption(w)}', {(s?.Kind == 2 ? "Wayland" : "X11")}, {s?.Width}x{s?.Height}"); if (w == IntPtr.Zero) return 1;
-                    System.Threading.Thread.Sleep(1000); int Keys() => Out().Split('\n').Count(l => l.StartsWith("key 40 "));
+                    System.Threading.Thread.Sleep(1000); s = FrameRing.SurfaceOf(g.Id); int Keys() => Out().Split('\n').Count(l => l.StartsWith("key 40 "));
                     Os.Windows.GiveFocus(mine); System.Threading.Thread.Sleep(500); Say(Os.Windows.Front() == mine, "the window that was in front before is back in front"); 
                     string Shot(string name) { var f = Path.Combine(pictures, name + ".jpg"); File.Delete(f); string why = null; Os.Windows.SaveShot(g.Id, f, a => a(), x => { }, x => why = x); if (File.Exists(f)) using (var p = Os.Pictures.Open(f)) return $"{p.Width}x{p.Height}"; return why; }
                     var size = $"{s.Width}x{s.Height}"; time.Restart(); var got = Shot("behind"); Say(got == size, $"its picture while another window is in front: {got}, {time.ElapsedMilliseconds} ms");
                     Os.Windows.PressEnter(w); System.Threading.Thread.Sleep(300); Say(Keys() == 1, $"Enter reached it {Keys()} times (1 pressed) while another window was in front"); Say(Os.Windows.Front() == mine, "the other window is still in front after it");
                     Os.Windows.GiveFocus(w); System.Threading.Thread.Sleep(500); Say(Os.Windows.Front() == w && Os.Windows.FrontProcess() == (uint)g.Id, "brought to the front, and told as the program in front");
                     Os.Windows.PressEnter(w); System.Threading.Thread.Sleep(300); Say(Keys() == 2, $"Enter reached it {Keys()} times (2 pressed)"); System.Threading.Thread.Sleep(2500); got = Shot("in-front"); Say(got == size, "its picture in front: " + got);
+                    // What it costs: the same seconds with and without all that a run asks of the window (twice a second), in turns.
+                    double still = 0, asked = 0, shots = 0; using (var ring = FrameRing.Open(g.Id))
+                        for (int round = 0; round < 9; round++)
+                        {
+                            long n = ring.Written; var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < 2000) { if (round % 3 > 0) { Os.Windows.Largest((uint)g.Id); Os.Windows.FrontProcess(); Os.Windows.LastInputTick(); Os.Windows.Caption(w); if (round % 3 == 2) Shot("cost"); } System.Threading.Thread.Sleep(500); }
+                            double fps = (ring.Written - n) / t.Elapsed.TotalSeconds / 3; if (round % 3 == 0) still += fps; else if (round % 3 == 1) asked += fps; else shots += fps;
+                        }
+                    Say(Math.Abs(asked / still - 1) < 0.02, $"cost: {still:0.0} fps left alone, {asked:0.0} while the Lab watches its window as in a run, {shots:0.0} with a picture twice a second as well");
                     uint t0 = Os.Windows.LastInputTick(); Console.WriteLine($"      a person's last keyboard or mouse use: {unchecked((uint)Environment.TickCount64 - t0) / 1000.0:0.0} s ago"); Os.Windows.PressKey(w, 0x1B, 1); for (int i = 0; i < 30 && !g.HasExited; i++) System.Threading.Thread.Sleep(100); Say(g.HasExited, "Escape closed it");
                     Say(!Os.Windows.Exists(w), "its window is gone"); 
                 }

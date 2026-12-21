@@ -73,6 +73,7 @@ namespace Ltl
                 }
                 if (string.IsNullOrEmpty(route) && Os.Helper.PresentMon() == null)
                     { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("The Test Lab's own frame timer could not be unpacked into " + Lab.AppDir + "."); }
+                var detour = Os.Cards.Detour(); if (detour != null) result.Warnings.Add(detour);
                 var plan = PlanTools(r, report: false);
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
                 if (r.Has("PIXGPU=1") && Tools.PixTool() == null)

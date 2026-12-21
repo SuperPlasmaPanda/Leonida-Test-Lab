@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**339 rows: 53 done, 130 in progress, 156 not started. 24 cannot be exactly the same.**
+**339 rows: 61 done, 123 in progress, 155 not started. 24 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -15,7 +15,15 @@ which counts the rows below and fails when an agent command, queue key or settin
 **Comes from**: nobody should have to install anything beside the Lab.
 - *Lab*: the Lab's own code, in its one file (its Vulkan layer too). *Linux or driver*: every PC has it. *bundled*: a small open-licensed
   piece inside the Lab's file. *optional*: a bigger tool, off by default, only got when the person asks for it.
-- MangoHud (frame timer) is used until the Lab's own layer has been proven against it; then nobody needs it.
+- The frame timer is the Lab's own (timer/linux). MangoHud is not needed.
+
+## Waiting for Max
+
+Nothing here stops other work.
+- **The desktop on Max's PC is drawn by the old AMD card** (its two monitors, the 1440p one too, hang on it), so every frame of the RTX is
+  copied across: slow frames in a window, and NVIDIA's driver opens no native Wayland window at all. Better: the 1440p monitor on the RTX,
+  and `COSMIC_RENDER_DEVICE=/dev/dri/renderD128` for the desktop (needs a new sign-in). The Lab warns about it before every test, and
+  gives games X11 on such a PC.
 
 Rules: no Wine or Proton. Nothing on Linux may cost more fps than the same thing on Windows, measured with and without it.
 Linux and Windows results are never put on one board. Agent commands and analysis parts that only read a run's files are the
@@ -141,30 +149,30 @@ same code on both systems.
 | Queue on disk, checked, refused files, pause, order | shared code | same code | Lab | done | warm-up and two timed runs with the test program; a stopped run done again |
 | Preflight checks | BenchmarkPreflight.cs | same code | Lab | done |  |
 | The person's game comes first; only the Lab's own programs are closed | job objects | a mark in every started program's environment | Lab | done | checked: nothing left over, nothing else touched |
-| Uncapped runs (frame cap, V-sync, pacing off) | build switches | same switches | Lab | in progress | a composed XWayland window holds one frame back at every screen refresh (6 ms instead of 2 with the test program at 500 fps);the compositor must also let frames through uncapped: to be measured |
+| Uncapped runs (frame cap, V-sync, pacing off) | build switches | same switches | Lab | in progress | a composed XWayland window holds one frame back at every screen refresh (6 ms instead of 2 with the test program at 500 fps);to be measured |
 | Start with captured settings, own save copy, intro skipped | shared code | same code | Lab | in progress |  |
-| Enter and Space through the start screens | posted to its window | X11: sent to its window only. Wayland: being researched | Lab | in progress | X11 done and checked |
-| Focus handed back to the person; game kept on top | window calls | X11 done; Wayland through the compositor | Lab | in progress · not 1:1 | **may not be 1:1** on Wayland: programs may not place other programs' windows |
+| Enter and Space through the start screens | posted to its window | X11: sent to its window only. Wayland: the desktop's virtual keyboard, with the game brought forward for the moment | Lab | done | checked on both |
+| Focus handed back to the person; game kept on top | window calls | through the desktop (COSMIC's window protocols) | Lab | done · not 1:1 | handed back: checked on both. **On Wayland a game cannot be kept on top**: no desktop offers it; pictures and frame times do not need it |
 | No controller reaches the game | xinput stand-in, SDL switch | SDL switch, and /dev/input hidden from the game when needed | Lab | not started |  |
 | Compiling told from shader cache growth, CPU and disk | GameWatch, CacheWatch | same code; /proc and the cache's files | Linux or driver | done | told apart from the world in the test program's first run, absent in the next ones |
 | In the world told from video memory, card use and picture | GameWatch | same code | Lab | done |  |
 | The deck recognised in pictures | deck.cs | same code | Lab | not started | needs a real build |
-| Timed run: every frame | PresentMon | the Lab's own Vulkan layer | Lab | in progress | MangoHud does it today; frames counted within 0.1 % of the program's own count |
+| Timed run: every frame | PresentMon | the Lab's own Vulkan layer | Lab | done |  |
 | Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | the build's own script host (nativ64 has Lua); otherwise a Linux library of the same bench | Lab | not started | The hook addresses are the game's own, so it may port; proven only when tried |
-| Input reached the game while timed: run again | last-input time, front window | X11: pointer and keys. Wayland: focus and input events from the compositor | Lab | in progress |  |
-| Game in front or behind, recorded | front window | X11 done; Wayland being researched | Lab | in progress |  |
+| Input reached the game while timed: run again | last-input time, front window | the desktop's idle clock (all input), front window | Lab | done |  |
+| Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
 | Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | not started |  |
 | Redo when shaders were made; retry after an early close; set aside | shared code | same code | Lab | in progress | run again after an early close and set aside after two: checked |
-| Stuck and frozen games ended | window answers? CPU | X11 ping, or no new frames; CPU | Lab | not started |  |
-| Pictures every few seconds | Windows Graphics Capture | X11 window picture done; Wayland being researched | Lab | in progress |  |
+| Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | in progress |  |
+| Pictures every few seconds | Windows Graphics Capture | X11, or the desktop's capture of one window | Lab | done | also while covered; 60 ms, no fps lost (checked) |
 | Keeps the PC awake | SetThreadExecutionState | systemd-inhibit | Linux or driver | done |  |
-| Window title readings (draws, ms/frame) | window title | X11 done; Wayland titles only from the compositor | Lab | in progress |  |
+| Window title readings (draws, ms/frame) | window title | X11, or the desktop's window list | Lab | done |  |
 
 ## Frame timing (PresentMon numbers)
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Frame time of every frame, median, 1% and 0.1% lows, stutters | PresentMon, from Windows' own events | MangoHud's log, from inside the game's Vulkan calls | Lab | in progress | same definition: time between presents. A different place of measuring, so Linux and Windows results never share a board |
+| Frame time of every frame, median, 1% and 0.1% lows, stutters | PresentMon, from Windows' own events | the Lab's own Vulkan layer, inside the game | Lab | done | checked against MangoHud: 2942 frames one to one, median difference 0.0016 ms; no fps lost.same definition: time between presents. A different place of measuring, so Linux and Windows results never share a board |
 | CPU busy and CPU wait per frame | PresentMon | the Lab's Vulkan layer: time outside and inside present, acquire and fence waits | Lab | not started | same meaning, measured another way |
 | Card busy, card wait, card latency per frame | PresentMon, driver events | the Lab's Vulkan layer: timestamps around each submit | Lab | not started · not 1:1 | **close, not identical**: other programs' work on the card is not seen |
 | How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | VK_EXT_present_timing and Wayland presentation feedback: shown directly (zero copy) or composed, V-sync or not | Lab | not started · not 1:1 | **no 1:1 names**: the closest true facts are kept under their Linux names |
@@ -247,7 +255,7 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | One prompt per session for the helper | UAC | polkit prompt (pkexec), only for the kernel's part of a recording | Linux or driver | not started | timing, card readings and crash records need no rights on Linux |
-| Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer; MangoHud today) | Lab | in progress | time, time_end, cancel done; live is not |
+| Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer) | Lab | in progress | time, time_end, cancel done; live is not |
 | Recorder jobs: wpr, pix, pixlist, kill | helper | the kernel's part of a recording, in the helper | Linux or driver | not started |  |
 | Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | not started · not 1:1 |  |
 
