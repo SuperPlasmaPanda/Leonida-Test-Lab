@@ -737,7 +737,7 @@ namespace Ltl
                 }
                 Directory.Delete(dir, true);
                 // not shaders: the DirectStorage cache, logs, and null/empty paths
-                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
+                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(@"E:\c\larp\cache\images\larp-image-2d3f.dll") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
                 var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
