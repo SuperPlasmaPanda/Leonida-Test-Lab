@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 301 done, 24 in progress, 13 not started. 28 cannot be exactly the same.**
+**338 rows: 301 done, 25 in progress, 12 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -197,7 +197,7 @@ same code on both systems.
 | Intel and other cards | Windows' graphics kernel | sysfs, fdinfo | Linux or driver | not started | no such card here to check with |
 | The card a game draws on | its video memory per card | open device files, nvidia-smi per program | Linux or driver | done | checked |
 | The game's video memory | graphics kernel | nvidia-smi per program; fdinfo on AMD and Intel | Linux or driver | done | checked on NVIDIA |
-| The game's card memory in PC RAM (shared) | graphics kernel | the Lab's layer counts Vulkan allocations by heap | Linux or driver | not started · not 1:1 | **close**: NVIDIA's Linux driver does not report it per program |
+| The game's card memory in PC RAM (shared) | graphics kernel | no per-game count from NVIDIA's Linux driver; told from its signs instead: the card's memory nearly full (an event at 92%), and the analysis' "fully busy at low power" | Linux or driver | in progress · not 1:1 | checked 21 Dec 2026: NVIDIA 620 gives no drm fdinfo memory lines for a game (201 card files of nativ64 read, none), and NVML counts only video memory per game. Its PCIe traffic is no sign by itself: about 1 GB/s on average (2.5 GB/s peaks) in a normal PS5 Pro flight with 8.7 GB of 16 used. **Not 1:1**: Windows counts the game's shared memory |
 | Card use split into 3D, copy, compute | engine counters | AMD and Intel: fdinfo per engine. NVIDIA: NVML's performance metrics (graphics engine, shader units, card memory and PCIe traffic) and per-program use | Linux or driver | in progress · not 1:1 | **not the same split on NVIDIA**. Tried: NVML's performance metrics (GPM) answer on this 5070 Ti; `nvidia-smi pmon` gives each program's own use. Neither names a copy or compute engine; the layer's timestamps can give work by queue |
 | Send games to the fast card | Windows' setting per program | Vulkan driver and device chosen at every start | Linux or driver | done | checked: 5070 Ti only |
 | Driver shader cache size | folders | the driver's cache folders per build | Linux or driver | done |  |
