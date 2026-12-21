@@ -29,6 +29,8 @@ namespace Ltl
             step("community: unfair runs are not shared", () =>
             {
                 if (Community.Why(RunOf(41.2, counted: false), Check(), Spread(41.2), 144) == null) throw new Exception("an uncounted run (rejected, warm-up or frame generation) was shared");
+                var shortRun = RunOf(41.2); ((Dictionary<string, object>)shortRun["frames"])["seconds"] = 15.0;
+                if (Community.Why(shortRun, Check(), Spread(41.2), 144) == null) throw new Exception("a 15 s run was shared (the relay refuses under 20 s)");
                 if (Community.Why(RunOf(41.2), Check(capOk: false), Spread(41.2), 144) == null) throw new Exception("a run whose setting didn't apply was shared");
                 if (Community.Why(RunOf(41.2), Check(mode: null), Spread(41.2), 144) == null) throw new Exception("a run with no DLSS mode in the log was shared");
                 if (Community.Why(RunOf(59.8, cap: "60"), Check(), Spread(59.8), 144) == null) throw new Exception("a run held by its 60 cap was shared");
