@@ -95,7 +95,7 @@ namespace Ltl
             if (Json.At(j, "stutter_causes") is System.Collections.IEnumerable sc) { var top = sc.Cast<object>().FirstOrDefault(); if (top != null) s.Add($"It had {Json.S(fr, "stutters")} stutters; {Json.S(top, "share_pct")}% of the stutter time was: {Json.S(top, "cause")}."); }
             var tw = Json.At(j, "same_views_twice"); if (tw != null && Json.S(tw, "steady") == "False") s.Add($"It was not steady: the second pass over the same views was {Json.S(tw, "second_pass_slower_pct")}% slower than the first.");
             var vm = Json.At(j, "video_memory"); if (vm != null && U.D(Json.S(vm, "shared_peak_mb")) - U.D(Json.S(vm, "shared_start_mb")) >= 300) s.Add("The card's own memory was full and data moved to the PC's memory.");
-            if (U.D(Json.S(fr, "never_shown_pct")) >= 50) s.Add("Its window was covered, so long gaps in its recording are not real stutters.");
+            if (Frames.Covered(fr)) s.Add("Its window was covered, so long gaps in its recording are not real stutters.");
             var ac = Json.At(j, "after_cpu"); if (ac != null && U.D(Json.S(ac, "other_programs_pct")) >= 5) s.Add($"Other programs used {Json.S(ac, "other_programs_pct")}% of the CPU at the time.");
             var mem = Json.At(j, "memory"); if (mem != null && U.D(Json.S(mem, "ram_free_min_mb")) > 0 && U.D(Json.S(mem, "ram_free_min_mb")) < 1024) s.Add("The PC was short of RAM (under 1 GB free).");
             return s;

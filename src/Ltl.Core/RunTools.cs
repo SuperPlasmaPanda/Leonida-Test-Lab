@@ -24,12 +24,23 @@ namespace Ltl
         public static bool Is(string method) => method == Windows || method == Linux;
     }
 
-    // This system's words in the pages the Lab writes about a run made on it (with Os.Name).
+    // The words of the system a run was made on, for the pages about that run: a PC with both systems reads the other's runs too.
+    public sealed class SystemWords
+    {
+        public readonly string Name; readonly bool linux;
+        SystemWords(string name) { Name = name; linux = name == "Linux"; }
+        public static SystemWords Here => new SystemWords(Os.Name);
+        public static SystemWords Of(string label) => string.IsNullOrEmpty(label) ? Here : new SystemWords(RunTools.OnLinux(RunTools.Of(label)) ? "Linux" : "Windows");
+        public string PageFile => linux ? "swap space" : "page file";
+        public string Its => linux ? "Linux's" : "Windows'";
+        public string Timer => linux ? FrameTimer.Linux : FrameTimer.Windows;
+    }
+
+    // This PC's own words.
     public static class Words
     {
         static bool Linux => Os.Name == "Linux";
-        public static string PageFile => Linux ? "swap space" : "page file";
-        public static string Its => Linux ? "Linux's" : "Windows'";
+        public static string PageFile => SystemWords.Here.PageFile;
         public static string FolderWindow => Linux ? "the file manager" : "File Explorer";
         public static string PlayProgram => Linux ? "victory" : "victory.exe";   // (a build's program, as an example)
         // The system's own name and version, from the facts of a PC (IPcFacts.Hardware, or a run's results.json).

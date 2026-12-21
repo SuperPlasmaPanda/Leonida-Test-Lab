@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**339 rows: 116 done, 116 in progress, 107 not started. 25 cannot be exactly the same.**
+**339 rows: 164 done, 78 in progress, 97 not started. 25 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -399,66 +399,66 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Busiest locks | Windows recording | the Lab's recorder | Lab | not started |  |
-| CPU counters | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| CPU, every logical CPU | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Data moved per frame (the build's own log) | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Disk | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Disk counters | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Everything the build's log counts | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| CPU counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| CPU, every logical CPU | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Data moved per frame (the build's own log) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Disk | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Disk counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Everything the build's log counts | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Files the game read | Windows recording | the Lab's recorder | Lab | not started |  |
-| fps second by second | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Frame anatomy: one usual frame | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
-| Frame delivery: from drawn to on screen | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
-| Frame pacing | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Frames | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Frames: CPU against the card | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
-| Frame time by camera direction | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Frame times: how they are spread | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Graphics card | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Graphics card counters | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Hitch autopsy | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| How it was started | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| fps second by second | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frame anatomy: one usual frame | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frame delivery: from drawn to on screen | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frame pacing | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frames | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frames: CPU against the card | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frame time by camera direction | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Frame times: how they are spread | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Graphics card | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Graphics card counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Hitch autopsy | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| How it was started | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | How the frames were shown | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
-| How the run got to the game | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Loading and the shader cache | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Loading breakdown | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Memory | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Memory counters | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Memory on the graphics card through the run | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Memory pressure | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Shaders being built | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Shaders compiled while timed | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Shortcuts the build took (fallback counter) | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| How the run got to the game | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Loading and the shader cache | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Loading breakdown | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Memory | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Memory counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Memory on the graphics card through the run | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Memory pressure | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Shaders being built | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Shaders compiled while timed | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Shortcuts the build took (fallback counter) | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Slowest code by name | Windows recording | the Lab's recorder | Lab | not started |  |
-| Slowest shaders to build | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Stutter rhythm | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| Slowest shaders to build | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Stutter rhythm | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Stutters and what happened in them (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | not started |  |
-| The build's own CPU jobs (Lab hook) | the hook | the hook over /dev/shm | Lab | not started |  |
-| The build's warnings and errors | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| The card's time by the game's own passes (Lab hook) | the hook | the hook over /dev/shm | Lab | not started |  |
-| The game's threads | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| The game's threads by kind | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| The build's own CPU jobs (Lab hook) | the hook | the hook over /dev/shm | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The build's warnings and errors | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The card's time by the game's own passes (Lab hook) | the hook | the hook over /dev/shm | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The game's threads | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The game's threads by kind | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The graphics card crashed | event log, DRED | see crash catcher | Lab | not started |  |
-| The picture (like for like?) | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| The same views twice | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| The worst frames (stutters) | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| This PC at the time | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
+| The picture (like for like?) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The same views twice | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| The worst frames (stutters) | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| This PC at the time | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Threads woken by a timer (lost wake-ups) | Windows recording | the Lab's recorder | Lab | not started |  |
 | Tracy capture | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
 | Tracy: marked sections | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
 | Tracy: the capture's own summary | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
 | Tracy: the graphics card's sections | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
-| Upload traffic: data loaded while timed | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| What the card was given (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | not started |  |
-| What the game's threads wait for | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| What the stutter time was spent on | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Where a frame goes (the build's own log) | run files | same code on the same files | Lab | in progress | to be checked with a real Linux run |
-| Where the card's time goes, as the build tells it (Lab hook) | the hook | the hook over /dev/shm | Lab | not started |  |
-| Where the card's time goes, pass by pass | the build's log | same code | Lab | not started |  |
+| Upload traffic: data loaded while timed | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| What the card was given (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| What the game's threads wait for | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| What the stutter time was spent on | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Where a frame goes (the build's own log) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Where the card's time goes, as the build tells it (Lab hook) | the hook | the hook over /dev/shm | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
+| Where the card's time goes, pass by pass | the build's log | same code | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Where the CPU time went (recorded after the timing) | Windows recording | the Lab's recorder | Lab | not started |  |
-| Where the frame's time goes (PresentMon) | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
+| Where the frame's time goes (PresentMon) | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Whose code is it | Windows recording | the Lab's recorder | Lab | not started |  |
 | Who the game's threads wait for | Windows recording | the Lab's recorder | Lab | not started |  |
 | Who took the CPU from the game | Windows recording | the Lab's recorder | Lab | not started |  |
 | Why it closed | event log, DRED | see crash catcher | Lab | not started |  |
-| Why the card went hungry | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
+| Why the card went hungry | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |

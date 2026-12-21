@@ -29,6 +29,8 @@ namespace Ltl
             step("hook: torn read", () => { if (HookReader.Parse(HookReader.Fake(3, 0)) != null) throw new Exception("a block being written was read"); });
             step("overlay: held back by", () =>
             {
+                Dictionary<string, object> shown(double never, double? perS) { var d = new Dictionary<string, object> { ["never_shown_pct"] = never }; if (perS != null) d["shown_per_s"] = perS.Value; return d; }
+                if (!Frames.Covered(shown(96, 1.1)) || !Frames.Covered(shown(96, null)) || Frames.Covered(shown(92, 39.9)) || Frames.Covered(shown(3, 60))) throw new Exception("a covered window is not told from a game faster than the screen");
                 if (OverlayMath.HeldBackBy(33, 10, 30) != "graphics card") throw new Exception("card-bound frame not named");
                 if (OverlayMath.HeldBackBy(33, 30, 15) != "CPU") throw new Exception("CPU-bound frame not named");
                 if (OverlayMath.HeldBackBy(16.7, 8, 9) != "the frame limit") throw new Exception("capped frame not named");

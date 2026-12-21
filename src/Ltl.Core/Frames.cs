@@ -138,6 +138,11 @@ namespace Ltl
             if (read >= 50 && read >= 3 * usualRead) return "loading from disk";
             return cpuMs == null || gpuMs == null ? "unknown" : cpuMs >= gpuMs ? "CPU spike" : "graphics card";
         }
+        // Whether the game's window was covered or the screen off while timed: over half the frames never reached the screen, and those that
+        // did came a few a second at most (a hidden window is drawn about once a second). A game that only makes more frames than the screen
+        // can show has them come at the screen's own beat. Covered: the frame rate is still the game's, but long gaps in the recording are
+        // not real stutters. (Results from before shown_per_s was kept: by the share alone.)
+        public static bool Covered(object stats) => stats != null && U.D(Json.S(stats, "never_shown_pct")) >= 50 && !(Json.N(stats, "shown_per_s") >= 10);
         // What held the fps down in one run, and the numbers that say so: { verdict, evidence }. The first that fits.
         // col gives a column of pc-activity.csv (one value a second); thread is the game's busiest thread.
         public static string[] Bottleneck(Dictionary<string, object> fr, Func<string, double[]> col, string thread, double threadPct)
@@ -177,10 +182,13 @@ namespace Ltl
             st["frametime_median_ms"] = Math.Round(med, 2); st["frametime_p95_ms"] = Math.Round(pick(0.95), 2); st["frametime_p99_ms"] = Math.Round(pick(0.99), 2);
             st["frametime_max_ms"] = Math.Round(ms[n - 1], 2);
             st["stutters"] = ms.Count(v => v > 2 * med);
-            // (frames Windows never put on the screen: the game's window was covered or the screen was off. Over half: the
-            //  frame rate is still the game's, but long gaps in the recording are not real stutters.)
+            // (frames that were never put on the screen: the game made more than the screen can show, or its window was covered: see Covered)
             var untilShown = t.Has("MsUntilDisplayed") ? "MsUntilDisplayed" : t.Has("MsUntilTaken") ? "MsUntilTaken" : null;
-            if (untilShown != null) st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) == null && t.S(i, untilShown) != "") / Math.Max(1, t.Count), 1);
+            if (untilShown != null)
+            {
+                st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) == null && t.S(i, untilShown) != "") / Math.Max(1, t.Count), 1);
+                st["shown_per_s"] = Math.Round(Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) != null) / Math.Max(0.001, ms.Sum() / 1000), 1);
+            }
             var cols = new[] { new[] { "MsCPUBusy", "cpu_busy_ms_median" }, new[] { "MsCPUWait", "cpu_wait_ms_median" }, new[] { "MsGPUBusy", "gpu_busy_ms_median" }, new[] { "MsGPUWait", "gpu_wait_ms_median" }, new[] { "MsGPULatency", "gpu_latency_ms_median" } };
             foreach (var c in cols)
             {
@@ -198,7 +206,7 @@ namespace Ltl
         }
 
         static readonly Dictionary<string, string> Meaning = new Dictionary<string, string> {
-            { "MsBetweenPresents", ("time between two frames handed to " + Os.Name + " (the usual 'frame time')") },
+            { "MsBetweenPresents", "time between two frames handed to {system} (the usual 'frame time')" },
             { "MsBetweenDisplayChange", "how long the previous frame stayed on screen (frame time as seen on the display)" },
             { "MsCPUBusy", "CPU work on the frame before it was handed over" },
             { "MsCPUWait", "CPU waiting before starting the next frame" },
@@ -208,7 +216,7 @@ namespace Ltl
             { "MsGPUBusy", "time the graphics card was actually working on the frame" },
             { "MsGPUWait", "graphics card idle during the frame (waiting for the CPU)" },
             { "VideoBusy", "graphics card video encode/decode time" },
-            { "MsInPresentAPI", ("time inside Present() (handing the frame to " + Os.Name + ")") },
+            { "MsInPresentAPI", "time inside Present() (handing the frame to {system})" },
             { "MsUntilDisplayed", "from handing the frame over until it was on screen" },
             { "MsUntilTaken", "from handing the frame over until the desktop took it for the screen (X11 tells no more: it is on screen up to one refresh later)" },
             { "MsRenderPresentLatency", "from handing the frame over until the graphics card finished it" },
@@ -238,7 +246,7 @@ namespace Ltl
                 if (TimeCols.Contains(c)) continue;
                 var ok = Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
                 if (ok.Length == 0) continue;
-                md.Add($"| {c} | {F2(Pct(ok, 0.5))} | {F2(Pct(ok, 0.95))} | {F2(Pct(ok, 0.99))} | {F2(ok[ok.Length - 1])} | {t.Count - ok.Length} | {(Meaning.TryGetValue(c, out var m) ? m : "")} |");
+                md.Add($"| {c} | {F2(Pct(ok, 0.5))} | {F2(Pct(ok, 0.95))} | {F2(Pct(ok, 0.99))} | {F2(ok[ok.Length - 1])} | {t.Count - ok.Length} | {(Meaning.TryGetValue(c, out var m) ? m.Replace("{system}", t.Has("PresentMode") ? "Windows" : Os.Name) : "")} |");
             }
             foreach (var c in new[] { "Application", "PresentRuntime", "PresentMode", "AllowsTearing", "SyncInterval", "FrameType" })
                 if (t.Has(c)) md.Add($"| {c} | {string.Join(", ", Enumerable.Range(0, t.Count).GroupBy(i => t.S(i, c)).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))} | | | | | |");
