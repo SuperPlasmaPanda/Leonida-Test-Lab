@@ -1,5 +1,5 @@
 // Anonymous stats (POST /stats): a batch of small events from a Lab whose person turned "Share anonymous stats" on
-// (src/Stats.cs). Only known kinds and fields are kept, every text is scrubbed again and short, numbers stay numbers.
+// (src/Ltl.Core/Stats.cs). Only known kinds and fields are kept, every text is scrubbed again and short, numbers stay numbers.
 // Pure: tested by test.mjs.
 
 export const STAT_KINDS = ["crash", "warmup", "play", "run", "lab"];

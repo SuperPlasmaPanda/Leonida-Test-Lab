@@ -1,7 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- the finished program stays where it always was: src\bin\Release\net10.0-windows -->
+    <!-- "dotnet publish" makes the finished program: one .exe with .NET inside, so nothing has to be installed first and the
+         Lab can be copied, and can replace itself, as one file. It goes to src\bin\Lab. -->
     <BaseOutputPath>..\bin\</BaseOutputPath>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishDir>..\bin\Lab\</PublishDir>
     <OutputType>WinExe</OutputType>
     <StartupObject>Ltl.Program</StartupObject>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -16,7 +23,7 @@
     <ApplicationIcon>ltl.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Description>Leonida Test Lab: benchmarks, profiles and launches VIctory builds</Description>
-    <!-- a test copy (dotnet build -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
+    <!-- a test copy (dotnet publish -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
     <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

@@ -215,11 +215,10 @@ namespace Ltl
                     var unz = Path.Combine(dir, "files"); if (Directory.Exists(unz)) Directory.Delete(unz, true);
                     ZipFile.ExtractToDirectory(zip, unz);
                     var newExe = Directory.GetFiles(unz, "Leonida Test Lab.exe", SearchOption.AllDirectories).FirstOrDefault();
-                    string theirsName = null; try { theirsName = System.Reflection.AssemblyName.GetAssemblyName(newExe).Name; } catch { }
-                    if (newExe == null || theirsName != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
+                    var inside = LabExe.VersionOf(newExe);   // (null: not a Test Lab program)
+                    if (inside == null) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
                     // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)
-                    Version inside = null; try { inside = System.Reflection.AssemblyName.GetAssemblyName(newExe).Version; } catch { }
-                    if (inside == null || theirs == null || inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {tm.Value}'s download says it is {inside?.ToString(3) ?? "unknown"}. Nothing was changed.", false); return; }
+                    if (theirs == null || inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {tm.Value}'s download says it is {inside.ToString(3)}. Nothing was changed.", false); return; }
                     step(2, "ok");
                     if (cancel) { end("Stopped. Nothing was changed.", false); return; }
 

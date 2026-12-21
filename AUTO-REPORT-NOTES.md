@@ -4,13 +4,13 @@ Branch `auto-report` (worktree `ltl-redesign-preview\src-autoreport`, cut from `
 not pushed, not released, the installed Lab untouched. Plan: https://claude.ai/artifact/HuszGuwAyDHSiKwgatYDN1
 
 ## Commits
-- c59593a settings check moved to `src/SettingsCheck.cs`; runs after every run and Play (settings-check.json)
-- c15d476 Play session record (`src/PlayRecord.cs`, `src/PcState.cs`): settings.txt, check, crash.txt, session.json; 5 per build
+- c59593a settings check moved to `src/Ltl.Core/SettingsCheck.cs`; runs after every run and Play (settings-check.json)
+- c15d476 Play session record (`src/Ltl.Core/PlayRecord.cs`, `src/Ltl.Core/PcState.cs`): settings.txt, check, crash.txt, session.json; 5 per build
 - cf0a951 more logging: upscaler read by shape (DLSS mode from render/output size, preset, RR, HDR, DLSS missing,
   mode changed in game), NVIDIA profile refused, two false readings fixed, dated events, 5 MB log cap (`U.Log`),
   click trail + error warning (`Ui/Trail.cs`), lab-updates / cleanup-log / builds-found / rejected-runs logs,
   `BuildPrint.cs`, `StartupCheck.cs`
-- 4997a6e `src/BugReport.cs`: opt-in switch, scrubber, outbox, 5/day, relay POST, GitHub issues read (fixed toast, Known bug tag)
+- 4997a6e `src/Ltl.Core/BugReport.cs`: opt-in switch, scrubber, outbox, 5/day, relay POST, GitHub issues read (fixed toast, Known bug tag)
 - 2c6857c `tools/report-relay` Cloudflare Worker + `node test.mjs` (NOT deployed; README has the steps for Max)
 - 41f1b7c `tests/reports/*.json` saved reports run by `tests/regression.ps1`
 - b76ac73, 28b45a6 fixes from the end-to-end test

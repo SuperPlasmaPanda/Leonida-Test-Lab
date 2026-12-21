@@ -1,5 +1,5 @@
 // Leonida Test Lab bug-report relay (a Cloudflare Worker).
-// The Lab POSTs a scrubbed report (src/BugReport.cs); this checks its shape and size, scrubs it again, limits how often
+// The Lab POSTs a scrubbed report (src/Ltl.Core/BugReport.cs); this checks its shape and size, scrubs it again, limits how often
 // one address may send (only a salted hash of the address is kept, for a day), then on GitHub either adds a
 // "seen again" comment to the open issue with the same fingerprint (once per PC) or opens a new issue labelled
 // auto-report. A bug or request the person wrote (kinds user-bug, user-request: the Lab's bug button) is always an issue

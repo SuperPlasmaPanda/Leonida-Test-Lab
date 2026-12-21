@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS results (
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
 
--- Anonymous stats (POST /stats, src/Stats.cs): one row per event. Add to an existing database the same way (IF NOT EXISTS).
+-- Anonymous stats (POST /stats, src/Ltl.Core/Stats.cs): one row per event. Add to an existing database the same way (IF NOT EXISTS).
 CREATE TABLE IF NOT EXISTS stats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   received TEXT NOT NULL,

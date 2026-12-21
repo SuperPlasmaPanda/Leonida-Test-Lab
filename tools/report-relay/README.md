@@ -3,7 +3,7 @@
 # Bug-report relay
 
 A small Cloudflare Worker between the Test Lab and GitHub. A Lab with **Settings > Send bug reports** on posts each
-report here (`src/BugReport.cs`); the relay files it as a GitHub issue on `SuperPlasmaPanda/Leonida-Test-Lab`, so no
+report here (`src/Ltl.Core/BugReport.cs`); the relay files it as a GitHub issue on `SuperPlasmaPanda/Leonida-Test-Lab`, so no
 PC holds a GitHub key.
 
 What it does with a report:
@@ -24,7 +24,7 @@ puts a "Known bug" tag on that build's Play card.
 
 The same worker also holds the community board (design: `docs/superpowers/specs/2026-12-20-community-board-design.md`):
 
-- `POST /results`: one fair, uncapped timed run shared by a Lab with **Share my benchmark results** on (`src/Community.cs`).
+- `POST /results`: one fair, uncapped timed run shared by a Lab with **Share my benchmark results** on (`src/Ltl.Core/Community.cs`).
   Checked by `results.js` (`validateResult`: only known fields, real-looking numbers), at most 60 a day per address,
   stored in the D1 database `ltl-results` (table: `schema.sql`). The Lab's random id is stored only as a salted hash.
 - `GET /board`: one row per PC and setup (that PC's median), public, cached 5 minutes. The website (`site/`) and the
@@ -58,7 +58,7 @@ checks the scrubber, the shape check and the issue's title and body.
 ## Anonymous stats (POST /stats)
 
 A Lab whose person said yes to **Share anonymous stats** (asked once beside the bug reports, or Settings) posts small
-events in batches of up to 50 (`src/Stats.cs`, `stats.js`): crashes, shader warm-ups, Play sessions with their settings,
+events in batches of up to 50 (`src/Ltl.Core/Stats.cs`, `stats.js`): crashes, shader warm-ups, Play sessions with their settings,
 stutter causes and most video memory per run, and Lab steps that went wrong. Every text is scrubbed again; only a salted
 hash of the Lab's random id is kept. They go into the `stats` table of the same D1 database as the community results.
 

@@ -1,7 +1,7 @@
 # Leonida Test Lab build packs.
 # One block per kind of build that is not a VIctory fork (VIctory forks are built into the Test Lab).
 # The Test Lab reads this list to recognise a build, asks the user, then downloads packs/<name>.txt.
-# The file format and the fixed list of steps a pack may use are described in src/Packs.cs and in packs/README.md.
+# The file format and the fixed list of steps a pack may use are described in src/Ltl.Core/Packs.cs and in packs/README.md.
 name=xcl
 shown=XCL
 platform=xbox
