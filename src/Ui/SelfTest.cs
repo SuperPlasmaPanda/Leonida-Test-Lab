@@ -626,6 +626,95 @@ namespace Ltl
             });
         }
 
+        // What the runner decides a game is doing, and whether it is making shaders: in both the regression checks and the self test.
+        static void WatchChecks(Action<string, Action> step, List<string> log)
+        {
+            step("recorded runs", () =>
+            {
+                // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start
+                // screen that holds 3.4 GB with a half-busy card: not the world), and "settled" 30 s later.
+                var expect = new Dictionary<string, int> { ["gimzzy47-warm"] = 265, ["vodka060-warm"] = 148, ["winner162-b"] = 62, ["legend020-a"] = 40, ["legend020-warm"] = 93 };
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                foreach (var kv in expect)
+                {
+                    using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec." + kv.Key + ".csv") ?? throw new Exception("no recording " + kv.Key)))
+                    {
+                        var got = GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries));
+                        if (Math.Abs(got[0] - kv.Value) > 6) throw new Exception($"{kv.Key}: the world was reached at {kv.Value} s, told at {got[0]:0} s");
+                        if (got[1] < got[0] + 30 || got[1] > got[0] + 40) throw new Exception($"{kv.Key}: settled at {got[1]:0} s, expected 30-40 s after the world ({got[0]:0} s)");
+                    }
+                }
+                log.Add($"      {expect.Count} recorded runs: world and settled told at the right moments");
+            });
+            step("game watch", () =>
+            {
+                // each state from made-up readings (20 s of them, 2 s apart), then two real readings of this program
+                Func<bool, bool, double, double, double, double, double[], string> st = (alive, hung, cpu, gpu, vram, write, shots) =>
+                    GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Alive = alive, Window = true, Hung = hung, Cpu = cpu, Threads = 12, Gpu = gpu, Vram = vram, Write = write }).ToList(), shots);
+                var turning = new double[] { 58, 30, 40, 42, 39, 45 }; var still = new double[] { 0, 0, 0, 0, 0, 0 }; var loop = new double[] { 2, 27, 63, 53, 33, 8 };   // (as recorded: VODKA in the world, a still screen, GIMZZY's start screen video)
+                var cases = new[] {
+                    Tuple.Create("closed", st(false, false, 0, 0, 0, 0, still)), Tuple.Create("frozen", st(true, true, 30, 50, 9000, 0, turning)), Tuple.Create("frozen", st(true, false, 0.2, 0, 2000, 0, still)),
+                    Tuple.Create("in game", st(true, false, 70, 90, 9500, 0.03, turning)), Tuple.Create("in game and still compiling", st(true, false, 75, 45, 9400, 0.9, turning)),
+                    Tuple.Create("compiling", st(true, false, 90, 5, 1500, 2, still)), Tuple.Create("compiling", st(true, false, 85, 60, 4000, 1.5, loop)),   // (a start screen that holds 3 GB+ with a busy card)
+                    Tuple.Create("menu", st(true, false, 8, 30, 3500, 0, loop)), Tuple.Create("menu", st(true, false, 5, 10, 1500, 0.01, still)) };
+                foreach (var c in cases) if (c.Item1 != c.Item2) throw new Exception($"expected \"{c.Item1}\", got \"{c.Item2}\"");
+                var w = new GameWatch(); int me = Process.GetCurrentProcess().Id; w.Take(me, IntPtr.Zero, 0); System.Threading.Thread.Sleep(600); var s = w.Take(me, IntPtr.Zero, 1); w.Close();
+                if (!s.Alive || s.Cpu < 0 || s.Write < 0) throw new Exception("a running program could not be read");
+                log.Add($"      {cases.Length} states told apart; this program: {s.Cpu:0.0}% of the PC, {s.Write:0.00} MB/s written, {s.Vram:0} MB of video memory");
+            });
+            step("compiling told by busy threads and shader caches", () =>
+            {
+                // as recorded (VODKA 0.7.3, 15 Dec 2026): compiling with two workers = 20% of a 12-thread PC, bursty writes; a start screen waiting = 4%
+                Func<double, double, string> st = (cpu, threads) => GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Window = true, Cpu = cpu, Threads = threads, Gpu = 44, Vram = 1450, Write = 0.05 }).ToList(), new double[] { 0, 0, 0, 0, 0, 0 });
+                if (st(20, 12) != "compiling") throw new Exception("2.4 busy threads: " + st(20, 12));
+                if (st(4, 12) != "menu") throw new Exception("0.5 busy threads: " + st(4, 12));
+                if (st(4, 64) != "compiling" || st(1, 64) != "menu") throw new Exception("threads, not a share of the PC: 64 threads");
+                // a program's switch names lie end to end; PIPELINE_WORKERS must be told apart from IN_WORLD_PIPELINE_WORKERS
+                var exe = Path.Combine(Path.GetTempPath(), "ltl-selftest-switches.bin");
+                File.WriteAllBytes(exe, System.Text.Encoding.ASCII.GetBytes("\0LARP_LAZY_PIPELINESLARP_IN_WORLD_PIPELINE_WORKERS\0LARP_DSTORAGE_WORKERS\0"));
+                var sw = BuildMap.SwitchesIn(exe, "LARP_");
+                if (!sw.Contains("LARP_IN_WORLD_PIPELINE_WORKERS") || sw.Contains("LARP_PIPELINE_WORKERS") || !sw.Contains("LARP_LAZY_PIPELINES")) throw new Exception("switches: " + string.Join(" ", sw));
+                File.Delete(exe);
+                // a file written in a watched cache folder is seen
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+                using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
+                {
+                    if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
+                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); for (int i = 0; i < 40 && cw.QuietSeconds == null; i++) System.Threading.Thread.Sleep(50);
+                    if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
+                }
+                Directory.Delete(dir, true);
+                // not shaders: the DirectStorage cache, logs, and null/empty paths
+                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
+                if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
+                var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
+                using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
+                Directory.Delete(dir2, true);
+                // how much of what a game writes is shaders: its data cache (VODKA 0.9's zlib-*.dat) is none of it; new files,
+                // files renamed into place and an older file that grows are, once each
+                var dir3 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache3"); if (Directory.Exists(dir3)) Directory.Delete(dir3, true);
+                foreach (var sub in new[] { "dstorage", "pipelines" }) Directory.CreateDirectory(Path.Combine(dir3, sub));
+                using (var cw = new CacheWatch(new[] { dir3 })) if (cw.ShaderBytes != -1) throw new Exception("a cache that is not there yet was taken as known");
+                var pack = Path.Combine(dir3, "pipelines", "old.pack"); File.WriteAllBytes(pack, new byte[21 << 20]); File.SetCreationTimeUtc(pack, DateTime.UtcNow.AddDays(-1));
+                using (var cw = new CacheWatch(new[] { dir3 }))
+                {
+                    if (cw.ShaderBytes != 0) throw new Exception("shader bytes at the start: " + cw.ShaderBytes);
+                    File.WriteAllBytes(Path.Combine(dir3, "dstorage", "zlib-0000000000000038.dat"), new byte[8 << 20]); System.Threading.Thread.Sleep(400);
+                    if (cw.ShaderBytes != 0) throw new Exception("a data cache was counted as shaders: " + cw.ShaderBytes);
+                    var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); System.Threading.Thread.Sleep(200); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
+                    using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } System.Threading.Thread.Sleep(300); var first = cw.ShaderBytes;
+                    using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); System.Threading.Thread.Sleep(400);
+                    if (mid != 1000 || first != 1000 || cw.ShaderBytes != 1500) throw new Exception($"shader bytes: {mid}, {first}, {cw.ShaderBytes}, expected 1000, 1000, 1500");
+                }
+                Directory.Delete(dir3, true);
+                // as measured on real flights (MB/s written, of it shaders): VODKA 0.9.0 rc.2, Tequila 0.5.1, then CNF 1.0.17 and Beer 0.13.2 while they compiled
+                if (GameWatch.Making(63.2, 0.045) || GameWatch.Making(2.79, 0.024) || !GameWatch.Making(1.88, 0.33) || !GameWatch.Making(2.72, 0.16) || !GameWatch.Making(2, -1) || GameWatch.Making(0.05, 0.05)) throw new Exception("compiling told wrong from the writes");
+                Func<double, string> fly = shader => GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Window = true, Cpu = 75, Threads = 12, Gpu = 90, Vram = 8119, Write = 63, Shader = shader }).ToList(), new double[0], true);
+                if (fly(0.01) != "in game" || fly(0.5) != "in game and still compiling" || fly(-1) != "in game and still compiling") throw new Exception("state: " + fly(0.01) + ", " + fly(0.5) + ", " + fly(-1));
+                if (Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0, 0) == "shaders compiled" || Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0, 0.01) != "shaders compiled" || Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0) != "shaders compiled") throw new Exception("stutter cause from a data cache");
+            });
+        }
+
         internal static int RegressionTest()
         {
             var report = new List<string>();
@@ -635,6 +724,11 @@ namespace Ltl
                 try { test(); report.Add("ok " + name); }
                 catch (Exception ex) { failed++; report.Add($"FAIL {name}: {ex}"); }
             });
+            WatchChecks((name, test) =>
+            {
+                try { test(); report.Add("ok " + name); }
+                catch (Exception ex) { failed++; report.Add($"FAIL {name}: {ex}"); }
+            }, new List<string>());
             report.Add(failed == 0 ? "ALL OK" : $"{failed} FAILED");
             File.WriteAllLines(Lab.R("regression.txt"), report);
             return failed;
@@ -704,39 +798,7 @@ namespace Ltl
                 if (!mine.Contains(id) || mine.Count < 2) throw new Exception($"started {id}, listed as ours: {string.Join(", ", mine)}");
                 log.Add($"      {mine.Count} programs listed and closed");
             });
-            step("recorded runs", () =>
-            {
-                // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start
-                // screen that holds 3.4 GB with a half-busy card: not the world), and "settled" 30 s later.
-                var expect = new Dictionary<string, int> { ["gimzzy47-warm"] = 265, ["vodka060-warm"] = 148, ["winner162-b"] = 62, ["legend020-a"] = 40, ["legend020-warm"] = 93 };
-                var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                foreach (var kv in expect)
-                {
-                    using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec." + kv.Key + ".csv") ?? throw new Exception("no recording " + kv.Key)))
-                    {
-                        var got = GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries));
-                        if (Math.Abs(got[0] - kv.Value) > 6) throw new Exception($"{kv.Key}: the world was reached at {kv.Value} s, told at {got[0]:0} s");
-                        if (got[1] < got[0] + 30 || got[1] > got[0] + 40) throw new Exception($"{kv.Key}: settled at {got[1]:0} s, expected 30-40 s after the world ({got[0]:0} s)");
-                    }
-                }
-                log.Add($"      {expect.Count} recorded runs: world and settled told at the right moments");
-            });
-            step("game watch", () =>
-            {
-                // each state from made-up readings (20 s of them, 2 s apart), then two real readings of this program
-                Func<bool, bool, double, double, double, double, double[], string> st = (alive, hung, cpu, gpu, vram, write, shots) =>
-                    GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Alive = alive, Window = true, Hung = hung, Cpu = cpu, Threads = 12, Gpu = gpu, Vram = vram, Write = write }).ToList(), shots);
-                var turning = new double[] { 58, 30, 40, 42, 39, 45 }; var still = new double[] { 0, 0, 0, 0, 0, 0 }; var loop = new double[] { 2, 27, 63, 53, 33, 8 };   // (as recorded: VODKA in the world, a still screen, GIMZZY's start screen video)
-                var cases = new[] {
-                    Tuple.Create("closed", st(false, false, 0, 0, 0, 0, still)), Tuple.Create("frozen", st(true, true, 30, 50, 9000, 0, turning)), Tuple.Create("frozen", st(true, false, 0.2, 0, 2000, 0, still)),
-                    Tuple.Create("in game", st(true, false, 70, 90, 9500, 0.03, turning)), Tuple.Create("in game and still compiling", st(true, false, 75, 45, 9400, 0.9, turning)),
-                    Tuple.Create("compiling", st(true, false, 90, 5, 1500, 2, still)), Tuple.Create("compiling", st(true, false, 85, 60, 4000, 1.5, loop)),   // (a start screen that holds 3 GB+ with a busy card)
-                    Tuple.Create("menu", st(true, false, 8, 30, 3500, 0, loop)), Tuple.Create("menu", st(true, false, 5, 10, 1500, 0.01, still)) };
-                foreach (var c in cases) if (c.Item1 != c.Item2) throw new Exception($"expected \"{c.Item1}\", got \"{c.Item2}\"");
-                var w = new GameWatch(); int me = Process.GetCurrentProcess().Id; w.Take(me, IntPtr.Zero, 0); System.Threading.Thread.Sleep(600); var s = w.Take(me, IntPtr.Zero, 1); w.Close();
-                if (!s.Alive || s.Cpu < 0 || s.Write < 0) throw new Exception("a running program could not be read");
-                log.Add($"      {cases.Length} states told apart; this program: {s.Cpu:0.0}% of the PC, {s.Write:0.00} MB/s written, {s.Vram:0} MB of video memory");
-            });
+            WatchChecks(step, log);
             step("crash causes", () =>
             {
                 Action<string, string> must = (rec, part) => { var c = Crash.Cause(rec) ?? "(none)"; if (!c.Contains(part)) throw new Exception($"expected '{part}', got '{c}'"); };
@@ -834,35 +896,6 @@ namespace Ltl
                 if (!System.Text.RegularExpressions.Regex.IsMatch("https://gpuopen.com/download/RadeonDeveloperToolSuite-2026-10-02-1872.zip", Tools.Get("rgp").LinkPattern)) throw new Exception("download link pattern");
             });
             step("env block", () => { var b = LabProc.EnvBlock(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
-            step("compiling told by busy threads and shader caches", () =>
-            {
-                // as recorded (VODKA 0.7.3, 15 Dec 2026): compiling with two workers = 20% of a 12-thread PC, bursty writes; a start screen waiting = 4%
-                Func<double, double, string> st = (cpu, threads) => GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Window = true, Cpu = cpu, Threads = threads, Gpu = 44, Vram = 1450, Write = 0.05 }).ToList(), new double[] { 0, 0, 0, 0, 0, 0 });
-                if (st(20, 12) != "compiling") throw new Exception("2.4 busy threads: " + st(20, 12));
-                if (st(4, 12) != "menu") throw new Exception("0.5 busy threads: " + st(4, 12));
-                if (st(4, 64) != "compiling" || st(1, 64) != "menu") throw new Exception("threads, not a share of the PC: 64 threads");
-                // a program's switch names lie end to end; PIPELINE_WORKERS must be told apart from IN_WORLD_PIPELINE_WORKERS
-                var exe = Path.Combine(Path.GetTempPath(), "ltl-selftest-switches.bin");
-                File.WriteAllBytes(exe, System.Text.Encoding.ASCII.GetBytes("\0LARP_LAZY_PIPELINESLARP_IN_WORLD_PIPELINE_WORKERS\0LARP_DSTORAGE_WORKERS\0"));
-                var sw = BuildMap.SwitchesIn(exe, "LARP_");
-                if (!sw.Contains("LARP_IN_WORLD_PIPELINE_WORKERS") || sw.Contains("LARP_PIPELINE_WORKERS") || !sw.Contains("LARP_LAZY_PIPELINES")) throw new Exception("switches: " + string.Join(" ", sw));
-                File.Delete(exe);
-                // a file written in a watched cache folder is seen
-                var dir = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
-                using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
-                {
-                    if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
-                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); for (int i = 0; i < 40 && cw.QuietSeconds == null; i++) System.Threading.Thread.Sleep(50);
-                    if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
-                }
-                Directory.Delete(dir, true);
-                // not shaders: the DirectStorage cache, logs, and null/empty paths
-                if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
-                if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
-                var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
-                using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
-                Directory.Delete(dir2, true);
-            });
             step("frame gen log and driver caches", () =>
             {
                 var label = "selftest-fg-" + Guid.NewGuid().ToString("N");

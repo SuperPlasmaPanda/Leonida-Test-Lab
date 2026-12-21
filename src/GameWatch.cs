@@ -25,7 +25,7 @@ namespace Ltl
 {
     class GameSample
     {
-        public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read (-1: not known)
+        public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1, Shader = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read, and written to the shader caches (-1: not known)
         public bool Alive = true, Window, Hung;
         public double Cores => Cpu < 0 ? -1 : Cpu * Threads / 100;   // CPU threads kept busy (Cpu is % of the whole PC; Threads: its logical processors)
         public double Change = -1, Flat = -1;   // the newest screenshot against the one before (0-255), and how flat it is; -1: none yet
@@ -34,6 +34,22 @@ namespace Ltl
     class GameWatch
     {
         // (CompileWrite: set from the batch of 12 Dec 2026: 15 runs with built shaders wrote 0.00-0.05 MB/s in the world)
+        // Disk writes alone are not shaders: a build may keep other data on disk while it plays (VODKA 0.9.0 wrote 63 MB/s of
+        // unpacked game files on a flight that made 3 MB of shaders; Tequila 0.5.1 2.8 MB/s with 1.6 MB). So the shader caches must
+        // have grown too (ShaderWrite, the mean over the same seconds; 20 Dec 2026, flights of 67 s: 0.02-0.05 MB/s on those two,
+        // 0.16 and 0.33 on two that were compiling). Where a build keeps its shaders not known: the disk writes decide alone.
+        public const double ShaderWrite = 0.08;
+        public static bool Making(double write, double shader) => write >= CompileWrite && (shader < 0 || shader >= ShaderWrite);
+        static bool Making(IList<GameSample> s) => Making(Median(s.Select(x => x.Write)), MeanShader(s));
+        static double MeanShader(IEnumerable<GameSample> s) => s.Where(x => x.Shader >= 0).Select(x => x.Shader).DefaultIfEmpty(-1).Average();
+        public bool Compiled(double from, double to) => Making(seen.Where(s => s.T >= from && s.T <= to).ToList());
+        // The numbers behind it, in words.
+        public string Written(double from, double to)
+        {
+            double sh = MeanShader(seen.Where(s => s.T >= from && s.T <= to));
+            return $"{MedianWrite(from, to):0.0} MB/s written to disk" + (sh < 0 ? "" : $", {sh:0.00} MB/s of it to the shader caches");
+        }
+        public Func<long> ShaderBytes; long shader0 = -1;   // (CacheWatch's count, read with each Take)
         public const double MovingMin = 20, CompileWrite = 0.3, CompileCores = 1.5, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 12, QuietRead = 0.2;
         public const int MovingShots = 6;
 
@@ -83,8 +99,8 @@ namespace Ltl
         public bool Settled(double from)
         {
             if (Last == null) return false; double now = Last.T;
-            var a = seen.Where(s => s.T >= from && s.T > now - 20 && s.Write >= 0).Select(s => s.Write).ToList(); if (a.Count < 5) return false;
-            double m1 = Median(a); if (m1 < CompileWrite) return true;
+            var a = seen.Where(s => s.T >= from && s.T > now - 20 && s.Write >= 0).ToList(); if (a.Count < 5) return false;
+            double m1 = Median(a.Select(s => s.Write)); if (!Making(a)) return true;
             var b = seen.Where(s => s.T >= from && s.T > now - 40 && s.T <= now - 20 && s.Write >= 0).Select(s => s.Write).ToList(); if (b.Count < 5) return false;
             double m0 = Median(b); return Math.Abs(m1 - m0) <= 0.3 * m0;
         }
@@ -133,6 +149,7 @@ namespace Ltl
                         if (GetProcessTimes(h, out _, out _, out var k, out var u) && GetProcessIoCounters(h, out var io))
                         {
                             if (cpu0 >= 0 && dt > 0.2) { s.Cpu = Math.Min(100, (k + u - cpu0) / 1e5 / dt / Environment.ProcessorCount); s.Write = (io.WriteBytes - write0) / 1048576.0 / dt; s.Read = (io.ReadBytes - read0) / 1048576.0 / dt; }
+                            long sb = ShaderBytes?.Invoke() ?? -1; if (sb >= 0 && shader0 >= 0 && cpu0 >= 0 && dt > 0.2) s.Shader = (sb - shader0) / 1048576.0 / dt; shader0 = sb;
                             cpu0 = k + u; write0 = io.WriteBytes; read0 = io.ReadBytes; at0 = now;
                         }
                     }
@@ -157,15 +174,15 @@ namespace Ltl
         // lasted and how much the game wrote to disk (compiled shaders are written; a build with a full cache writes little).
         public static string Summary(IList<string> csv)
         {
-            var secs = new Dictionary<string, double>(); double last = 0, written = 0, world = -1;
+            var secs = new Dictionary<string, double>(); double last = 0, written = 0, shaders = -1, world = -1;
             foreach (var line in csv.Skip(1))
             {
                 var c = line.Split(','); if (c.Length < 7 || !U.TryD(c[0], out var t)) continue; double dt = Math.Max(0, t - last); last = t;
-                secs[c[1]] = (secs.TryGetValue(c[1], out var s) ? s : 0) + dt; if (U.TryD(c[6], out var w)) written += w * dt;
+                secs[c[1]] = (secs.TryGetValue(c[1], out var s) ? s : 0) + dt; if (U.TryD(c[6], out var w)) written += w * dt; if (c.Length > 12 && U.TryD(c[12], out var sh)) shaders = Math.Max(0, shaders) + sh * dt;
                 if (world < 0 && c[1].StartsWith("in game")) world = t;
             }
             if (last <= 0) return null;
-            return (world >= 0 ? $"in the world after {world:0} s" : "never reached the world") + "; " + string.Join(", ", secs.Where(k => k.Value >= 2).OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value:0} s")) + $"; {written:0} MB written to disk";
+            return (world >= 0 ? $"in the world after {world:0} s" : "never reached the world") + "; " + string.Join(", ", secs.Where(k => k.Value >= 2).OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value:0} s")) + $"; {written:0} MB written to disk" + (shaders < 0 ? "" : $", {shaders:0.#} MB of it shaders");
         }
         public void Close() { foreach (var c in gpu.Values) { try { c.Dispose(); } catch { } } gpu.Clear(); }
 
@@ -183,7 +200,7 @@ namespace Ltl
             if (short10.Count >= 3 && short10.All(s => s.Hung)) return "frozen";
             if (recent.Count >= 8 && cpu >= 0 && cpu < 1 && gpu < 2 && lastShots.Count >= 2 && lastShots.All(c => c < 0.5)) return "frozen";
             if (!last.Window) return "starting";
-            bool compiling = write >= CompileWrite;
+            bool compiling = Making(write, MeanShader(recent));
             bool moving = lastShots.Count >= MovingShots && lastShots.All(c => c >= MovingMin);
             if (world || (moving && vram >= WorldVram && gpu >= WorldGpu)) return compiling ? "in game and still compiling" : "in game";
             if (compiling || cores >= CompileCores) return "compiling";
@@ -195,13 +212,13 @@ namespace Ltl
         public static double[] Replay(string[] csv)
         {
             var head = csv[0].Split(','); Func<string, int> col = n => Array.IndexOf(head, n);
-            int ct = col("time_s"), cc = col("game_cpu_pct_of_pc"), cg = col("gpu_pct"), cv = col("game_vram_mb"), cw = col("game_disk_write_mb_s"), cp = col("picture_change");
+            int ct = col("time_s"), cc = col("game_cpu_pct_of_pc"), cg = col("gpu_pct"), cv = col("game_vram_mb"), cw = col("game_disk_write_mb_s"), cp = col("picture_change"), cs = col("shader_write_mb_s");
             Func<string, double> num = x => double.TryParse(x, System.Globalization.NumberStyles.Float, U.Inv, out var v) ? v : -1;
             var w = new GameWatch(); double ready = -1; string shot = "";
             foreach (var line in csv.Skip(1))
             {
                 var p = line.Split(','); if (p.Length <= cp) continue;
-                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Threads = 12 /* (recorded on the 12-thread test PC) */, Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Window = true };
+                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Threads = 12 /* (recorded on the 12-thread test PC) */, Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Shader = cs >= 0 && cs < p.Length ? num(p[cs]) : -1, Window = true };
                 bool newShot = p[cp] != "" && p[cp] != shot; shot = p[cp];   // (a new screenshot shows as a new change value)
                 w.Add(s, newShot ? num(p[cp]) : (double?)null); w.CheckWorld(false, false);
                 if (ready < 0 && w.WorldAt != null && s.T >= w.WorldAt.Value + 30 && w.Settled(w.WorldAt.Value)) ready = s.T;
@@ -209,8 +226,8 @@ namespace Ltl
             return new[] { w.WorldAt ?? -1, ready };
         }
 
-        public const string Header = "time_s,state,answers,game_cpu_pct_of_pc,gpu_pct,game_vram_mb,game_disk_write_mb_s,game_disk_read_mb_s,picture_change,picture_flatness,game_cpu_threads_busy,cache_changes";
-        public string Row(GameSample s, long cacheChanges = -1) => string.Join(",", new[] { ((int)s.T).ToString(), State, s.Hung ? "0" : "1", N(s.Cpu), N(s.Gpu), N(s.Vram, "0"), N(s.Write, "0.00"), N(s.Read, "0.0"), N(s.Change), N(s.Flat), N(s.Cores, "0.00"), cacheChanges < 0 ? "" : cacheChanges.ToString() });
+        public const string Header = "time_s,state,answers,game_cpu_pct_of_pc,gpu_pct,game_vram_mb,game_disk_write_mb_s,game_disk_read_mb_s,picture_change,picture_flatness,game_cpu_threads_busy,cache_changes,shader_write_mb_s";
+        public string Row(GameSample s, long cacheChanges = -1) => string.Join(",", new[] { ((int)s.T).ToString(), State, s.Hung ? "0" : "1", N(s.Cpu), N(s.Gpu), N(s.Vram, "0"), N(s.Write, "0.00"), N(s.Read, "0.0"), N(s.Change), N(s.Flat), N(s.Cores, "0.00"), cacheChanges < 0 ? "" : cacheChanges.ToString(), N(s.Shader, "0.000") });
         static string N(double v, string f = "0.0") => v < 0 ? "" : v.ToString(f, U.Inv);
     }
 }

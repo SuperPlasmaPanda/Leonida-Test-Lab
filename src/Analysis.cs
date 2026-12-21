@@ -54,6 +54,8 @@ namespace Ltl
         }
 
         // Writes the analysis into the run's folder and gives its parts (for the window).
+        // MB written to the shader caches in one second of pc-activity.csv; -1: not known (runs before 20 Dec 2026 too).
+        static double Shader(Dictionary<string, string> second) => U.TryD(second.Get("game_shader_write_mb_s"), out var v) ? v : -1;
         public static List<Part> Write(string dir)
         {
             var parts = new List<Part>(); var json = new Dictionary<string, object>(); specs = new Dictionary<string, ChartSpec>();
@@ -256,7 +258,7 @@ namespace Ltl
                 // Shaders compiled while timed: the seconds in which the game wrote to disk (a warmed-up game writes nothing).
                 if (telRows.Count > 5)
                 {
-                    var secs = Enumerable.Range(0, telRows.Count).Where(i => U.D(telRows[i].Get("game_disk_write_mb_s")) >= GameWatch.CompileWrite).ToList();
+                    var secs = Enumerable.Range(0, telRows.Count).Where(i => GameWatch.Making(U.D(telRows[i].Get("game_disk_write_mb_s")), Shader(telRows[i]))).ToList();
                     int hit = secs.Count(sx => Enumerable.Range(0, pm.Count).Any(i => ft[i] > 2 * med && (int)Math.Round(times[i] - t0) - 1 == sx));
                     bool always = secs.Count >= 0.8 * telRows.Count;
                     add("Shaders compiled while timed", secs.Count == 0 ? "None: the game wrote nothing to disk while timed. It was warmed up." : always ? $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds, evenly: more likely a log it always writes than shaders." : $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds (at second {string.Join(", ", secs.Take(20).Select(sx => sx + 1))}{(secs.Count > 20 ? ", ..." : "")}); {hit} of those seconds had a stutter. Shaders this build still compiles after its warm-up are not being kept: warm it longer, or its cache is not saved.", null, null, "shader_tracker");
@@ -270,7 +272,7 @@ namespace Ltl
                     // What each second of the run usually looks like: a stutter's second is judged against it.
                     Func<string, double> usual = c => { var v = telRows.Select(x => U.D(x.Get(c))).OrderBy(x => x).ToList(); return v.Count > 0 ? v[v.Count / 2] : 0; };
                     double uRead = usual("game_disk_read_mb_s"), uPage = usual("pages_read_from_disk_per_s"); var causes = new List<string>();
-                    foreach (var i in worst) { int sec = (int)Math.Round(times[i] - t0); var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null; var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb"))); causes.Add(cause); wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {cause} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {(tr != null && U.D(tr.Get("game_busiest_thread_pct")) > 0 ? tr.Get("game_busiest_thread_pct") : "")} |"); }
+                    foreach (var i in worst) { int sec = (int)Math.Round(times[i] - t0); var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null; var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb")), tr == null ? -1 : Shader(tr)); causes.Add(cause); wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {cause} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {(tr != null && U.D(tr.Get("game_busiest_thread_pct")) > 0 ? tr.Get("game_busiest_thread_pct") : "")} |"); }
                     add("The worst frames (stutters)", $"{Enumerable.Range(0, pm.Count).Count(i => ft[i] > 2 * med)} stutters (over twice the median, {med:0.0} ms). The longest, with the PC's state that second. Likely causes of these: {string.Join(", ", causes.GroupBy(c => c).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))}." + (worst.Count > 0 && times[worst[0]] - t0 < 0.3 ? " The one at the very start is the first frame after timing began and may be a measuring artifact." : ""), null, wt, "stutters");
                         // Stutter to cause: every stutter of the run (not only the longest) is given its cause, and the time lost to
                     // each cause is added up: the cause at the top is the one fix to aim at.
@@ -280,7 +282,7 @@ namespace Ltl
                         {
                             if (ft[i] <= 2 * med) continue; int sec = (int)Math.Round(times[i] - t0);
                             var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null;
-                            var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb")));
+                            var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb")), tr == null ? -1 : Shader(tr));
                             lost[cause] = (lost.TryGetValue(cause, out var lv) ? lv : 0) + ft[i] - med; cnt[cause] = (cnt.TryGetValue(cause, out var cv) ? cv : 0) + 1;
                         }
                         double all = lost.Values.Sum();
