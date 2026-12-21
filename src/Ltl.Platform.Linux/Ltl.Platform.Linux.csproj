@@ -8,6 +8,8 @@
     <!-- pictures and charts: the drawing library the Linux screens (Avalonia) use as well, in the version they ask for -->
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+    <!-- the Lab's frame timer for Linux (timer/linux/build.sh makes it), carried inside the Lab's program -->
+    <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="ltl" />
   </ItemGroup>
 </Project>

@@ -336,7 +336,7 @@ namespace Ltl
         }
         static void GetPresentMon(Run r)
         {
-            if (Os.Name == "Linux") throw new InvalidOperationException("MangoHud, which times the frames, is not on this PC: sudo apt install mangohud");
+            if (Os.Name == "Linux") throw new InvalidOperationException("the Test Lab's own frame timer could not be unpacked into " + Lab.AppDir);
             try
             {
                 r.Progress("Getting PresentMon (Intel's frame timer, one time)", 8);

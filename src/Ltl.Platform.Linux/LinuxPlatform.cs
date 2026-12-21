@@ -1,7 +1,7 @@
 // Linux's side of the jobs in Ltl.Platform/Os.cs, for native Linux builds of the game (no Wine, no Proton):
 //   LinuxStarts.cs   starting a build and ending all it started; the card, frame timer and shader folder it is given
 //   LinuxProcesses.cs, LinuxFiles.cs   programs and readings from /proc and /sys
-//   MangoHud.cs      frame times          LinuxCards.cs, LinuxCounters.cs   the cards; what the game and the PC do
+//   FrameLayer.cs    frame times          LinuxCards.cs, LinuxCounters.cs   the cards; what the game and the PC do
 //   LinuxCrashSigns.cs   what the kernel wrote down about a crash
 //   LinuxWindows.cs  the game's window     LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
 // A job still missing says so (NotOnThisSystem).

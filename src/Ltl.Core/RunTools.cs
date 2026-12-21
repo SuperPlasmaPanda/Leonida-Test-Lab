@@ -15,10 +15,10 @@ using System.Text.RegularExpressions;
 
 namespace Ltl
 {
-    // The program that times every frame of a run: PresentMon on Windows, MangoHud on Linux. A run's method says which.
+    // The program that times every frame of a run: PresentMon on Windows, the Lab's own on Linux. A run's method says which.
     public static class FrameTimer
     {
-        public const string Windows = "PresentMon", Linux = "MangoHud", Either = "(?:PresentMon|MangoHud)";   // (Either: for reading a run's status line)
+        public const string Windows = "PresentMon", Linux = "LTL frame timer", Either = "(?:PresentMon|LTL frame timer)";   // (Either: for reading a run's status line)
         public static string Name => Os.Name == "Linux" ? Linux : Windows;
         public static string Of(string label) => RunTools.OnLinux(RunTools.Of(label)) ? Linux : Windows;
         public static bool Is(string method) => method == Windows || method == Linux;
@@ -31,8 +31,8 @@ namespace Ltl
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
         public static string[] Usable => Os.Name == "Linux" ? OnLinuxPc : OnWindowsPc;
-        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "mangohud", "nvidia-smi" };
-        public static bool IsTimer(string id) => id == "presentmon" || id == "mangohud";   // (always on)
+        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "frametimer", "nvidia-smi" };
+        public static bool IsTimer(string id) => id == "presentmon" || id == "frametimer";   // (always on)
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
         public static readonly string[] Captures = { "wpr", "pix", "rgp" };
         // Shown only where it can work: AMD's profiler only when the card games draw on is AMD's.
@@ -56,7 +56,7 @@ namespace Ltl
         {
             switch (id)
             {
-                case "presentmon": case "mangohud": return "times every run (always on: the leaderboards are its numbers)";
+                case "presentmon": case "frametimer": return "times every run (always on: the leaderboards are its numbers)";
                 case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from the card maker's own library (AMD's or Intel's) and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
                 case "wpr": return "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";

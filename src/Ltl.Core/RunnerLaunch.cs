@@ -54,7 +54,7 @@ namespace Ltl
         {
             var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null, rgp ? "RGP" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
-            var lines = new List<string> { "set=" + set, "os=" + Os.Name, (Os.Name == "Linux" ? "mangohud" : "presentmon") + "=on (always)", line("nvidia-smi", p.Smi) };
+            var lines = new List<string> { "set=" + set, "os=" + Os.Name, (Os.Name == "Linux" ? "frametimer" : "presentmon") + "=on (always)", line("nvidia-smi", p.Smi) };
             if (Os.Name == "Windows") { lines.Add(line("wpr", wpr)); lines.Add(line("pix", pix)); lines.Add(line("rgp", rgp)); }
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }

@@ -72,7 +72,7 @@ namespace Ltl
                     }
                 }
                 if (string.IsNullOrEmpty(route) && Os.Helper.PresentMon() == null)
-                    { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("MangoHud, which times the frames, is not on this PC: sudo apt install mangohud"); }
+                    { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("The Test Lab's own frame timer could not be unpacked into " + Lab.AppDir + "."); }
                 var plan = PlanTools(r, report: false);
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
                 if (r.Has("PIXGPU=1") && Tools.PixTool() == null)

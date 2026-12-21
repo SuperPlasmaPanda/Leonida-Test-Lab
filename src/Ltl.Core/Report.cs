@@ -360,7 +360,7 @@ namespace Ltl
             md.AddRange(new[] { "", "## How runs are measured", "",
                 "RouteBench measures script ticks during the camera flight. Its 1% low uses the mean of the slowest 1% of tick times. Routes appear in individual results only.",
                 "The default deck test starts the build the way its own launcher does (same settings, arguments and folder), from the same benchmark save,",
-                "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with " + (Os.Name == "Linux" ? "MangoHud from" : "Intel PresentMon from"),
+                "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with " + (Os.Name == "Linux" ? "the Test Lab's own frame timer from" : "Intel PresentMon from"),
                 (Os.Name == "Linux" ? "inside the game (it draws nothing)" : "outside the game") + ", starting when the game is recognised to be on the benchmark's spot (the deck, close view; pictures are checked against reference pictures of it). The first run of a build is a warm-up (its shaders and pipelines get made) and is not counted. No controller",
                 "reaches the game; a run is done again if a person's keyboard or mouse reached the game's window while it was timed (the pictures are not used for this: the camera turns). fps = median;",
                 "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",

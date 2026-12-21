@@ -1,0 +1,157 @@
+// Frame times on Linux: the Lab's own frame timer, a small Vulkan layer that sits in every game the Lab starts
+// (timer/linux, with SPEC.md for the shared memory it fills). Here it is unpacked, put into a game, read while the game is
+// timed, and written out as the file PresentMon writes on Windows (<run>-presentmon.csv, growing while it is timed), so
+// that every number, chart and the overlay are worked out by the same code.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Linq;
+using System.Threading;
+
+namespace Ltl
+{
+    static class FrameLayer
+    {
+        const string Layer = "VK_LAYER_LTL_timer", Library = "libltl-timer.so", Manifest = "VkLayer_LTL_timer.json";
+        const string DefaultDataDirs = "/usr/local/share:/usr/share";   // (what an empty XDG_DATA_DIRS means)
+        static string Home => Path.Combine(Lab.AppDir, "linux");
+        static readonly object one = new object(); static string unpacked; static Recording now;
+
+        // The layer's file in Data/App, written from the Lab's own program when it is missing or another version's. A new
+        // file takes the old one's name (and is not written over it), so a game that still runs keeps the one it has.
+        public static string Unpacked()
+        {
+            lock (one)
+            {
+                if (unpacked != null && unpacked.StartsWith(Home) && File.Exists(unpacked)) return unpacked;
+                var dir = Path.Combine(Home, "vulkan", "explicit_layer.d"); Directory.CreateDirectory(dir);
+                foreach (var name in new[] { Library, Manifest })
+                {
+                    byte[] bytes; using (var s = typeof(FrameLayer).Assembly.GetManifestResourceStream("Ltl." + name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
+                    var file = Path.Combine(dir, name); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) continue;
+                    File.WriteAllBytes(file + ".new", bytes); File.Move(file + ".new", file, true);
+                }
+                return unpacked = Path.Combine(dir, Library);
+            }
+        }
+        // (XDG_DATA_DIRS: every Vulkan loader looks there for layers; the newer VK_ADD_LAYER_PATH is not known to older ones)
+        public static void Add(IDictionary<string, string> env)
+        {
+            Unpacked(); string With(string name, string mine, string otherwise) => (env.TryGetValue(name, out var v) && v != "" ? v : otherwise) is string had && had != "" ? had + ":" + mine : mine;
+            env["XDG_DATA_DIRS"] = With("XDG_DATA_DIRS", Home, DefaultDataDirs); env["VK_INSTANCE_LAYERS"] = With("VK_INSTANCE_LAYERS", Layer, "");
+        }
+
+        sealed class Recording { public string Label; public Thread Watch; public volatile bool Stop; }
+        // qpc: the frames' times are written in this PC's clock ticks (a camera flight's file is cut by them).
+        public static string Start(int pid, int seconds, string label, bool qpc)
+        {
+            string csv = Lab.R(label + "-presentmon.csv"), done = Lab.R(label + "-presentmon.done");
+            lock (one)
+            {
+                if (now != null && now.Watch.IsAlive) return $"error: {now.Label} is still being timed";
+                var ring = FrameRing.Open(pid); if (ring == null) return "error: the Lab's frame timer is not in this game (it was not started by this Test Lab, or it does not draw with Vulkan)";
+                File.Delete(done); File.Delete(csv);
+                var r = new Recording { Label = label }; r.Watch = new Thread(() => Record(r, ring, pid, seconds, qpc, csv, done)) { IsBackground = true, Name = "frame timer" }; now = r; r.Watch.Start(); return "ok";
+            }
+        }
+        // Ended before its time (a camera flight that is over, a run skipped).
+        public static string End() { Recording r; lock (one) r = now; if (r == null || !r.Watch.IsAlive) return "error: nothing is being timed"; r.Stop = true; return r.Watch.Join(15000) ? "ok" : "error: the frame timer's file did not come"; }
+
+        static void Record(Recording r, FrameRing ring, int pid, int seconds, bool qpc, string csv, string done)
+        {
+            string outcome;
+            try
+            {
+                using (ring) using (var w = new StreamWriter(new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
+                {
+                    long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
+                    // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
+                    ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; ring.StartAt(start, ref n);
+                    w.WriteLine(PresentMonRows.Head(qpc)); FrameRing.Frame before = default; bool have = false, more = true;
+                    while (more)
+                    {
+                        Thread.Sleep(50); bool alive = Os.Processes.Alive(pid); long clock = FrameRing.Now(); if (r.Stop && clock < stop) stop = clock;
+                        // (a second longer for the card's times of the last frames)
+                        bool over = clock >= stop || !alive; if (!over || clock < stop + 1000000000L && alive) ring.Ask();
+                        long ready = over && (clock >= stop + 1000000000L || !alive) ? ring.Written : ring.Resolved; if (ready == ring.Written && over) more = false;
+                        while (n < ready)
+                        {
+                            var got = ring.Read(n++, out var f); if (!got) { lost++; have = false; continue; }
+                            if (f.Start > stop) { more = false; break; }
+                            if (have && f.Start >= start) { w.WriteLine(PresentMonRows.Row(program, pid, before, f, start, qpc)); written++; }
+                            before = f; have = true;
+                        }
+                        w.Flush();
+                    }
+                    outcome = written == 0 ? "the game handed over no frames" : "done"; if (lost > 0) Runner.Event($"{r.Label}: {lost} frames were written over before the Lab read them");
+                }
+            }
+            catch (Exception e) { outcome = "the frame times could not be read: " + e.Message; }
+            U.Write(done, outcome);
+        }
+    }
+
+    // The layer's shared memory (timer/linux/SPEC.md).
+    sealed class FrameRing : IDisposable
+    {
+        public const int Frames = 16384, FrameSize = 96, Head = 64, Size = Head + Frames * FrameSize;
+        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown; public bool HasCard, SameClock, HasShown; }
+        readonly MemoryMappedFile map; readonly MemoryMappedViewAccessor v; readonly FileStream file;
+        FrameRing(FileStream f) { file = f; map = MemoryMappedFile.CreateFromFile(f, null, Size, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, true); v = map.CreateViewAccessor(0, Size); }
+        public static string FileOf(int pid) => "/dev/shm/LTL-frames-" + pid;
+        public static FrameRing Open(int pid)
+        {
+            FileStream f; try { f = new FileStream(FileOf(pid), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete); } catch (IOException) { return null; }
+            if (f.Length < Size) { f.Dispose(); return null; }
+            var r = new FrameRing(f); var magic = new byte[8]; r.v.ReadArray(0, magic, 0, 8); if (System.Text.Encoding.ASCII.GetString(magic) == "LTLFRAM1" && r.v.ReadInt32(8) == 1) return r; r.Dispose(); return null;
+        }
+        // CLOCK_MONOTONIC in ns: what .NET's Stopwatch counts on Linux.
+        public static long Now() => (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
+        public long Written => v.ReadInt64(16);
+        public long Resolved => v.ReadInt64(24);
+        public void Ask() => v.Write(32, Now());
+        // The first frame to read: the last one before this moment (the frame after it is timed from it).
+        public void StartAt(long time, ref long n) { n = Math.Max(0, Written - 1); while (n > 0 && n > Written - Frames + 64 && (!Read(n, out var f) || f.Start >= time)) n--; }
+        public bool Read(long n, out Frame f)
+        {
+            long at = Head + n % Frames * FrameSize; f = default; if (v.ReadInt64(at + 88) != n + 1) return false; int flags = v.ReadInt32(at + 60);
+            f = new Frame { Start = v.ReadInt64(at), End = v.ReadInt64(at + 8), Waited = v.ReadInt64(at + 16), CardFirst = v.ReadInt64(at + 24), CardLast = v.ReadInt64(at + 32), CardBusy = v.ReadInt64(at + 40), Shown = v.ReadInt64(at + 48), HasCard = (flags & 1) != 0, SameClock = (flags & 2) != 0, HasShown = (flags & 4) != 0 };
+            Thread.MemoryBarrier(); return v.ReadInt64(at + 88) == n + 1;   // (else: written over while it was read)
+        }
+        public void Dispose() { v.Dispose(); map.Dispose(); file.Dispose(); }
+    }
+
+    // The layer's frames in PresentMon's columns, where they mean the same (timer/linux/SPEC.md, the first table). NA: not known.
+    static class PresentMonRows
+    {
+        public static string Head(bool qpc) => "Application,ProcessID," + (qpc ? "TimeInQPC" : "TimeInMs") + ",MsBetweenPresents,MsInPresentAPI,MsCPUBusy,MsCPUWait,MsWaitingInFrame,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait";
+        public static string Row(string program, int pid, in FrameRing.Frame before, in FrameRing.Frame f, long start, bool qpc)
+        {
+            string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); string at = qpc ? ((long)(f.Start / (1e9 / Stopwatch.Frequency))).ToString(U.Inv) : Ms(f.Start - start);
+            string latency = f.HasCard && f.SameClock ? Ms(Math.Max(0, f.CardFirst - before.End)) : "NA", card = f.HasCard ? $"{Ms(f.CardLast - f.CardFirst)},{Ms(f.CardBusy)},{Ms(f.CardLast - f.CardFirst - f.CardBusy)}" : "NA,NA,NA";
+            return $"{program},{pid},{at},{Ms(f.Start - before.Start)},{Ms(f.End - f.Start)},{Ms(f.Start - before.End)},{Ms(f.End - f.Start)},{Ms(f.Waited)},{latency},{card}";
+        }
+    }
+
+    // What the Windows helper does with administrator rights, as far as Linux needs it (no such rights): frame times.
+    sealed class LinuxHelper : IAdminHelper
+    {
+        public bool Running() => true;
+        public bool Ensure() => true;
+        public string PresentMon() => FrameLayer.Unpacked();   // (the frame timer of this system)
+        public string Request(string kind, IEnumerable<string> lines, int timeoutMs)
+        {
+            var l = lines.ToArray();
+            switch (kind)
+            {
+                case "time": return FrameLayer.Start(int.Parse(l[0]), int.Parse(l[1]), l[2], l.Length > 3 && l[3] == "qpc");
+                case "time_end": return FrameLayer.End();
+                case "cancel_capture": FrameLayer.End(); return "ok";
+                case "nvprofile": return "skip: a setting of NVIDIA's Windows driver";
+                default: throw LinuxPlatform.Not("the helper's job \"" + kind + "\"");
+            }
+        }
+    }
+}

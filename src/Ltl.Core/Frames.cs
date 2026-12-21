@@ -201,6 +201,7 @@ namespace Ltl
             { "MsBetweenDisplayChange", "how long the previous frame stayed on screen (frame time as seen on the display)" },
             { "MsCPUBusy", "CPU work on the frame before it was handed over" },
             { "MsCPUWait", "CPU waiting before starting the next frame" },
+            { "MsWaitingInFrame", "part of the CPU work in which the drawing thread stood waiting (for the graphics card or the next picture)" },
             { "MsGPULatency", "from the start of the frame until the graphics card starts on it" },
             { "MsGPUTime", "graphics card time on the frame, start to end" },
             { "MsGPUBusy", "time the graphics card was actually working on the frame" },
@@ -228,7 +229,7 @@ namespace Ltl
             var sortedFt = ft.Where(v => v > 0).Select(v => v.Value).OrderBy(v => v).ToArray(); double med = Pct(sortedFt, 0.5) ?? 1;
             var md = new List<string> { "# Frame times in detail", "",
                 $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by {(t.Has("PresentMode") ? FrameTimer.Windows : FrameTimer.Linux)}. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
-                t.Has("PresentMode") ? "## Every PresentMon number (ms unless said)" : "## Every number MangoHud gives (ms unless said)", "",
+                t.Has("PresentMode") ? "## Every PresentMon number (ms unless said)" : "## Every number of the frame timer (ms unless said)", "",
                 "| Number | median | 95% of frames under | 99% under | worst | frames without it | What it is |", "|---|---|---|---|---|---|---|" };
             foreach (var c in t.Names)
             {

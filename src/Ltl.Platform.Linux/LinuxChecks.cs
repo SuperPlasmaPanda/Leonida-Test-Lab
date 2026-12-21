@@ -31,6 +31,13 @@ namespace Ltl
                 Reads("NVRM: Xid (PCI:0000:0a:00): 109, pid=4121, name=nativ64-gta, Ch 00000018, errorString CTX SWITCH TIMEOUT", "display driver (NVIDIA Xid 109", "Xid 109");
                 Reads("Out of memory: Killed process 4121 (nativ64-gta) total-vm:41000000kB, anon-rss:29000000kB", "out of resources (kernel", "Linux ran out of memory");
             });
+            step("linux: the frame timer's numbers under PresentMon's names", () =>
+            {
+                var a = new FrameRing.Frame { Start = 1000000000, End = 1002000000 }; var b = new FrameRing.Frame { Start = 1010000000, End = 1011000000, Waited = 3000000, CardFirst = 1004000000, CardLast = 1012000000, CardBusy = 7000000, HasCard = true, SameClock = true };
+                string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false), want = "game,7,10.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000"; Must(row == want, $"{row} (expected {want})");
+                b.HasCard = false; row = PresentMonRows.Row("game", 7, a, b, 0, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA") && row.StartsWith("game,7,1010000000,") && row.Split(',').Length == PresentMonRows.Head(true).Split(',').Length, row);
+                Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

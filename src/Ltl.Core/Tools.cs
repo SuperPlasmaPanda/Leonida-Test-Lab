@@ -53,9 +53,9 @@ namespace Ltl
                 What = "frame timer: times every frame from outside the game for the leaderboards' fps", HowGot = "comes with the Test Lab",
                 Page = "https://github.com/GameTechDev/PresentMon",
                 Find = () => FirstFile(System.IO.Path.Combine(Lab.AppDir, "PresentMon"), "PresentMon*.exe") },
-            new ToolInfo { Id = "mangohud", System = "Linux", Name = "MangoHud", Maker = "flightlessmango and others", License = "open source (MIT)",
-                What = "frame timer: times every frame inside the game, as a Vulkan layer that shows nothing, for the leaderboards' fps", HowGot = "from the system's own programs: sudo apt install mangohud",
-                Page = "https://github.com/flightlessmango/MangoHud",
+            new ToolInfo { Id = "frametimer", System = "Linux", Name = "LTL frame timer", Maker = "the Test Lab", License = "part of the Test Lab",
+                What = "frame timer: times every frame inside the game, as a Vulkan layer that shows nothing, for the leaderboards' fps", HowGot = "comes with the Test Lab",
+                Page = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab",
                 Find = () => Os.Helper.PresentMon() },
 
             new ToolInfo { Id = "msvc", System = "Windows", Name = "Microsoft C++ compiler and Windows SDK", Maker = "Microsoft", License = "free, not open source",

@@ -32,7 +32,7 @@ namespace Ltl
         {
             var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = dir };
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            psi.Environment[Mark] = Id16; if (game) GameSettings.Add(psi.Environment, exe, Id16);
+            psi.Environment[Mark] = Id16; if (game) GameSettings.Add(psi.Environment, exe);
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
@@ -62,9 +62,9 @@ namespace Ltl
     // What the Lab adds to a game's environment on Linux.
     static class GameSettings
     {
-        public static void Add(IDictionary<string, string> env, string exe, string start)
+        public static void Add(IDictionary<string, string> env, string exe)
         {
-            OnCard(env, Os.Cards.Main()); MangoHud.Add(env, start);
+            OnCard(env, Os.Cards.Main()); FrameLayer.Add(env);
             // (the build's cache folder of this run, as the runner names it for every system)
             var cache = env.TryGetValue("LOCALAPPDATA", out var c) && c.StartsWith("/") ? c : Path.Combine(Lab.Cache, Engine.CacheName(Path.GetDirectoryName(exe)));
             env.Remove("LOCALAPPDATA"); Shaders(env, cache);
