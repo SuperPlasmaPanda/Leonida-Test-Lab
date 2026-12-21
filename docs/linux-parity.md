@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 284 done, 25 in progress, 28 not started. 27 cannot be exactly the same.**
+**337 rows: 285 done, 25 in progress, 27 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -142,7 +142,7 @@ same code on both systems.
 | Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | done | checked 2026-12-21 over http with a packed Linux build: progress, unpacked, made runnable, added; a web page, a missing file and a server that is not there are each said in words and leave nothing behind |
 | Recognising a build's program | .exe names, or its text (`--execute`, `X_GAME_DIR`) | ELF programs by the same text | Lab | done |  |
 | VIctory-family Windows builds (.exe) | run directly | **cannot run natively**: needs Wine or Proton, which Max ruled out | Lab | not started · not 1:1 | refused with a clear reason. Same fork has to exist as a native build |
-| Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | in progress | packs work on Linux: found, compiled, started (their file names are read without .exe). Whether each of these projects has a Linux version is up to its makers; none tried |
+| Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | in progress | packs work on Linux: found, compiled, started. A pack can now be for Linux only: its launcher's settings, own shader preparation, save folder, key presses and Lua console are named in the text file. First Linux pack: nativ64 1.8.6 from its AppImage (2026-12-21: added, launcher asked for 70 settings, started, sampled). Whether the other projects have a Linux version is up to them |
 | Reading a build's own launcher (captured settings) | runs .cmd / .ps1 once | runs its .sh once and reads the settings from the game it starts; else reads the script's text | Lab | done | checked 2026-12-21 in a real run: play.sh picked (not build.sh), 2 settings and its arguments read, used for the run; the text reader is in the self-test |
 | Compile from source (Rust, C++) | rustup, Microsoft's compiler | Rust from rust-lang.org into Tools (620 MB, checksum checked), and the PC's own C compiler; without one the Lab says what to install | Linux or driver | done | checked 2026-12-21 with a small Rust source: fetched, compiled, started, timed. No fork's own source tried yet |
 | Build steps of packs (git apply, copy, cargo) | Packs.cs | same code; the PC's own Git (named when it is missing) | Lab | done | checked 2026-12-21 with a made-up pack that uses read, copy_dir, git_apply, cargo, copy_file and skip_if_exists; github_zip is the same download as adding from a link |
@@ -166,7 +166,7 @@ same code on both systems.
 | In the world told from video memory, card use and picture | GameWatch | same code | Lab | done |  |
 | The deck recognised in pictures | deck.cs | same code | Lab | not started | needs a real build |
 | Timed run: every frame | PresentMon | the Lab's own Vulkan layer | Lab | done |  |
-| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | the build's own script host (nativ64 has Lua); otherwise a Linux library of the same bench | Lab | not started | The hook addresses are the game's own, so it may port; proven only when tried |
+| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | a Lua script in the build's own console (a pack with flight=); otherwise a Linux library of the same bench | Lab | in progress | the same route file, camera, clock, weather and result lines as bench.rs, said in Lua (ScriptFlight.cs); flown in a pretend game 2026-12-21, not yet in the real one. Builds without a console still say it is not on Linux yet |
 | Input reached the game while timed: run again | last-input time, front window | the desktop's idle clock (all input), front window | Lab | done |  |
 | Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
 | Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | done | checked 2026-12-21 with a flat picture. A wrong frame cap is the same shared rule |
@@ -252,7 +252,7 @@ same code on both systems.
 | The build's own pass timer (CARDTIMES=1) | build switch | same switch where the native build has it | Lab | not started |  |
 | Why it closed: exception and module | event log | exit signal; the kernel's line with the library it was in | Linux or driver | done | read without extra rights |
 | Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
-| Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | in progress | checked with sample lines |
+| Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | done | checked 2026-12-21: a program that uses up its memory is ended by Linux, and the Lab's record says so with the kernel's own line, the exit code and the program's last lines |
 | What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | the Lab's Vulkan layer: step markers written by the card (VK_AMD_buffer_marker) and VK_EXT_device_fault | Lab, optional extra | done · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts: the steps done, the step it was on, the ones before it, and the address the card should not have touched. Checked with a real fault on the RTX 2026-12-21. Aftermath is not needed for it |
 | Crash dump kept | WER | the Lab's own small dump: while Linux writes a crashed program's memory it holds the program still, and the Lab reads its threads, stacks and list of loaded files then. Without it: the system's dump up to 300 MB | Lab | done · not 1:1 | checked 2026-12-21 with a program of 3 GB and 21 threads, ended by SIGSEGV and by SIGABRT: a 0.4 MB dump beside the crash record, opened in gdb with the full call stack and line numbers; the record says where it stopped. Nothing to install. Needs a system that lets programs dump (the hard limit is not 0); frame pointers are worked out from the stack, other registers are not in it |
 | Crash record, build log's last lines, likely cause | Crash.cs | same code | Lab | done |  |
