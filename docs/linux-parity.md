@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 313 done, 20 in progress, 4 not started. 29 cannot be exactly the same.**
+**337 rows: 314 done, 19 in progress, 4 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -65,7 +65,7 @@ same code on both systems.
 | Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | window attention request (X11 urgency); the sound theme's "complete" through canberra, PipeWire or PulseAudio | Linux or driver | done · not 1:1 | checked 2026-12-21 at the end of a queue behind another window: the request is set and the player started. How COSMIC shows it is **its own choice** |
 | Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | done | window size kept over a restart (checked 2026-12-21); the panel dividers are hidden in today's design on both systems |
 | Message boxes in the Lab's look | Cleanup.cs | Avalonia window on the same shared code | Lab | done |  |
-| Own fonts and icons (Segoe UI, Segoe MDL2 glyphs) | part of Windows | Selawik (Microsoft, same letter widths as Segoe UI, SIL Open Font License) and Fluent UI System Icons (Microsoft, MIT) | bundled | in progress · not 1:1 | Segoe itself may not be shipped, so **letter shapes differ slightly**. Checked: Selawik's licence allows shipping it. Its makers name missing kerning as an open issue. To do: a match for each of the 55 icons the Lab uses |
+| Own fonts and icons (Segoe UI, Segoe MDL2 glyphs) | part of Windows | Selawik (Microsoft, same letter widths as Segoe UI, SIL Open Font License) and Fluent UI System Icons (Microsoft, MIT) | bundled | done · not 1:1 | Segoe itself may not be shipped, so **letter shapes differ slightly**. Checked: Selawik's licence allows shipping it. Its makers name missing kerning as an open issue. Every icon the window shows has its match in the Linux icon font (58, tests/parity.py checks each one the code names) |
 
 ## Benchmark page
 
