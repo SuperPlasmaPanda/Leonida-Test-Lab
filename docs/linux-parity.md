@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 282 done, 27 in progress, 28 not started. 27 cannot be exactly the same.**
+**337 rows: 284 done, 25 in progress, 28 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -82,7 +82,7 @@ same code on both systems.
 | Fair badge, noise, 1% low, REF, A/B marks | shared numbers, WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Archived setups shown or hidden; notes | shared data | Avalonia window on the same shared code | Lab | done | archive and note pressed from the menu 2026-12-21 |
 | Context menu: Analysis, Benchmark again, Compare as A/B, note, archive, share, open folder | WPF | Avalonia window on the same shared code | Lab | done | every item of the board's and the library's menus pressed 2026-12-21, nothing wrong |
-| Now running card: phase, live fps graph, progress, Skip, Pause | WPF, PresentMon live rows | Avalonia window on the same shared code, MangoHud's live log | Lab | in progress | to be watched during a run |
+| Now running card: phase, live fps graph, progress, Skip, Pause | WPF, PresentMon live rows | Avalonia window on the same shared code, MangoHud's live log | Lab | done | watched 2026-12-21 during a test: phase, progress, live fps and graph, seconds left; Pause, Resume and Skip (asks first, the next test starts) pressed with a mouse |
 | Queue: next tests, reorder, cancel, resume | WPF on shared queue | Avalonia window on the same shared code | Lab | done | dragged into another order and taken out by mouse 2026-12-21 |
 | Recent tests by day; a page per test | Bench.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Tools under the board: frame times, bottleneck, fast vs smooth, memory over the run, progress over time, test conditions | Dash.cs, DeepUi.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong; pointing at a stutter tells its cause |
@@ -171,7 +171,7 @@ same code on both systems.
 | Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
 | Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | done | checked 2026-12-21 with a flat picture. A wrong frame cap is the same shared rule |
 | Redo when shaders were made; retry after an early close; set aside | shared code | same code | Lab | done | checked 2026-12-21: closed early, run again, set aside after two; shaders made while timed: not counted, run again, kept the second time |
-| Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | in progress | a frozen game is closed after a minute and run once more: checked 2026-12-21. Whether a window answers is asked with X11's own ping (_NET_WM_PING). A native Wayland game can only be asked by the desktop: there the rule for a game that does nothing for 5 minutes ends it |
+| Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | done | a frozen game is closed after a minute and run once more: checked 2026-12-21. A game that stays in its menu is timed after 4 minutes by the shared rule, seen to be a menu and not counted: checked. The 5-minute "stuck on a menu" rule is shared code, only reached in camera flights: not tried. Whether a window answers is asked with X11's own ping; for a native Wayland game the rule for a game that does nothing applies |
 | Pictures every few seconds | Windows Graphics Capture | X11, or the desktop's capture of one window | Lab | done | also while covered; 60 ms, no fps lost (checked) |
 | Keeps the PC awake | SetThreadExecutionState | systemd-inhibit | Linux or driver | done |  |
 | Window title readings (draws, ms/frame) | window title | X11, or the desktop's window list | Lab | done |  |
