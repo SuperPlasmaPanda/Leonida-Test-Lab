@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 304 done, 23 in progress, 11 not started. 30 cannot be exactly the same.**
+**338 rows: 305 done, 22 in progress, 11 not started. 30 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -371,7 +371,7 @@ same code on both systems.
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done · not 1:1 | LAUNCHER=1, HOME=lab and PREP=0 in every nativ64 run of 2026-12-21; PREPARE=1 checked 2026-12-21 (the build added, its launcher read, no run). **PRELOAD, PRELOAD_MINUTES, PRELOAD_SETTINGS are VIctory's own `victory preload`**, which no Linux build has: for another kind of build the run now says so and leaves it out (checked with nativ64), on both systems; its pack's own prepare step runs instead |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, compared with Windows, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
-| PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller. ENTERFROM=20 checked on nativ64 21 Dec 2026: the first Enter in its window came at 20 s (before, a build pressed in its window was pressed from 8 s whatever ENTERFROM said, on both systems: fixed). GUARD=0 and INPUT_SCRIPT not tried here yet |
+| PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | see keys and controller. Checked on nativ64 21 Dec 2026: ENTERFROM=20, the first Enter in its window at 20 s (before, a build pressed in its window was pressed from 8 s whatever ENTERFROM said, on both systems: fixed); GUARD=0, the run done and its result saying controllers could reach the game; ONTOP=0, the run done without keeping the game above. INPUT_SCRIPT is handed to a build under its own prefix, as on Windows (a VIctory-family switch: nativ64 has none) |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked on nativ64 21 Dec 2026: NVSMI=0 (no card readings, its tools file says off by the queue file), TOOLS=0 (Settings' tools not used), DEEP=1 (every nvidia-smi field 10 times a second, its own Deep leaderboard). DEEP's diagnostics copy is built only for builds made from source here (FEATURES=diagnostics), as on Windows |
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see recordings |
 | HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | HOOK and TIMER in real runs; GPUCRASHTEST=25 tried 2026-12-21: the game is told its card is lost, the run's crash record says so with the step, run once more before timing as on Windows; DRED=0 leaves the trail out |
