@@ -674,6 +674,26 @@ namespace Ltl
                 if (r.Items.First(i => i.Name == "Upscaler / RR").Ok != false) throw new Exception("a XeSS picture passed as DLSS");
                 if (Runtimes.ComponentsFor(new Card { Vendor = "intel" }) != "D3D12,XeSS,SDL3") throw new Exception("intel components");
             });
+            step("settings check: nativ64's own log lines, and a setting asked twice judged on the value the game got", () =>
+            {
+                // real lines of nativ64 1.8.6 on Linux (lx9-pcie, 21 Dec 2026), its launcher asking XeSS, RR off and a cap the test overrode
+                var log = new[] {
+                    "I +0001.659632 f-      nativ64-run/410506         gpu.dlss_status        what=sr_active mode=quality quality=Quality present=2560x1440 optimal_render=1707x960 sharpness=0.350",
+                    "I +0001.692076 f-      nativ64-run/410506         gpu.swapchain          extent=2560x1440 surface_extent=2560x1440 format=44 colour_space=0 mode=immediate images=3",
+                    "nativ64-vkx: DLSS started [SR RR], created at 2560x1440 [SR RR]",
+                    "I +0022.297624 f2002   gfx_submit/410586          gpu.dlss_status        what=rr_live render=1712x960 max=1712x960 output=2560x1440 rr_preset=0" };
+                var switches = new[] { "NATIV64_VKX_RESOLUTION=2560x1440", "NATIV64_VKX_UPSCALER=dlss", "NATIV64_VKX_UPSCALER_SCALE=0.6667", "NATIV64_VKX_DLSS_RR=on",
+                    "NATIV64_VKX_UPSCALER=xess   (from its launcher)", "NATIV64_VKX_FRAME_RATE=60   (from its launcher)", "NATIV64_VKX_DLSS_RR=off   (from its launcher)" };
+                var asked = SettingsCheck.AsGiven(switches, new[] { "NATIV64_VKX_FRAME_RATE=240" }, new[] { "NATIV64_VKX_ADAPTIVE_RES=off" });
+                var kept = SettingsCheck.Asked(asked);
+                if (!kept.Contains("NATIV64_VKX_UPSCALER=dlss") || kept.Contains("NATIV64_VKX_UPSCALER=xess") || !kept.Contains("NATIV64_VKX_FRAME_RATE=240") || !kept.Contains("NATIV64_VKX_DLSS_RR=on"))
+                    throw new Exception("not the values the game got: " + string.Join(", ", kept));
+                var r = SettingsCheck.Run(asked, log);
+                foreach (var name in new[] { "Upscaler / RR", "Upscaler mode", "Picture size" })
+                    if (r.Items.First(i => i.Name == name).Ok != true) throw new Exception(name + " not confirmed from nativ64's log: " + r.Why);
+                if (r.Upscaler?.Rr != true || r.Upscaler?.Mode != "quality") throw new Exception("nativ64's DLSS: RR " + r.Upscaler?.Rr + ", mode " + r.Upscaler?.Mode);
+                if (SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=1920x1080" }, log).Items.First(i => i.Name == "Picture size").Ok != false) throw new Exception("a 1080p ask passed on a 1440p picture");
+            });
             step("NVIDIA shader-heap warning in a game's log", () =>
             {
                 // real lines from runs of 16 Dec 2026 (Popstar, VODKA 0.7.6) and a run that had the setting

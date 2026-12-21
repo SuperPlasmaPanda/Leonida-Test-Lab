@@ -46,10 +46,11 @@ namespace Ltl
                 Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : (bool?)null },
             new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
                 Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
-            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+", Prefer = @"ray_?reconstruction\s*=\s*true",
+            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+", Prefer = @"ray_?reconstruction\s*=\s*true",
                 Judge = (v, lo) =>
                 {
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
+                    var asked = Regex.Match(v, @"(\d{3,4})x(\d{3,4})"); if (asked.Success && sizes.Count > 0) return Regex.IsMatch(lo, @"\b" + asked.Groups[1].Value + @"\s*[x×]\s*" + asked.Groups[2].Value + @"\b");
                     var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
                     if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
                     return sc.Success || sizes.Count == 0 ? (bool?)null : true;
@@ -111,6 +112,7 @@ namespace Ltl
         public static readonly Dictionary<string, double> Modes = new Dictionary<string, double> { ["dlaa"] = 1, ["native"] = 1, ["ultra-quality"] = 0.77, ["quality"] = 0.6667, ["balanced"] = 0.58, ["performance"] = 0.5, ["ultra-performance"] = 0.3333 };
         const string Ctx = @"dlss|upscal|ngx|super ?sampl|ray reconstruction|fsr|xess|render";
         static readonly Regex sizes = new Regex(@"\b(?:max_?)?(render|input|in)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:max_?)?(output|display|upscale|out|target)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
+        static readonly Regex sizesOut = new Regex(@"\b(present|output|display)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:optimal_|max_)?(render|input)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
         static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
         public const string LineRx = @"(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
         public const string PresetRx = @"(dlss|ngx|dlssd|ray reconstruction|super ?resolution)[^\r\n]*\bpreset\b\s*[=:]?\s*""?[A-Z]\b";
@@ -129,17 +131,19 @@ namespace Ltl
             foreach (var l in log)
             {
                 if (!Regex.IsMatch(l, Ctx, RegexOptions.IgnoreCase)) continue;
-                var m = sizes.Match(l);
-                if (m.Success && double.TryParse(m.Groups[6].Value, out var oh) && oh > 0)
+                var m = sizes.Match(l); var o = m.Success ? null : sizesOut.Match(l);
+                if (o != null && o.Success) m = o;   // (groups 2,3: the render size and 5,6: the shown size, or the other way round)
+                int rh = m == o ? 6 : 3, sh = m == o ? 3 : 6, sw = m == o ? 2 : 5;
+                if (m.Success && double.TryParse(m.Groups[sh].Value, out var oh) && oh > 0)
                 {
-                    var r = Math.Round(double.Parse(m.Groups[3].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-                    if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[5].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
+                    var r = Math.Round(double.Parse(m.Groups[rh].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                    if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[sw].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }
                 if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
                 // Ray Reconstruction: some builds make two DLSS contexts, a plain one and the RR one, in either order (Beer: a plain
                 // one for the first frame before its G-buffer is seen). An RR context anywhere means RR is on, and its preset is the one used.
-                if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction", RegexOptions.IgnoreCase))
+                if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction|dlss started \[[^\]]*\bRR\b|\bwhat=rr_live\b", RegexOptions.IgnoreCase))
                 { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Regex.Match(rp.Value, @"[A-Z]$").Value; }
                 else if (s.Rr == null && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(false|off)\b", RegexOptions.IgnoreCase)) s.Rr = false;
                 if (s.NoDlss == null) s.NoDlss = NotThere(l, "DLSS") ?? (Regex.IsMatch(l, @"none of DLSS", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null);
@@ -161,8 +165,21 @@ namespace Ltl
         public class Result { public List<Item> Items = new List<Item>(); public bool? Ok; public string Why = ""; public string Source = ""; public Upscale.Seen Upscaler; }
 
         // A switches file's lines as KEY=value, without paths and the launcher note (what a check compares).
-        public static List<string> Asked(IEnumerable<string> lines) => lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
-            .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
+        // One line per setting: the last one given wins, as in the game's environment (so give a launcher's lines first, then the
+        // Lab's no-cap and pack lines, then the test's own). Asked both ways, a setting was judged on two values at once.
+        public static List<string> Asked(IEnumerable<string> lines)
+        {
+            var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
+                .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
+            return kept.Where((l, i) => !kept.Skip(i + 1).Any(x => x.Split('=')[0] == l.Split('=')[0])).ToList();
+        }
+        // A run's settings in the order the runner puts them into the game's environment (RunnerSteps): its launcher's lines,
+        // the test's own over them, the Lab's no-cap lines over both, then the build pack's test settings (only names the test left out).
+        public static List<string> AsGiven(IEnumerable<string> switches, IEnumerable<string> uncapped, IEnumerable<string> pack)
+        {
+            var all = switches.ToList(); bool fromLauncher(string l) => Regex.IsMatch(l, @"\(from its launcher\)\s*$");
+            return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat(uncapped ?? new string[0]).Concat(pack ?? new string[0]).ToList();
+        }
         // The part of a log a check reads: its first 5000 lines and its last 400.
         public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole : whole.Take(5000).Concat(whole.Skip(whole.Length - 400)).ToArray();
         static string Val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));

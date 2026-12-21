@@ -241,7 +241,7 @@ namespace Ltl
                 U.Write(Path.Combine(dir, "game-warnings.txt"), string.Join("\r\n", warn) + "\r\n");
             }
             // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
-            var check = SettingsCheck.Save(dir, U.Lines(In("-switches.txt")), Path.Combine(dir, "game-log.txt"), label);
+            var check = SettingsCheck.Save(dir, SettingsCheck.AsGiven(U.Lines(In("-switches.txt")), U.Lines(In("-uncapped.txt")), U.Lines(In("-pack-settings.txt"))), Path.Combine(dir, "game-log.txt"), label);
             BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
             Stats.FromRun(dir, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
             if (rn != "warm") Community.FromRun(dir, label);   // (only when the person turned Share my benchmark results on, and only a fair, uncapped run)
