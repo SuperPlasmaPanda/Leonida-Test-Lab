@@ -53,7 +53,7 @@ namespace Ltl
         [DllImport("libc", SetLastError = true)] static extern int open(string path, int flags);
         [DllImport("libc")] static extern int close(int file);
         [DllImport("libc", SetLastError = true)] static extern nint read(int file, byte[] into, nint count);
-        [DllImport("libc")] static extern int poll(Poll[] files, nuint count, int ms);
+        [DllImport("libc")] static extern int poll([In, Out] Poll[] files, nuint count, int ms);   // (Out: without it what poll writes into Got is not copied back)
         [DllImport("libc")] static extern int ioctl(int file, nuint request, out AxisRange range);
         const int NonBlocking = 0x800, EventSize = 24;   // (struct input_event: a 16-byte time, u16 kind, u16 code, s32 value)
 
