@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 319 done, 14 in progress, 4 not started. 29 cannot be exactly the same.**
+**337 rows: 320 done, 14 in progress, 3 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -261,7 +261,7 @@ same code on both systems.
 | One prompt per session for the helper | UAC | the system's own question (pkexec), asked before the run, and only when a recording is wanted | Linux or driver | done | timing, card readings and crash records need no rights on Linux. This PC gives the rights without asking, so the question itself has not been seen |
 | Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer) | Lab | done | all of them |
 | Recorder jobs: wpr, kill | helper | start, name the game, stop, cancel: jobs of the recorder's administrator part | Linux or driver | done | PIX was taken out of both (21 Dec 2026); closing a game needs no such rights |
-| Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | not started · not 1:1 |  |
+| Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | done · not 1:1 | Linux programs carry **no such signatures**, so the rule is kept another way: on Linux the Lab's frame timer and recorder are its own, nvidia-smi comes with the driver, Hotspot and rustup from the system's own packages, and anything it downloads (Rust's installer and compilers) is kept only when it matches the checksum its maker publishes; one without a published checksum is not downloaded. Self-tested 21 Dec 2026 (wrong checksum, none, right one) |
 
 ## Updates, bug reports, analytics, community
 

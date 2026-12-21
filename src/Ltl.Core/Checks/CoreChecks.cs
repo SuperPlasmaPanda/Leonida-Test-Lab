@@ -18,6 +18,23 @@ namespace Ltl
         static void RegressionChecks(Action<string, Action> step)
         {
             // The Lab hook's block (hook\SPEC.md): read back as a build lays it out; a half-written one is not read.
+            step("downloads: kept only when they match the maker's checksum", () =>
+            {
+                // (a file of this PC as the "server": a wrong checksum or none refuses it and leaves nothing behind)
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-check-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    var src = Path.Combine(dir, "tool.bin"); File.WriteAllText(src, "a tool"); string url = new Uri(src).AbsoluteUri, to = Path.Combine(dir, "got.bin");
+                    string right; using (var h = System.Security.Cryptography.SHA256.Create()) right = BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(src))).Replace("-", "");
+                    foreach (var bad in new[] { new string('0', 64), "" })
+                    {
+                        bool refused = false; try { Net.Download(url, to, bad); } catch { refused = true; }
+                        if (!refused || File.Exists(to)) throw new Exception("a download that did not match its checksum was kept: " + (bad == "" ? "(none)" : bad));
+                    }
+                    Net.Download(url, to, right.ToLowerInvariant()); if (File.ReadAllText(to) != "a tool") throw new Exception("a download that matched was not kept");
+                }
+                finally { try { Directory.Delete(dir, true); } catch { } }
+            });
             step("hook: parse", () =>
             {
                 var s = HookReader.Parse(HookReader.Fake(2, 4 | 1, new HookEntry { Name = "phase 47: ray-traced directional shadows", A = 9.1f, B = 1, C = 9.5f, Kind = HookReader.Phase, Extra = 0 },
