@@ -227,6 +227,10 @@ namespace Ltl
                     if (Packs.Refresh(dir, ok, n => gh[n], said.Add, true) || !File.ReadAllText(Path.Combine(dir, "zz-test.txt")).Contains("ZZ_MINE")) throw new Exception("a pack edited on this PC was replaced.");
                     if (!said.Last().Contains("edited on this PC")) throw new Exception("a hand-edited pack was not named.");
                     if (File.ReadAllText(Path.Combine(dir, "zz-other.txt")) != Pack("")) throw new Exception("a pack not agreed to was changed.");
+                    File.WriteAllText(Path.Combine(dir, "zz-win.txt"), "name=zz-win\nexe=zz-win.exe\nsystem=" + (Os.Name == "Linux" ? "windows" : "linux") + "\nenv=ZZ_\n");
+                    gh["zz-win"] = File.ReadAllText(Path.Combine(dir, "zz-win.txt")) + "note=newer\n"; File.Delete(Path.Combine(dir, "zz-test.github"));
+                    if (!Packs.Refresh(dir, n => n == "zz-win", n => gh[n], said.Add, true) || !File.ReadAllText(Path.Combine(dir, "zz-win.txt")).Contains("note=newer"))
+                        throw new Exception("a pack of the other system (a Lab folder both share) was not refreshed: " + said.Last());
                     gh["zz-test"] = null; Func<string, string> down = n => throw new Exception("offline");
                     File.Delete(Path.Combine(dir, "zz-test.github"));   // (the person lets it be replaced again)
                     if (Packs.Refresh(dir, ok, down, said.Add, true) || !said.Last().Contains("stays")) throw new Exception("GitHub out of reach was not said, or changed the pack.");

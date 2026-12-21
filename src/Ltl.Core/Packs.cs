@@ -41,7 +41,8 @@ namespace Ltl
         public static string Base => "https://raw.githubusercontent.com/" + Report.Repo + "/main/packs/";
         public static string Dir => Path.Combine(Lab.P("App"), "packs");
 
-        public static Engine Parse(string text)
+        // anySystem: read a pack of the other system too (a Lab folder Windows and Linux share: Refresh)
+        public static Engine Parse(string text, bool anySystem = false)
         {
             var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); string system = "";
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
@@ -85,7 +86,7 @@ namespace Ltl
             }
             e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
             e.InTests = tests.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.NoCap = nocap.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
-            if (system != "" && !system.Equals(Os.Name, StringComparison.OrdinalIgnoreCase)) return null;
+            if (!anySystem && system != "" && !system.Equals(Os.Name, StringComparison.OrdinalIgnoreCase)) return null;
             // (a name is a plain word, the exe names plain file names: nothing else is accepted)
             if (!Regex.IsMatch(e.Name, "^[a-z0-9-]{2,24}$") || e.Name == "victory" || e.Exes.Length == 0 || e.Exes.Any(x => !Regex.IsMatch(x, system == "linux" ? @"^[A-Za-z0-9_][A-Za-z0-9._-]*$" : @"^[A-Za-z0-9._-]+\.exe$")) || (e.Package != null && !Regex.IsMatch(e.Package, "^[A-Za-z0-9_-]+$"))) return null;
             if (e.Shown == "") e.Shown = e.Name;
@@ -155,9 +156,11 @@ namespace Ltl
                     var was = File.Exists(from) ? File.ReadAllText(from).Trim() : null;
                     if (was != null && was != Hash(mine))
                     { say($"build pack {name}: edited on this PC, so it is not replaced by GitHub's copy (delete packs\\{name}.github to let it be)"); continue; }
-                    try { theirs = get(name); } catch (Exception e) { say($"build pack {name}: GitHub's copy could not be read, the one on this PC stays ({e.Message})"); continue; }
+                    try { theirs = get(name); }
+                    catch (System.Net.WebException e) when (e.Response == null) { say($"build packs: GitHub could not be reached, none was checked ({e.Message})"); break; }   // (no network: one line, not one a pack)
+                    catch (Exception e) { say($"build pack {name}: GitHub's copy could not be read, the one on this PC stays ({e.Message})"); continue; }
                     if (Norm(theirs) == Norm(mine)) { if (was == null) File.WriteAllText(from, Hash(mine)); continue; }
-                    var e2 = Parse(theirs);
+                    var e2 = Parse(theirs, anySystem: true);
                     if (e2 == null || e2.Name != name) { say($"build pack {name}: GitHub's copy does not read as the {name} pack; the one on this PC stays"); continue; }
                     var old = Path.Combine(dir, "old"); Directory.CreateDirectory(old);
                     File.Copy(file, Path.Combine(old, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), true);
