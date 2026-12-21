@@ -691,11 +691,12 @@ namespace Ltl
                     Func<Dictionary<string, object>, string> nm = d => (Json.S(d, "name") ?? "").Replace("|", "/");
                     Func<Dictionary<string, object>, double> ms = d => Json.N(d, "ms_a_frame") ?? 0;
                     var card = items("card_by_game_phase").Concat(items("card_work")).OrderByDescending(ms).ToList(); var cpu = items("cpu_jobs").Where(d => nm(d) != "idle").ToList();
-                    string hkFrames = $"{Json.N(hk, "game_frames_per_s") ?? 0:0.0} game frames and {Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second";
+                    bool labTimer = Json.S(hk, "build") == "card timer";   // (the Lab's own card timer, put into the game: it knows no game frames)
+                    string hkFrames = labTimer ? $"{Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second" : $"{Json.N(hk, "game_frames_per_s") ?? 0:0.0} game frames and {Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second";
                     if (card.Count > 0)
                     {
                         BarChart(F("analysis-hook-card.png"), "The card's time, as the build tells it (ms a frame)", card.Take(20).Select(d => Tuple.Create(nm(d).Length > 60 ? nm(d).Substring(0, 60) : nm(d), ms(d))).ToList(), "ms");
-                        add("Where the card's time goes, as the build tells it (Lab hook)", $"The build carries the Lab hook: its own timer, over the timed seconds ({hkFrames}). Game phases where the build records them on the game's thread, else the kind of work (its targets' size).", "analysis-hook-card.png",
+                        add(labTimer ? "Where the card's time goes (the Lab's card timer)" : "Where the card's time goes, as the build tells it (Lab hook)", labTimer ? $"The Lab's card timer was put into the game and timed the card's work on one frame in four, over the timed seconds ({hkFrames}): by the kind of work (its targets' size), as the build does not name its passes." : $"The build carries the Lab hook: its own timer, over the timed seconds ({hkFrames}). Game phases where the build records them on the game's thread, else the kind of work (its targets' size).", "analysis-hook-card.png",
                             new[] { "| On the card | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(card.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_card");
                     }
                     var rows = items("card_rows");
