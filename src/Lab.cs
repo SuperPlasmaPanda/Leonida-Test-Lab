@@ -64,7 +64,7 @@ namespace Ltl
 
         public static void Init(string root = null)
         {
-            Root = root ?? Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly().Location);
+            Root = root ?? AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             Data = Path.Combine(Root, "Data");
             AppDir = P("App");
             Export = P("Results"); Results = Path.Combine(Export, "Internal");
