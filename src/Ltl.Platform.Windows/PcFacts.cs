@@ -17,6 +17,7 @@ namespace Ltl
         public List<Tuple<string, double, string>> Gpus() => Displays().Select(x => Tuple.Create(x.Item1, x.Item2, x.Item3)).ToList();
         double IPcFacts.CardMemoryMb() => CardMemoryMb();
         public bool Memory(out double committedMb, out double limitMb, out double ramFreeMb) => ZWin.Memory(out committedMb, out limitMb, out ramFreeMb);
+        public double? MemoryStall() => null;
 
         static string Wmi(string cls, string prop, string ns = null, string where = null)
         {

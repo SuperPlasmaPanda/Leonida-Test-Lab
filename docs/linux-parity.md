@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 315 done, 18 in progress, 4 not started. 29 cannot be exactly the same.**
+**337 rows: 316 done, 17 in progress, 4 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -211,7 +211,7 @@ same code on both systems.
 | Driver work (DPC) and interrupts | counters | softirq and irq time | Linux or driver | done · not 1:1 | **nearest equivalent**: softirq is Linux's deferred interrupt work |
 | Context switches, page faults, disk busy and queue | counters | /proc/stat, vmstat, diskstats | Linux or driver | done |  |
 | Page file use, standby and modified pages | counters | swap, page cache, dirty pages | Linux or driver | done | same idea, Linux names |
-| Committed memory against the limit | commit charge | used memory and swap, plus memory pressure (PSI) | Linux or driver | in progress · not 1:1 | **not 1:1**: Linux hands out more than it has and ends a program when it runs out, so "90% of the limit" is told from available memory and pressure |
+| Committed memory against the limit | commit charge | used memory and swap, plus memory pressure (PSI) | Linux or driver | done · not 1:1 | **not 1:1**: Linux hands out more than it has and ends a program when it runs out, so the limit is RAM plus swap and "in use" is what cannot simply be dropped. Since 21 Dec 2026 each memory row also keeps Linux' own pressure figure (how much of 10 s programs waited for memory); 10% or more is pointed out in the analysis as a RAM shortage. Self-checked, and the analysis tried with a made-up shortage |
 | Threads waiting for a CPU | processor queue length | /proc/loadavg running count, PSI | Linux or driver | done |  |
 | What each thread waits for | wait reasons, five times a second | /proc state and wchan, plus the kernel's switch events (perf_event_open) | Linux or driver | in progress · not 1:1 | **names differ**: Linux says which kernel call a thread sleeps in, not Windows' reason list |
 | Hardware list (CPU, card, RAM, board, display, drive) | WMI | /proc, DMI, sysfs, EDID | Linux or driver | done |  |

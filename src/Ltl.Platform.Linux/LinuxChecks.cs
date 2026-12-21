@@ -101,6 +101,10 @@ namespace Ltl
                 Says("\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", null); Says("\tlibSDL3.so.0 => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", "libSDL3.so.0"); Says("./game: /lib/libc.so.6: version `GLIBC_2.38' not found (required by ./game)\n./game: /lib/libc.so.6: version `GLIBC_2.9' not found (required by ./game)\n", "C library 2.38, and this one is 2.35");
                 Must(Os.Processes.Lacks(Environment.ProcessPath) == null, "this program is said to lack something: " + Os.Processes.Lacks(Environment.ProcessPath));
             });
+            step("linux: memory pressure read (how long programs waited for memory)", () =>
+            {
+                var st = Os.Pc.MemoryStall(); Must(st != null && st >= 0 && st <= 100, $"memory pressure not read: {st}");
+            });
             step("linux: any card maker's usage lines read, with their units", () =>
             {
                 // (amdgpu as this PC's AMD card wrote them, 21 Dec 2026; i915 as the kernel's documentation shows them)

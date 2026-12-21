@@ -87,6 +87,13 @@ namespace Ltl
             var m = Sys.Numbers("/proc/meminfo"); long total = m.GetValueOrDefault("MemTotal"), left = m.GetValueOrDefault("MemAvailable"), swap = m.GetValueOrDefault("SwapTotal"), swapLeft = m.GetValueOrDefault("SwapFree");
             usedMb = (total - left + swap - swapLeft) / 1024.0; limitMb = (total + swap) / 1024.0; freeMb = left / 1024.0; return total > 0;
         }
+        // Linux' own measure of running short (pressure stall information): "some avg10" is the share of the last 10 s in which
+        // at least one program waited for memory (pages read back from swap or files, memory freed for it).
+        public double? MemoryStall()
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(Sys.Text("/proc/pressure/memory") ?? "", @"^some avg10=([\d.]+)");
+            return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (double?)null;
+        }
 
         // The processor's base clock, as Windows tells it (not its boost). AMD: its nominal clock; Intel: its base; neither told: its highest.
         static long? BaseMhz()

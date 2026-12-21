@@ -503,7 +503,7 @@ namespace Ltl
             bool ownKeys = !r.Has("PRESS=0"); int lastPress = 0, pressed = 0; bool unsettled = false, moreKeys = false;   // (any build: the Test Lab presses, whatever the build's own key script does)
             // Memory through the whole run, every 5 s: <run>-memory.csv. "Committed" is memory Windows has promised to programs
             // (RAM plus the page file); when it reaches its limit, programs are closed. One warning at 90% of the limit.
-            var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb" };
+            var memRows = new List<string> { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb,memory_stall_pct" };   // (the last: Linux only, see MemoryStall)
             double memGamePeak = 0, memSysPeak = 0, memLimit = 0, memLastPct = 0; int memTick = -5; bool memWarned = false; var memRecent = new Queue<double>();
             // How far the game got: started -> window -> drawing -> in the world -> on the deck -> timed.
             int stage = 0; var draws = new List<double>(); double drawsMax = 0; var stageAt = new double[6]; Thread waitsT = null;
@@ -554,7 +554,7 @@ namespace Ltl
                         var gp = Process.GetProcessById(pid); double gc = gp.PrivateMemorySize64 / 1048576.0, gws = gp.WorkingSet64 / 1048576.0;
                         if (Os.Pc.Memory(out var sysUsed, out var sysLimit, out var ramFree))
                         {
-                            memRows.Add($"{(int)secs},{gc:0},{gws:0},{sysUsed:0},{sysLimit:0},{ramFree:0}");
+                            memRows.Add($"{(int)secs},{gc:0},{gws:0},{sysUsed:0},{sysLimit:0},{ramFree:0},{(Os.Pc.MemoryStall() is double st ? st.ToString("0.##", U.Inv) : "")}");
                             memGamePeak = Math.Max(memGamePeak, gc); memSysPeak = Math.Max(memSysPeak, sysUsed); memLimit = sysLimit;
                             // (the highest of the last half minute: the sample after a game has died is already low again)
                             memRecent.Enqueue(sysLimit > 0 ? 100 * sysUsed / sysLimit : 0); while (memRecent.Count > 6) memRecent.Dequeue(); memLastPct = memRecent.Max();

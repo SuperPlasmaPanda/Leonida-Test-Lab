@@ -168,6 +168,8 @@ namespace Ltl
         List<Tuple<string, double, string>> Gpus();   // name, video memory GB, driver; the most memory first
         double CardMemoryMb();                        // the largest card's own memory; 0: not known
         bool Memory(out double committedMb, out double limitMb, out double ramFreeMb);
+        // How much of the last 10 s programs were held up waiting for memory, in %; null where the system does not tell it (Windows).
+        double? MemoryStall();
     }
 
     // Pictures read and charts drawn. What is drawn, and what a picture means, is the shared code's business.
