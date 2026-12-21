@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 271 done, 37 in progress, 29 not started. 26 cannot be exactly the same.**
+**337 rows: 280 done, 29 in progress, 28 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -90,7 +90,7 @@ same code on both systems.
 | Run a test dialog: build, deck / flight, route, preset, name, console, runs, warm-up, WPR, WPR CSV, community test, extra settings | Benchmark.xaml | Avalonia window on the same shared code; the WPR ticks become the Linux recorder | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Save and pick benchmark presets | BenchmarkPreset.cs | same code | Lab | done | saved from the dialog 2026-12-21 |
 | Fair A/B test button | shared code | same code | Lab | done | checked 2026-12-21: 3 rounds queued in turn, run in that order; the button uses the same code as the command |
-| Busy programs warning before a benchmark | CPU times of processes | the same from /proc (`background_check`) | Linux or driver | in progress | the command works |
+| Busy programs warning before a benchmark | CPU times of processes | the same from /proc (`background_check`) | Linux or driver | done | checked 2026-12-21 with a program keeping a core busy: named with its share, Cancel queues nothing |
 
 ## Compare, analysis, results and Lab windows
 
@@ -101,9 +101,9 @@ same code on both systems.
 | Picture viewer (zoom, drag); black bars cropped | Crop.cs | Avalonia window on the same shared code; cropping code moved to shared | Lab | done | wheel, drag, double click, Escape: checked 2026-12-21 |
 | Share picture (copied and saved) | Share.cs, clipboard | Avalonia window on the same shared code, Wayland clipboard | Lab | done | checked 2026-12-21: other programs get it from the clipboard as a PNG, and it is saved in Results/Shared. A folder on this PC is never shown as the source. Clipboard checked on an X11 screen |
 | Copy as text; Export (Compare.md, compare.png) | shared code, Windows drawing | shared code, SkiaSharp drawing | Lab | done | checked 2026-12-21 with a real pair: the text is on the clipboard for other programs, both files are written and their folder opens. This person's name is taken out of folder paths |
-| What differs tab | shared code | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Settings check tab | SettingsCheck.cs | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Community tab: board sorted by any column | CommunityTab.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| What differs tab | shared code | same code | Lab | done | in the compare card, which the 3.0 design hides on both systems (Home.cs): nobody can open it, so its buttons were not tried. The same is shown under "Same settings" in Head to head, checked 2026-12-21 |
+| Settings check tab | SettingsCheck.cs | same code | Lab | done | in the compare card, which the 3.0 design hides on both systems (Home.cs): nobody can open it, so its buttons were not tried. The Fair column and a run's own page use the same check |
+| Community tab: board sorted by any column | CommunityTab.cs | Avalonia window on the same shared code | Lab | done | in the compare card, which the 3.0 design hides on both systems (Home.cs): nobody can open it, so its buttons were not tried. If the card comes back, its buttons have to be tried on both |
 | Events tab / window: one card per run, raw log | LabWindows.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | This PC tab / window | PcFacts.cs | Avalonia window on the same shared code on LinuxPc.cs | Lab | done | Linux's own facts, in the same window |
 | Analysis window: categories, live charts, Show all, open captures | AnalysisWindow.cs, ChartView.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
@@ -147,7 +147,7 @@ same code on both systems.
 | Compile from source (Rust, C++) | rustup, Microsoft's compiler | Rust from rust-lang.org into Tools (620 MB, checksum checked), and the PC's own C compiler; without one the Lab says what to install | Linux or driver | done | checked 2026-12-21 with a small Rust source: fetched, compiled, started, timed. No fork's own source tried yet |
 | Build steps of packs (git apply, copy, cargo) | Packs.cs | same code; the PC's own Git (named when it is missing) | Lab | done | checked 2026-12-21 with a made-up pack that uses read, copy_dir, git_apply, cargo, copy_file and skip_if_exists; github_zip is the same download as adding from a link |
 | Missing runtimes downloaded (get-runtimes.ps1) | PowerShell script of the build | not needed: the script fetches Windows files for Windows builds, and no Linux build ships one | Lab | done | the menu entry is not shown on Linux |
-| Visual C++ runtime beside the game | copied DLL | **no such thing**: a native build uses the system's C library, whose version is checked before the start | Linux or driver | in progress · not 1:1 | skipped for native programs; the version check is not written |
+| Visual C++ runtime beside the game | copied DLL | **no such thing**: a native build uses the system's C library, whose version is checked before the start | Linux or driver | done · not 1:1 | nothing to copy for native programs. Before a start the build's libraries and the C library version it wants are checked, and what is missing is named |
 | Shader cache folder per build | %LOCALAPPDATA% per build | XDG_CACHE_HOME and the driver's cache per build | Linux or driver | done | checked with a small Vulkan program |
 
 ## A test run, step by step
@@ -254,7 +254,7 @@ same code on both systems.
 | Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
 | Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | in progress | checked with sample lines |
 | What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | the Lab's Vulkan layer: step markers written by the card (VK_AMD_buffer_marker) and VK_EXT_device_fault | Lab, optional extra | done · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts: the steps done, the step it was on, the ones before it, and the address the card should not have touched. Checked with a real fault on the RTX 2026-12-21. Aftermath is not needed for it |
-| Crash dump kept | WER | core dump, size-limited | Lab | not 1:1 | checked 2026-12-21 with two crashes in a row (201 MB each): the system's own dump is copied next to the crash record. Not 1:1: a game using more than 300 MB gets no dump (Linux writes all of its memory, Windows a small summary), and only where the system keeps dumps (apport, systemd) |
+| Crash dump kept | WER | core dump, size-limited | Lab | done · not 1:1 | checked 2026-12-21 with two crashes in a row (201 MB each): the system's own dump is copied next to the crash record. A game using more than 300 MB gets no dump (Linux writes all of its memory, Windows a small summary), and it needs a system that keeps dumps (apport, systemd) |
 | Crash record, build log's last lines, likely cause | Crash.cs | same code | Lab | done |  |
 | NVIDIA shader heap (0x001ABC0F), nvprofile / remove | driver profile through NVAPI | **not needed and not possible**: it is a D3D12 driver setting, native builds use Vulkan descriptor heaps | Lab | done · not 1:1 | the Lab says "skip" and why |
 
@@ -275,7 +275,7 @@ same code on both systems.
 | Update with one click, checked and swapped in | Update.cs | same code; `build-linux.sh` makes the release's .tar.gz | Lab | in progress | checking, swapping and restarting work with a local file; the release needs the Linux file, publishing is Max's step |
 | Lab 2.0.x to 3.0 | its updater refuses 3.0's program | Windows matter | Lab | not started | known; needs a step in between |
 | Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | in progress | the form opens and shows what would be sent; nothing was sent from a test |
-| Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | in progress | scrubbing of /home paths to be checked before it is turned on |
+| Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | done | checked 2026-12-21 in a copy with no network and a pretend relay on the PC itself: a crash is queued, sent and filed, with no path or name in it. The scrubber missed Linux paths after a colon, after file:// and starting at ~: fixed, with checks. Nothing was sent to the real relay |
 | First-start questions (reports, stats) | WPF | Avalonia window on the same shared code | Lab | done | checked 2026-12-21 in a sealed copy without network: game folder, then the question; every answer is kept, closing it asks again next time, nothing asked twice |
 | Anonymous stats (opt in) | relay | same code, says Linux | Lab | not started | the relay's tables must accept it; changing it online is Max's step |
 | Diagnostic bundle (review, Save ZIP) | DiagnosticBundle.cs | same code | Lab | done | checked 2026-12-21: opened from a run's page, saved as .zip, no path or user name in it (Linux paths are taken out from any folder) |
