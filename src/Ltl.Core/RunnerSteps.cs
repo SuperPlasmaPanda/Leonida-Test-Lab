@@ -559,14 +559,14 @@ namespace Ltl
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Os.Cards.GameCard(pid); cardStop = false;
                 try { U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card?.Name}\r\nmaker={card?.Vendor}\r\ndriver={card?.DriverShown}\r\ndriver_windows={card?.Driver}\r\nluid={card?.Luid}\r\npci_bus={card?.Bus}\r\nvram_mb={Math.Round(card?.VramMb ?? 0)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
-                var smi = Path.Combine(Environment.GetEnvironmentVariable("windir"), "System32", "nvidia-smi.exe");
+                var smi = Os.Cards.NvidiaSmi;
                 bool readCard = plan.Smi || r.Has("DEEP=1");
                 if (readCard && card != null && card.Vendor != "nvidia")
                 {
                     cardRec = Os.Cards.Record(card, timedSecs + 5, r.Has("DEEP=1") ? 100 : 1000, Lab.R(r.Label + "-gpu.csv"), () => stop || Volatile.Read(ref cardStop));
                     Event($"{r.Label}: the game draws on {card.Name}: its readings from {(card.Vendor == "amd" ? "AMD's display library and Windows" : "Windows")}");
                 }
-                else if (File.Exists(smi) && readCard)
+                else if (smi != null && readCard)
                 {
                     const string basic = "timestamp,power.draw,power.limit,temperature.gpu,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,fan.speed,pstate";
                     bool deepSmi = r.Has("DEEP=1"); var extra = (deepSmi ? smiDeepFields : "") + string.Concat(smiLight.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Where(f => !(deepSmi ? smiDeepFields : "").Contains(f)).Select(f => "," + f));   // (DEEP=1: its extra fields, checked before the game started)

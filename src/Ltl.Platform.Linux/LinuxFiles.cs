@@ -1,0 +1,49 @@
+// Small readings of the files Linux keeps about itself (/proc, /sys). A file that is not there, or that this person may not
+// read, is null: the reading is then left empty, never made up.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace Ltl
+{
+    static class Sys
+    {
+        public static string Text(string file)
+        {
+            try { return File.ReadAllText(file).Trim(); }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+        public static long? Whole(string file) => long.TryParse(Text(file), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : (long?)null;
+        public static string[] Lines(string file) => Text(file)?.Split('\n') ?? new string[0];
+        public static string[] Folders(string dir, string pattern = "*")
+        {
+            try { return Directory.GetDirectories(dir, pattern); }
+            catch (IOException) { return new string[0]; }
+            catch (UnauthorizedAccessException) { return new string[0]; }
+        }
+        // (realpath: /sys is links within links, "device" in a card's folder is told from where that folder really is, which
+        // .NET's own link reader does not follow)
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "realpath")] static extern IntPtr RealPath(string path, IntPtr into);
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "free")] static extern void Free(IntPtr p);
+        public static string Link(string path) { var p = RealPath(path, IntPtr.Zero); if (p == IntPtr.Zero) return null; try { return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(p); } finally { Free(p); } }
+        // "Name: 123 kB" lines (/proc/meminfo, /proc/<pid>/status) or "name 123" (/proc/vmstat), the first number of each.
+        public static Dictionary<string, long> Numbers(string file)
+        {
+            var d = new Dictionary<string, long>();
+            foreach (var l in Lines(file))
+            {
+                var p = l.Split(new[] { ':', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length > 1 && long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) d[p[0]] = v;
+            }
+            return d;
+        }
+        // A program of this system: its full path, null when it is not installed.
+        public static string Program(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "").Concat(new[] { "/usr/bin", "/usr/games" })
+            .Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
+        // What a program of this system said; null when it is not installed or did not answer in time.
+        public static string Ask(string name, string args, int timeoutMs = 8000) { var p = Program(name); if (p == null) return null; var o = U.Run(p, args, null, timeoutMs); return o.StartsWith("error: ") ? null : o; }
+    }
+}

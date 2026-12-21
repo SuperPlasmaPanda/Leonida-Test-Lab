@@ -121,6 +121,7 @@ namespace Ltl
     public interface ICards
     {
         List<Card> All();
+        string NvidiaSmi { get; }            // NVIDIA's own reader; null when it is not on this PC
         Card Main();                         // the card games draw on before one has run
         Card GameCard(int pid);              // the card a running game draws on
         Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop);

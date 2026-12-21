@@ -1,0 +1,104 @@
+// This PC as Linux describes it, for the reports: /proc, /sys, udev's copy of the memory modules' own data (no
+// administrator rights are needed for any of it), and the screens from X11.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public sealed class LinuxPcFacts : IPcFacts
+    {
+        readonly ICards cards;
+        public LinuxPcFacts(ICards cards) { this.cards = cards; }
+        Dictionary<string, object> known; DateTime knownAt;
+
+        public Dictionary<string, object> Hardware()
+        {
+            if (known != null && (DateTime.Now - knownAt).TotalMinutes < 10) return known;
+            var h = new Dictionary<string, object> { ["os"] = "Linux", ["system"] = $"{Release("PRETTY_NAME")} (kernel {Kernel()})", ["kernel"] = Kernel() };
+            var cpu = Sys.Lines("/proc/cpuinfo").Select(l => l.Split(new[] { ':' }, 2)).Where(p => p.Length == 2).ToLookup(p => p[0].Trim(), p => p[1].Trim());
+            h["cpu"] = cpu["model name"].FirstOrDefault(); h["cpu_cores"] = int.TryParse(cpu["cpu cores"].FirstOrDefault(), out var cores) ? cores : (object)null;
+            h["cpu_threads"] = Environment.ProcessorCount;
+            h["cpu_max_mhz"] = Sys.Whole("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") / 1000;
+            var all = cards.All(); var main = cards.Main();
+            if (main != null)
+            {
+                h["gpu"] = main.Name; h["gpu_maker"] = main.Vendor; h["gpu_driver"] = h["gpu_driver_maker"] = main.DriverShown; h["gpu_vram_gb"] = main.VramMb > 0 ? Math.Round(main.VramMb / 1024) : (object)null;
+                if (all.Count > 1) h["other_gpus"] = string.Join(", ", all.Where(c => c != main).Select(c => c.Name));
+            }
+            var screen = XScreens.Main(); if (screen != null) h["display"] = $"{screen.Width}x{screen.Height} at {Math.Round(screen.Hz)} Hz";
+            h["ram_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("MemTotal") / 1048576.0);
+            var sticks = Memory("SIZE"); if (sticks.Count > 0) { h["ram_gb"] = Math.Round(sticks.Sum() / (1L << 30)); h["ram_sticks"] = sticks.Count; h["ram_mts"] = Memory("CONFIGURED_SPEED_MTS").DefaultIfEmpty(0).Max(); }
+            h["power_plan"] = Power(); h["game_drive"] = Drive(Lab.GameDir);
+            h["motherboard"] = $"{Sys.Text("/sys/devices/virtual/dmi/id/board_vendor")} {Sys.Text("/sys/devices/virtual/dmi/id/board_name")}".Trim();
+            known = h; knownAt = DateTime.Now; return h;
+        }
+
+        // What of this system changes how a game runs (read only).
+        public Dictionary<string, object> SystemFacts()
+        {
+            var d = new Dictionary<string, object> { ["os"] = "Linux", ["system"] = Release("PRETTY_NAME"), ["kernel"] = Kernel(), ["power_plan"] = Power() };
+            d["desktop"] = $"{Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")} ({Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")})";
+            d["cpu_energy_preference"] = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference");
+            d["huge_pages"] = Chosen(Sys.Text("/sys/kernel/mm/transparent_hugepage/enabled"));
+            d["game_drive"] = Drive(Lab.GameDir);
+            if (Memory(out var used, out var limit, out var free)) { d["commit_limit_gb"] = Math.Round(limit / 1024, 1); d["committed_now_gb"] = Math.Round(used / 1024, 1); d["ram_free_now_gb"] = Math.Round(free / 1024, 1); }
+            d["swap_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapTotal") / 1048576.0, 1);
+            return d;
+        }
+        public List<Tuple<string, double, string>> Gpus() => cards.All().Select(c => Tuple.Create(c.Name, c.VramMb / 1024, c.DriverShown)).ToList();
+        public double CardMemoryMb() => cards.All().Select(c => c.VramMb).DefaultIfEmpty(0).Max();
+        // In use: RAM and swap that are taken and cannot simply be dropped. (Linux's own "Committed_AS" counts memory programs
+        // only reserved, and it does not close programs at a limit of it, so it says nothing about running out.)
+        public bool Memory(out double usedMb, out double limitMb, out double freeMb)
+        {
+            var m = Sys.Numbers("/proc/meminfo"); long total = m.GetValueOrDefault("MemTotal"), left = m.GetValueOrDefault("MemAvailable"), swap = m.GetValueOrDefault("SwapTotal"), swapLeft = m.GetValueOrDefault("SwapFree");
+            usedMb = (total - left + swap - swapLeft) / 1024.0; limitMb = (total + swap) / 1024.0; freeMb = left / 1024.0; return total > 0;
+        }
+
+        static string Kernel() => Sys.Text("/proc/sys/kernel/osrelease");
+        static string Release(string name) => Sys.Lines("/etc/os-release").Where(l => l.StartsWith(name + "=")).Select(l => l.Substring(name.Length + 1).Trim('"')).FirstOrDefault();
+        static string Power()
+        {
+            var plan = Regex.Match(Sys.Ask("system76-power", "profile") ?? "", @"Power Profile:\s*(\S+)"); if (plan.Success) return plan.Groups[1].Value;
+            var other = Sys.Ask("powerprofilesctl", "get")?.Trim(); if (!string.IsNullOrEmpty(other)) return other;
+            return "CPU governor " + Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+        }
+        static string Chosen(string choices) => Regex.Match(choices ?? "", @"\[(\w+)\]") is { Success: true } m ? m.Groups[1].Value : choices;   // ("always [madvise] never")
+        // One number of each memory module, as the modules told the mainboard (udev reads it once at the start).
+        static List<double> Memory(string what) => Regex.Matches(Sys.Ask("udevadm", "info /sys/devices/virtual/dmi/id") ?? "", $@"MEMORY_DEVICE_\d+_{what}=(\d+)").Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Where(v => v > 0).ToList();
+        // The drive a folder is on: its name, kind and file system. (A Windows drive is read through a program of its own on Linux, which loading times show.)
+        internal static string Drive(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            var at = (Sys.Ask("findmnt", $"-no SOURCE,FSTYPE -T {U.Quote(folder)}") ?? "").Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries); if (at.Length < 2) return null;
+            var part = Sys.Link("/sys/class/block/" + Path.GetFileName(at[0])); if (part == null) return $"{at[0]} ({at[1]})";
+            var disk = File.Exists(Path.Combine(part, "partition")) ? Path.GetDirectoryName(part) : part;
+            var kind = Path.GetFileName(disk).StartsWith("nvme") ? "NVMe" : Sys.Text(Path.Combine(disk, "queue", "rotational")) == "1" ? "HDD" : "SSD";
+            return $"{Sys.Text(Path.Combine(disk, "device", "model"))} ({kind}, {(at[1] == "fuseblk" ? "a Windows drive (NTFS)" : at[1])})";
+        }
+    }
+
+    sealed class XScreen { public string Name; public int X, Y, Width, Height; public double Hz; public bool Primary; }
+    // The screens as programs under X11 see them, a game among them.
+    static class XScreens
+    {
+        // The one marked primary, else the largest.
+        public static XScreen Main() { var all = All(); return all.FirstOrDefault(s => s.Primary) ?? all.OrderByDescending(s => (long)s.Width * s.Height).FirstOrDefault(); }
+        public static List<XScreen> All()
+        {
+            var l = new List<XScreen>(); XScreen now = null;
+            foreach (var line in (Sys.Ask("xrandr", "--current") ?? "").Split('\n'))
+            {
+                var m = Regex.Match(line, @"^(\S+) connected (primary )?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)");
+                if (m.Success) { l.Add(now = new XScreen { Name = m.Groups[1].Value, Primary = m.Groups[2].Success, Width = int.Parse(m.Groups[3].Value), Height = int.Parse(m.Groups[4].Value), X = int.Parse(m.Groups[5].Value), Y = int.Parse(m.Groups[6].Value) }); continue; }
+                var hz = Regex.Match(line, @"^\s+\d+x\d+\S*\s.*?([\d.]+)\*"); if (hz.Success && now != null && now.Hz == 0) now.Hz = double.Parse(hz.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+            return l;
+        }
+    }
+}

@@ -70,6 +70,7 @@ namespace Ltl
     sealed class WindowsCards : ICards
     {
         public List<Card> All() => Gpu.Cards();
+        public string NvidiaSmi { get { var f = System.IO.Path.Combine(Environment.GetEnvironmentVariable("windir") ?? @"C:\Windows", "System32", "nvidia-smi.exe"); return System.IO.File.Exists(f) ? f : null; } }
         public Card Main() => Gpu.Main();
         public Card GameCard(int pid) => Gpu.GameCard(pid);
         public Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop) => Gpu.Record(c, seconds, everyMs, file, stop);

@@ -1,0 +1,128 @@
+// The graphics cards on Linux. Which there are: /sys/class/drm. NVIDIA's readings come from nvidia-smi, as on Windows;
+// AMD's and Intel's from the files their drivers keep in /sys. Which card a game draws on: the one it holds memory on.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Ltl
+{
+    public sealed class LinuxCards : ICards
+    {
+        List<Card> cards; readonly object once = new object();
+        public string NvidiaSmi => Sys.Program("nvidia-smi");
+
+        // The most video memory first.
+        public List<Card> All() { lock (once) return cards ?? (cards = Read().OrderByDescending(c => c.VramMb).ToList()); }
+        static string Device(Card c) => c.Pnp;   // (its folder in /sys)
+
+        List<Card> Read()
+        {
+            var smi = new Dictionary<int, string[]>();
+            foreach (var l in (Sys.Ask("nvidia-smi", "--query-gpu=pci.bus,name,driver_version,memory.total --format=csv,noheader,nounits") ?? "").Split('\n').Select(x => x.Split(',').Select(y => y.Trim()).ToArray()).Where(x => x.Length == 4))
+                if (l[0].StartsWith("0x") && int.TryParse(l[0].Substring(2), NumberStyles.HexNumber, null, out var bus)) smi[bus] = l;
+            var found = new List<Card>();
+            foreach (var d in Sys.Folders("/sys/class/drm", "card*").Where(x => Regex.IsMatch(Path.GetFileName(x), @"^card\d+$")))
+            {
+                var dev = Sys.Link(Path.Combine(d, "device")); var at = Regex.Match(dev ?? "", @"([0-9a-f]{4}):([0-9a-f]{2}):([0-9a-f]{2})\.([0-7])$"); if (!at.Success) continue;
+                int hex(string file) => Convert.ToInt32(Sys.Text(Path.Combine(dev, file)) ?? "0", 16);
+                var c = new Card { Pnp = dev, VendorId = hex("vendor"), DeviceId = hex("device"), Bus = Convert.ToInt32(at.Groups[2].Value, 16), Slot = Convert.ToInt32(at.Groups[3].Value, 16), Function = int.Parse(at.Groups[4].Value) };
+                c.Vendor = c.VendorId == 0x10de ? "nvidia" : c.VendorId == 0x1002 ? "amd" : c.VendorId == 0x8086 ? "intel" : "other";
+                if (smi.TryGetValue(c.Bus, out var n)) { c.Name = n[1]; c.Driver = c.DriverShown = n[2]; U.TryD(n[3], out c.VramMb); }
+                else
+                {
+                    c.Name = PciName(at.Value) ?? $"{CardFacts.MakerName(c)} card {c.DeviceId:x4}"; c.VramMb = (Sys.Whole(Path.Combine(dev, "mem_info_vram_total")) ?? 0) / 1048576.0;
+                    c.Driver = Path.GetFileName(Sys.Link(Path.Combine(dev, "driver")) ?? ""); c.DriverShown = $"Mesa {MesaVersion() ?? "(version not told)"} ({c.Driver})";
+                }
+                found.Add(c);
+            }
+            return found;
+        }
+        // lspci's name for it, the marketing one in square brackets when it has one.
+        static string PciName(string at)
+        {
+            var n = Regex.Match(Sys.Ask("lspci", "-mm -s " + at) ?? "", "^\\S+ \"[^\"]*\" \"([^\"]*)\" \"([^\"]*)\""); if (!n.Success) return null;
+            string maker = Regex.Match(n.Groups[1].Value, @"\[([^\]/]*)").Groups[1].Value, name = Regex.Match(n.Groups[2].Value, @"\[(.*)\]").Groups[1].Value;
+            return ((maker != "" ? maker : n.Groups[1].Value) + " " + (name != "" ? name : n.Groups[2].Value)).Trim();
+        }
+        static string mesa; static string MesaVersion() => mesa ?? (mesa = Regex.Match(Sys.Ask("vulkaninfo", "--summary", 15000) ?? "", @"driverInfo\s*=\s*Mesa ([\d.]+)") is { Success: true } m ? m.Groups[1].Value : null);
+
+        // Games are always started on this one (GameSettings.OnCard): the card with the most memory of its own.
+        public Card Main() => All().FirstOrDefault();
+        public Card GameCard(int pid)
+        {
+            // (by its open device files: Vulkan opens every card while it looks for one, so the card with most memory in use by the game counts)
+            var use = All().Select(c => Tuple.Create(c, VramMb(c, pid) ?? 0)).OrderByDescending(x => x.Item2).FirstOrDefault();
+            return use != null && use.Item2 > 0 ? use.Item1 : null;
+        }
+
+        // What one program uses of a card. NVIDIA: nvidia-smi's process list. Others: the driver's counters in the program's own files.
+        internal static double? VramMb(Card c, int pid)
+        {
+            if (c.Vendor != "nvidia") return Drm(pid, c).Item2;
+            var row = PmonRows(Sys.Ask("nvidia-smi", "pmon -c 1 -s m")).LastOrDefault(r => r[1] == pid.ToString()); return row != null && U.TryD(row[3], out var mb) ? mb : (double?)null;
+        }
+        internal static IEnumerable<string[]> PmonRows(string text) => (text ?? "").Split('\n').Where(l => !l.TrimStart().StartsWith("#")).Select(l => l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Where(r => r.Length > 4);
+        // (nanoseconds its drawing engine worked for this program, MB of the card's memory it holds); a file opened twice is counted once.
+        internal static Tuple<double, double?> Drm(int pid, Card c)
+        {
+            double busy = 0; double? mb = null; var seen = new HashSet<string>(); string[] files; try { files = Directory.GetFiles($"/proc/{pid}/fdinfo"); } catch (IOException) { return Tuple.Create(0.0, mb); } catch (UnauthorizedAccessException) { return Tuple.Create(0.0, mb); }
+            foreach (var f in files)
+            {
+                var t = Sys.Text(f); if (t == null || !t.Contains("drm-pdev:") || !t.Contains($":{c.Bus:x2}:{c.Slot:x2}.{c.Function}")) continue;
+                string v(string name) => Regex.Match(t, "(?m)^" + name + @":\s*(\d+)").Groups[1].Value;
+                if (!seen.Add(v("drm-client-id"))) continue;
+                if (U.TryD(v("drm-engine-gfx"), out var ns)) busy += ns; if (U.TryD(v("drm-memory-vram"), out var kb)) mb = (mb ?? 0) + kb / 1024;
+            }
+            return Tuple.Create(busy, mb);
+        }
+
+        // The driver's readings while a game is timed, for a card nvidia-smi does not know (see CardFacts.Columns).
+        public Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop)
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    var rows = new List<string> { CardFacts.Columns }; var end = DateTime.Now.AddSeconds(seconds);
+                    while (DateTime.Now < end && !stop()) { rows.Add(CardFacts.Row(DateTime.Now, Reading(c), c)); Thread.Sleep(everyMs); }
+                    File.WriteAllLines(file, rows);
+                }
+                catch (Exception e) { Diagnostics.Log("the card's readings", e); }
+            }) { IsBackground = true };
+            t.Start(); return t;
+        }
+        internal static CardReading Reading(Card c)
+        {
+            var dev = Device(c); var hw = Sys.Folders(Path.Combine(dev, "hwmon")).FirstOrDefault() ?? "";
+            double? n(string dir, string f, double by) => Sys.Whole(Path.Combine(dir, f)) is long v ? v / by : (double?)null;
+            string label(int i) => Sys.Text(Path.Combine(hw, $"temp{i}_label"));
+            double? temp(string name) => Enumerable.Range(1, 3).Where(i => label(i) == name).Select(i => n(hw, $"temp{i}_input", 1000)).FirstOrDefault();
+            var r = new CardReading
+            {
+                PowerW = n(hw, "power1_average", 1e6) ?? n(hw, "power1_input", 1e6), PowerLimitW = n(hw, "power1_cap", 1e6), Temp = temp("edge") ?? n(hw, "temp1_input", 1000), Hotspot = temp("junction"), MemTemp = temp("mem"),
+                CoreMhz = n(hw, "freq1_input", 1e6), MemMhz = n(hw, "freq2_input", 1e6), Busy = n(dev, "gpu_busy_percent", 1), MemBusy = n(dev, "mem_busy_percent", 1), MemUsedMb = n(dev, "mem_info_vram_used", 1048576),
+                FanRpm = n(hw, "fan1_input", 1), Volts = n(hw, "in0_input", 1000)
+            };
+            var pwm = n(hw, "pwm1", 1); if (pwm != null) r.FanPct = 100 * pwm / (n(hw, "pwm1_max", 1) ?? 255); if (r.PowerW != null) r.PowerKind = "the driver's (hwmon)";
+            return r;
+        }
+
+        // On Linux the driver is told to keep each build's shaders in that build's own cache folder (GameSettings.Shaders), which is
+        // watched and measured with the build's: there is no shared folder besides.
+        public string[] DriverCacheDirs(Card c) => new string[0];
+        public long DriverCacheBytes(Card c) => 0;
+        public List<Dictionary<string, object>> Describe() => All().Select(c =>
+        {
+            var d = new Dictionary<string, object> { ["name"] = c.Name, ["maker"] = c.Vendor, ["vram_mb"] = Math.Round(c.VramMb), ["driver"] = c.DriverShown, ["pci"] = c.BusId, ["games_start_on_it"] = c == Main() };
+            if (c.Vendor != "nvidia") { var r = Reading(c); d["temperature_c"] = r.Temp; d["power_w"] = r.PowerW; d["core_mhz"] = r.CoreMhz; d["busy_pct"] = r.Busy; return d; }
+            var v = (Sys.Ask("nvidia-smi", $"--id={c.BusId} --query-gpu=temperature.gpu,power.draw,clocks.gr,utilization.gpu --format=csv,noheader,nounits") ?? "").Split(',').Select(x => U.TryD(x.Trim(), out var y) ? y : (double?)null).ToArray();
+            if (v.Length == 4) { d["temperature_c"] = v[0]; d["power_w"] = v[1]; d["core_mhz"] = v[2]; d["busy_pct"] = v[3]; }
+            return d;
+        }).ToList();
+        public bool PreferFast(string exe) => false;   // (nothing to set in the system: every start names its card, GameSettings.OnCard)
+    }
+}

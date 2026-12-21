@@ -1,0 +1,111 @@
+// Programs started by the Lab on Linux: a native build, its shader preparation, a tool. All that one start brings up is
+// known by a mark in its environment (LTL_START=<id>), which every program hands to those it starts: so a build whose
+// launcher script starts the game, or that starts helpers, is ended whole, and no other program of this PC ever is.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace Ltl
+{
+    sealed class LinuxStart : IChild
+    {
+        const string Mark = "LTL_START";
+        [DllImport("libc", SetLastError = true)] static extern int kill(int pid, int signal);
+        static readonly List<LinuxStart> all = new List<LinuxStart>();
+        readonly Process p; readonly StreamWriter to, errTo; int? exit;
+        public string Id16 { get; } = Guid.NewGuid().ToString("N");
+        public int Id { get; }
+
+        // The start a program belongs to: by its own id, or by the mark (a game its launcher script started).
+        public static LinuxStart Of(int pid)
+        {
+            lock (all) { var s = all.LastOrDefault(x => x.Id == pid); if (s != null) return s; }
+            var env = LinuxProcesses.Variables(pid); if (env == null) return null; lock (all) return all.LastOrDefault(x => env.Contains(Mark + "=" + x.Id16));
+        }
+
+        // game: it, or what it starts, draws: it then gets the card, the frame timer and the shader folder (GameSettings).
+        public LinuxStart(string exe, string args, string dir, string outFile, string errFile, string envBlock, bool game)
+        {
+            var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = dir };
+            if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
+            psi.Environment[Mark] = Id16; if (game) GameSettings.Add(psi.Environment, exe, Id16);
+            to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
+            p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
+            try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
+            Id = p.Id; p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
+        }
+        // (read by others while it is written)
+        static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+        static void Line(StreamWriter w, string line) { if (line != null) lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
+
+        List<int> Marked()
+        {
+            var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && env.Contains(Mark + "=" + Id16) && Os.Processes.Alive(pid)) l.Add(pid); }
+            return l;
+        }
+        public bool HasExited => exit != null || p.HasExited;
+        // (a program ended by a signal: 128 and the signal, 139 for a crash)
+        public int ExitCode { get { if (exit == null) { p.WaitForExit(); exit = p.ExitCode; } return exit.Value; } }
+        public void Kill() => End();
+        public string End()
+        {
+            for (int round = 0; round < 30; round++) { var left = Marked(); if (left.Count == 0) return "ended"; foreach (var x in left) kill(x, 9); Thread.Sleep(100); }
+            return $"{Marked().Count} of its programs could not be ended";
+        }
+        public void Dispose() { if (HasExited) { lock (all) all.Remove(this); lock (to) to.Dispose(); lock (errTo) errTo.Dispose(); } }
+    }
+
+    // What the Lab adds to a game's environment on Linux.
+    static class GameSettings
+    {
+        public static void Add(IDictionary<string, string> env, string exe, string start)
+        {
+            OnCard(env, Os.Cards.Main()); MangoHud.Add(env, start);
+            // (the build's cache folder of this run, as the runner names it for every system)
+            var cache = env.TryGetValue("LOCALAPPDATA", out var c) && c.StartsWith("/") ? c : Path.Combine(Lab.Cache, Engine.CacheName(Path.GetDirectoryName(exe)));
+            env.Remove("LOCALAPPDATA"); Shaders(env, cache);
+        }
+        // Only this card is shown to the game: other makers' Vulkan drivers are not loaded at all, and among cards of one
+        // Mesa driver only this one is listed. (With an old second card in the PC, a game that takes the first card it is
+        // told of would else draw on that one.)
+        internal static void OnCard(IDictionary<string, string> env, Card c)
+        {
+            if (c == null) return;
+            var driver = c.Vendor == "nvidia" ? "nvidia*" : c.Vendor == "amd" ? "radeon*" : c.Vendor == "intel" ? "intel*" : null; if (driver != null) env["VK_LOADER_DRIVERS_SELECT"] = driver;
+            env["MESA_VK_DEVICE_SELECT"] = $"{c.VendorId:x4}:{c.DeviceId:x4}!";
+            if (c.Vendor == "nvidia") { env["__NV_PRIME_RENDER_OFFLOAD"] = "1"; env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"; }   // (the same for OpenGL)
+        }
+        // Everything that keeps compiled shaders keeps this build's in the build's own folder: its own cache (Linux programs
+        // ask for it by XDG_CACHE_HOME), and the graphics driver's.
+        static void Shaders(IDictionary<string, string> env, string cache)
+        {
+            var driver = Path.Combine(cache, "driver"); Directory.CreateDirectory(driver); env["XDG_CACHE_HOME"] = cache;
+            env["__GL_SHADER_DISK_CACHE"] = "1"; env["__GL_SHADER_DISK_CACHE_PATH"] = driver; env["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"] = "1";   // NVIDIA's (never thinned out: it would compile again in a timed run)
+            env["MESA_SHADER_CACHE_DIR"] = driver;                                                                                                // AMD's and Intel's
+        }
+    }
+
+    // The games the Lab started, kept in a file over a restart. A process id with its start time is one program for good.
+    public sealed class LinuxOwnGames : IOwnGames
+    {
+        readonly Dictionary<int, long> games = new Dictionary<int, long>(); string file;
+        public void Add(int pid) { lock (games) { var t = Os.Processes.StartTicks(pid); if (t == 0) return; games[pid] = t; Save(); } }
+        public bool Is(int pid) { lock (games) return games.TryGetValue(pid, out var t) ? Os.Processes.StartTicks(pid) == t : LinuxStart.Of(pid) != null; }
+        public List<int> Pids() { lock (games) return games.Keys.Where(Is).ToList(); }
+        public string Ticket(int pid) { lock (games) return pid + " " + games.GetValueOrDefault(pid); }
+        public void Keep(string file)
+        {
+            lock (games)
+            {
+                this.file = file;
+                if (File.Exists(file)) foreach (var p in File.ReadAllLines(file).Select(l => l.Split(' ')).Where(p => p.Length == 2)) if (int.TryParse(p[0], out var pid) && long.TryParse(p[1], out var t) && t != 0 && Os.Processes.StartTicks(pid) == t) games[pid] = t;
+                Save();
+            }
+        }
+        void Save() { if (file == null) return; Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file, games.Where(g => Os.Processes.StartTicks(g.Key) == g.Value).Select(g => g.Key + " " + g.Value)); }
+    }
+}

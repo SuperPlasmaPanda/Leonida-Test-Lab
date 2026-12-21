@@ -1,5 +1,5 @@
-// Programs on Linux, read from /proc. A Windows game runs inside Wine or Proton: its command line is then the Windows
-// path it was started with ("Z:\home\me\game.exe"), and /proc's own program file is Wine's, so the command line is asked first.
+// Programs on Linux: started (LinuxStarts.cs) and read from /proc. A Windows program a person runs in Wine is told by its
+// command line, the Windows path it was started with ("Z:\home\me\game.exe"): /proc's own program file is Wine's.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,9 +11,13 @@ namespace Ltl
 {
     public sealed class LinuxProcesses : IProcesses
     {
-        public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => throw LinuxPlatform.Not("starting " + (own ? "a game or its launcher" : "a program with its output in files"));
-        public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => throw LinuxPlatform.Not("starting " + (own ? "a game or its launcher" : "a program with its output in files"));
-        public bool LoadQueued => false;   // (nothing was started, so no library went in)
+        public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => StartTracked(exe, args, dir, outFile, errFile, env, own, load).Id;
+        public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
+        {
+            if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException($"{U.Leaf(exe)} is a Windows program: on Linux the Lab runs native Linux builds only");
+            var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own); if (own) Os.OwnGames.Add(s.Id); return s;
+        }
+        public bool LoadQueued => false;   // (the Lab's card timer is a Windows library: nothing is put into a game here)
 
         // Gone, or ended with its parent not told yet (state Z): not alive.
         public bool Alive(int pid) { var s = Stat(pid); return s != null && s[0] != "Z" && s[0] != "X"; }
@@ -33,6 +37,8 @@ namespace Ltl
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }    // (another person's program)
         }
+        internal static string[] Variables(int pid) => Zeros($"/proc/{pid}/environ");
+        internal static string NameOf(int pid) => Args(pid) is { Length: > 0 } a ? U.Leaf(a[0]) : "game";
         static string[] Args(int pid) => Zeros($"/proc/{pid}/cmdline");
 
         public Process[] Named(string name)
@@ -70,10 +76,11 @@ namespace Ltl
         }
         public string EndTree(int pid)
         {
+            var start = LinuxStart.Of(pid); if (start != null) return start.End();
             try { using (var p = Process.GetProcessById(pid)) { p.Kill(entireProcessTree: true); return "ended"; } }
             catch (ArgumentException) { return "gone already"; }
         }
-        public void WatchExit(int pid) => throw LinuxPlatform.Not("reading a game's exit code");
-        public int? ExitCode(int pid) => throw LinuxPlatform.Not("reading a game's exit code");
+        public void WatchExit(int pid) { }   // (a start keeps hold of its program from the beginning)
+        public int? ExitCode(int pid) => LinuxStart.Of(pid) is LinuxStart s && s.Id == pid && s.HasExited ? s.ExitCode : (int?)null;
     }
 }

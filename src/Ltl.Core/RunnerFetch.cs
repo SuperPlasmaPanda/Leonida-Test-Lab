@@ -304,11 +304,9 @@ namespace Ltl
         // before any game starts) and remembered; one value a second, so nothing is added inside the timed path.
         static string LightSmiFields()
         {
-            Os.OnlyWindows("reading the card with nvidia-smi");
             try
             {
-                var smi = Path.Combine(Environment.GetEnvironmentVariable("windir") ?? @"C:\Windows", "System32", "nvidia-smi.exe");
-                if (!File.Exists(smi)) return "";
+                var smi = Os.Cards.NvidiaSmi; if (smi == null) return "";
                 var drv = (U.Run(smi, "--query-gpu=driver_version --format=csv,noheader", null, 8000) ?? "").Trim();
                 if (drv == "") return "";
                 var key = "SmiLight:" + drv; var known = Lab.Get(key, null); if (known != null) return known;
@@ -324,10 +322,8 @@ namespace Ltl
         }
         static string DeepSmiFields(Run r)
         {
-            Os.OnlyWindows("reading the card with nvidia-smi");
             const string more = "clocks.sm,clocks.video,pcie.link.gen.current,pcie.link.width.current,clocks_throttle_reasons.active,utilization.encoder,utilization.decoder,memory.reserved,temperature.memory";
-            var smi = Path.Combine(Environment.GetEnvironmentVariable("windir") ?? @"C:\Windows", "System32", "nvidia-smi.exe");
-            if (!File.Exists(smi)) return "";
+            var smi = Os.Cards.NvidiaSmi; if (smi == null) return "";
             r.Progress("Checking which graphics card counters nvidia-smi gives", 9);
             var extra = ""; var refused = new List<string>();
             foreach (var fld in more.Split(','))
