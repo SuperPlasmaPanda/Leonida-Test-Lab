@@ -452,7 +452,7 @@ namespace Ltl
                         if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); throw new Exception(rtErr); }
                     }
                     var how = WarmCmd(k.Exe);
-                    int id = Os.Processes.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", EnvBlock.With(env), own: true); warmPid = id;
+                    int id = Os.Processes.Start(k.Exe, how, eng.Prepare != "" ? Lab.GameDir : Path.GetDirectoryName(k.Exe), log, log + ".err", EnvBlock.With(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
                     if (warmStopped) try { wp?.Kill(); } catch { }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
                     while (Os.Processes.Alive(id))

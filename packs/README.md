@@ -34,6 +34,8 @@ Lines of `key=value`:
 | `settings` | a program of the build and its arguments that prints the settings its launcher would start the game with, as `NAME=value` lines. It is asked before a run, and the launcher itself is not started |
 | `prepare` | the arguments with which the build's own program makes its shaders and ends. Run once, before the first benchmark |
 | `save` | the name of its setting for the folder of the saves: a test gives it a copy of the benchmark save there |
+| `saves_convert` | for a build whose saves lie in another layout: the arguments with which its own program turns the Lab's saves (`{saves}`) into its layout, in the new folder `{into}` |
+| `saves_into`, `storage_into` | where in its save folder the turned saves, and the game's own files (its settings), belong |
 | `keys` | `masks`: its `INPUT_SCRIPT` setting is the presses themselves (`4@8,4@12`), not a file of them |
 | `flight` | the name of its setting for a control folder that takes Lua scripts, then `NAME=value` settings it needs for that; the camera flight is then a script |
 | `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller) |

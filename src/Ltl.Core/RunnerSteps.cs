@@ -359,6 +359,7 @@ namespace Ltl
             //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
             foreach (var d in eng.Defaults.Concat(eng.InTests)) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
+            if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             if (eng.Save != "") env[eng.Save] = data;   // (this run's copy of the benchmark save, under the name this kind of build knows)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)

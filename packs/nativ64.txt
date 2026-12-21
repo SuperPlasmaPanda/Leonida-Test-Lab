@@ -12,6 +12,9 @@ run=--timeout 0 --data "{game}" "{gamefile}"
 settings=AppRun --game-dir "{game}" --print-env
 prepare=--prepare
 save=NATIV64_SAVE_DIR
+saves_convert=--check --convert-larp-saves 7952987A "{saves}" "{into}.none" --stage "{into}"
+saves_into=game_scarlett_master.gamesave
+storage_into=game_scarlett_master/PersistentLocalStorage
 test=NATIV64_SKIP_INTRO=1
 test=NATIV64_PAD=off
 keys=masks

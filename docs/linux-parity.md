@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 285 done, 25 in progress, 27 not started. 27 cannot be exactly the same.**
+**337 rows: 286 done, 25 in progress, 26 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -20,13 +20,9 @@ which counts the rows below and fails when an agent command, queue key or settin
 ## Waiting for Max
 
 Nothing here stops other work.
-- **The desktop on Max's PC is drawn by the old AMD card** (its two monitors, the 1440p one too, hang on it), so every frame of the RTX is
-  copied across: slow frames in a window, and NVIDIA's driver opens no native Wayland window at all. Better: the 1440p monitor on the RTX,
-  and `COSMIC_RENDER_DEVICE=/dev/dri/renderD128` for the desktop (needs a new sign-in). The Lab warns about it before every test, and
-  gives games X11 on such a PC. Checked again 2026-12-21 08:15: the 1440p monitor is still on the AMD card (DP-4); a "PanasonicTV0" is on the RTX,
-  switched off, and one DisplayPort socket of the RTX is free.
-- **Max's PC has been locked since 2026-12-21 07:48.** A locked COSMIC holds the game up about once a second for 80 to 100 ms, so 1% lows of tests run
-  then are not real; the Lab says so. Checks that need the keyboard on the real desktop wait for the unlock.
+- **The 1440p monitor stays on the old AMD card** (Max, 2026-12-21), so every frame of the RTX is copied across. Measured on that monitor: almost no
+  fps lost, but at high fps fewer pictures a second reach the screen, about 8 ms later. Drawing the desktop on the RTX (`COSMIC_RENDER_DEVICE`) needs a
+  sign-out; my estimates say it would not be faster, so it waits for Max to say so again.
 - **The Windows card timer needs a rebuild on Windows** (`timer/build.cmd`, then one normal run). Its first reading after a level change counted all since
   the game's start; `timer/cardtimer.cpp` is fixed as the Linux one is. Built but not run on Windows: it was only cross-compiled here (MinGW) to see that it
   compiles, and `app/ltl-cardtimer.dll` is still the old build, without the fix.
@@ -65,7 +61,7 @@ same code on both systems.
 | Results menu: open folder, copy report, open report, free up space | Explorer, Notepad, clipboard | xdg-open, Wayland clipboard | Linux or driver | done | every button pressed 2026-12-21, nothing wrong; xdg-open is asked for the right folder and file |
 | More menu: Events, This PC, updates, what's new | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Drop a folder, .zip, program or link on the window; paste a link | WPF drag and drop | Avalonia drag and drop | Lab | done | checked 2026-12-21 on X11 with a folder, a packed file, a program, a link and a text file (refused); nothing worked before that. On COSMIC itself: still to be looked at |
-| Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | done | checked 2026-12-21 on a private screen with the system's own picker (GTK's; COSMIC's waits for an unlocked desktop): a folder, a program and a save name come back right |
+| Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | done | checked 2026-12-21 with the system's own pickers: GTK's on a private screen (a folder, a program and a save name come back right), and COSMIC's on the real desktop: it opens over the Lab, Escape leaves everything as it was, the keyboard goes back to the Lab. Accepting in COSMIC's was not pressed (Enter alone does not) |
 | Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | window attention request (X11 urgency); the sound theme's "complete" through canberra, PipeWire or PulseAudio | Linux or driver | done · not 1:1 | checked 2026-12-21 at the end of a queue behind another window: the request is set and the player started. How COSMIC shows it is **its own choice** |
 | Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | done | window size kept over a restart (checked 2026-12-21); the panel dividers are hidden in today's design on both systems |
 | Message boxes in the Lab's look | Cleanup.cs | Avalonia window on the same shared code | Lab | done |  |
@@ -128,11 +124,11 @@ same code on both systems.
 | Play log with scorecard | shared code | same code | Lab | done | checked 2026-12-21 |
 | Minimize on Play, restore after | window calls | Avalonia; restore may only ask for attention | Lab | done · not 1:1 | checked 2026-12-21 on X11, which the Lab uses here. As a Wayland window it **could not** always bring itself to the front |
 | Desktop shortcut that starts through the Lab | .lnk file | .desktop file on the person's desktop, with the Lab's icon | Lab | done | checked 2026-12-21: started as a desktop does (gio launch), it played the build in the right Lab folder |
-| Update badge and release notes of a build | GitHub | same code, plus git.gtahub.st where a build lives there | Lab | not started |  |
-| Controller moves through the library (XInput, DualSense) | XInput, HID | the kernel's input files (evdev), read only | Lab | done | checked 2026-12-21 with a made-up Xbox pad: cards, start, back (`tests/play-with-a-controller.py`). No press was ever read before that. Max's DualSense is seen; its buttons still have to be tried by hand |
+| Update badge and release notes of a build | GitHub | same code; Forgejo sites (git.gtahub.st, codeberg.org) as well as GitHub | Lab | done | checked 2026-12-21 with nativ64's real release list: "Update available", "Update: 1.8.6", and a build's own changelog opened. The Windows Lab could not read Forgejo's list before; the shared code now does |
+| Controller moves through the library (XInput, DualSense) | XInput, HID | the kernel's input files (evdev), read only | Lab | done | checked 2026-12-21 with a made-up Xbox pad: cards, start, back; on the real desktop too (`tests/play-with-a-controller.py`). No press was ever read before that. Max's DualSense is seen; its buttons still have to be tried by hand |
 | Helpers: NVIDIA shader heap apply / undo | driver profile through NVAPI | see "NVIDIA shader heap" | Lab | not started |  |
 | Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | not started |  |
-| Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti), but behind a locked screen, where the desktop does not lay it over the game: that part is still to be measured. To be seen once more on the unlocked desktop, and over a native Wayland game |
+| Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti). On the unlocked desktop 2026-12-21, full screen on the 1440p monitor: shown over the game, 134 fps with it and 132 without. Still open: over a native Wayland game |
 | Overlay key (global) | RegisterHotKey | a key taken from X11 (XGrabKey), as games run under X11 here by default | Linux or driver | in progress · not 1:1 | works over X11 games: off, small, detailed. **COSMIC has no service for keys in native Wayland games** (its portal lacks GlobalShortcuts), so there the overlay is switched in Settings |
 
 ## Adding and preparing builds

@@ -36,6 +36,8 @@ namespace Ltl
 {
     static class Packs
     {
+        // (a folder inside another: never one outside it)
+        static bool Inside(string folder) => folder != "" && !Path.IsPathRooted(folder) && !folder.Split('/', '\\').Contains("..");
         public static string Base => "https://raw.githubusercontent.com/" + Report.Repo + "/main/packs/";
         public static string Dir => Path.Combine(Lab.P("App"), "packs");
 
@@ -64,6 +66,9 @@ namespace Ltl
                     case "system": system = v.ToLowerInvariant(); break;
                     case "settings": e.Settings = v; break;
                     case "prepare": e.Prepare = v; break;
+                    case "saves_convert": e.SavesConvert = v; break;
+                    case "saves_into": if (Inside(v)) e.SavesInto = v; break;
+                    case "storage_into": if (Inside(v)) e.StorageInto = v; break;
                     case "save": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*$")) e.Save = v; break;
                     case "keys": e.KeyMasks = v == "masks"; break;
                     case "flight": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*=\S*)*$")) e.Flight = v; break;

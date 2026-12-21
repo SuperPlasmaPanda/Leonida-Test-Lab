@@ -7,6 +7,7 @@
 // Once a second it logs how many frames it presented (the Lab's own count is checked against that).
 //   TESTGAME_DATA_DIR, TESTGAME_CACHE_DIR (else $XDG_CACHE_HOME/testgame), TESTGAME_COMPILE_S (20), TESTGAME_LOAD_MB (card work a frame)
 //   TESTGAME_AUTOSTART=1: it does not wait for Enter, for checks without the Lab.
+//   TESTGAME_WIDTH, TESTGAME_HEIGHT, TESTGAME_FULLSCREEN=1: its window. TESTGAME_PRESENT: 0 at once, 1 the newest picture only, 2 V-sync.
 //   TESTGAME_PASSES=1: its world is drawn as a real game's frame is, in passes (passes.h, with settings of its own).
 // `testgame prepare-shaders` makes the shader cache with no window, as a build's warm-up does, and tells how far it is.
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
@@ -131,7 +132,7 @@ int main(int argc, char **argv)
     printf("testgame: game %s, saves %s\n", argv[2], getenv("TESTGAME_DATA_DIR") ? getenv("TESTGAME_DATA_DIR") : "(none given)");
 
     if (!SDL_Init(0x20)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
-    SDL_Window *win = SDL_CreateWindow("Test game", 1280, 720, 0x10000000 /* Vulkan */); if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 3; }
+    SDL_Window *win = SDL_CreateWindow("Test game", setting("TESTGAME_WIDTH", 1280), setting("TESTGAME_HEIGHT", 720), 0x10000000 /* Vulkan */ | (setting("TESTGAME_FULLSCREEN", 0) ? 1 : 0)); if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 3; }
     printf("window: %s\n", SDL_GetCurrentVideoDriver()); hook_make();
     uint32_t n; const char *const *ext = SDL_Vulkan_GetInstanceExtensions(&n);
     VkInstance inst; VK(vkCreateInstance(&(VkInstanceCreateInfo){ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &(VkApplicationInfo){ VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "testgame", .apiVersion = VK_API_VERSION_1_3 }, .enabledExtensionCount = n, .ppEnabledExtensionNames = ext }, 0, &inst));
@@ -191,6 +192,7 @@ int main(int argc, char **argv)
             if (cap.currentExtent.width != UINT32_MAX) { w = cap.currentExtent.width; h = cap.currentExtent.height; }
             VkPresentModeKHR modes[8], mode = VK_PRESENT_MODE_FIFO_KHR; n = 8; vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surf, &n, modes);
             for (uint32_t i = 0; i < n; i++) if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR || (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR && mode != VK_PRESENT_MODE_IMMEDIATE_KHR)) mode = modes[i];
+            if (setting("TESTGAME_PRESENT", -1) >= 0) mode = setting("TESTGAME_PRESENT", 0);   // (Vulkan's numbers: 0 immediate, 1 mailbox, 2 V-sync)
             VkSwapchainKHR old = chain; uint32_t want = cap.minImageCount + 1; if (cap.maxImageCount && want > cap.maxImageCount) want = cap.maxImageCount;
             VK(vkCreateSwapchainKHR(dev, &(VkSwapchainCreateInfoKHR){ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = surf, .minImageCount = want, .imageFormat = VK_FORMAT_B8G8R8A8_UNORM, .imageExtent = { w, h }, .imageArrayLayers = 1, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .preTransform = cap.currentTransform, .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = mode, .clipped = 1, .oldSwapchain = old }, 0, &chain));
             for (int i = 0; i < 16; i++) if (views[i]) { vkDestroyImageView(dev, views[i], 0); views[i] = 0; } if (old) vkDestroySwapchainKHR(dev, old, 0);

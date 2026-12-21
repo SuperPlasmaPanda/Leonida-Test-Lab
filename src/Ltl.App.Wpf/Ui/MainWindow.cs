@@ -878,6 +878,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             // (a fork that renamed its settings, LARP_ or VCRR_: every VICTORY_ setting is passed under its own name too, as
             //  the runner does: the key presses through the intro videos, the intro skip)
             if (eng.VictoryKin) foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + key.Substring(8); if (!psi.EnvironmentVariables.ContainsKey(k2)) psi.EnvironmentVariables[k2] = psi.EnvironmentVariables[key]; }
+            if (eng.Save != "" && psi.EnvironmentVariables.ContainsKey("VICTORY_DATA_DIR") && SaveLayout.Make(eng, k.Exe, psi.EnvironmentVariables["VICTORY_DATA_DIR"]) is string noSave)
+            { Box($"Your save could not be given to {k.Name}, which keeps saves in its own layout: {noSave}", "Play"); return; }
             if (eng.Save != "" && psi.EnvironmentVariables.ContainsKey("VICTORY_DATA_DIR")) psi.EnvironmentVariables[eng.Save] = psi.EnvironmentVariables["VICTORY_DATA_DIR"];   // (the save picked for Play, under the name this kind of build knows)
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
             foreach (var key in Engine.OwnPanelSwitches(psi.FileName)) psi.EnvironmentVariables[key] = "0";   // (only the Lab's overlay: Engine.OwnPanels)

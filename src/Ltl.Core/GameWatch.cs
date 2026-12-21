@@ -48,7 +48,7 @@ namespace Ltl
             return $"{MedianWrite(from, to):0.0} MB/s written to disk" + (sh < 0 ? "" : $", {sh:0.00} MB/s of it to the shader caches");
         }
         public Func<long> ShaderBytes; long shader0 = -1;   // (CacheWatch's count, read with each Take)
-        public const double MovingMin = 20, CompileWrite = 0.3, CompileCores = 1.5, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, QuietCpu = 12, QuietRead = 0.2;
+        public const double MovingMin = 20, CompileWrite = 0.3, CompileCores = 1.5, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, TurningGpu = 20, QuietCpu = 12, QuietRead = 0.2;
         public const int MovingShots = 6;
 
         IGameMeter meter;   // (opened with the first reading: a recording played back needs none)
@@ -58,6 +58,11 @@ namespace Ltl
         public double? WorldAt; public string WorldWhy = ""; int worldHits;
         public GameSample Last => seen.Count > 0 ? seen[seen.Count - 1] : null;
         public bool Moving => changes.Count >= MovingShots && changes.Skip(changes.Count - MovingShots).All(c => c >= MovingMin);
+
+        // The card draws what turns. Loading pictures that take turns on the screen change as much as a turning camera does, but
+        // cost the card nothing (nativ64, 21 Dec 2026: 0-12% busy through six of them, and a warm-up ended while still loading).
+        // Where the card's load cannot be read, the pictures decide alone.
+        bool CardDraws { get { var g = seen.Skip(Math.Max(0, seen.Count - MovingShots)).Where(x => x.Gpu >= 0).Select(x => x.Gpu).ToList(); return g.Count == 0 || Median(g) >= TurningGpu; } }
 
         // The video memory the game held longest before now (its start screen's): the busiest 100 MB step, 10 s or more.
         public double Plateau()
@@ -70,7 +75,7 @@ namespace Ltl
         // memory with a half-busy card on their start screen (GIMZZY: 3.4 GB, 45-53%). The world is: that much memory
         // and a busy card, three readings in a row, AND one more sign: the build's own draw count (when its window
         // title has one), a card 80%+ busy, or far more memory than the start screen held, no longer growing (loading
-        // is over). Or the picture has been turning for six screenshots. (Memory and card alone, however long, is not
+        // is over). Or the picture has been turning for six screenshots while the card draws. (Memory and card alone, however long, is not
         // enough: GIMZZY compiled on its start screen for 3 min looking just like that.)
         public void CheckWorld(bool drawsKnown, bool drawsOk)
         {
@@ -81,7 +86,7 @@ namespace Ltl
             worldHits = baseOk && ((drawsKnown && drawsOk) || s.Gpu >= SureGpu || grown) ? worldHits + 1 : 0;
             string card = $"the game holds {s.Vram / 1024:0.0} GB of video memory, its graphics card {s.Gpu:0}% busy";
             if (worldHits >= 3) WorldWhy = card;
-            else if (Moving && (!drawsKnown || drawsOk)) WorldWhy = "its picture has been turning for six screenshots";
+            else if (Moving && CardDraws && (!drawsKnown || drawsOk)) WorldWhy = "its picture has been turning for six screenshots";
             else return;
             WorldAt = s.T;
         }

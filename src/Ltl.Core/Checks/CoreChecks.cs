@@ -843,7 +843,10 @@ namespace Ltl
                         if (got[1] < got[0] + 30 || got[1] > got[0] + 40) throw new Exception($"{kv.Key}: settled at {got[1]:0} s, expected 30-40 s after the world ({got[0]:0} s)");
                     }
                 }
-                log.Add($"      {expect.Count} recorded runs: world and settled told at the right moments");
+                // (loading pictures taking turns over an idle card: nowhere in this one is the world)
+                using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec.nativ64-loading.csv") ?? throw new Exception("no recording nativ64-loading")))
+                    if (GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))[0] is double at && at >= 0) throw new Exception($"nativ64-loading: its loading pictures were taken for the world at {at:0} s");
+                log.Add($"      {expect.Count + 1} recorded runs: world and settled told at the right moments");
             });
             step("game watch", () =>
             {

@@ -36,16 +36,25 @@ namespace Ltl
         // (a Wayland game can only be asked by the desktop itself, which tells no other program: there a dead game is ended by the rule for one that does nothing for 5 minutes)
         public bool NotAnswering(IntPtr w) => w != IntPtr.Zero && OnWayland(w) == null && X11Windows.Here && x11.NotAnswering(w);
         public string Caption(IntPtr w) => OnWayland(w)?.Title ?? (w != IntPtr.Zero && X11Windows.Here ? x11.Caption(w) : "");
-        // (COSMIC does not follow X11's own wish for it, but has every X11 window in its list too: the same title, program and size)
+        // COSMIC does not follow X11's own wish for it, but has every X11 window in its list too, by title and program. Two windows can
+        // share both (the same build open twice): each is tried, the one of the right size first, until X11 says that this one is in front.
         public void GiveFocus(IntPtr w)
         {
-            if (w == IntPtr.Zero) return; var o = OnWayland(w) ?? InDesktopList(w); if (o != null) Desktop.BringForward(o); else x11.GiveFocus(w);
+            if (w == IntPtr.Zero) return;
+            if (OnWayland(w) is { } own) { Desktop.BringForward(own); return; }
+            var listed = InDesktopList(w); if (listed.Count == 0) { x11.GiveFocus(w); return; }
+            foreach (var o in listed)
+            {
+                Desktop.BringForward(o); if (listed.Count == 1) return;
+                for (int i = 0; i < 12 && x11.Front() != w; i++) System.Threading.Thread.Sleep(25);
+                if (x11.Front() == w) return;
+            }
         }
-        WaylandWindows.Window InDesktopList(IntPtr w)
+        List<WaylandWindows.Window> InDesktopList(IntPtr w)
         {
-            var d = Desktop; if (d == null || d.Missing().Count > 0 || !X11Windows.Here || !x11.Exists(w)) return null;
-            string title = x11.Caption(w), program = x11.ProgramOf(w); var same = d.All().Where(x => x.Title == title && string.Equals(x.Program, program, StringComparison.OrdinalIgnoreCase)).ToList(); if (same.Count < 2) return same.FirstOrDefault();
-            var p = x11.PlaceOf(w); return same.FirstOrDefault(x => p != null && Math.Abs(x.Width - p.Width) < 2 && Math.Abs(x.Height - p.Height) < 2) ?? same[0];
+            var d = Desktop; if (d == null || d.Missing().Count > 0 || !X11Windows.Here || !x11.Exists(w)) return new List<WaylandWindows.Window>();
+            string title = x11.Caption(w), program = x11.ProgramOf(w); var p = x11.PlaceOf(w);
+            return d.All().Where(x => x.Title == title && string.Equals(x.Program, program, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => p != null && Math.Abs(x.Width - p.Width) < 2 && Math.Abs(x.Height - p.Height) < 2).ToList();
         }
         // (Wayland has no such wish: there a game's window can be covered. Its picture and its frame times do not need it on top)
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero && OnWayland(w) == null) x11.KeepOnTop(w, under); }

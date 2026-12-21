@@ -14,8 +14,11 @@ namespace Ltl
         {
             Directory.CreateDirectory(pictures); Lab.Init(Path.Combine(pictures, "lab")); int bad = 0, open = 0; void Say(bool ok, string what) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what); }
             // (a locked PC gives the keyboard to no window: what needs it is left open, and said so)
-            bool locked = Os.Windows.Locked(); void InFront(bool ok, string what) { if (locked) { open++; Console.WriteLine("OPEN  not checked, the PC is locked: " + what); } else Say(ok, what); }
+            bool locked = Os.Windows.Locked(); void InFront(bool ok, string what) { if (locked) { open++; Console.WriteLine("OPEN  not checked, the PC is locked: " + what); } else { Say(ok, what); if (!ok) Open(); } }
             Os.Windows.KeepAwake(); IntPtr before = Os.Windows.Front(); Console.WriteLine($"desktop drawn by card {GameSettings.DesktopCard() ?? "(not told)"}, lacking: {string.Join(", ", WaylandWindows.Desktop()?.Missing() ?? new System.Collections.Generic.List<string>())}; in front: '{Os.Windows.Caption(before)}'");
+            // (programs only, no titles: what a person has open is theirs)
+            void Open() { foreach (var x in WaylandWindows.Desktop()?.All() ?? new System.Collections.Generic.List<WaylandWindows.Window>()) Console.WriteLine($"      open: {x.Program}{(x.InFront ? ", in front" : "")}{(x.Fullscreen ? ", full screen" : "")}{(x.Minimized ? ", minimized" : "")}, {x.Width}x{x.Height} at {x.X},{x.Y}"); }
+            WaylandWindows.Desktop()?.All(); System.Threading.Thread.Sleep(300); Open();
             var o = Path.Combine(pictures, "out.txt"); string Out() { using (var f = new StreamReader(new FileStream(o, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return f.ReadToEnd(); }
             var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(x => (string)x.Key, x => (string)x.Value); FrameLayer.Add(env, cardTimer: true); WaylandWindows.Desktop();
             LinuxStart Begin(string name) => new LinuxStart(exe, args, pictures, Path.Combine(pictures, name + ".txt"), Path.Combine(pictures, name + "-err.txt"), string.Join("\0", env.Select(e => e.Key + "=" + e.Value)) + "\0", false, null);
