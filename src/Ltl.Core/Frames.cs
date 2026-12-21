@@ -188,6 +188,7 @@ namespace Ltl
             {
                 st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) == null && t.S(i, untilShown) != "") / Math.Max(1, t.Count), 1);
                 st["shown_per_s"] = Math.Round(Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) != null) / Math.Max(0.001, ms.Sum() / 1000), 1);
+                var waits = Enumerable.Range(0, t.Count).Select(i => t.N(i, untilShown)).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(); if (waits.Length > 0) st["until_shown_ms_median"] = Math.Round(waits[waits.Length / 2], 2);
             }
             var cols = new[] { new[] { "MsCPUBusy", "cpu_busy_ms_median" }, new[] { "MsCPUWait", "cpu_wait_ms_median" }, new[] { "MsGPUBusy", "gpu_busy_ms_median" }, new[] { "MsGPUWait", "gpu_wait_ms_median" }, new[] { "MsGPULatency", "gpu_latency_ms_median" } };
             foreach (var c in cols)

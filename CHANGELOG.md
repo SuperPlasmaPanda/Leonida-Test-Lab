@@ -5,6 +5,7 @@
 - A warm-up is no longer ended by a time limit while the game is still making shaders, whoever queued it. Before, one that had not reached the deck or the world after 4 minutes was timed on its loading screen and ended.
 - Loading pictures that take turns on the screen are no longer taken for the game's world: the graphics card has to be drawing too. A warm-up of nativ64 was ended while the game was still loading.
 - A build that keeps saves in its own layout gets the benchmark save and your own save turned into it, by the build's own converter (in its pack: `saves_convert`).
+- On a PC with two graphics cards the Lab records which card draws the desktop, and the report says how many pictures a second reached the screen and how late, when the game draws on the other one (Linux).
 - The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.
 
 ## Unreleased: Intel Arc cards

@@ -855,6 +855,12 @@ namespace Ltl
                 if (bn != null) { json["bottleneck"] = bn[0]; json["bottleneck_evidence"] = bn[1]; }
                 if (File.Exists(F("note.txt"))) { var note = U.Read(F("note.txt")).Trim(); if (note != "") { pts.Insert(0, "Note: " + note); json["note"] = note; } }
                 if (U.Key(U.Lines(Lab.R((Json.S(run, "label") ?? "") + "-timed.txt")), "pc_locked") == "1") { json["pc_locked"] = true; pts.Add("The PC was locked during the timing: the locked screen can hold the game up about once a second. The usual fps is the game's own, but the 1% low and the stutters may not be."); }
+                string desktopCard = Json.S(Json.At(run, "pc"), "desktop_gpu") ?? "", gameCard = Json.S(Json.At(run, "pc"), "gpu") ?? "";
+                if (desktopCard != "" && desktopCard != gameCard)
+                {
+                    json["pictures_copied_over"] = desktopCard; double? shownPerS = Json.N(fr, "shown_per_s"), later = Json.N(fr, "until_shown_ms_median");
+                    pts.Add($"The game drew on {gameCard} and the desktop on {desktopCard}: every picture was copied across." + (shownPerS == null ? "" : $" {shownPerS:0} pictures a second reached the screen" + (later == null ? "." : $", each {later:0.0} ms after it was handed over.")) + " Compare it only with runs made the same way.");
+                }
                 if (Frames.Covered(fr)) pts.Add($"The game's window was covered or the screen was off: {U.D(Json.S(fr, "never_shown_pct")):0}% of the frames never reached the screen. The fps is still the game's own, but gaps of about a second in the recording are not real stutters.");
                 if (tel.Count > 1) { double fmin = Col(tel, "ram_free_mb").Min() ?? 99999, hfa = Col(tel, "hard_page_faults_per_s").Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average(); if (fmin < 1024 && !Json.B(J("paging"), "short_of_ram")) pts.Add($"Only {fmin / 1024:0.0} GB of RAM was free and {hfa * 4 / 1024:0} MB a second was being paged in from disk: the PC is short of RAM for this build. Closing other programs should help."); }
                 if (Json.B(J("shaders"), "still_warming_up")) pts.Add("Shaders were still being built while it was timed: the fps is lower than the build's real speed. Run it again.");

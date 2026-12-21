@@ -133,11 +133,15 @@ namespace Ltl
             if (v.Length == 4) { d["temperature_c"] = v[0]; d["power_w"] = v[1]; d["core_mhz"] = v[2]; d["busy_pct"] = v[3]; }
             return d;
         }).ToList();
+        // The card that draws the desktop; null: not told (no Wayland desktop).
+        public Card DesktopCard() { var maker = GameSettings.DesktopCard(); return maker == null ? null : All().FirstOrDefault(c => c.VendorId == Convert.ToInt32(maker, 16)); }
         // On a PC with two cards the desktop is drawn by one of them; a game on the other has every picture copied across.
+        // Measured 21 Dec 2026, RTX 5070 Ti drawing at 2560x1440, desktop and screen on an old AMD card: 68 fps stayed 68 with every picture
+        // shown; at 145-150 fps 91-100 pictures a second were shown, on a 144 Hz screen.
         public string Detour()
         {
-            var maker = GameSettings.DesktopCard(); var game = Main(); if (maker == null || game == null || Convert.ToInt32(maker, 16) == game.VendorId) return null;
-            var other = All().FirstOrDefault(c => c.VendorId == Convert.ToInt32(maker, 16)); return $"The desktop is drawn by {other?.Name ?? "another card"}, while games draw on {game.Name}. Every frame is copied from one to the other, which costs fps and adds slow frames. Connect the screens to {game.Name}, or let it draw the desktop (on COSMIC: COSMIC_RENDER_DEVICE).";
+            var game = Main(); var desktop = DesktopCard(); if (game == null || desktop == null || desktop.VendorId == game.VendorId) return null;
+            return $"Games draw on {game.Name}, and the desktop is drawn by {desktop.Name}, so every picture is copied from one to the other. That hardly changes the fps, but above about 90 fps fewer pictures reach the screen, and each comes a few ms later. The run's report shows both; compare only runs with the same setup.";
         }
         public bool PreferFast(string exe) => false;   // (nothing to set in the system: every start names its card, GameSettings.OnCard)
     }

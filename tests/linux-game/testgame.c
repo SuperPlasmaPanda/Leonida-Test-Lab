@@ -15,7 +15,12 @@
 //   start screen never goes away. TESTGAME_FLAT=1: its world is one colour. TESTGAME_LATE_S: it makes shaders again, for 15
 //   seconds, this long after it reached its world.
 //   It says how many controllers reach it.
+//   TESTGAME_CARD: words of the card's name it draws on (else the first card it is told of).
+// on-windows.h makes the same program for Windows, so that both systems can be compared with one test (build.sh --windows).
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
+#ifdef _WIN32
+#include "on-windows.h"
+#else
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -38,6 +43,16 @@ char const *const *SDL_Vulkan_GetInstanceExtensions(uint32_t *);
 bool SDL_InitSubSystem(uint32_t); uint32_t *SDL_GetGamepads(int *); void SDL_free(void *);
 bool SDL_Vulkan_CreateSurface(SDL_Window *, VkInstance, const VkAllocationCallbacks *, VkSurfaceKHR *);
 enum { QUIT = 0x100, KEY_DOWN = 0x300, FOCUS_GAINED = 0x20E, FOCUS_LOST = 0x20F, ENTER = 40, ESCAPE = 41 };
+
+// The Lab hook's shared memory (hook/SPEC.md).
+static char hookName[64];
+static void hook_remove(void) { shm_unlink(hookName); }
+static void *hook_memory(uint32_t bytes)
+{
+    snprintf(hookName, sizeof hookName, "/LTL-hook-%d", getpid()); int f = shm_open(hookName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0) return 0; atexit(hook_remove);
+    void *at = ftruncate(f, bytes) ? MAP_FAILED : mmap(0, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); return at == MAP_FAILED ? 0 : at;
+}
+#endif
 
 #define VK(call) do { VkResult r_ = (call); if (r_ < 0) { fprintf(stderr, "testgame: %s failed: %d\n", #call, r_); exit(3); } } while (0)
 #define GB (1024ull * 1024 * 1024)
@@ -70,15 +85,12 @@ static void *compile(void *x)
 }
 
 // ---- the Lab hook (hook/SPEC.md): a block of shared memory, filled four times a second while the Lab reads it ----
-static uint8_t *hook; static char hookName[64];
-static void hook_remove(void) { if (hook) shm_unlink(hookName); }
+static uint8_t *hook;
 static void hook_make(void)
 {
     if (!getenv("LTL_HOOK") || strcmp(getenv("LTL_HOOK"), "1")) return;
-    snprintf(hookName, sizeof hookName, "/LTL-hook-%d", getpid()); int f = shm_open(hookName, O_CREAT | O_RDWR | O_TRUNC, 0600);
-    if (f < 0 || ftruncate(f, 131072)) { perror("the Lab hook"); return; }
-    void *at = mmap(0, 131072, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (at == MAP_FAILED) { perror("the Lab hook"); return; }
-    hook = at; atexit(hook_remove); *(uint32_t *)(hook + 8) = 1; *(uint32_t *)(hook + 12) = getpid(); strcpy((char *)hook + 40, "testgame"); memcpy(hook, "LTLHOOK1", 8);
+    uint8_t *at = hook_memory(131072); if (!at) { perror("the Lab hook"); return; }
+    hook = at; *(uint32_t *)(hook + 8) = 1; *(uint32_t *)(hook + 12) = getpid(); strcpy((char *)hook + 40, "testgame"); memcpy(hook, "LTLHOOK1", 8);
 }
 static void hook_entry(int i, const char *name, float a, float b, float c, uint16_t kind, uint16_t extra)
 {
@@ -138,7 +150,9 @@ int main(int argc, char **argv)
     VkInstance inst; VK(vkCreateInstance(&(VkInstanceCreateInfo){ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &(VkApplicationInfo){ VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "testgame", .apiVersion = VK_API_VERSION_1_3 }, .enabledExtensionCount = n, .ppEnabledExtensionNames = ext }, 0, &inst));
     VkSurfaceKHR surf; if (!SDL_Vulkan_CreateSurface(win, inst, 0, &surf)) { fprintf(stderr, "surface: %s\n", SDL_GetError()); return 3; }
     VkPhysicalDevice gpus[8]; n = 8; VK(vkEnumeratePhysicalDevices(inst, &n, gpus)); if (!n) { fprintf(stderr, "no Vulkan card\n"); return 3; }
-    VkPhysicalDevice gpu = gpus[0]; VkPhysicalDeviceProperties props; vkGetPhysicalDeviceProperties(gpu, &props); printf("card: %s (%u offered)\n", props.deviceName, n);
+    VkPhysicalDevice gpu = gpus[0]; VkPhysicalDeviceProperties props; const char *wanted = getenv("TESTGAME_CARD");
+    for (uint32_t i = 0; wanted && i < n; i++) { vkGetPhysicalDeviceProperties(gpus[i], &props); if (strstr(props.deviceName, wanted)) { gpu = gpus[i]; break; } if (i == n - 1) { fprintf(stderr, "no card named %s\n", wanted); return 3; } }
+    vkGetPhysicalDeviceProperties(gpu, &props); printf("card: %s (%u offered)\n", props.deviceName, n);
     VkQueueFamilyProperties fams[16]; n = 16; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, fams); uint32_t fam = 0; while (fam < n && !(fams[fam].queueFlags & VK_QUEUE_GRAPHICS_BIT)) fam++;
     float one = 1; VkDevice dev; VkQueue q; bool passes = setting("TESTGAME_PASSES", 0), rays = false;
     if (passes) { static VkExtensionProperties has[1024]; uint32_t k = 1024; vkEnumerateDeviceExtensionProperties(gpu, 0, &k, has); for (uint32_t i = 0; i < k; i++) if (!strcmp(has[i].extensionName, "VK_KHR_acceleration_structure")) rays = true; }
@@ -216,7 +230,7 @@ int main(int argc, char **argv)
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) rebuild = true; else VK(r);
         hook_frame(started && !compiled, world, cpuMs); frames++; total++; if (!world) usleep(15000);   // (the start screen is no work for the card)
         double t = now();
-        if (t - second >= 1) { struct timespec utc; clock_gettime(CLOCK_REALTIME, &utc); printf("frames %d in %.4f s, utc %ld.%03ld\n", frames, t - second, utc.tv_sec, utc.tv_nsec / 1000000); second = t; frames = 0; }
+        if (t - second >= 1) { struct timespec utc; clock_gettime(CLOCK_REALTIME, &utc); printf("frames %d in %.4f s, utc %lld.%03ld\n", frames, t - second, (long long)utc.tv_sec, (long)(utc.tv_nsec / 1000000)); second = t; frames = 0; }
     }
     vkDeviceWaitIdle(dev); vkDestroyDevice(dev, 0);   // (the driver's own threads end here, not while the program goes away)
     printf("closed after %.1f s, %ld frames\n", now() - began, total); SDL_Quit(); return 0;

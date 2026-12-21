@@ -33,6 +33,7 @@ namespace Ltl
             }
             var screen = XScreens.Main(); if (screen != null) h["display"] = $"{screen.Width}x{screen.Height}" + (screen.Hz > 0 ? $" at {Math.Round(screen.Hz)} Hz" : "");
             h["display_gpu"] = cards.Drives(screen?.Name)?.Name;
+            if (all.Count > 1) h["desktop_gpu"] = cards.DesktopCard()?.Name;   // (every picture goes over this card on its way to the screen)
             h["ram_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("MemTotal") / 1048576.0);
             var sticks = Memory("SIZE"); if (sticks.Count > 0) { h["ram_gb"] = Math.Round(sticks.Sum() / (1L << 30)); h["ram_sticks"] = sticks.Count; h["ram_mts"] = Memory("CONFIGURED_SPEED_MTS").DefaultIfEmpty(0).Max(); }
             h["system_last_update"] = LastUpdate(); if (DriverDate(main?.Vendor) is string made) h["gpu_driver_date"] = made;
