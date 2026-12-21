@@ -18,7 +18,8 @@ namespace Ltl
     static class Shell
     {
         // (the taskbar groups and names a Linux window by its class, which Program.cs gives every window)
-        public static void AppId() => Avalonia.Controls.Primitives.Popup.IsOpenProperty.Changed.AddClassHandler<Avalonia.Controls.Primitives.Popup>((p, e) => { if (e.GetNewValue<bool>()) popups.Add(p); else popups.Remove(p); });
+        // Once at the start. (an open menu takes the keyboard, as on Windows: the arrows, Enter and Escape are its own)
+        public static void AppId() { InputElement.FocusableProperty.OverrideDefaultValue<ContextMenu>(true); Avalonia.Controls.Primitives.Popup.IsOpenProperty.Changed.AddClassHandler<Avalonia.Controls.Primitives.Popup>((p, e) => { if (e.GetNewValue<bool>()) popups.Add(p); else popups.Remove(p); }); }
         public static Point OnScreen(FrameworkElement e, Point at) { var p = e.PointToScreen(at); return new Point(p.X, p.Y); }   // (in the screen's pixels)
         // The menus and drop-downs that are open: each is a window of its own, and none of the application's.
         static readonly HashSet<Avalonia.Controls.Primitives.Popup> popups = new();
@@ -75,6 +76,10 @@ namespace Ltl
             var owner = TopLevel.GetTopLevel(m.PlacementTarget) is { } root ? root.GetSelfAndVisualDescendants().OfType<UIElement>().FirstOrDefault(c => ReferenceEquals(c.ContextMenu, m)) : null;
             // (a free one looks as the application's menus do, whatever the window it is put in says for its own: as on Windows)
             if (owner == null) foreach (var part in new[] { typeof(ContextMenu), typeof(MenuItem), typeof(Separator) }) if (Application.Current.Resources.TryGetResource(part, null, out var look)) m.Resources[part] = look;
+            // (a free one is opened on the window, at the place of its button: Avalonia closes a menu when what it was opened on goes, and
+            // the pages make their buttons again while a menu is open; on Windows it stays)
+            if (owner == null && m.PlacementTarget is { } at && TopLevel.GetTopLevel(at) is { Content: Avalonia.Controls.Control page } && at.TransformToVisual(page) is { } to)
+            { m.PlacementRect = new Rect(at.Bounds.Size).TransformToAABB(to); m.PlacementTarget = page; m.Open(page); return; }
             m.Open(owner ?? m.PlacementTarget);
         }
 

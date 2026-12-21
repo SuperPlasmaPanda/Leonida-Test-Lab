@@ -8,6 +8,7 @@
 //   TESTGAME_DATA_DIR, TESTGAME_CACHE_DIR (else $XDG_CACHE_HOME/testgame), TESTGAME_COMPILE_S (20), TESTGAME_LOAD_MB (card work a frame)
 //   TESTGAME_AUTOSTART=1: it does not wait for Enter, for checks without the Lab.
 //   TESTGAME_PASSES=1: its world is drawn as a real game's frame is, in passes (passes.h, with settings of its own).
+// `testgame prepare-shaders` makes the shader cache with no window, as a build's warm-up does, and tells how far it is.
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
 #include <fcntl.h>
@@ -40,7 +41,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 static int setting(const char *name, int otherwise) { const char *v = getenv(name); return v && *v ? atoi(v) : otherwise; }
 
 // ---- "compiling" ----
-static volatile bool compiled, stopWork; static char cache[900]; static int compileSeconds;
+static volatile bool compiled, stopWork; static bool prepare; static char cache[900]; static int compileSeconds;
 static void *burn(void *x) { volatile double d = 1; while (!stopWork) for (int i = 0; i < 100000; i++) d = d * 1.0000001 + 1e-9; return x; }
 static void *compile(void *x)
 {
@@ -54,6 +55,7 @@ static void *compile(void *x)
     {
         char f[1000]; snprintf(f, sizeof f, "%s/shader-%04d.bin", cache, n);
         FILE *o = fopen(f, "wb"); if (!o) { perror(f); exit(4); } fwrite(block, 1, sizeof block, o); fclose(o);
+        if (prepare) printf("shaders: %d of %d\n", n + 1, compileSeconds * 4);
         usleep(250000);
     }
     stopWork = true; for (int i = 0; i < 2; i++) pthread_join(t[i], 0);
@@ -114,9 +116,12 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, 0, _IOLBF, 0); double began = now();
     bool execute = false; for (int i = 1; i < argc; i++) execute |= !strcmp(argv[i], "--execute");
-    if (argc < 3 || strcmp(argv[1], "run") || !execute) { fprintf(stderr, "testgame run <game> --execute (setting: %s)\n", padding); return 2; }
+    if (argc > 1 && !strcmp(argv[1], "--help")) { printf("The Lab's test game\n\nUsage: testgame <COMMAND>\n\nCommands:\n  run              Plays\n  prepare-shaders  Makes every shader now, with no window\n  help             This text\n\nOptions:\n  --execute\n"); return 0; }
+    prepare = argc > 1 && !strcmp(argv[1], "prepare-shaders");
+    if (!prepare && (argc < 3 || strcmp(argv[1], "run") || !execute)) { fprintf(stderr, "testgame run <game> --execute (setting: %s)\n", padding); return 2; }
     const char *own = getenv("TESTGAME_CACHE_DIR"), *home = getenv("XDG_CACHE_HOME");
     snprintf(cache, sizeof cache, own ? "%s" : "%s/testgame", own ? own : home ? home : "/tmp"); mkdir(cache, 0755);
+    if (prepare) { compileSeconds = setting("TESTGAME_COMPILE_S", 10); compile(0); return 0; }
     compileSeconds = setting("TESTGAME_COMPILE_S", 20); int crash = setting("TESTGAME_CRASH_S", 0); VkDeviceSize load = setting("TESTGAME_LOAD_MB", 1500) * 1048576ull;
     printf("testgame: game %s, saves %s\n", argv[2], getenv("TESTGAME_DATA_DIR") ? getenv("TESTGAME_DATA_DIR") : "(none given)");
 

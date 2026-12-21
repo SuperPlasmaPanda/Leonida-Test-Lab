@@ -788,7 +788,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
             if (Runtimes.Missing(k.Exe))
             {
-                var rtLog = Lab.R("play\\" + k.Name + "-runtimes.log");
+                var rtLog = Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log"));
                 Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {

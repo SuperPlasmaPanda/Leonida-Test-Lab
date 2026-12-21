@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 255 done, 40 in progress, 42 not started. 26 cannot be exactly the same.**
+**337 rows: 256 done, 40 in progress, 41 not started. 26 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -120,7 +120,7 @@ same code on both systems.
 | Library as cards or list, sort, filter chips, pins, notes, search | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Play and Play with the build's own launcher settings | starts the .exe with captured settings | starts the native program | Lab | done | the same preparation as a benchmark: card, frame timer, X11 or Wayland, shader folder; checked with the test program |
 | Your own save, never the benchmark's | copies and folders | same code | Lab | done | checked 2026-12-21: the game is given My save, and the benchmark's is not named |
-| Warm up shaders, with progress | the build's preload | the native build's own prepare step | Lab | not started |  |
+| Warm up shaders, with progress | the build's preload | the native build's own prepare step | Lab | done | checked 2026-12-21 with the test game's own `prepare-shaders`: progress, Stop, "Shaders warmed", its cache in the build's folder |
 | Advanced: every setting the build reads, search, add, reset; Extra settings, keys in game | PlaySettings.cs, reads the program's text | same code on ELF programs | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Picture shape (16:9, 4:3, wider add-on) | writes the add-on's ini | same files, if native builds carry the add-on | Lab | not started | depends on the build |
 | Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | in progress | the same checks from Linux's readings; each one still has to be seen |

@@ -427,7 +427,7 @@ namespace Ltl
             if (WarmCmd(k.Exe, () => { }) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             if (warming != null) return;
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
-            var log = Lab.R("play\\" + k.Name + "-preload.log"); Directory.CreateDirectory(Path.GetDirectoryName(log)); string dir = CacheOf(k);
+            var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-preload.log")); Directory.CreateDirectory(Path.GetDirectoryName(log)); string dir = CacheOf(k);
             warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -447,7 +447,7 @@ namespace Ltl
                     if (Runtimes.Missing(k.Exe))
                     {
                         win.Dispatcher.BeginInvoke(new Action(() => { warmPhase = "Downloading runtimes"; warmNums = Runtimes.ComponentsFor(Os.Cards.Main()); playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }));
-                        var rtErr = Runtimes.Ensure(k.Exe, Lab.R("play\\" + k.Name + "-runtimes.log"));
+                        var rtErr = Runtimes.Ensure(k.Exe, Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log")));
                         if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); throw new Exception(rtErr); }
                     }
                     var how = WarmCmd(k.Exe);
@@ -499,7 +499,7 @@ namespace Ltl
         void FetchRuntimes(KnownBuild k)
         {
             if (warming != null || Runner.Current != null || (playProc != null && !playProc.HasExited)) return;
-            var log = Lab.R("play\\" + k.Name + "-runtimes.log");
+            var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log"));
             Toast("Downloading runtimes…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -701,7 +701,7 @@ namespace Ltl
         }
         void ZipLogs(KnownBuild k)
         {
-            var log = Lab.R("play\\" + k.Name + "-zip-logs.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
+            var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-zip-logs.log")); Directory.CreateDirectory(Path.GetDirectoryName(log));
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 int id; try { id = Os.Processes.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); }
