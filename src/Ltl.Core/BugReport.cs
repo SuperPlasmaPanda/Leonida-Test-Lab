@@ -72,7 +72,7 @@ namespace Ltl
                 ["schema"] = 1, ["kind"] = kind, ["created"] = DateTime.UtcNow.ToString("s") + "Z", ["lab_version"] = Report.Version, ["lab_id"] = LabId(),
                 ["build"] = build, ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(exe),
                 ["check"] = check, ["asked"] = asked, ["log_says"] = logSays, ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)(x.Length > 300 ? x.Substring(0, 300) + "…" : x)).ToList(),
-                ["gpu"] = hw("gpu"), ["driver"] = hw("gpu_driver"), ["windows"] = hw("windows"), ["self_test"] = StartupCheck.Last(), ["note"] = note ?? "",
+                ["gpu"] = hw("gpu"), ["driver"] = hw("gpu_driver"), ["windows"] = Words.SystemOf(Os.Pc.Hardware()), ["self_test"] = StartupCheck.Last(), ["note"] = note ?? "",
             };
             r["fingerprint"] = Fingerprint(Report.Version, check, build);
             return (Dictionary<string, object>)ScrubAll(r);

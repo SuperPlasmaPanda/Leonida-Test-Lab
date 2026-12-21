@@ -5,6 +5,17 @@ namespace Ltl
 {
     public static class Updates
     {
+        // Each system has a download of its own on the release's page. (The Windows one stays the only .zip: Labs before 3.0 take the first .zip there is.)
+        const string LinuxEnd = "-linux-x64.tar.gz";
+        static bool Linux => Os.Name == "Linux";
+        public static bool IsOurs(string download) => (download ?? "").EndsWith(Linux ? LinuxEnd : ".zip", StringComparison.OrdinalIgnoreCase);
+        public static string Program => Linux ? "leonida-test-lab" : "Leonida Test Lab.exe";
+        public static void Unpack(string file, string folder)
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            if (!Linux) { System.IO.Compression.ZipFile.ExtractToDirectory(file, folder); return; }
+            using (var f = System.IO.File.OpenRead(file)) using (var packed = new System.IO.Compression.GZipStream(f, System.IO.Compression.CompressionMode.Decompress)) System.Formats.Tar.TarFile.ExtractToDirectory(packed, folder, false);
+        }
         public static string Repo => Lab.Get("UpdateRepo", Report.Repo);
         public static string NewerVersion(out string page)
         {

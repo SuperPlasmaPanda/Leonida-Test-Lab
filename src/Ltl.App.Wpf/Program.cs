@@ -30,7 +30,7 @@ namespace Ltl
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
                 Lab.MoveIntoData(); Engine.WriteList();
                 // (started: the version an update replaced is not needed any more)
-                try { var me = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName; foreach (var o in System.IO.Directory.GetFiles(System.IO.Path.GetDirectoryName(me), System.IO.Path.GetFileNameWithoutExtension(me) + ".old-*.exe")) try { System.IO.File.Delete(o); } catch { } } catch { }
+                MainUi.ForgetOld();
                 new MainUi().Run();
             }
             return 0;

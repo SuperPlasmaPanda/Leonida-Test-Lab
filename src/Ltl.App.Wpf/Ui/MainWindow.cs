@@ -1096,7 +1096,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     var err = SwapProgram(updateWith);
                     if (err != null) U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} update failed, restarting as it was: {err}");
                 }
-                try { Process.Start(new ProcessStartInfo(exe, "--wait") { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
+                try { Process.Start(new ProcessStartInfo(exe, Shell.RestartWith) { UseShellExecute = true, WorkingDirectory = Lab.Root }); win.Close(); }
                 catch (Exception ex) { restarting = false; U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
             }
         }
@@ -1107,29 +1107,34 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         // Puts a newer Test Lab program in this one's place. The new file is copied in full beside it first and checked; only
         // then do two renames in one folder swap them (a running program can be renamed, not overwritten), so a copy that fails
         // part-way (a full disk, a virus scanner holding the file) never leaves a broken program. The one before is kept as
-        // .old-<time>.exe until the new one runs. null: done; otherwise why nothing was changed.
+        // .old-<time> until the new one runs. null: done; otherwise why nothing was changed.
         static readonly string ProgramPath = Process.GetCurrentProcess().MainModule.FileName;   // (read before any rename)
         internal static string SwapProgram(string newExe) => SwapProgram(newExe, out _);
         internal static string SwapProgram(string newExe, out string old)
         {
-            old = null; var exe = ProgramPath; var folder = Path.GetDirectoryName(exe); var stem = Path.GetFileNameWithoutExtension(exe);
-            var next = Path.Combine(folder, stem + ".new.exe");
+            old = null; var exe = ProgramPath; var folder = Path.GetDirectoryName(exe); var stem = Path.GetFileNameWithoutExtension(exe); var end = Path.GetExtension(exe);   // (none on Linux)
+            var next = Path.Combine(folder, stem + ".new" + end);
             try
             {
-                foreach (var o in Directory.GetFiles(folder, stem + ".old-*.exe")) try { File.Delete(o); } catch { }
+                ForgetOld();
                 File.Copy(newExe, next, true);
                 if (Shell.VersionOf(next) == null || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
-                var kept = Path.Combine(folder, stem + $".old-{DateTime.Now:HHmmss}.exe");
+                var kept = Path.Combine(folder, stem + $".old-{DateTime.Now:HHmmss}" + end);
                 File.Move(exe, kept);
                 try { File.Move(next, exe); } catch { File.Move(kept, exe); throw; }
                 old = kept; return null;
             }
             catch (Exception ex) { try { File.Delete(next); } catch { } return ex.Message; }
         }
-        // Puts it back: the program kept as .old-*.exe takes its name again (an install that could not finish).
+        // Deletes the programs earlier updates replaced.
+        internal static void ForgetOld()
+        {
+            try { foreach (var o in Directory.GetFiles(Path.GetDirectoryName(ProgramPath), Path.GetFileNameWithoutExtension(ProgramPath) + ".old-*" + Path.GetExtension(ProgramPath))) try { File.Delete(o); } catch { } } catch { }
+        }
+        // Puts it back: the program kept as .old-* takes its name again (an install that could not finish).
         internal static void UnswapProgram(string old)
         {
-            var exe = ProgramPath; var bad = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".new.exe"); try { File.Delete(bad); } catch { }
+            var exe = ProgramPath; var bad = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".new" + Path.GetExtension(exe)); try { File.Delete(bad); } catch { }
             File.Move(exe, bad); File.Move(old, exe); try { File.Delete(bad); } catch { }
         }
     }

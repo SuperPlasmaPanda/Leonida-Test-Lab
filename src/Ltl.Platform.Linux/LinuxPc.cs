@@ -30,7 +30,7 @@ namespace Ltl
                 h["gpu"] = main.Name; h["gpu_maker"] = main.Vendor; h["gpu_driver"] = h["gpu_driver_maker"] = main.DriverShown; h["gpu_vram_gb"] = main.VramMb > 0 ? Math.Round(main.VramMb / 1024) : (object)null;
                 if (all.Count > 1) h["other_gpus"] = string.Join(", ", all.Where(c => c != main).Select(c => c.Name));
             }
-            var screen = XScreens.Main(); if (screen != null) h["display"] = $"{screen.Width}x{screen.Height} at {Math.Round(screen.Hz)} Hz";
+            var screen = XScreens.Main(); if (screen != null) h["display"] = $"{screen.Width}x{screen.Height}" + (screen.Hz > 0 ? $" at {Math.Round(screen.Hz)} Hz" : "");
             h["display_gpu"] = cards.Drives(screen?.Name)?.Name;
             h["ram_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("MemTotal") / 1048576.0);
             var sticks = Memory("SIZE"); if (sticks.Count > 0) { h["ram_gb"] = Math.Round(sticks.Sum() / (1L << 30)); h["ram_sticks"] = sticks.Count; h["ram_mts"] = Memory("CONFIGURED_SPEED_MTS").DefaultIfEmpty(0).Max(); }

@@ -118,7 +118,7 @@ namespace Ltl
                 hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Brush("#FFA45C"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
                 title.Inlines.Add(new Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new Run(" Test Lab") { Foreground = Brush("#FFA45C") });
-                hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with Intel PresentMon", 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
+                hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with " + (FrameTimer.Of(a.Labels.Split('|')[0]) == FrameTimer.Linux ? "the Test Lab's own frame timer" : "Intel PresentMon"), 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
                 head.Children.Add(hl); body.Children.Add(head);
 
                 Func<BoardRow, string, double, FrameworkElement> hero = (r, col, size) =>

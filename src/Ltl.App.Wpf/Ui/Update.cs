@@ -175,13 +175,13 @@ namespace Ltl
                     Version mine, theirs; Version.TryParse(Report.Version, out mine); Version.TryParse(tm.Value.Contains(".") ? tm.Value : tm.Value + ".0", out theirs);
                     if (mine != null && theirs != null && theirs <= mine) { step(0, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) { x.Item2.Foreground = Brush(Txt3C); x.Item2.FontWeight = FontWeights.Normal; }   // (nothing after the check is done: its steps stay plain)
                      marks[0].Item1.Text = ""; marks[0].Item1.Foreground = Brush(GoodC); marks[0].Item3.Text = "none"; }); end($"This is the newest version ({Report.Version}).", true); w.Dispatcher.Invoke(() => { newerLab = null; UpdateDot(); }); return; }
-                    object asset = null; if (Json.At(j, "assets") is System.Collections.IList al) foreach (var a in al) if ((Json.S(a, "name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { asset = a; break; }
-                    if (asset == null) { end($"Version {tm.Value} has no zip to download yet. Try again later.", false); return; }
+                    object asset = null; if (Json.At(j, "assets") is System.Collections.IList al) foreach (var a in al) if (Updates.IsOurs(Json.S(a, "name"))) { asset = a; break; }
+                    if (asset == null) { end($"Version {tm.Value} has no download for {Os.Name} yet. Try again later.", false); return; }
                     var url = Json.S(asset, "browser_download_url"); var digest = (Json.S(asset, "digest") ?? "").Replace("sha256:", "");
                     step(0, tm.Value);
 
                     // download, with MB and percent
-                    Directory.CreateDirectory(dir); var zip = Path.Combine(dir, "update.zip");
+                    Directory.CreateDirectory(dir); var zip = Path.Combine(dir, "update" + (Os.Name == "Linux" ? ".tar.gz" : ".zip"));
                     step(1, "starting");
                     var req = (HttpWebRequest)WebRequest.Create(url); req.UserAgent = "Leonida-Test-Lab";
                     using (var resp = req.GetResponse())
@@ -213,8 +213,8 @@ namespace Ltl
                         if (!h.Equals(digest, StringComparison.OrdinalIgnoreCase)) { end("The download did not match the checksum GitHub publishes for it. Nothing was changed.", false); return; }
                     }
                     var unz = Path.Combine(dir, "files"); if (Directory.Exists(unz)) Directory.Delete(unz, true);
-                    ZipFile.ExtractToDirectory(zip, unz);
-                    var newExe = Directory.GetFiles(unz, "Leonida Test Lab.exe", SearchOption.AllDirectories).FirstOrDefault();
+                    Updates.Unpack(zip, unz);
+                    var newExe = Directory.GetFiles(unz, Updates.Program, SearchOption.AllDirectories).FirstOrDefault();
                     var inside = Shell.VersionOf(newExe);   // (null: not a Test Lab program)
                     if (inside == null) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
                     // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)

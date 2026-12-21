@@ -16,6 +16,7 @@ namespace Ltl
         public static void AppId() => Native.SetAppId();
         public static void Tag(Window w) => Native.TagWindow(new WindowInteropHelper(w).Handle);
         public static void Flash(Window w) => Native.Flash(new WindowInteropHelper(w).Handle);
+        public const string RestartWith = "--wait";   // (what a window that restarts itself starts the program with)
         public static Version VersionOf(string exe) => LabExe.VersionOf(exe);
         public static void TipsCloseAfter(int ms)
         {

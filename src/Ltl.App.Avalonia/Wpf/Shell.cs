@@ -21,7 +21,21 @@ namespace Ltl
         public static void AppId() { }
         public static void Tag(Window w) { }
         public static void Flash(Window w) => X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
-        public static Version VersionOf(string exe) => throw new NotOnThisSystem(Os.Name, "telling which version a downloaded Test Lab is");
+        // What a window that restarts itself starts the program with: the same Lab folder, and to wait until this one is closed.
+        public static string RestartWith => "--lab \"" + Lab.Root + "\" --wait";
+        // Whether a file is a Test Lab for Linux, and its version, without running it. A Linux program has no version block to read:
+        // the build writes one into it (AssemblyMetadata "LabProgram" in the project file: its name, then its value). null: another program.
+        public static Version VersionOf(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            var all = File.ReadAllBytes(exe); var name = System.Text.Encoding.UTF8.GetBytes("LabProgram");
+            for (int at = 0, i; (i = all.AsSpan(at).IndexOf(name)) >= 0; at += i + name.Length)
+            {
+                int from = at + i + name.Length; var after = System.Text.Encoding.UTF8.GetString(all, from, Math.Min(80, all.Length - from));
+                var m = System.Text.RegularExpressions.Regex.Match(after, @"^.leonida-test-lab (\d+(\.\d+){1,3}) linux-x64"); if (m.Success && Version.TryParse(m.Groups[1].Value, out var v)) return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+            }
+            return null;
+        }
         public static void TipsCloseAfter(int ms) { }   // (WPF's tooltip timer has a fault this works round; Avalonia has no such timer)
         public static double PastScreen(Window w) => 0;   // (Windows puts a maximized window a little past the screen's edges; here it fits)
 

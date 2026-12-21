@@ -147,7 +147,8 @@ namespace Ltl
             if (sig == benchSig) return; benchSig = sig;
             if (benchDetail != null) { host.Child = DetailPage(benchDetail); return; }
             bool h2h = cmp[0] != null || cmp[1] != null;
-            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250) });
+            double beside = h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250; tableRoom = win.ActualWidth - beside - (h2h ? 71 : 63);   // (less the margins and the scroll bar)
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(beside) });
             // the leaderboard, and the tools under it, scroll together
             dashBeside = !h2h && win.ActualWidth >= 1900;
             Panel left;
@@ -189,7 +190,8 @@ namespace Ltl
         // The table: rank, picture, build (its best setup and settings under it), fps, 1% low, 0.1% low, stutters, ±, runs, fair.
         static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "smooth", "lat", "ram", "vram", "bound", "runs", "fair", "chev" };
         static readonly double[] ColW = { 34, 66, -1, 66, 60, 62, 64, 54, 62, 58, 56, 60, 58, 46, 84, 28 };
-        bool wideTable = true;   // (0.1% low and runs only when the window is 1300 wide or more: they are in the row's tooltip)
+        bool wideTable = true;   // (every column only when there is room for them all: the others are in the row's tooltip)
+        double tableRoom = 1200;
         bool ColHidden(string c) => (c == "noise" && !showNoise) || ((c == "low01" || c == "runs" || c == "lat" || c == "smooth") && !wideTable);
         Grid ColGrid()
         {
@@ -200,7 +202,7 @@ namespace Ltl
         void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (ColHidden(col)) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
-            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = win.ActualWidth >= 1300 && !dashBeside;
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = true; wideTable = !dashBeside && tableRoom >= Cols.Select((c, i) => ColHidden(c) ? 0 : ColW[i] < 0 ? 230 : ColW[i]).Sum();
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);

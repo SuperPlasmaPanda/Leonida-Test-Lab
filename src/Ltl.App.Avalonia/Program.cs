@@ -62,8 +62,24 @@ namespace Ltl
             if (args.Length > 0 && args[0] == "--regression") return MainUi.RegressionTest();
             if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
             int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
-            new MainUi().Run();
+            // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
+            // (one per person: a "session" on Linux is one terminal or one start from the menu, not the desktop)
+            using (var m = new System.Threading.Mutex(true, "LeonidaTestLab.Window" + Environment.GetEnvironmentVariable("LTL_PREVIEW"), new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool mine))
+            {
+                // (--wait: started by a window that is restarting itself; it is closing.)
+                if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
+                if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
+                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld();
+                new MainUi().Run();
+            }
             return 0;
+        }
+        // The window that is open already.
+        static void BringToFront()
+        {
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))
+                if (p.Id != me.Id && Os.Windows.Largest((uint)p.Id) is var w && w != IntPtr.Zero) Os.Windows.GiveFocus(w);
         }
     }
 }
