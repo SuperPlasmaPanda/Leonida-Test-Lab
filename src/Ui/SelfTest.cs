@@ -756,7 +756,9 @@ namespace Ltl
                     var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); System.Threading.Thread.Sleep(200); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
                     using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } System.Threading.Thread.Sleep(300); var first = cw.ShaderBytes;
                     using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); System.Threading.Thread.Sleep(400);
-                    if (mid != 1000 || first != 1000 || cw.ShaderBytes != 1500) throw new Exception($"shader bytes: {mid}, {first}, {cw.ShaderBytes}, expected 1000, 1000, 1500");
+                    // a pack kept open and written to: grows without Windows telling
+                    using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); System.Threading.Thread.Sleep(100); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
+                    if (mid != 1000 || first != 1010) throw new Exception($"shader bytes: {mid}, {first}, expected 1000, 1010");
                 }
                 Directory.Delete(dir3, true);
                 // as measured on real flights (MB/s written, of it shaders): VODKA 0.9.0 rc.2, Tequila 0.5.1, then CNF 1.0.17 and Beer 0.13.2 while they compiled
