@@ -501,7 +501,7 @@ namespace Ltl
             string[] driverFolders = null; try { driverFolders = Os.Cards.DriverCacheDirs(dcCard); } catch { }
             var cacheWatch = new CacheWatch(cacheFolders, driverFolders);
             Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
-            var watch = new GameWatch { ShaderBytes = () => cacheWatch.ShaderBytes }; var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
+            var watch = new GameWatch { ShaderBytes = () => cacheWatch.ShaderBytes }; var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; bool cardFullSaid = false; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch (Exception ex) { Err($"{r.Label}: could not save state.csv: {ex.Message}"); } };
             // Was the player moved while timed? Only a person can move them: the Test Lab's own key presses stop before the
             // timing, a build's input script is the benchmark itself, and controllers are kept from the game (GUARD). A person's
@@ -729,6 +729,7 @@ namespace Ltl
                     if ((int)secs - watchTick >= 2)
                     {
                         watchTick = (int)secs; var ww = Os.Windows.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0), cacheWatch.Changes));   // (light while timed: see GameWatch.Take)
+                        if (!cardFullSaid && GameWatch.CardNearlyFull(watch.Last?.Vram ?? 0, Os.Cards.Main()?.VramMb ?? 0)) { cardFullSaid = true; Event($"{r.Label}: the game holds {watch.Last.Vram / 1024:0.0} GB of the card's {Os.Cards.Main().VramMb / 1024:0.0} GB of video memory: nearly full. It gets slower from here" + (Os.Name == "Linux" ? ", and some of NVIDIA's Linux drivers (620) stop the whole desktop when it is full" : "") + ". Lower textures or resolution help"); }
                         // (a deck run watches for the world too: when its pictures never match the deck's, at another size, window
                         //  mode or lighting, or with the camera already turning, it is timed from the world instead of a fixed time)
                         if ((byWorld || byDeck) && timedFrom < 0 && worldSeen == null)

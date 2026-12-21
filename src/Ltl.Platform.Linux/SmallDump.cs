@@ -47,13 +47,13 @@ namespace Ltl
                         if (all.All(w => w.Id != id))
                         {
                             // (the memory is opened while the program is well: Linux asks for the right to read it only then)
-                            SafeFileHandle m = null; try { m = File.OpenHandle($"/proc/{id}/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (Directory.Exists("/proc/" + id)) Note($"the memory of {id} may not be read: {e.Message}"); }
+                            SafeFileHandle m = null; try { m = File.OpenHandle($"/proc/{id}/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (!Ended(Read($"/proc/{id}/status"))) Note($"the memory of {id} may not be read: {e.Message}"); }
                             all.Add(new Watched { Id = id, Memory = m }); if (id != first) started(id);
                         }
                 }
                 foreach (var w in all.Where(w => !w.Done))
                 {
-                    var say = Read($"/proc/{w.Id}/status"); if (say == null || say.Contains("\nState:\tZ")) { w.Done = true; w.Memory?.Dispose(); continue; }
+                    var say = Read($"/proc/{w.Id}/status"); if (Ended(say)) { w.Done = true; w.Memory?.Dispose(); continue; }
                     if (!say.Contains("\nCoreDumping:\t1")) continue;
                     w.Done = true; if (w.Memory == null) continue;
                     try { Directory.CreateDirectory(Crash.SmallDumps); Write(w.Id, w.Memory, Path.Combine(Crash.SmallDumps, w.Id + ".core")); } catch (Exception e) { Note($"none made of {w.Id}: {e.Message}"); }
@@ -63,6 +63,8 @@ namespace Ltl
                 Thread.Sleep(Every);
             }
         }
+        // Gone, or ended and only its number is still kept (until the program that started it asks how it went). A game starts dozens of short ones.
+        static bool Ended(string status) => status == null || status.Contains("\nState:\tZ");
         // A program and everything it started that is still running.
         static IEnumerable<int> Family(int pid)
         {

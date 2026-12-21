@@ -82,7 +82,7 @@ namespace Ltl
         // started again; one that ended in the middle of the flight has failed.
         void Ended(string reason)
         {
-            if (File.Exists(results) && File.ReadAllText(results).Contains("bench route: result-v1|")) { over = true; return; }
+            if (File.Exists(results) && Regex.IsMatch(File.ReadAllText(results), @"bench route: (result-v1\||FAILED: )")) { over = true; return; }   // (flown, or the script said itself why not)
             if (sectionAt == 0 && (reason == "player-change" || reason == "host-change" || reason == "replace")) { if (reason == "replace") return; running = false; refused = null; askAgain = DateTime.UtcNow.AddSeconds(1); tell($"the world was loaded ({reason}): the camera flight starts again"); return; }
             Write("bench route: FAILED: the game ended the flight's script: " + reason); over = true;
         }
@@ -120,12 +120,14 @@ namespace Ltl
 
         const string Flight = @"
 local function say(...) bench.note('bench route: ' .. string.format(...)) end
+local function fail(text) say('FAILED: %s', text); error(text) end
 for i, z in ipairs(route.zones) do assert(#z.points >= 2, 'zone ' .. z.name .. ' needs a path of two points or more') end
 assert(#route.zones > 0, 'no zones')
 
 -- The game's functions the camera library does not have (the same ones bench.rs calls).
 local IS_SCREEN_FADED_IN, REVOKE_SCREEN_FADE_OUT, DISABLE_PENDING_ITEMS = 0x0430B50DC8065BD9, 0x4CEEDCC24AA10604, 0xAEB8E37D5C576D96
 local SET_WEATHER_TYPE = 0x01F6A4A5A6E8B0E5
+local SET_CAM_ACTIVE, RENDER_SCRIPT_CAMS, SET_FOCUS_POS_AND_VEL = 0x9EC7FF3778D6A435, 0x1B6BD1B0CCD7EE98, 0x99BABF1DDA091077
 local missing = {}
 local function try(what, id, ...)
   local ok, result = pcall(native, id, ...)
@@ -147,20 +149,34 @@ local function at(points, t)
   local function mix(n) return a[n] + (b[n] - a[n]) * k end
   return vector3(mix(2), mix(3), mix(4)), vector3(mix(5), 0, a[6] + turned(a[6], b[6]) * k)
 end
-local cam
+local cam, was, wasAt
 local function place(points, t)
   local pos, rot = at(points, t)
   if not cam then
-    local made, new = pcall(camera.create, { at = pos, rot = rot, fov = route.fov })
+    local made, new = pcall(camera.create, { at = pos, rot = rot, fov = route.fov, focus = false })
     if not made then return new end   -- (the game's cameras are not ready while it still loads)
     cam = new
     cam:show()
     player.freeze(true)
   end
   cam:move(pos); cam:turn(rot)
+  -- The view is taken again at every frame, as bench.rs does it: the game's own first shot of the world gives it back to the game when it ends,
+  -- and the whole flight was then drawn from the porch. The world is loaded around the camera, not around the player.
+  try('keep its camera on', SET_CAM_ACTIVE, cam._handle, true)
+  try('keep the view', RENDER_SCRIPT_CAMS, true, false, 0, true, false, 0)
+  local now = bench_now(); local dt = wasAt and now - wasAt or 0
+  local speed = dt > 0 and dt < 1 and (pos - was) / dt or vector3(0, 0, 0)
+  if #speed > 150 then speed = vector3(0, 0, 0) end   -- (a jump between zones is no speed)
+  try('load the world around its camera', SET_FOCUS_POS_AND_VEL, pos, speed)
+  was, wasAt = pos, now
   try('hold the picture bright', REVOKE_SCREEN_FADE_OUT, 0, false, false)
   try('hide waiting messages', DISABLE_PENDING_ITEMS)
 end
+
+-- Is the picture on the screen drawn by the flight's camera? Known by its field of view, which the game tells of whichever camera draws
+-- (the game's own were 33 degrees on the porch). While the flight waits it is a little off the route's, so that no camera of the game's has it by chance.
+local WAITING = 0.37
+local function ours(fov) return math.abs(camera.rendered_fov() - fov) < 0.05 end
 
 -- The clock and weather lines of a zone due by t; next holds how many are done.
 local NAMES = { [1632247697] = 'sunny', [916995460] = 'clear', [3976243047] = 'cloudy', [3146353965] = 'overcast', [1420204096] = 'rain', [3592150529] = 'fog' }
@@ -197,17 +213,43 @@ while true do
 end
 if route.start <= 0 then say('screen faded in; starting zone 1')
 else say('the world is shown; the first zone in %.0f s', route.start); Wait(math.floor(route.start * 1000)) end
+-- Holds a zone's first point until the picture on the screen has been the flight's for that long without a break. A camera made while the world still loads
+-- draws at first, and is lost without a word when the game's own first shot of the world comes (the whole flight was then drawn from the porch): a new one
+-- is made then, and the time counts from the start again. So the world has had the whole time to load, as after the fade in on Windows.
+local cameras = 1
+local function hold(points, seconds)
+  local since, lost
+  while true do
+    local now, why = bench_now(), place(points, 0)
+    if not why then cam:fov(route.fov + WAITING) end
+    if not why and ours(route.fov + WAITING) then
+      lost = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
+      if now - since >= seconds then break end
+    else
+      if since then since = nil; say('the game took the picture back') end
+      if not lost then lost = now
+      elseif now - lost > 1 then
+        cameras = cameras + 1; if cameras > 60 then fail('the game does not show the flight\'s camera' .. (why and ': ' .. tostring(why) or '')) end
+        if cam then pcall(cam.destroy, cam); cam = nil end
+        lost = now
+      end
+    end
+    Wait(0)
+  end
+  -- (the route's own field of view, seen on the screen before the time starts)
+  cam:fov(route.fov); local from = bench_now()
+  while not ours(route.fov) do if bench_now() - from > 1 then fail('the picture did not take the route\'s field of view') end; place(points, 0); Wait(0) end
+end
 
 local all = {}
 for i, z in ipairs(route.zones) do
-  local hold, next = z.hold or route.settle, { clock = 1, weather = 1 }
+  local settle, next = z.hold or route.settle, { clock = 1, weather = 1 }
   conditions(z, next, 0)
-  local why = place(z.points, 0); if why then error('the game gave no camera: ' .. tostring(why)) end
-  say('zone %d %s: loading (%.0f s), then %.0f s', i, z.name, hold, z.seconds)
-  local since = bench_now()
-  while bench_now() - since < hold do place(z.points, 0); Wait(0) end
+  say('zone %d %s: loading (%.0f s), then %.0f s', i, z.name, settle, z.seconds)
+  hold(z.points, settle)
+  conditions(z, { clock = 1, weather = 1 }, 0)   -- (the game sets its own as it starts the world: said again now that it is there)
   say('zone %d %s start', i, z.name)
-  local frames = {}
+  local frames, astray, looks, look = {}, 0, 0, 0
   bench.measure('zone-' .. i, function()
     local from = bench_now(); local last = from
     while true do
@@ -215,10 +257,16 @@ for i, z in ipairs(route.zones) do
       if now > last then frames[#frames + 1] = (now - last) * 1000; all[#all + 1] = (now - last) * 1000 end
       last = now
       conditions(z, next, t); place(z.points, t)
+      if t >= look then   -- (once a second: is the picture the flight's? Every tenth is told with its place, to compare with the route's file)
+        look = look + 1; looks = looks + 1; if not ours(route.fov) then astray = astray + 1 end
+        if (look - 1) % 10 == 0 then local p, r = cam:position(), cam:rotation(); say('zone %d at %.1f s: camera at %.2f %.2f %.2f, turned %.1f', i, t, p.x, p.y, p.z, r.z) end
+      end
       if t >= z.seconds then break end
       Wait(0)
     end
   end)
+  if astray > 0 then fail(string.format('the picture was not the flight\'s: at %d of %d looks another camera drew it', astray, looks)) end
+  say('zone %d %s: the picture was the flight\'s at all %d looks', i, z.name, looks)
   local average, low, worst, median, p99, seconds = numbers(frames)
   say('zone %d %s end: %d frames in %.1f s, %.1f fps average, 1%% low %.1f fps, worst frame %.0f ms, median %.1f ms, 99th percentile %.1f ms', i, z.name, #frames, seconds, average, low, worst, median, p99)
 end

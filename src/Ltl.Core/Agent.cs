@@ -748,7 +748,7 @@ namespace Ltl
             Add("builds_inside", "What builds do differently, read from the builds themselves (no test is run): the switches each understands and which only one has; each build's threads (how many, how many work, the groups by name; from its newest run); and, for builds that ship their source, how alike the sources are (which fork is nearest to which) with the files that differ between two. With about, only differing files whose name or changed lines mention that word (a pass that is faster in one build: the code to port). Pages in Results\\Comparisons.",
                 new[] { "builds:strings:Builds in Builds\\ (two or more)", "about:string:A word to narrow the differing source files to, such as shadow or reflection" }, new[] { "builds" }, a =>
             {
-                var names = (Json.At(a, "builds") as System.Collections.IEnumerable)?.Cast<object>().Select(x => Convert.ToString(x, U.Inv)).ToList() ?? new List<string>(); if (names.Count < 2) return "Give two or more builds (list_builds shows them).";
+                var names = (Json.At(a, "builds") as System.Collections.IEnumerable)?.Cast<object>().Select(x => Convert.ToString(x, U.Inv)).Distinct().ToList() ?? new List<string>(); if (names.Count < 2) return "Give two or more different builds (list_builds shows them).";
                 foreach (var n in names) if (!Directory.Exists(Path.Combine(Lab.Builds, n))) return $"No build '{n}' in {Lab.Builds} (see list_builds).";
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var res = new D();
                 var sw = names.ToDictionary(n => n, n => BuildMap.Switches(Path.Combine(Lab.Builds, n), Engine.OfTree(Path.Combine(Lab.Builds, n))?.Env));

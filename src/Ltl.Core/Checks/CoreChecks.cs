@@ -898,6 +898,7 @@ namespace Ltl
                 var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
                 if (Analysis.ShortOfRam(new double?[] { 8443.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) || !Analysis.ShortOfRam(new double?[] { 900, 0, 1200, 700, null, 0, 800, 0, 0, 0 }) || Analysis.ShortOfRam(new double?[0])) throw new Exception("short of RAM: one burst was taken for a shortage, or a shortage was not seen");
+                if (!GameWatch.CardNearlyFull(15400, 16303) || GameWatch.CardNearlyFull(8700, 16303) || GameWatch.CardNearlyFull(500, 0)) throw new Exception("a nearly full card is not told right");
                 if (!CacheWatch.NotShaders("/c/nativ64/inflated-reads/a10a-1.seg.tmp") || CacheWatch.NotShaders("/c/nativ64/vkx-pipelines/a.bin")) throw new Exception("nativ64's store of unpacked game data was taken for shaders, or its shaders were not");
                 Directory.Delete(dir2, true);
                 // how much of what a game writes is shaders: its data cache (VODKA 0.9's zlib-*.dat) is none of it; new files,

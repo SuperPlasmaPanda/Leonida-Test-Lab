@@ -48,6 +48,8 @@ namespace Ltl
             return $"{MedianWrite(from, to):0.0} MB/s written to disk" + (sh < 0 ? "" : $", {sh:0.00} MB/s of it to the shader caches");
         }
         public Func<long> ShaderBytes; long shader0 = -1;   // (CacheWatch's count, read with each Take)
+        // The desktop needs some hundred MB of the card too: past this share the card is as good as full.
+        internal static bool CardNearlyFull(double heldMb, double cardMb) => cardMb > 1000 && heldMb >= 0.92 * cardMb;
         public const double MovingMin = 20, CompileWrite = 0.3, CompileCores = 1.5, WorldVram = 3000, WorldGpu = 40, SureGpu = 80, TurningGpu = 20, QuietCpu = 12, QuietRead = 0.2;
         public const int MovingShots = 6;
 

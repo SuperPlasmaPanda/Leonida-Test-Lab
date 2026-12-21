@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 293 done, 26 in progress, 19 not started. 27 cannot be exactly the same.**
+**338 rows: 296 done, 23 in progress, 19 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -153,8 +153,8 @@ same code on both systems.
 | Queue on disk, checked, refused files, pause, order | shared code | same code | Lab | done | warm-up and two timed runs with the test program; a stopped run done again |
 | Preflight checks | BenchmarkPreflight.cs | same code | Lab | done |  |
 | The person's game comes first; only the Lab's own programs are closed | job objects | a mark in every started program's environment | Lab | done | checked: nothing left over, nothing else touched |
-| Uncapped runs (frame cap, V-sync, pacing off) | build switches | same switches | Lab | in progress | a composed XWayland window holds one frame back at every screen refresh (6 ms instead of 2 with the test program at 500 fps);to be measured |
-| Start with captured settings, own save copy, intro skipped | shared code | same code | Lab | in progress |  |
+| Uncapped runs (frame cap, V-sync, pacing off) | build switches | same switches | Lab | done | nativ64 and the test program run past the screen's rate; a run's -uncapped.txt says which settings did it, 2026-12-21 |
+| Start with captured settings, own save copy, intro skipped | shared code | same code | Lab | done | nativ64: 70 settings of its launcher, the benchmark save turned into its own format in a copy, intro skipped, 2026-12-21 |
 | Enter and Space through the start screens | posted to its window | X11: sent to its window only. Wayland: the desktop's virtual keyboard, with the game brought forward for the moment | Lab | done | checked on both |
 | Focus handed back to the person; game kept on top | window calls | through the desktop (COSMIC's window protocols) | Lab | done · not 1:1 | handed back: checked on both. **On Wayland a game cannot be kept on top**: no desktop offers it; pictures and frame times do not need it |
 | No controller reaches the game | xinput stand-in, SDL switch | SDL told to skip every controller | Lab | done | checked 2026-12-21: a run saw 0 controllers, with GUARD=0 it saw this PC's 1. A build that reads controllers without SDL is not covered |
@@ -162,7 +162,7 @@ same code on both systems.
 | In the world told from video memory, card use and picture | GameWatch | same code | Lab | done |  |
 | The deck recognised in pictures | deck.cs | same code | Lab | done | recognised in nativ64 at 38 to 45 s, 2026-12-21; the reference pictures are carried in the Linux program (ShippedFiles.cs) |
 | Timed run: every frame | PresentMon | the Lab's own Vulkan layer | Lab | done |  |
-| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | a Lua script in the build's own console (a pack with flight=); otherwise a Linux library of the same bench | Lab | in progress | the same route file, camera, clock, weather and result lines as bench.rs, said in Lua (ScriptFlight.cs); flown in nativ64 2026-12-21 (48.0 fps, counted). Builds without a console still say it is not on Linux yet |
+| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | a Lua script in the build's own console (a pack with flight=); otherwise a Linux library of the same bench | Lab | in progress | the same route file, camera, clock, weather and result lines as bench.rs, said in Lua (ScriptFlight.cs). Flown in nativ64 2026-12-21, pictures at the same seconds compared with flights on Windows; once a second it is checked that the flight's own camera draws the picture. (The flights before that day's 15:00 stood on the porch.) Builds without a console still say it is not on Linux yet |
 | Input reached the game while timed: run again | last-input time, front window | the desktop's idle clock (all input), front window | Lab | done |  |
 | Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
 | Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | done | checked 2026-12-21 with a flat picture. A wrong frame cap is the same shared rule |
@@ -282,7 +282,7 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Every command over MCP and on the command line | `"Leonida Test Lab.exe" agent` | `ltl`, `ltl mcp` | Lab | in progress |  |
+| Every command over MCP and on the command line | `"Leonida Test Lab.exe" agent` | `ltl`, `ltl mcp` | Lab | done | all 45 that read called both ways with the same answers, 2026-12-21; those that change something: queue, cancel, prioritize, set_tool used in real work, the rest is shared code |
 | `queue_ab` | agent command | `ltl queue_ab` | Lab | done |  |
 | `ab_summary` | agent command | `ltl ab_summary` | Lab | done |  |
 | `lab_guide` | agent command | `ltl lab_guide` | Lab | done | AGENTS.md has a part about Linux and comes in the download |
@@ -369,7 +369,7 @@ same code on both systems.
 | FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 with a link and a pack |
 | FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see launcher and warm up |
-| ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, 2026-12-21 |
+| ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, compared with Windows, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |

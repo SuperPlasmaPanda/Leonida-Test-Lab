@@ -13,6 +13,8 @@
 - A build pack can give a test a setting that follows another one of the run (`test=NAME={OTHER}`): nativ64's window is now as large as the picture that was asked for (it was drawn at 1280x720).
 - nativ64's store of unpacked game data is no longer taken for shaders being made (a camera flight was "not counted" for it), and is off in tests: it fills up from run to run, so no two were alike.
 - On Linux a test no longer makes the game stop for a moment: the first moment of timing cost nativ64 a frame of 175 ms, and a picture taken by the Lab 60 to 130 ms. The timer now gets ready while the game loads, and pictures come out of the game's own frames.
+- nativ64 now really flies the camera flight. Its own opening shot of the world took the picture back from the flight, which was then timed on the porch: every camera flight of nativ64 before this one is wrong. The flight looks once a second whether its own camera draws the picture, and is FAILED when it does not.
+- A run says once when the game holds 92% or more of the card's video memory, before it gets slow or (some NVIDIA drivers on Linux) the desktop stops.
 - One burst of memory going to the page file is no longer called "short of RAM": it has to go on for some seconds.
 - The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.
 

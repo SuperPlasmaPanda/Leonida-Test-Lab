@@ -176,7 +176,7 @@ namespace Ltl
             rows.Insert(at, new Difference { Name = nWarn > 0 ? $"GAME WARNINGS AND ERRORS ONLY ONE OF THEM SHOWS: {nWarn}" : "GAME WARNINGS AND ERRORS: THE SAME KINDS IN BOTH", Sub = nWarn > 0 ? "From the newest run's game log of each, with how many times it came up. A warning only one build prints often points at what its code does differently." : "The newest run's game log of each shows the same kinds of warnings (or none).", Head = true });
             if (nWarn > 0) parts.Add($"{nWarn} game warning{(nWarn != 1 ? "s" : "")}");
             bool real; var verdict = VerdictOf(a, b, out real);
-            note = verdict + ". " + (parts.Count > 0 ? "They differ in " + string.Join(", ", parts) + "." : "Nothing the Test Lab keeps differs between them.");
+            note = verdict.TrimEnd('.') + ". " + (parts.Count > 0 ? "They differ in " + string.Join(", ", parts) + "." : "Nothing the Test Lab keeps differs between them.");
             return rows;
         }
     }
