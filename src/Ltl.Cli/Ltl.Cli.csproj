@@ -3,6 +3,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>ltl</AssemblyName>
+    <!-- "dotnet publish" makes the finished program: one file with .NET inside, src/bin/ltl/ltl -->
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishDir>../bin/ltl/</PublishDir>
     <StartupObject>Ltl.Cli</StartupObject>
     <Description>The Test Lab's commands on Linux</Description>
   </PropertyGroup>

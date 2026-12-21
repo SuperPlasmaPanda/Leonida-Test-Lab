@@ -38,6 +38,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build the Linux commands (0 warnings)
-        run: dotnet build src/Ltl.Cli -c Release
+        run: dotnet publish src/Ltl.Cli -c Release
       - name: Run the shared checks
-        run: dotnet run --project src/Ltl.Cli -c Release --no-build -- selftest
+        run: ./src/bin/ltl/ltl selftest

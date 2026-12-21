@@ -449,7 +449,7 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 - Paths in `Ltl.Core`: folders as separate parts of `Path.Combine`, and `Paths` for anything else; a path read from a result may be the other system's.
 
 Windows: build with `build.cmd`; the result is `src\bin\Lab\Leonida Test Lab.exe`, one file with .NET inside.
-Linux: `dotnet build src/Ltl.Cli -c Release`, then `src/Ltl.Cli/bin/Release/net10.0/ltl selftest` (exit code 0, ends with ALL OK). It builds the Windows program too: `dotnet publish src/Ltl.App.Wpf -c Release`.
+Linux: `dotnet publish src/Ltl.Cli -c Release` (one file with .NET inside), then `src/bin/ltl/ltl selftest` (exit code 0, ends with ALL OK). It builds the Windows program too: `dotnet publish src/Ltl.App.Wpf -c Release`.
 After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK).
 The self test replays real recorded runs (`tests\recordings`) through the decisions in `GameWatch.cs`: a change to how the world, compiling or a stuck game is told must keep them passing.
 A running Lab updates itself: the window request `{"action":"restart","data":{"with":"<full path of the new exe>"}}` (refused while a test runs).
