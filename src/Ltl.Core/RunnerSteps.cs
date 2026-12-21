@@ -321,7 +321,7 @@ namespace Ltl
             // number is clamped to that total, so a 16 GB PC keeps the few threads its memory allows (setting PIPELINE_WORKERS
             // would bypass all of that: 10 threads on 16 GB). Unless the test or its launcher sets them. Timed runs and Play
             // keep the build's own numbers: workers change how fast shaders are made, not which, and a timed run makes none.
-            if (Regex.IsMatch(r.Label, @"-warm\d*$", RegexOptions.IgnoreCase))
+            if (IsWarmUp(r.Label))
             {
                 string px = own ?? "VICTORY_", all = px + "PIPELINE_WORKERS", inWorld = px + "IN_WORLD_PIPELINE_WORKERS";
                 HashSet<string> has; try { has = BuildMap.SwitchesIn(exe, px); } catch { has = new HashSet<string>(); }
@@ -472,6 +472,9 @@ namespace Ltl
             if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
             var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
+            // A warm-up is there to make the shaders: no time limit ends it while they are still being made (nativ64 1.8.6 made them
+            // for far longer than the 240 s after which a run is timed without its deck, behind a black screen, 21 Dec 2026).
+            bool warmUp = IsWarmUp(r.Label), patient = agentRun || warmUp, warmWaits = false;
             double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0; bool pixOn = false;
             Thread tele = null, cardRec = null, hookT = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
@@ -867,7 +870,13 @@ namespace Ltl
                         if (inWorld >= Math.Min(worldWait, 30) && settled) { worldReady = true; Event($"{r.Label}: nothing is being compiled {(int)inWorld} s after reaching the world: timing starts"); }
                         else if (inWorld >= Math.Max(worldWait, 180)) { worldReady = unsettled = true; Event($"{r.Label}: still writing to disk {(int)inWorld} s after reaching the world ({watch.MedianWrite(secs - 20, secs):0.0} MB/s): timed anyway"); }
                     }
-                    if (timedFrom < 0 && ((secs >= extAt && worldSeen == null) || (deckSeen != null && secs >= deckSeen + 5) || worldReady))
+                    bool atFallback = secs >= extAt && worldSeen == null && timedFrom < 0;
+                    if (atFallback && warmUp && StillMaking(cacheWatch.Watching, cacheWatch.QuietSeconds, watch.State))
+                    {
+                        atFallback = false;
+                        if (!warmWaits) { warmWaits = true; Event($"{r.Label}: no deck or world after {(int)secs} s, but the game is still making shaders: the warm-up goes on until it has made none for a minute"); }
+                    }
+                    if (timedFrom < 0 && (atFallback || (deckSeen != null && secs >= deckSeen + 5) || worldReady))
                     {
                         worldTimed = byDeck && deckSeen == null && worldReady;
                         if (!StartTiming()) break;
@@ -886,13 +895,13 @@ namespace Ltl
                         // was cut at 90 min while still compiling, 12 Dec 2026). Making shaders = a file in its shader caches was written
                         // in the last few seconds (CacheWatch). Not the CPU alone: a start screen stuck for good kept 1.6 threads busy
                         // (LMB 0.4.1, 14 Dec 2026), as much as a slow compile. When no cache folder can be watched: GameWatch's state.
-                        // Queued by hand: the limit as before. The stuck and frozen checks above apply either way.
-                        if (agentRun && cacheWatch.Watching) { var q = cacheWatch.QuietSeconds; if (q != null) pastLimitBusy = Math.Max(pastLimitBusy, secs - q.Value); }
-                        else if (agentRun && (watch.State == "compiling" || watch.State.EndsWith("still compiling"))) pastLimitBusy = secs;
-                        if (agentRun && !pastLimitNoted) { pastLimitNoted = true; Event($"{r.Label}: past its {limit} s limit; queued by an agent, so it goes on while the game is still " + (cacheWatch.Watching ? "making shaders (files written in its shader caches)" : "compiling")); }
-                        if (!agentRun || secs - Math.Max(pastLimitBusy, limit) >= 300)
+                        // A warm-up is treated the same, whoever queued it. Another run queued by hand: the limit as before. The stuck and frozen checks above apply either way.
+                        if (patient && cacheWatch.Watching) { var q = cacheWatch.QuietSeconds; if (q != null) pastLimitBusy = Math.Max(pastLimitBusy, secs - q.Value); }
+                        else if (patient && (watch.State == "compiling" || watch.State.EndsWith("still compiling"))) pastLimitBusy = secs;
+                        if (patient && !pastLimitNoted) { pastLimitNoted = true; Event($"{r.Label}: past its {limit} s limit; " + (warmUp ? "a warm-up" : "queued by an agent") + ", so it goes on while the game is still " + (cacheWatch.Watching ? "making shaders (files written in its shader caches)" : "compiling")); }
+                        if (!patient || secs - Math.Max(pastLimitBusy, limit) >= 300)
                         {
-                            if (agentRun) why = $"stopped after {(int)secs} s: past its {limit} s limit and " + (cacheWatch.Watching ? "no shader made for 5 min (its shader caches unchanged)" : "not compiling for 5 min");
+                            if (patient) why = $"stopped after {(int)secs} s: past its {limit} s limit and " + (cacheWatch.Watching ? "no shader made for 5 min (its shader caches unchanged)" : "not compiling for 5 min");
                             SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break;
                         }
                     }
@@ -1201,6 +1210,12 @@ namespace Ltl
 
         internal static bool UsesMenuInput(string timing, bool route) =>
             route || string.IsNullOrWhiteSpace(timing) || timing.Equals("deck", StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsWarmUp(string label) => Regex.IsMatch(label ?? "", @"-warm\d*$", RegexOptions.IgnoreCase);
+        // Whether shaders are being made: a file written in the shader caches in the last minute (one heavy shader can take most of
+        // that on one thread); with no cache folder to watch, what the game looks like (GameWatch).
+        internal static bool StillMaking(bool watching, double? quietSeconds, string state) =>
+            watching ? quietSeconds != null && quietSeconds < 60 : state == "compiling" || state.EndsWith("still compiling", StringComparison.Ordinal);
 
         internal static string MenuInputScript() =>
             "# Menu input for LTL benchmarks. No camera or movement commands.\r\n" +

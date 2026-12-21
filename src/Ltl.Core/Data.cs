@@ -289,6 +289,16 @@ namespace Ltl
             return list.OrderBy(b => b.Source).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        // The first entry of a project's releases.atom: its name, when, its page; null when there is none. GitHub and Forgejo
+        // (git.gtahub.st, codeberg.org) put an entry's parts in different orders, so each is looked for inside the entry.
+        internal sealed class ReleaseEntry { public string Name, Updated, Page; }
+        internal static ReleaseEntry NewestRelease(string atom)
+        {
+            var entry = Regex.Match(atom ?? "", @"<entry>.*?</entry>", RegexOptions.Singleline).Value;
+            var name = Regex.Match(entry, @"<title[^>]*>([^<]*)</title>"); var when = Regex.Match(entry, @"<updated>([^<]+)</updated>");
+            var page = Regex.Match(entry, @"<link[^>]*href=""([^""]+)"""); if (!page.Success) page = Regex.Match(entry, @"<id>[^<]*?(https?://[^<]+)</id>");
+            return name.Success && when.Success && page.Success ? new ReleaseEntry { Name = System.Net.WebUtility.HtmlDecode(name.Groups[1].Value), Updated = when.Groups[1].Value, Page = System.Net.WebUtility.HtmlDecode(page.Groups[1].Value) } : null;
+        }
         public static string NameFrom(string p)
         {
             string n;

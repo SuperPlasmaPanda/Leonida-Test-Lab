@@ -542,6 +542,18 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("newest release, from GitHub's and Forgejo's feeds", () =>
+            {
+                var hub = Data.NewestRelease("<feed><title>x</title><updated>2026-12-05T00:00:00Z</updated><entry><id>tag:github.com,2008:Repository/1/v3.2</id><updated>2026-12-04T15:07:28Z</updated><link rel=\"alternate\" href=\"https://github.com/o/r/releases/tag/v3.2\"/><title>Version 3.2</title></entry><entry><title>old</title></entry></feed>");
+                var forgejo = Data.NewestRelease("<feed><title>Releases</title><entry>\n<title>1.8.6</title>\n<updated>2026-12-19T06:00:54Z</updated>\n<id>11329: https://git.gtahub.st/o/r/releases/tag/v1.8.6</id></entry><entry><title>1.8.5</title><updated>2026-12-18T20:59:56Z</updated></entry></feed>");
+                if (hub?.Name != "Version 3.2" || !hub.Page.EndsWith("/v3.2") || forgejo?.Name != "1.8.6" || forgejo.Page != "https://git.gtahub.st/o/r/releases/tag/v1.8.6" || Data.NewestRelease("<feed></feed>") != null) throw new Exception($"{hub?.Name} {hub?.Page}, {forgejo?.Name} {forgejo?.Page}");
+            });
+            step("a warm-up goes on while shaders are made", () =>
+            {
+                if (!Runner.IsWarmUp("vodka-warm") || !Runner.IsWarmUp("x-warm2") || Runner.IsWarmUp("warm-r1")) throw new Exception("Warm-ups not told from runs");
+                if (!Runner.StillMaking(true, 12, "menu") || Runner.StillMaking(true, 61, "compiling") || Runner.StillMaking(true, null, "compiling")
+                    || !Runner.StillMaking(false, null, "compiling") || Runner.StillMaking(false, null, "menu")) throw new Exception("Shader making misjudged");
+            });
             step("key scripts in a build's own words", () =>
             {
                 var said = KeyScripts.Masks(new[] { "# a comment", "5s stick r 0.6 0", "8s press a", "12.5s press menu", "15s stick r 0 0", "20s stick l 0 -1" });

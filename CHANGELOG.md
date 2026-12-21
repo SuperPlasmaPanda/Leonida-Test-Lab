@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased: warm-ups and update marks
+
+- A warm-up is no longer ended by a time limit while the game is still making shaders, whoever queued it. Before, one that had not reached the deck or the world after 4 minutes was timed on its loading screen and ended.
+- The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.
+
 ## Unreleased: Intel Arc cards
 
 Intel graphics cards get the same treatment as NVIDIA and AMD cards. Built and checked without an Intel card (see the self test); the card readings still need a run on a real Arc card.

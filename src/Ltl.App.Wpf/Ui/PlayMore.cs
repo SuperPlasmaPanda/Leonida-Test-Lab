@@ -593,8 +593,8 @@ namespace Ltl
                 {
                     System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
                     using (var wc = new System.Net.WebClient()) { wc.Headers["User-Agent"] = "LeonidaTestLab"; var atom = wc.DownloadString(repo + "/releases.atom");
-                        var e = Regex.Match(atom, @"<entry>.*?<updated>([^<]+)</updated>.*?<link[^>]*href=""([^""]+)"".*?<title>([^<]*)</title>", RegexOptions.Singleline);
-                        Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e.Success ? System.Net.WebUtility.HtmlDecode(e.Groups[3].Value).Replace("|", "/") + "|" + e.Groups[1].Value + "|" + e.Groups[2].Value : "|||")); }
+                        var e = Data.NewestRelease(atom);
+                        Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e != null ? e.Name.Replace("|", "/") + "|" + e.Updated + "|" + e.Page : "|||")); }
                 }
                 catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
                 win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; cardsSig = null; }));   // (asked again when its answer is a day old)

@@ -119,7 +119,7 @@ namespace Ltl
                 if (Regex.IsMatch(help, @"\[PATHS\]")) a.AddRange(GameFilesForPrep().Select(p => "\"" + p + "\""));
                 args = string.Join(" ", a); what = $"the build's own `{c}`";
             }
-            else if (kind.StartsWith("pack:")) { args = Engine.OfExe(exe).Args(kind.Substring(5), null); what = "the build's own shader preparation"; }
+            else if (kind.StartsWith("pack:")) { args = Engine.OfExe(exe).Args(kind.Substring(5), null); what = "the build's own shader preparation"; workDir = Lab.GameDir; }   // (it reads the game's list of shaders from the folder it is started in)
             else { args = gameArgs; what = $"the build's own preload ({kind.Substring(8)}PRELOAD=1)"; }
 
             var e = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
