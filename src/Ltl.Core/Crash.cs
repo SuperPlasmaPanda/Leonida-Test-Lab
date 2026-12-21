@@ -34,6 +34,8 @@ namespace Ltl
                 try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
                 // (a Vulkan game whose card is lost ends in its own way, with no exit code that says so: the Lab's card timer was told)
                 if (CardCrash(label, since) is string card) o.Add(card);
+                // A game that catches its own crash says itself what happened (nativ64: "fatal SIGSEGV (11) at address ..."); the system then keeps no dump.
+                foreach (var line in OwnReport(logs)) o.Add("the game's own crash report: " + line);
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
                 foreach (var d in Os.Crashes.Dumps(since, exe, tree))
                 {
@@ -106,6 +108,12 @@ namespace Ltl
             if (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 && Regex.IsMatch(tail, "(?i)out of memory|OUTOFMEMORY|allocation failed"))
                 return "video memory ran out";
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";
+            var own = Regex.Match(head, @"(?m)^the game's own crash report: .+$");
+            if (own.Success && !exc.Success)
+            {
+                var sig = Regex.Match(own.Value, @"\bSIG(SEGV|BUS|ILL|FPE|ABRT|TRAP)\b"); bool violation = Regex.IsMatch(own.Value, @"(?i)0xc0000005|access violation");
+                return "the game " + (sig.Success ? CodeWords(sig.Value) : violation ? CodeWords("0xc0000005") : "crashed") + ", by its own crash report" + (head.Contains("\ndump: ") ? "" : " (it caught the crash itself, so no dump of it was kept)");
+            }
             if (exc.Success)
             {
                 string what = CodeWords(code);
@@ -131,13 +139,29 @@ namespace Ltl
 
         internal static string One(string s, int max) { s = Regex.Replace(s ?? "", @"\s+", " ").Trim(); return s.Length > max ? s.Substring(0, max) + " …" : s; }
 
+        // The first lines of a crash report the game wrote itself, the last one in its output: the line that names the crash and the plain lines after it
+        // (a thread's name, what it read), not its registers and stack. Empty: it wrote none.
+        internal static List<string> OwnReport(IEnumerable<string> logs)
+        {
+            var o = new List<string>();
+            foreach (var lf in logs.Where(File.Exists))
+            {
+                var l = Tail(lf, 5000).ToList(); int at = l.FindLastIndex(x => FatalLine.IsMatch(x)); if (at < 0) continue;
+                o.Clear(); o.Add(One(l[at], 300));
+                for (int i = at + 1; i < l.Count && i <= at + 4; i++) if (!RegisterLine.IsMatch(l[i])) o.Add(One(l[i], 300)); else break;
+            }
+            return o;
+        }
+        static readonly Regex FatalLine = new Regex(@"(?i)\b(fatal|unhandled|uncaught|caught)\b.{0,40}\b(SIG(SEGV|BUS|ILL|FPE|ABRT|TRAP)\b|signal \d+|exception|access violation)");
+        static readonly Regex RegisterLine = new Regex(@"^\S*:?\s*(r[a-z0-9]{1,3}|e[a-z]{2}|rip|rflags|eflags|stack|code|x\d+|pc|sp)\b\s+(0x|\[|rsp|rip)");
+
         static IEnumerable<string> Tail(string file, int n)
         {
             try
             {
                 using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
-                    fs.Seek(Math.Max(0, fs.Length - 16384), SeekOrigin.Begin);
+                    fs.Seek(Math.Max(0, fs.Length - Math.Max(16384, n * 300L)), SeekOrigin.Begin);   // (about 300 bytes a line)
                     using (var sr = new StreamReader(fs)) { var all = sr.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim() != "").ToList(); return all.Skip(Math.Max(0, all.Count - n)).ToList(); }
                 }
             }

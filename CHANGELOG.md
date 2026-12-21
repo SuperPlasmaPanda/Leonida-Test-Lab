@@ -14,6 +14,9 @@
 - nativ64's store of unpacked game data is no longer taken for shaders being made (a camera flight was "not counted" for it), and is off in tests: it fills up from run to run, so no two were alike.
 - On Linux a test no longer makes the game stop for a moment: the first moment of timing cost nativ64 a frame of 175 ms, and a picture taken by the Lab 60 to 130 ms. The timer now gets ready while the game loads, and pictures come out of the game's own frames.
 - nativ64 now really flies the camera flight. Its own opening shot of the world took the picture back from the flight, which was then timed on the porch: every camera flight of nativ64 before this one is wrong. The flight looks once a second whether its own camera draws the picture, and is FAILED when it does not.
+- A crash record now quotes the crash report a game writes itself (nativ64: "fatal SIGSEGV ... at address", the thread) and names the cause from it; on Linux the exit code of a big game that took seconds to end is no longer missed.
+- The build pack's settings for every test (nativ64: adaptive resolution off, its pad off) are written beside the run (<run>-pack-settings.txt and in the export): the settings file showed only its launcher's choice of the same.
+- The analysis says when the card was fully busy at low power: waiting on memory over the PCIe bus, as when video memory overflowed into the PC's RAM.
 - A run says once when the game holds 92% or more of the card's video memory, before it gets slow or (some NVIDIA drivers on Linux) the desktop stops.
 - One burst of memory going to the page file is no longer called "short of RAM": it has to go on for some seconds.
 - The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.

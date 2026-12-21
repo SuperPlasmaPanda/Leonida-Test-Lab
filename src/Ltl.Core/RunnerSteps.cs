@@ -349,7 +349,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = Os.Windows.Front();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -365,7 +365,10 @@ namespace Ltl
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
-            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) env[name] = value;   // (after the test's own settings: one of the pack's may name one of those)
+            // (written down beside the run, as the uncapped lines are: over a launcher's own choice of the same, such as nativ64's adaptive resolution)
+            var packLines = new List<string>();
+            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) { env[name] = value; packLines.Add(name + "=" + value); }
+            U.Write(Lab.R(r.Label + "-pack-settings.txt"), string.Join("\r\n", packLines) + (packLines.Count > 0 ? "\r\n" : ""));   // (after the test's own settings: one of the pack's may name one of those)
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
             // its first benchmark (BuildPrep.cs). With the run's environment so far: its switches and caches, no input script.

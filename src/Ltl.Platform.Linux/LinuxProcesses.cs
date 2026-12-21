@@ -135,6 +135,8 @@ namespace Ltl
             catch (ArgumentException) { return "gone already"; }
         }
         public void WatchExit(int pid) { }   // (a start keeps hold of its program from the beginning)
-        public int? ExitCode(int pid) => LinuxStart.Of(pid) is LinuxStart s && s.Id == pid && s.HasExited ? s.ExitCode : (int?)null;
+        // (an ended program the Lab started is told of a moment after it ends, the time .NET takes to collect it: a big game's crash, its
+        //  memory being written out, takes seconds. Gone from the Lab's sight (Alive) is waited for that long, never a running one)
+        public int? ExitCode(int pid) => LinuxStart.Of(pid) is LinuxStart s && s.Id == pid ? s.ExitCodeWithin(Alive(pid) ? 0 : 15000) : (int?)null;
     }
 }

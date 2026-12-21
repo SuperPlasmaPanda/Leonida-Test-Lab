@@ -78,6 +78,7 @@ namespace Ltl
         public bool HasExited => exit != null || p.HasExited;
         // (a program ended by a signal: 128 and the signal, 139 for a crash)
         public int ExitCode { get { if (exit == null) { p.WaitForExit(); exit = p.ExitCode; } return exit.Value; } }
+        public int? ExitCodeWithin(int ms) { if (exit == null && !(p.HasExited || (ms > 0 && p.WaitForExit(ms)))) return null; return ExitCode; }
         public void Kill() => End();
         public string End()
         {

@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 298 done, 23 in progress, 17 not started. 28 cannot be exactly the same.**
+**338 rows: 299 done, 22 in progress, 17 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -92,7 +92,7 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Compare tab: A and B, pictures, frame time curve, fps by second, table, verdict; zoom and drag | Compare.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Compare tab: A and B, pictures, frame time curve, fps by second, table, verdict; zoom and drag | Compare.cs | Avalonia window on the same shared code | Lab | done | every button tried on Linux 2026-12-21: Pictures (drag line A/B), Export (Compare.md and compare.png, folder opened), Copy, Share (copied and saved, nothing sent), Fair A/B test (6 runs A/B alternating, queued and started), Run more, Clear |
 | Compare pictures with a divider | Slider.cs | Avalonia window on the same shared code | Lab | done | the divider follows the mouse; looks as on Windows |
 | Picture viewer (zoom, drag); black bars cropped | Crop.cs | Avalonia window on the same shared code; cropping code moved to shared | Lab | done | wheel, drag, double click, Escape: checked 2026-12-21 |
 | Share picture (copied and saved) | Share.cs, clipboard | Avalonia window on the same shared code, Wayland clipboard | Lab | done | checked 2026-12-21: other programs get it from the clipboard as a PNG, and it is saved in Results/Shared. A folder on this PC is never shown as the source. Clipboard checked on an X11 screen |
@@ -250,7 +250,7 @@ same code on both systems.
 | Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
 | Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | done | checked 2026-12-21: a program that uses up its memory is ended by Linux, and the Lab's record says so with the kernel's own line, the exit code and the program's last lines |
 | What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | the Lab's Vulkan layer: step markers written by the card (VK_AMD_buffer_marker) and VK_EXT_device_fault | Lab, optional extra | done · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts: the steps done, the step it was on, the ones before it, and the address the card should not have touched. Checked with a real fault on the RTX 2026-12-21. Aftermath is not needed for it |
-| Crash dump kept | WER | the Lab's own small dump: while Linux writes a crashed program's memory it holds the program still, and the Lab reads its threads, stacks and list of loaded files then. Without it: the system's dump up to 300 MB | Lab | done · not 1:1 | checked 2026-12-21 with a program of 3 GB and 21 threads, ended by SIGSEGV and by SIGABRT: a 0.4 MB dump beside the crash record, opened in gdb with the full call stack and line numbers; the record says where it stopped. Nothing to install. Needs a system that lets programs dump (the hard limit is not 0); frame pointers are worked out from the stack, other registers are not in it |
+| Crash dump kept | WER | the Lab's own small dump: while Linux writes a crashed program's memory it holds the program still, and the Lab reads its threads, stacks and list of loaded files then. Without it: the system's dump up to 300 MB | Lab | done · not 1:1 | checked 2026-12-21 with a program of 3 GB and 21 threads (SIGSEGV, SIGABRT): a 0.4 MB dump, opened in gdb with the full call stack. With nativ64 (11 GB, 113 threads), which catches its own crash: no dump can be taken, the record quotes its own report and names the cause, exit code 139 kept. Nothing to install |
 | Crash record, build log's last lines, likely cause | Crash.cs | same code | Lab | done |  |
 | NVIDIA shader heap (0x001ABC0F), nvprofile / remove | driver profile through NVAPI | **not needed and not possible**: it is a D3D12 driver setting, native builds use Vulkan descriptor heaps | Lab | done · not 1:1 | the Lab says "skip" and why |
 

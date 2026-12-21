@@ -56,6 +56,20 @@ namespace Ltl
         // Writes the analysis into the run's folder and gives its parts (for the window).
         // MB written to the shader caches in one second of pc-activity.csv; -1: not known (runs before 20 Dec 2026 too).
         // Memory going out to the page file second after second. One burst is the system making room once (33 MB in one of 20 seconds, with 10 GB free), not a shortage.
+        // The share (%) of a card's readings at 95% use or more but under 40% of its power limit, when that is 20% of them or more (else 0):
+        // fully busy and yet cold is a card waiting on memory over the PCIe bus, as when its video memory spilled into the PC's RAM (players of
+        // NVIDIA's Linux drivers saw 100% at about 65 W, 3 Dec 2026). Five readings at least.
+        internal static double BusyAtLowPower(double?[] use, double?[] power, double?[] limit)
+        {
+            int n = 0, low = 0;
+            for (int i = 0; i < Math.Min(use.Length, Math.Min(power.Length, limit.Length)); i++)
+            {
+                if (use[i] == null || power[i] == null || limit[i] == null || limit[i] <= 0) continue;
+                n++; if (use[i] >= 95 && power[i] < 0.4 * limit[i]) low++;
+            }
+            return n >= 5 && low >= 0.2 * n ? 100.0 * low / n : 0;
+        }
+
         internal static bool ShortOfRam(IEnumerable<double?> writtenPages)
         {
             var w = writtenPages.Where(v => v != null).Select(v => v.Value).ToList(); return w.Count > 0 && w.Average() > 200 && w.Count(v => v > 200) >= Math.Max(2, w.Count / 10.0);
@@ -524,6 +538,7 @@ namespace Ltl
                         json["card_held_back_by"] = why.Select(x => (object)x.Item1).ToList();
                     }
                     { var used = nc("memory.used").Max() ?? 0; var total = nc("memory.total").Max() ?? 0; if (total > 0 && used >= 0.95 * total) held += $" Video memory was full ({used / 1024:0.0} of {total / 1024:0.0} GB): textures spill into slower shared memory."; }
+                    { var share = BusyAtLowPower(nc("utilization.gpu"), nc("power.draw"), nc("power.limit")); if (share > 0) { held += $" Fully busy at low power in {share:0}% of the readings: the card waits on memory it reads over the PCIe bus, which is what it does when its own video memory overflowed into the PC's RAM."; json["card_busy_at_low_power_pct"] = Math.Round(share); } }
                     add("Graphics card", "At its power limit or hot: throttled. Low clock with low use: the card wasn't asked for more." + held, "analysis-nvidia.png", new List<string> { "| | Average (highest) |", "|---|---|", "| Power (W) | " + na("power.draw") + " |", "| Power limit (W) | " + na("power.limit") + " |", "| Temperature (°C) | " + na("temperature.gpu") + " |", "| Core clock (MHz) | " + na("clocks.current.graphics") + " |", "| Memory clock (MHz) | " + na("clocks.current.memory") + " |", "| Use (%) | " + na("utilization.gpu") + " |", "| Video memory used (MB) | " + na("memory.used") + " |", "| Fan (%) | " + na("fan.speed") + " |" }, "nvidia");
                 }
                 json["pc"] = new Dictionary<string, object> { ["gpu_3d_pct_avg"] = Math.Round(g3, 1), ["game_vram_peak_mb"] = vr, ["hard_page_faults_per_s_avg"] = Math.Round(hf) };

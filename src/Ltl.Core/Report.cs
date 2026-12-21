@@ -178,6 +178,8 @@ namespace Ltl
                 //  uncapped: the no-cap lines the runner put over the launcher's, as every timed benchmark gets them)
                 ["community"] = U.Key(x.Lines, "COMMUNITY") == "1", ["board_why"] = U.Key(x.Lines, "BOARD_WHY"),
                 ["uncapped"] = U.Lines(Lab.R(label + "-uncapped.txt")).Where(l => l.Trim() != "").ToArray(),
+                // (the build pack's settings for every test, put over its launcher's: nativ64's adaptive resolution off, its pad off)
+                ["pack_settings"] = U.Lines(Lab.R(label + "-pack-settings.txt")).Where(l => l.Trim() != "").ToArray(),
                 ["background"] = x.Background ?? "", ["pc"] = Os.Pc.Hardware(),
                 // (was the game the window in front while timed: the Test Lab gives the keyboard back to the person, and some
                 //  builds slow down in the background. RunQuality.Focus refuses a run that was also held at a rate not asked for)

@@ -696,6 +696,14 @@ namespace Ltl
                 must("exception: 0xc0000005 in game-image-1.dll (10:00:00)", "the build's own code (game-image-1.dll)");
                 must("windows memory at the end: 97% of the commit limit", "ran out of memory");
                 must("last lines of the game's own output:\n  thread 'main' panicked at src/x.rs", "panic");
+                must("the game's own crash report: nativ64: fatal SIGSEGV (11) at address 0x3e80005fa70, rip 0x794b360a0ac2\nlast lines of the game's own output:\n  nativ64: rip 0x794b360a0ac2", "read or wrote memory it must not (SIGSEGV), by its own crash report (it caught");
+                {
+                    var f = Path.Combine(Path.GetTempPath(), $"ltl-own-{Environment.ProcessId}.txt");
+                    File.WriteAllLines(f, new[] { "[gfx] frame 5571", "nativ64: fatal SIGSEGV (11) at address 0x3e8, rip 0x7940", "nativ64: access violation: read of 0x3e8 (unreadable)", "nativ64: thread 388799 \"nativ64-run\"", "nativ64: rax 0xfffffffffffffffc", "nativ64: rip 0x7940" });
+                    var r = Crash.OwnReport(new[] { f }); File.Delete(f);
+                    if (r.Count != 3 || !r[0].Contains("fatal SIGSEGV") || !r[2].Contains("thread")) throw new Exception("a game's own crash report is not read right: " + string.Join(" | ", r));
+                    if (Crash.OwnReport(new[] { "/nonexistent/x" }).Count != 0) throw new Exception("a missing log gave a crash report");
+                }
                 if (Crash.Cause("card at the end: 50% busy, the game held 8000 MB of video memory (49% of the card's 16303 MB)\nlast lines of the game's own output:\n  all fine") != null) throw new Exception("a cause without a sign");
             });
             step("build map", () =>
@@ -898,6 +906,8 @@ namespace Ltl
                 var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
                 if (Analysis.ShortOfRam(new double?[] { 8443.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) || !Analysis.ShortOfRam(new double?[] { 900, 0, 1200, 700, null, 0, 800, 0, 0, 0 }) || Analysis.ShortOfRam(new double?[0])) throw new Exception("short of RAM: one burst was taken for a shortage, or a shortage was not seen");
+                { double?[] u = { 99, 99, 99, 99, 99, 99 }, pw = { 65, 66, 64, 250, 260, 255 }, lim = { 300, 300, 300, 300, 300, 300 };
+                  if (Math.Abs(Analysis.BusyAtLowPower(u, pw, lim) - 50) > 0.1 || Analysis.BusyAtLowPower(u, new double?[] { 250, 260, 255, 250, 260, 255 }, lim) != 0 || Analysis.BusyAtLowPower(new double?[] { 99 }, new double?[] { 60 }, new double?[] { 300 }) != 0) throw new Exception("a card busy at low power is not told right"); }
                 if (!GameWatch.CardNearlyFull(15400, 16303) || GameWatch.CardNearlyFull(8700, 16303) || GameWatch.CardNearlyFull(500, 0)) throw new Exception("a nearly full card is not told right");
                 if (!CacheWatch.NotShaders("/c/nativ64/inflated-reads/a10a-1.seg.tmp") || CacheWatch.NotShaders("/c/nativ64/vkx-pipelines/a.bin")) throw new Exception("nativ64's store of unpacked game data was taken for shaders, or its shaders were not");
                 Directory.Delete(dir2, true);
