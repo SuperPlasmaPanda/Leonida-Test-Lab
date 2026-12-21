@@ -31,7 +31,7 @@ namespace Ltl
 
         public static bool Running()
         {
-            try { using (Mutex.OpenExisting(MutexName, System.Security.AccessControl.MutexRights.Synchronize)) return true; }
+            try { using (MutexAcl.OpenExisting(MutexName, System.Security.AccessControl.MutexRights.Synchronize)) return true; }
             catch (WaitHandleCannotBeOpenedException) { return false; }
             catch (UnauthorizedAccessException) { return true; }
             catch { return false; }

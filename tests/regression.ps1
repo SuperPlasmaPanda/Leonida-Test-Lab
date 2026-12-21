@@ -1,4 +1,4 @@
-param([string]$Executable = (Join-Path $PSScriptRoot '..\src\bin\Release\net48\Leonida Test Lab.exe'))
+param([string]$Executable = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0-windows\Leonida Test Lab.exe'))
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path ([IO.Path]::GetTempPath()) ('ltl-check-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $folder

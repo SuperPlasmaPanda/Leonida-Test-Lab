@@ -5,7 +5,7 @@ rem Every step checks its own result and says what failed. Programs are started 
 rem NoDefaultCurrentDirectoryInExePath is set (as in agent shells), cmd does not look in the current folder,
 rem so a bare "Leonida Test Lab.exe" after pushd was "not recognized" (error 9009) though the copy was there.
 set "REPO=%~dp0"
-set "EXE=%REPO%src\bin\Release\net48\Leonida Test Lab.exe"
+set "EXE=%REPO%src\bin\Release\net10.0-windows\Leonida Test Lab.exe"
 set "SCRATCH=%REPO%..\scratch"
 set "TESTDIR=%SCRATCH%\selftest-dev"
 set "TESTEXE=%TESTDIR%\Leonida Test Lab.exe"

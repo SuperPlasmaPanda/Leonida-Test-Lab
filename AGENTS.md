@@ -441,7 +441,7 @@ Packs today: `xcl`, `scarlett` (ScarlettPort), `vilocity`, `anyxboxx`, `kelvaroq
 
 ## The code (for changing the Test Lab itself)
 
-One program, C# on .NET 4.8 (WPF). Build with `build.cmd`; the result is `src\bin\Release\net48\Leonida Test Lab.exe`.
+One program, C# on .NET 10 (WPF). Build with `build.cmd`; the result is `src\bin\Release\net10.0-windows\Leonida Test Lab.exe`.
 After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK).
 The self test replays real recorded runs (`tests\recordings`) through the decisions in `GameWatch.cs`: a change to how the world, compiling or a stuck game is told must keep them passing.
 A running Lab updates itself: the window request `{"action":"restart","data":{"with":"<full path of the new exe>"}}` (refused while a test runs).

@@ -2,7 +2,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <StartupObject>Ltl.Program</StartupObject>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- the Lab loads its .xaml itself (embedded, below) and has its own Main -->
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <LangVersion>latest</LangVersion>
     <AssemblyName>Leonida Test Lab</AssemblyName>
     <RootNamespace>Ltl</RootNamespace>
@@ -18,6 +24,8 @@
     <Copyright>Leonida Test Lab, open source</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- the old web and certificate calls still work on .NET 10; replaced as each file is ported -->
+    <NoWarn>$(NoWarn);SYSLIB0014;SYSLIB0057</NoWarn>
     <DebugType>none</DebugType>
     <!-- a test copy (dotnet build -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
     <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
@@ -29,18 +37,6 @@
     <EmbeddedResource Include="..\tests\recordings\*.csv" LogicalName="Ltl.rec.%(Filename)%(Extension)" />
     <!-- saved bug reports with what the settings check must say about them (tests\reports\README.md) -->
     <EmbeddedResource Include="..\tests\reports\*.json" LogicalName="Ltl.report.%(Filename)%(Extension)" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <Reference Include="PresentationFramework" />
-    <Reference Include="PresentationCore" />
-    <Reference Include="WindowsBase" />
-    <Reference Include="System.Xaml" />
-    <Reference Include="System.Management" />
-    <Reference Include="System.Drawing" />
-    <Reference Include="System.Windows.Forms" />
-    <Reference Include="Microsoft.CSharp" />
-    <Reference Include="Microsoft.VisualBasic" />
-    <Reference Include="System.IO.Compression" />
-    <Reference Include="System.IO.Compression.FileSystem" />
-    <Reference Include="System.Web.Extensions" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
 </Project>

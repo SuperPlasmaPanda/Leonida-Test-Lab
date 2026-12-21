@@ -146,7 +146,7 @@ namespace Ltl
             var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
             var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
             Check();
-            byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.Read(head, 0, 2);
+            byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.ReadAtLeast(head, 2, false);
             bool isExe = head[0] == 0x4D && head[1] == 0x5A, isZip = head[0] == 0x50 && head[1] == 0x4B;
             if ((head[0] == 0x37 && head[1] == 0x7A) || (head[0] == 0x52 && head[1] == 0x61)) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a .7z or .rar file, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder"); }
             // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)

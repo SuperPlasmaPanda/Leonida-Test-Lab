@@ -226,7 +226,7 @@ Windows 10 or 11 with the [.NET SDK](https://dotnet.microsoft.com/download). Run
 
 Self test (the exit code is the number of failures; details in `Data\Results\Internal\selftest.txt`):
 
-    "src\bin\Release\net48\Leonida Test Lab.exe" --selftest
+    "src\bin\Release\net10.0-windows\Leonida Test Lab.exe" --selftest
 
 One C# project (.NET Framework 4.8, WPF). Next to the built exe it expects a `Data\App` folder:
 

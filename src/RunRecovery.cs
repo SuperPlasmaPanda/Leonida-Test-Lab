@@ -1,7 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
-using System.Web.Script.Serialization;
+using System.Text.Json;
 
 namespace Ltl
 {
@@ -19,14 +19,16 @@ namespace Ltl
     {
         static string Pending(string label) => Lab.R(label + "-pending-export.json");
 
+        static readonly JsonSerializerOptions WithFields = new JsonSerializerOptions { IncludeFields = true };
+
         internal static void Save(RunFacts facts)
         {
-            RunExport.WriteIndex(Pending(facts.Label), new JavaScriptSerializer().Serialize(facts));
+            RunExport.WriteIndex(Pending(facts.Label), JsonSerializer.Serialize(facts, WithFields));
         }
 
         internal static RunFacts Read(string path)
         {
-            var facts = new JavaScriptSerializer().Deserialize<RunFacts>(File.ReadAllText(path));
+            var facts = JsonSerializer.Deserialize<RunFacts>(File.ReadAllText(path), WithFields);
             if (facts == null || string.IsNullOrWhiteSpace(facts.Label) || facts.Label != Path.GetFileName(facts.Label) ||
                 facts.Label == "." || facts.Label == ".." || string.IsNullOrWhiteSpace(Report.BuildName(facts.Label).Trim('.')) || Path.GetFileName(path) != facts.Label + "-pending-export.json" ||
                 facts.Lines == null || facts.Lines.FirstOrDefault() != facts.Label)
