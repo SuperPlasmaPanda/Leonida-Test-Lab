@@ -19,6 +19,12 @@ namespace Ltl
             if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException($"{U.Leaf(exe)} is a Windows program: on Linux the Lab runs native Linux builds only");
             var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own, load); LoadQueued = own && load != null; if (own) Os.OwnGames.Add(s.Id); return s;
         }
+        // (through the program its first line names, so that a script unpacked without its run permission starts too)
+        public int StartScript(string file, string dir, string outFile, string errFile, string env)
+        {
+            var first = File.ReadLines(file).FirstOrDefault() ?? ""; var by = first.StartsWith("#!") ? first.Substring(2).Trim() : "/bin/sh"; int gap = by.IndexOf(' ');
+            return Start(gap < 0 ? by : by.Substring(0, gap), (gap < 0 ? "" : by.Substring(gap + 1) + " ") + U.Quote(file), dir, outFile, errFile, env, own: true);
+        }
         public Process StartPlay(ProcessStartInfo game, string load = null) { var p = LinuxStart.Play(game, load); LoadQueued = load != null; return p; }
         public bool LoadQueued { get; private set; }
         public string CardTimer() => FrameLayer.UnpackedCardTimer();

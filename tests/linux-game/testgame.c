@@ -10,6 +10,10 @@
 //   TESTGAME_PASSES=1: its world is drawn as a real game's frame is, in passes (passes.h, with settings of its own).
 // `testgame prepare-shaders` makes the shader cache with no window, as a build's warm-up does, and tells how far it is.
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
+//   Faults, to see the Lab notice them: TESTGAME_FREEZE_S: it stops answering this long after it started. TESTGAME_STUCK=1: its
+//   start screen never goes away. TESTGAME_FLAT=1: its world is one colour. TESTGAME_LATE_S: it makes shaders again, for 15
+//   seconds, this long after it reached its world.
+//   It says how many controllers reach it.
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
 #include <fcntl.h>
 #include <pthread.h>
@@ -30,6 +34,7 @@ bool SDL_Init(uint32_t); const char *SDL_GetError(void); const char *SDL_GetCurr
 SDL_Window *SDL_CreateWindow(const char *, int, int, uint64_t); bool SDL_SetWindowTitle(SDL_Window *, const char *);
 bool SDL_GetWindowSizeInPixels(SDL_Window *, int *, int *); bool SDL_PollEvent(Event *); void SDL_Quit(void);
 char const *const *SDL_Vulkan_GetInstanceExtensions(uint32_t *);
+bool SDL_InitSubSystem(uint32_t); uint32_t *SDL_GetGamepads(int *); void SDL_free(void *);
 bool SDL_Vulkan_CreateSurface(SDL_Window *, VkInstance, const VkAllocationCallbacks *, VkSurfaceKHR *);
 enum { QUIT = 0x100, KEY_DOWN = 0x300, FOCUS_GAINED = 0x20E, FOCUS_LOST = 0x20F, ENTER = 40, ESCAPE = 41 };
 
@@ -150,8 +155,16 @@ int main(int argc, char **argv)
     VkSwapchainKHR chain = 0; VkImage images[16]; VkImageView views[16] = { 0 }; int w = 0, h = 0; bool rebuild = true, started = false, world = false, quit = false; VkBuffer big = 0;
     double second = now(); int frames = 0; long total = 0; pthread_t work;
     if (setting("TESTGAME_AUTOSTART", 0)) { started = true; pthread_create(&work, 0, compile, 0); }
+    int freeze = setting("TESTGAME_FREEZE_S", 0), late = setting("TESTGAME_LATE_S", 0), lateFile = 0; bool stuck = setting("TESTGAME_STUCK", 0), flat = setting("TESTGAME_FLAT", 0); double worldAt = 0, lateNext = 0;
+    int pads = 0; if (SDL_InitSubSystem(0x2000 /* gamepads */)) SDL_free(SDL_GetGamepads(&pads)); printf("controllers: %d\n", pads);
     for (int f = 0; !quit; f = (f + 1) % FLIGHT)
     {
+        if (freeze && now() - began > freeze) { printf("frozen: asked for with TESTGAME_FREEZE_S\n"); for (;;) pause(); }
+        if (late && world && now() - worldAt > late && now() - worldAt < late + 15 && now() > lateNext)
+        {
+            char name[1000]; snprintf(name, sizeof name, "%s/late-%03d.bin", cache, lateFile++); static char block[3 << 20]; for (size_t i = 0; i < sizeof block; i += 7) block[i] = (char)rand();
+            FILE *o = fopen(name, "wb"); if (o) { fwrite(block, 1, sizeof block, o); fclose(o); } lateNext = now() + .25;
+        }
         for (Event e; SDL_PollEvent(&e);)
         {
             if (e.type == QUIT) quit = true;
@@ -159,12 +172,12 @@ int main(int argc, char **argv)
             if (e.type != KEY_DOWN) continue;
             printf("key %u at %.1f s\n", e.k.scancode, now() - began);
             if (e.k.scancode == ESCAPE) quit = true;
-            if (e.k.scancode == ENTER && !started) { started = true; pthread_create(&work, 0, compile, 0); }
+            if (e.k.scancode == ENTER && !started && !stuck) { started = true; pthread_create(&work, 0, compile, 0); }
         }
         if (crash && now() - began > crash) { fprintf(stderr, "testgame: panicked at 'crash asked for with TESTGAME_CRASH_S'\n"); abort(); }
         if (compiled && !world)
         {
-            world = true; VkDeviceSize size = 3300ull * 1048576; VkMemoryRequirements need; VkPhysicalDeviceMemoryProperties mem; vkGetPhysicalDeviceMemoryProperties(gpu, &mem);
+            world = true; worldAt = now(); VkDeviceSize size = 3300ull * 1048576; VkMemoryRequirements need; VkPhysicalDeviceMemoryProperties mem; vkGetPhysicalDeviceMemoryProperties(gpu, &mem);
             VK(vkCreateBuffer(dev, &(VkBufferCreateInfo){ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT }, 0, &big)); vkGetBufferMemoryRequirements(dev, big, &need);
             uint32_t t = 0; while (!((need.memoryTypeBits >> t & 1) && (mem.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))) t++;
             VkDeviceMemory m; VK(vkAllocateMemory(dev, &(VkMemoryAllocateInfo){ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = need.size, .memoryTypeIndex = t }, 0, &m)); VK(vkBindBufferMemory(dev, big, m, 0));
@@ -193,7 +206,7 @@ int main(int argc, char **argv)
         VkImageMemoryBarrier2 b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .image = images[at], .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
         VkDependencyInfo d = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b }; vkCmdPipelineBarrier2(cmd[f], &d);
         vkCmdBeginRendering(cmd[f], &(VkRenderingInfo){ VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = { { 0, 0 }, { w, h } }, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &(VkRenderingAttachmentInfo){ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = views[at], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE } });
-        draw(cmd[f], w, h, world ? 1 + (uint32_t)((now() - began) * 4) : 0); vkCmdEndRendering(cmd[f]);
+        if (!flat || !world) draw(cmd[f], w, h, world ? 1 + (uint32_t)((now() - began) * 4) : 0); vkCmdEndRendering(cmd[f]);
         b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; b.dstStageMask = VK_PIPELINE_STAGE_2_NONE; b.dstAccessMask = 0; b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; vkCmdPipelineBarrier2(cmd[f], &d);
         VK(vkEndCommandBuffer(cmd[f])); VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VK(vkQueueSubmit(q, 1, &(VkSubmitInfo){ VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &got[f], .pWaitDstStageMask = &stage, .commandBufferCount = 1, .pCommandBuffers = &cmd[f], .signalSemaphoreCount = 1, .pSignalSemaphores = &drawn[at] }, fence[f]));

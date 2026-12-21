@@ -75,6 +75,7 @@ namespace Ltl
         // it and everything it starts count as the Lab's own (IOwnGames). load: a library put into the game as it starts.
         int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
+        int StartScript(string file, string dir, string outFile, string errFile, string env);   // a build's own start file (.cmd, .bat; .sh on Linux), as a player's click starts it; it counts as the Lab's own
         // A game started for playing: what the caller set up, and what this system adds for its games.
         Process StartPlay(ProcessStartInfo game, string load = null);
         bool LoadQueued { get; }             // whether the last start's library went in

@@ -90,6 +90,8 @@ namespace Ltl
         // A start file named for playing: "play" as a word of its own (Play.cmd, play-x.ps1, "Play Series S.cmd"), not inside
         // another word (display.ps1, a screen helper, was taken for LMB 0.6.3's launcher and its runs got no settings).
         internal static bool IsPlayName(string name) => Regex.IsMatch(name ?? "", "(?i)(^|[^a-z])play");
+        // The start files a build ships for this system: .cmd, .bat and .ps1 on Windows, .sh on Linux.
+        static string Scripts => Os.Name == "Linux" ? "sh\\b" : "cmd|bat|ps1";   // (not .sha256)
         static string PickLauncher(string tree)
         {
             if (!Directory.Exists(tree)) return null;
@@ -98,13 +100,13 @@ namespace Ltl
             var c = new List<string>();
             var readme = Directory.GetFiles(tree, "README*").FirstOrDefault();
             if (readme != null)
-                foreach (Match m in Regex.Matches(U.Read(readme), @"(?i)[\w./\\-]*?([\w-]+\.(?:cmd|bat|ps1))"))
+                foreach (Match m in Regex.Matches(U.Read(readme), @"(?i)[\w./\\-]*?([\w-]+\.(?:" + Scripts + "))"))
                 {
                     var rel = Paths.Local(m.Value.TrimStart('.', '\\', '/'));
                     foreach (var p in new[] { Path.Combine(tree, rel), Path.Combine(tree, m.Groups[1].Value), Path.Combine(tree, "scripts", m.Groups[1].Value) }) if (File.Exists(p)) c.Add(p);
                 }
-            c.AddRange(Directory.GetFiles(tree).Where(f => Regex.IsMatch(f, @"(?i)\.(cmd|bat|ps1)$")).OrderBy(f => f));
-            var sc = Path.Combine(tree, "scripts"); if (Directory.Exists(sc)) c.AddRange(Directory.GetFiles(sc).Where(f => Regex.IsMatch(f, @"(?i)\.(cmd|bat|ps1)$")).OrderBy(f => Path.GetFileName(f).Length));
+            c.AddRange(Directory.GetFiles(tree).Where(f => Regex.IsMatch(f, "(?i)\\.(" + Scripts + ")$")).OrderBy(f => f));
+            var sc = Path.Combine(tree, "scripts"); if (Directory.Exists(sc)) c.AddRange(Directory.GetFiles(sc).Where(f => Regex.IsMatch(f, "(?i)\\.(" + Scripts + ")$")).OrderBy(f => Path.GetFileName(f).Length));
             c = c.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
                  .Where(p => !Regex.IsMatch(Path.GetFileNameWithoutExtension(p), @"(?i)^get[-_]|build|install|setup|bench|test|download|update|warm|precompile|shader|clean|uninstall|monitor|hud|status|package|release")).ToList();
             Func<string, int> rank = p =>
@@ -153,6 +155,7 @@ namespace Ltl
             foreach (var l in U.Lines(f))
             {
                 if (Regex.IsMatch(l, @"^\s*(rem|::|#)")) continue;
+                if (Os.Name == "Linux") { foreach (var (k, v) in ShellSettings(l)) put(k, v); continue; }
                 if (skipDepth > 0) { skipDepth += l.Count(ch => ch == '{') - l.Count(ch => ch == '}'); if (skipDepth < 0) skipDepth = 0; continue; }
                 if (switches.Count > 0)
                 {
@@ -181,6 +184,16 @@ namespace Ltl
                 set[k] = val;
             }
             return order.Where(k => k != "VICTORY_GAME_DIR").Select(k => k + "=" + Environment.ExpandEnvironmentVariables(set[k].Replace("%~dp0", dir))).ToArray();
+        }
+        // The game settings one line of a shell script sets: export NAME=value, NAME="value" in front of the game, and a value that
+        // may be given from outside (${NAME:-value}, : "${NAME:=value}"): what a plain start gives.
+        internal static IEnumerable<(string, string)> ShellSettings(string line)
+        {
+            foreach (Match m in Regex.Matches(line, @"(?:^|[\s;:""])(?:\$\{(" + Pfx + @"[A-Z0-9_]+):?=([^}]*)\}|(" + Pfx + @"[A-Z0-9_]+)=(?:""([^""]*)""|'([^']*)'|(\$\{[^}]*\}|[^\s;""'|&]*)))"))
+            {
+                var g = m.Groups; var value = g[2].Success ? g[2].Value : g[4].Success ? g[4].Value : g[5].Success ? g[5].Value : g[6].Value;
+                yield return (g[1].Success ? g[1].Value : g[3].Value, Regex.Replace(value, @"\$\{\w+:?-([^}]*)\}", "$1").Trim('"', '\''));
+            }
         }
         // The .cmd (or .bat) a player clicks that hands a PowerShell launcher over to (powershell -File "%~dp0bin\launch.ps1"):
         // in the script's folder, the one above it and the build's top folder. A "play" file first, then the plainest
@@ -260,14 +273,13 @@ namespace Ltl
             var top = (r.Key("REPO") ?? "").Trim('"').TrimEnd(Path.DirectorySeparatorChar);
             for (var up = Path.GetDirectoryName(Paths.Bare(r.Tree)); f == null && top != "" && up != null && up.StartsWith(top, StringComparison.OrdinalIgnoreCase); up = Path.GetDirectoryName(up)) f = PickLauncher(up);
             if (f == null) return null;
-            Os.OnlyWindows("reading how a build's launcher starts the game");
             Launch res = null; int lid = 0;
             try
             {
                 r.Progress($"Reading how its launcher ({Path.GetFileName(f)}) starts the game", 6);
                 WaitForThePlayer(r, 6); U.KillGame();
                 var env = EnvBlock.With(OwnSave(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir }));
-                var win = Environment.GetEnvironmentVariable("windir"); var dir = Path.GetDirectoryName(f);
+                var dir = Path.GetDirectoryName(f);
                 // (A PowerShell script is not started by the Test Lab itself. When the build ships a .cmd that players click and
                 // that hands over to it (Play.cmd -> bin\launch.ps1), that .cmd is run, as a player would: the script then works
                 // out every setting from its own files (play-set.txt, options.ini, env.ini...), and they are read from the game it
@@ -275,7 +287,7 @@ namespace Ltl
                 var run = f;
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) { run = CmdFor(f, r.Tree); if (run == null) throw new NotSupportedException("a .ps1 launcher with no .cmd is read, not run"); dir = Path.GetDirectoryName(run); }
                 GameDirFile(run, f);
-                lid = Os.Processes.Start(Path.Combine(win, "System32", "cmd.exe"), $"/c \"\"{run}\"\"", dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
+                lid = Os.Processes.StartScript(run, dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
                 Process g = null; var t0 = DateTime.Now;
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {

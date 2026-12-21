@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 256 done, 40 in progress, 41 not started. 26 cannot be exactly the same.**
+**337 rows: 259 done, 38 in progress, 40 not started. 26 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -123,7 +123,7 @@ same code on both systems.
 | Warm up shaders, with progress | the build's preload | the native build's own prepare step | Lab | done | checked 2026-12-21 with the test game's own `prepare-shaders`: progress, Stop, "Shaders warmed", its cache in the build's folder |
 | Advanced: every setting the build reads, search, add, reset; Extra settings, keys in game | PlaySettings.cs, reads the program's text | same code on ELF programs | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Picture shape (16:9, 4:3, wider add-on) | writes the add-on's ini | same files, if native builds carry the add-on | Lab | not started | depends on the build |
-| Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | in progress | the same checks from Linux's readings; each one still has to be seen |
+| Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | done | seen 2026-12-21: game folder missing, re-apply NVIDIA fix; memory and disk from /proc and the drive itself |
 | Last played, total time, how sessions ended, session summary | PlayRecord.cs | same code | Lab | done | checked 2026-12-21: a normal end and a crash |
 | Play log with scorecard | shared code | same code | Lab | done | checked 2026-12-21 |
 | Minimize on Play, restore after | window calls | Avalonia; restore may only ask for attention | Lab | done · not 1:1 | checked 2026-12-21 on X11, which the Lab uses here. As a Wayland window it **could not** always bring itself to the front |
@@ -139,11 +139,11 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | in progress | the right file of a release is picked (Linux names, the card's maker), Windows-only releases are refused in words; every packer checked by the self-test 2026-12-21. A download over a real link is still to be tried; git.gtahub.st links to be added |
+| Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | done | checked 2026-12-21 over http with a packed Linux build: progress, unpacked, made runnable, added; a web page, a missing file and a server that is not there are each said in words and leave nothing behind |
 | Recognising a build's program | .exe names, or its text (`--execute`, `X_GAME_DIR`) | ELF programs by the same text | Lab | done |  |
 | VIctory-family Windows builds (.exe) | run directly | **cannot run natively**: needs Wine or Proton, which Max ruled out | Lab | not started · not 1:1 | refused with a clear reason. Same fork has to exist as a native build |
 | Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | not started | the pack file needs a Linux part |
-| Reading a build's own launcher (captured settings) | runs .cmd / .ps1 once | runs its .sh or launcher once, or reads its settings files | Lab | not started |  |
+| Reading a build's own launcher (captured settings) | runs .cmd / .ps1 once | runs its .sh once and reads the settings from the game it starts; else reads the script's text | Lab | done | checked 2026-12-21 in a real run: play.sh picked (not build.sh), 2 settings and its arguments read, used for the run; the text reader is in the self-test |
 | Compile from source (Rust, C++) | rustup, Microsoft's compiler | rustup and the system's gcc or clang | Linux or driver | not started |  |
 | Build steps of packs (git apply, copy, cargo) | Packs.cs | same code, Linux's git | Lab | not started |  |
 | Missing runtimes downloaded (get-runtimes.ps1) | PowerShell script of the build | not needed: the script fetches Windows files for Windows builds, and no Linux build ships one | Lab | done | the menu entry is not shown on Linux |

@@ -129,6 +129,13 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("linux: what a build's own start script sets", () =>
+            {
+                string sets(string line) => string.Join(" ", Runner.ShellSettings(line).Select(x => x.Item1 + "=" + x.Item2));
+                foreach (var (line, right) in new[] { ("export VICTORY_A=1", "VICTORY_A=1"), ("  VICTORY_A=\"two words\" VICTORY_B='3' ./victory run", "VICTORY_A=two words VICTORY_B=3"), ("export VICTORY_A=\"${VICTORY_A:-4}\"; echo VICTORY", "VICTORY_A=4"),
+                    ("export VICTORY_A=${VICTORY_A:-4}", "VICTORY_A=4"), (": \"${VICTORY_A:=5}\"", "VICTORY_A=5"), ("export PATH=/x MY_VICTORY_A=1", ""), ("if [ \"$VICTORY_A\" = 1 ]; then", "") })
+                    Must(sets(line) == right, $"{line} was read as \"{sets(line)}\", not \"{right}\"");
+            });
             step("linux: things move, unless the desktop says not to", () =>
             {
                 Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");
