@@ -694,6 +694,14 @@ namespace Ltl
                 if (r.Upscaler?.Rr != true || r.Upscaler?.Mode != "quality") throw new Exception("nativ64's DLSS: RR " + r.Upscaler?.Rr + ", mode " + r.Upscaler?.Mode);
                 if (SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=1920x1080" }, log).Items.First(i => i.Name == "Picture size").Ok != false) throw new Exception("a 1080p ask passed on a 1440p picture");
             });
+            step("disk room: shader preparation, warm-ups and runs never fill a disk", () =>
+            {
+                var folder = Path.Combine(Path.GetTempPath(), "not-made-yet", "cache");
+                if (DiskRoom.Short(new[] { folder }, 5, d => 6L << 30) != null) throw new Exception("6 GB free held against a 5 GB need");
+                var why = DiskRoom.Short(new[] { null, "", folder }, 5, d => 3L << 30);
+                if (why == null || !why.Contains("3.0 GB free") || !why.Contains(folder)) throw new Exception("3 GB free not said: " + why);
+                if (DiskRoom.Short(new[] { folder }, 5, d => null) != null) throw new Exception("a disk that can't be read stopped a run");
+            });
             step("NVIDIA shader-heap warning in a game's log", () =>
             {
                 // real lines from runs of 16 Dec 2026 (Popstar, VODKA 0.7.6) and a run that had the setting

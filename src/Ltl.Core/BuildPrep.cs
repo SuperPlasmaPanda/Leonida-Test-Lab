@@ -126,13 +126,19 @@ namespace Ltl
             if (kind.StartsWith("preload:")) e[kind.Substring(8) + "PRELOAD"] = "1";
             int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 180;
             string log = Lab.R(r.Label + "-prep.log"), err = Lab.R(r.Label + "-prep.err");
+            var room = env.Where(kv => kv.Key.EndsWith("CACHE_DIR", StringComparison.OrdinalIgnoreCase) || kv.Key.Equals("LOCALAPPDATA", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value).Concat(new[] { Lab.Results }).ToList();
+            if (DiskRoom.Short(room, DiskRoom.StartGb) is string noRoom) return "not run: no shader preparation: " + noRoom;
             WaitForThePlayer(r, 7); r.Progress("Preparing shaders: " + what, 7);
             Event($"{r.Label}: preparing shaders with {what} before the benchmark (at most {limit} min): {Path.GetFileName(exe)} {(args.Length > 160 ? args.Substring(0, 160) + "..." : args)}");
             var t0 = DateTime.Now; IChild child = null; int code = -1; bool timedOut = false;
             try
             {
                 child = Os.Processes.StartTracked(exe, args, workDir, log, err, EnvBlock.With(e), own: true);
-                while (!child.HasExited && (DateTime.Now - t0).TotalMinutes < limit) { Sleep(2000); r.Progress($"Preparing shaders: {what} ({(DateTime.Now - t0).TotalMinutes:0} min)", 7); }
+                while (!child.HasExited && (DateTime.Now - t0).TotalMinutes < limit)
+                {
+                    Sleep(2000); r.Progress($"Preparing shaders: {what} ({(DateTime.Now - t0).TotalMinutes:0} min)", 7);
+                    if (DiskRoom.Short(room, DiskRoom.StopGb) is string full) { Os.Processes.EndTree(child.Id); return "not run: shader preparation stopped: " + full; }
+                }
                 if (!child.HasExited) { timedOut = true; Os.Processes.EndTree(child.Id); }
                 else code = child.ExitCode;
             }

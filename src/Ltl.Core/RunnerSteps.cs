@@ -188,6 +188,8 @@ namespace Ltl
             // A launcher that keeps its shaders in the player's own %LOCALAPPDATA%\victory (VIctoryLauncher): run with that
             // home, so the shaders and pipelines its players already warmed are used, as its launcher would.
             bool userHome = UserHome(r);
+            // (never a disk filled by its shaders: not started with too little room where they go or where its results go)
+            if (!prepare && DiskRoom.Short(new[] { userHome ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory") : cacheDir, Lab.Results }, DiskRoom.StartGb) is string noRoom) { r.Done("not run: " + noRoom); return null; }
             if (userHome) { cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory"); Event($"{r.Label}: uses the player's own victory folder ({cacheDir}), where its launcher keeps the warmed shaders"); }
             if (prepare)
             {
@@ -735,6 +737,8 @@ namespace Ltl
                     if ((int)secs - watchTick >= 2)
                     {
                         watchTick = (int)secs; var ww = Os.Windows.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0), cacheWatch.Changes));   // (light while timed: see GameWatch.Take)
+                        // (a game, or a warm-up, making so many shaders that a disk is nearly full: stopped before it fills it)
+                        if (DiskRoom.Short(cacheFolders.Concat(new[] { Lab.Results }), DiskRoom.StopGb) is string full) { why = "stopped: " + full; Event($"{r.Label}: {why}"); SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break; }
                         if (!cardFullSaid && GameWatch.CardNearlyFull(watch.Last?.Vram ?? 0, Os.Cards.Main()?.VramMb ?? 0)) { cardFullSaid = true; Event($"{r.Label}: the game holds {watch.Last.Vram / 1024:0.0} GB of the card's {Os.Cards.Main().VramMb / 1024:0.0} GB of video memory: nearly full. It gets slower from here" + (Os.Name == "Linux" ? ", and some of NVIDIA's Linux drivers (620) stop the whole desktop when it is full" : "") + ". Lower textures or resolution help"); }
                         // (a deck run watches for the world too: when its pictures never match the deck's, at another size, window
                         //  mode or lighting, or with the camera already turning, it is timed from the world instead of a fixed time)

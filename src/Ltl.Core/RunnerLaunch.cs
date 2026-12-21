@@ -352,13 +352,17 @@ namespace Ltl
                     if (mm.Success && !Regex.IsMatch(mm.Groups[1].Value, "^VICTORY_(GAME_DIR|HOME|CACHE_DIR|DATA_DIR|LOG_FILE)$", RegexOptions.IgnoreCase))
                         e0[mm.Groups[1].Value] = mm.Groups[2].Value;
                 }
+            var room = new[] { userHome ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : cacheDir, Lab.Results };
+            if (DiskRoom.Short(room, DiskRoom.StartGb) is string noRoom) { Event($"{r.Label}: no preload: {noRoom}"); return; }
             int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 120;
             var t0 = DateTime.Now; int lid = 0;
             try
             {
                 Event($"{r.Label}: preloading shaders and pipelines with {exe} (at most {limit} min)");
                 lid = Os.Processes.Start(exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(exe), Lab.R(r.Label + "-preload.log"), Lab.R(r.Label + "-preload.err"), EnvBlock.With(e0), own: true);
-                while (Os.Processes.Alive(lid) && (DateTime.Now - t0).TotalMinutes < limit) Sleep(2000);
+                string full = null;
+                while (Os.Processes.Alive(lid) && (DateTime.Now - t0).TotalMinutes < limit && (full = DiskRoom.Short(room, DiskRoom.StopGb)) == null) Sleep(2000);
+                if (full != null && Os.Processes.Alive(lid)) { Os.Processes.EndTree(lid); Event($"{r.Label}: preload stopped: {full}"); return; }
                 if (Os.Processes.Alive(lid)) { Os.Processes.EndTree(lid); Event($"{r.Label}: preload stopped at {limit} min (it goes on where it was next time)"); }
                 else Event($"{r.Label}: preload done in {(DateTime.Now - t0).TotalMinutes:0.0} min");
             }

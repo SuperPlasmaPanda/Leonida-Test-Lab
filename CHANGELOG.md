@@ -14,6 +14,7 @@
 - nativ64's store of unpacked game data is no longer taken for shaders being made (a camera flight was "not counted" for it), and is off in tests: it fills up from run to run, so no two were alike.
 - On Linux a test no longer makes the game stop for a moment: the first moment of timing cost nativ64 a frame of 175 ms, and a picture taken by the Lab 60 to 130 ms. The timer now gets ready while the game loads, and pictures come out of the game's own frames.
 - nativ64 now really flies the camera flight. Its own opening shot of the world took the picture back from the flight, which was then timed on the porch: every camera flight of nativ64 before this one is wrong. The flight looks once a second whether its own camera draws the picture, and is FAILED when it does not.
+- A disk is never filled by a game's shaders: shader preparation, a preload, a warm-up or a run is not started with less than 5 GB free where its shaders or results go, and is stopped, saying which disk, when that falls under 2 GB.
 - The settings check reads nativ64's own log lines (its DLSS status, Ray Reconstruction and picture size), and a setting given twice (by the build's launcher and by the test) is judged on the value the game really got, not on both.
 - PRELOAD=1 on a build that is not a VIctory one is left out with a line in the events, instead of starting that build's program with VIctory's preload words.
 - Play's Picture shape also works for a build that draws any shape itself (a pack's shape_size=<its size setting>): nativ64 gets 4:3 and wider.
