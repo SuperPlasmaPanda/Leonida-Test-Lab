@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 299 done, 22 in progress, 17 not started. 28 cannot be exactly the same.**
+**338 rows: 300 done, 21 in progress, 17 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -129,7 +129,7 @@ same code on both systems.
 | Helpers: NVIDIA shader heap apply / undo | driver profile through NVAPI | see "NVIDIA shader heap" | Lab | not started |  |
 | Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | done · not 1:1 | same code: the items show where a build's program carries the word (LARP_KEEP_GRAPHICS_PIPELINES, LARP_/DARNER_D3D12_DRED). **No Linux build has them**: nativ64's own GPU checkpoints and GPU breadcrumbs are among its launcher settings, which the Lab reads and shows |
 | Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti). On the unlocked desktop 2026-12-21, full screen on the 1440p monitor: shown over the game, 134 fps with it and 132 without. Still open: over a native Wayland game |
-| Overlay key (global) | RegisterHotKey | a key taken from X11 (XGrabKey), as games run under X11 here by default | Linux or driver | in progress · not 1:1 | works over X11 games: off, small, detailed. **COSMIC has no service for keys in native Wayland games** (its portal lacks GlobalShortcuts), so there the overlay is switched in Settings |
+| Overlay key (global) | RegisterHotKey | X11 games: a key taken from X11 (XGrabKey). Wayland games on COSMIC: a COSMIC keyboard shortcut the Lab adds while the game has the keyboard and takes out after; its command touches a file the Lab watches | Linux or driver | done · not 1:1 | works over X11 games and, on COSMIC, over native Wayland games (checked 21 Dec 2026 on a COSMIC of its own on the private screen, with a copy of Max's shortcuts: the key cycles, the file is back byte for byte after). **Not 1:1**: on another Wayland desktop (no GlobalShortcuts here to try) the overlay is switched in Settings; a key the person already uses in COSMIC is not taken |
 
 ## Adding and preparing builds
 

@@ -150,6 +150,18 @@ namespace Ltl
                 Must(InTest("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080" && InTest(null) == "MYGAME_PAD=off", "the settings for a test: " + InTest("1920x1080"));
                 var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
             });
+            step("linux: the overlay's key as a COSMIC shortcut, the person's own shortcuts kept", () =>
+            {
+                Must(CosmicShortcut.KeyName(0xC0) == "grave" && CosmicShortcut.KeyName(0x77) == "F8" && CosmicShortcut.KeyName('O') == "o", "key names: " + CosmicShortcut.KeyName(0xC0) + " " + CosmicShortcut.KeyName(0x77) + " " + CosmicShortcut.KeyName('O'));
+                Must(string.Join("+", CosmicShortcut.Mods(2 | 4)) == "Ctrl+Shift", "modifiers");
+                var theirs = "{\n    (\n        modifiers: [\n            Super,\n        ],\n        key: \"e\",\n    ): System(HomeFolder),\n}\n";
+                var with = CosmicShortcut.With(theirs, new string[0], "grave", "/run/user/1000/leonida-test-lab-overlay-key", out var why);
+                Must(with != null && with.Contains("System(HomeFolder)") && with.Contains("key: \"grave\"") && with.TrimEnd().EndsWith("}"), "not put in: " + why);
+                Must(CosmicShortcut.Without(with) == theirs, "taking it out did not leave the person's file as it was:\n" + CosmicShortcut.Without(with));
+                Must(CosmicShortcut.With(with, new string[0], "grave", "/x/leonida-test-lab-overlay-key", out _).Split("leonida-test-lab").Length == 2, "put in twice");
+                Must(CosmicShortcut.With(theirs, new[] { "Super" }, "e", "/x/leonida-test-lab-overlay-key", out why) == null && why.Contains("Super+e"), "a key the person uses was taken");
+                Must(CosmicShortcut.With("", new[] { "Ctrl" }, "F8", "/x/leonida-test-lab-overlay-key", out _) is { } empty && empty.Contains("Ctrl,") && CosmicShortcut.Without(empty) == "{\n}\n", "a missing file");
+            });
             step("linux: a program started through a C library's loader is known by its own name", () =>
             {
                 void Is(string given, string right) { var got = string.Join(" ", LinuxProcesses.WithoutLoader(given.Split(' '))); Must(got == right, $"{given}: {got}"); }

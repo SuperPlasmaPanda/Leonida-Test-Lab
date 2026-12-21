@@ -6,6 +6,7 @@
 // front alone, unless it has a service for shortcuts, and COSMIC has none yet.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -61,7 +62,9 @@ namespace Ltl
             if (!on) { listening = false; listener?.Join(500); return; }
             if (FrameRing.SurfaceOf(pid)?.Kind == FrameRing.Wayland)
             {
-                if (!told) Runner.Event("overlay: its key does not work in this game: the game draws with Wayland, and this desktop lets no other program take a key there. Settings, \"Overlay while playing\", turns it on"); told = true; return;
+                // (on COSMIC, a shortcut of the desktop's own for as long as the game has the keyboard: CosmicShortcut.cs)
+                if (CosmicShortcut.Here) { listening = true; listener = new Thread(() => ListenCosmic(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start(); return; }
+                if (!told) Runner.Event("overlay: its key does not work in this game: the game draws with Wayland, and this desktop lets no other program take a key there (on COSMIC the Test Lab makes it a shortcut of the desktop's). Settings, \"Overlay while playing\", turns it on"); told = true; return;
             }
             listening = true; listener = new Thread(() => Listen(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start();
         }
@@ -83,6 +86,23 @@ namespace Ltl
                 foreach (var l in locks) XUngrabKey(k, code, m | l, top); XSync(k, false);
             }
             finally { XCloseDisplay(k); }
+        }
+        void ListenCosmic(uint mods, uint vk)
+        {
+            var why = CosmicShortcut.Set(true, mods, vk);
+            if (why != null) { if (!told) Runner.Event("overlay: its key does not work in this game: " + why + ". Settings, \"Overlay while playing\", turns it on, or another key can be chosen there"); told = true; listening = false; return; }
+            if (!told) Runner.Event("overlay: its key works in this Wayland game as a COSMIC keyboard shortcut, there only while the game has the keyboard"); told = true;
+            try
+            {
+                DateTime seen = File.Exists(CosmicShortcut.Signal) ? File.GetLastWriteTimeUtc(CosmicShortcut.Signal) : DateTime.MinValue;
+                while (listening)
+                {
+                    var at = File.Exists(CosmicShortcut.Signal) ? File.GetLastWriteTimeUtc(CosmicShortcut.Signal) : DateTime.MinValue;
+                    if (at != seen) { seen = at; pressed(); }
+                    Thread.Sleep(30);
+                }
+            }
+            finally { var gone = CosmicShortcut.Set(false); if (gone != null) Runner.Event("overlay: its key's COSMIC shortcut could not be taken out: " + gone); }
         }
         public void Dispose() { listening = false; listener?.Join(500); XCloseDisplay(d); }
     }
