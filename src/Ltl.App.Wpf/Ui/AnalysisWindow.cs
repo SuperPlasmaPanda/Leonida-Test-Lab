@@ -149,7 +149,7 @@ namespace Ltl
                 }
                 // The other captures a run can have (captures.txt in its folder): a button each, only when the run has one.
                 var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
-                foreach (var bc in new[] { Tuple.Create(bRgp, "rgp", "AMD's Radeon GPU Profiler capture of one frame after the timed seconds: every draw and dispatch with the card's time for it, its waits and its shaders."), Tuple.Create(bWpa, "wpr", "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
+                foreach (var bc in new[] { Tuple.Create(bRgp, "rgp", "AMD's Radeon GPU Profiler capture of one frame after the timed seconds: every draw and dispatch with the card's time for it, its waits and its shaders."), Tuple.Create(bWpa, "wpr", Os.Name == "Linux" ? "The Linux recording of the whole run (what every thread did, told by Linux itself), as graphs and lists." : "The Windows Performance Recorder trace of the whole run, as graphs and tables.") })
                 {
                     bool has = caps.TryGetValue(bc.Item2, out var cf) && File.Exists(cf);
                     bc.Item1.Visibility = has ? Visibility.Visible : Visibility.Collapsed; bc.Item1.Tag = bc.Item2;
