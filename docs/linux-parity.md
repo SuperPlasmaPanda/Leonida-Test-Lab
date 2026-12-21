@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 296 done, 23 in progress, 19 not started. 27 cannot be exactly the same.**
+**338 rows: 298 done, 23 in progress, 17 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -127,7 +127,7 @@ same code on both systems.
 | Update badge and release notes of a build | GitHub | same code; Forgejo sites (git.gtahub.st, codeberg.org) as well as GitHub | Lab | done | checked 2026-12-21 with nativ64's real release list: "Update available", "Update: 1.8.6", and a build's own changelog opened. The Windows Lab could not read Forgejo's list before; the shared code now does |
 | Controller moves through the library (XInput, DualSense) | XInput, HID | the kernel's input files (evdev), read only | Lab | done | checked 2026-12-21 with a made-up Xbox pad: cards, start, back; on the real desktop too (`tests/play-with-a-controller.py`). No press was ever read before that. Max's DualSense is seen; its buttons still have to be tried by hand |
 | Helpers: NVIDIA shader heap apply / undo | driver profile through NVAPI | see "NVIDIA shader heap" | Lab | not started |  |
-| Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | not started |  |
+| Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | done · not 1:1 | same code: the items show where a build's program carries the word (LARP_KEEP_GRAPHICS_PIPELINES, LARP_/DARNER_D3D12_DRED). **No Linux build has them**: nativ64's own GPU checkpoints and GPU breadcrumbs are among its launcher settings, which the Lab reads and shows |
 | Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti). On the unlocked desktop 2026-12-21, full screen on the 1440p monitor: shown over the game, 134 fps with it and 132 without. Still open: over a native Wayland game |
 | Overlay key (global) | RegisterHotKey | a key taken from X11 (XGrabKey), as games run under X11 here by default | Linux or driver | in progress · not 1:1 | works over X11 games: off, small, detailed. **COSMIC has no service for keys in native Wayland games** (its portal lacks GlobalShortcuts), so there the overlay is switched in Settings |
 
@@ -368,13 +368,13 @@ same code on both systems.
 | REPO PREBUILT EXE ARGS EXTERNAL MAXSECONDS TIMED WHY FROM KIND RUN | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | run with the test program |
 | FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 with a link and a pack |
 | FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
-| LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see launcher and warm up |
+| LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | LAUNCHER=1, HOME=lab and PREP=0 in every nativ64 run of 2026-12-21; PRELOAD, PRELOAD_MINUTES, PRELOAD_SETTINGS run `victory preload`, VIctory's own program, which has no Linux build; PREPARE to be tried |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, compared with Windows, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see recordings |
-| HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | HOOK and TIMER checked in real runs; DRED is Windows' own, GPUCRASHTEST not tried |
+| HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | HOOK and TIMER in real runs; GPUCRASHTEST=25 tried 2026-12-21: the game is told its card is lost, the run's crash record says so with the step, run once more before timing as on Windows; DRED=0 leaves the trail out |
 | CAP COMMUNITY BOARD_WHY BENCHMARK_PRESET INI | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | shared code |
 | NSYS NSYS_METRICS TRACY TRACY_ALLOC TRACY_GPU TRACY_PATCH CLEAN WORLDROWS PROFILE ENGINE NSYSDELAY UPROF REFERENCE VISUAL PRESENTMON | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | old keys: ignored or refused by the same code |
 | Any other NAME_X=value, and the packs' prefixes | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | same check, self-tested |
