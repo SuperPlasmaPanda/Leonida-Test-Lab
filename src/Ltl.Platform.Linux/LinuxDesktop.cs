@@ -37,10 +37,31 @@ namespace Ltl
         }
         public void Shortcut(string name, string program, string arguments, string about)
         {
-            var file = Path.Combine(DesktopDir(), name + ".desktop"); Directory.CreateDirectory(Path.GetDirectoryName(file));
+            // (a Lab whose folder is not the program's own is started with that folder named)
+            if (Path.GetFullPath(Lab.Root).TrimEnd('/') != Path.GetDirectoryName(program)) arguments = "--lab " + U.Quote(Lab.Root) + " " + arguments;
+            Icon(); Entry(Path.Combine(DesktopDir(), name + ".desktop"), name, program, arguments, about);
+        }
+        // The Lab among the person's programs: a taskbar on Linux knows a window's name and picture only from there. Gone from the
+        // menus by itself when the program is (TryExec).
+        internal static void InMenu(string program) { Icon(); Entry(Path.Combine(Data(), "applications", Name + ".desktop"), "Leonida Test Lab", program, "", "Plays and measures builds"); }
+        const string Name = "leonida-test-lab";
+        static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Environment.GetEnvironmentVariable("HOME"), ".local/share") : d; }
+        static void Entry(string file, string name, string program, string arguments, string about)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
             string plain(string s) => s.Replace("\\", "\\\\").Replace("\n", " ");
-            File.WriteAllText(file, "[Desktop Entry]\nType=Application\nName=" + plain(name) + "\nComment=" + plain(about) + "\nExec=" + plain("\"" + program + "\" " + arguments) + "\nPath=" + plain(Path.GetDirectoryName(program)) + "\nIcon=leonida-test-lab\nTerminal=false\n");
+            var text = $"[Desktop Entry]\nType=Application\nName={plain(name)}\nComment={plain(about)}\nExec={plain(("\"" + program + "\" " + arguments).Trim().Replace("%", "%%"))}\nTryExec={plain(program)}\nPath={plain(Path.GetDirectoryName(program))}\nIcon={Name}\n{(arguments == "" ? "StartupWMClass=" + Name + "\n" : "")}Terminal=false\n";
+            if (File.Exists(file) && File.ReadAllText(file) == text) return;
+            File.WriteAllText(file, text);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead);   // (desktops only start one that may be run)
+        }
+        // The program's own icon (ltl.ico, the largest picture in it: a PNG), where desktops look for one by name.
+        static void Icon()
+        {
+            var file = Path.Combine(Data(), "icons/hicolor/256x256/apps", Name + ".png"); if (File.Exists(file)) return;
+            using var s = System.Reflection.Assembly.GetEntryAssembly()?.GetManifestResourceStream("Ltl.ltl.ico"); if (s == null) return;   // (the command line has none)
+            var ico = new byte[s.Length]; s.ReadExactly(ico); int last = 6 + 16 * (BitConverter.ToUInt16(ico, 4) - 1), size = BitConverter.ToInt32(ico, last + 8), at = BitConverter.ToInt32(ico, last + 12);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file, ico.AsSpan(at, size).ToArray());
         }
         // Does the person want things to move? Asked of the desktop's portal: its reduced motion (Portal 1.21 and later), else the
         // older switch that GNOME, COSMIC and others keep. A desktop that knows neither: yes, as Windows by default.

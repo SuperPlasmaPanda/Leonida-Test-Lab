@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 215 done, 61 in progress, 61 not started. 25 cannot be exactly the same.**
+**337 rows: 255 done, 40 in progress, 42 not started. 26 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -48,8 +48,8 @@ same code on both systems.
 | A Lab folder shared by both systems (dual boot) | not needed there | paths of the other system are understood when read; Settings.txt holds one game folder path | Lab | in progress | two paths in one Settings.txt is still open |
 | Window heartbeat (tells agents that tests run) | window writes it every second | `ltl run`, later the window too | Lab | done | checked with the window and with `ltl run` |
 | Restart itself, with a newer program put in place | window request `restart` | same code; the program file is swapped and started with the same Lab folder | Lab | done | checked with a newer file: swapped, restarted, the old one removed |
-| Test copy marking (LTL TEST COPY) | title bar and taskbar | Avalonia window on the same shared code title | Lab | not started |  |
-| Crash of the Lab itself: window-errors.txt with the last 20 buttons | Dispatcher hooks | Avalonia's own unhandled-exception hooks | Lab | not started |  |
+| Test copy marking (LTL TEST COPY) | title bar and taskbar | same code, `-p:TestCopy=true` | Lab | done | checked 2026-12-21: in the title bar and the window's name |
+| Crash of the Lab itself: window-errors.txt with the last 20 buttons | Dispatcher hooks | Avalonia's own unhandled-exception hooks | Lab | done | checked 2026-12-21 with a real crash: the error with the last buttons is written; the next start says so |
 | Self-test | `--selftest`, window checks included | `ltl selftest`; window checks come with the window | Lab | done | 110 checks pass on Linux, 3 of them Linux's own |
 
 ## Window: frame, header and menus
@@ -58,15 +58,15 @@ same code on both systems.
 |---|---|---|---|---|---|
 | Own title bar: drag, minimize, maximize, close, resize, place remembered | WPF chrome, FrameApi.cs | Avalonia client-side frame | Lab | in progress · not 1:1 | Wayland does not let a program choose or read its place on the screen: the size is remembered, the place **cannot** be |
 | Mode switch Play / Benchmark | MainWindow.xaml | Avalonia window on the same shared code | Lab | done |  |
-| Search in the header (Find a build) | WPF | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Command box: find a build, or type an action | Polish.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Toasts and small motions; off when the system turns animations off | Polish.cs, a Windows setting | Avalonia window on the same shared code; the desktop portal's reduced-motion setting | Linux or driver | not started |  |
-| Buttons: Run a test, Add build, Analysis, Results, Lab, More, Update, Settings, Report a bug | WPF | Avalonia window on the same shared code | Lab | in progress | every one opens its page or window |
-| Results menu: open folder, copy report, open report, free up space | Explorer, Notepad, clipboard | xdg-open, Wayland clipboard | Linux or driver | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| More menu: Events, This PC, updates, what's new | WPF | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Drop a folder, .zip, program or link on the window; paste a link | WPF drag and drop | Avalonia drag and drop | Lab | not started | to be checked on COSMIC |
+| Search in the header (Find a build) | WPF | Avalonia window on the same shared code | Lab | done | typed in 2026-12-21: only what matches is left, emptied: all back |
+| Command box: find a build, or type an action | Polish.cs | Avalonia window on the same shared code | Lab | done | Ctrl+K, typing, Enter: checked 2026-12-21 |
+| Toasts and small motions; off when the system turns animations off | Polish.cs, a Windows setting | same shared code; the desktop portal's reduced-motion, else enable-animations | Linux or driver | done | toasts seen; the setting is read here and both answers are in the self-test. Switching it on this desktop was not tried |
+| Buttons: Run a test, Add build, Analysis, Results, Lab, More, Update, Settings, Report a bug | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Results menu: open folder, copy report, open report, free up space | Explorer, Notepad, clipboard | xdg-open, Wayland clipboard | Linux or driver | done | every button pressed 2026-12-21, nothing wrong; xdg-open is asked for the right folder and file |
+| More menu: Events, This PC, updates, what's new | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Drop a folder, .zip, program or link on the window; paste a link | WPF drag and drop | Avalonia drag and drop | Lab | done | checked 2026-12-21 on X11 with a folder, a packed file, a program, a link and a text file (refused); nothing worked before that. On COSMIC itself: still to be looked at |
 | Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | not started |  |
-| Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | a desktop notification and sound; window attention request | Linux or driver | not started | Depends on COSMIC showing the request |
+| Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | window attention request (X11 urgency); the sound theme's "complete" through canberra, PipeWire or PulseAudio | Linux or driver | done · not 1:1 | checked 2026-12-21 at the end of a queue behind another window: the request is set and the player started. How COSMIC shows it is **its own choice** |
 | Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | done | window size kept over a restart (checked 2026-12-21); the panel dividers are hidden in today's design on both systems |
 | Message boxes in the Lab's look | Cleanup.cs | Avalonia window on the same shared code | Lab | done |  |
 | Own fonts and icons (Segoe UI, Segoe MDL2 glyphs) | part of Windows | Selawik (Microsoft, same letter widths as Segoe UI, SIL Open Font License) and Fluent UI System Icons (Microsoft, MIT) | bundled | in progress · not 1:1 | Segoe itself may not be shipped, so **letter shapes differ slightly**. Checked: Selawik's licence allows shipping it. Its makers name missing kerning as an open issue. To do: a match for each of the 55 icons the Lab uses |
@@ -75,20 +75,20 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Board table: a row per build, runs on a chevron, sort by column | Bench.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Leaderboards Series X and Series S, X / S switch, search per board | WPF | Avalonia window on the same shared code; ranking is shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| A board per set of capture tools | RunTools.cs | same code, Linux sets have boards of their own | Lab | in progress | sets done and checked; opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Board table: a row per build, runs on a chevron, sort by column | Bench.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Leaderboards Series X and Series S, X / S switch, search per board | WPF | Avalonia window on the same shared code; ranking is shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| A board per set of capture tools | RunTools.cs | same code, Linux sets have boards of their own | Lab | done | sets checked; every button pressed 2026-12-21, nothing wrong |
 | Kind of test: deck spin and camera flight boards | WPF | Avalonia window on the same shared code | Lab | done | both boards show real results |
-| Fair badge, noise, 1% low, REF, A/B marks | shared numbers, WPF | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Archived setups shown or hidden; notes | shared data | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Context menu: Analysis, Benchmark again, Compare as A/B, note, archive, share, open folder | WPF | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Fair badge, noise, 1% low, REF, A/B marks | shared numbers, WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Archived setups shown or hidden; notes | shared data | Avalonia window on the same shared code | Lab | done | archive and note pressed from the menu 2026-12-21 |
+| Context menu: Analysis, Benchmark again, Compare as A/B, note, archive, share, open folder | WPF | Avalonia window on the same shared code | Lab | done | every item of the board's and the library's menus pressed 2026-12-21, nothing wrong |
 | Now running card: phase, live fps graph, progress, Skip, Pause | WPF, PresentMon live rows | Avalonia window on the same shared code, MangoHud's live log | Lab | in progress | to be watched during a run |
-| Queue: next tests, reorder, cancel, resume | WPF on shared queue | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Recent tests by day; a page per test | Bench.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Tools under the board: frame times, bottleneck, fast vs smooth, memory over the run, progress over time, test conditions | Dash.cs, DeepUi.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Head to head A, B (and C) | Bench.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Run a test dialog: build, deck / flight, route, preset, name, console, runs, warm-up, WPR, WPR CSV, community test, extra settings | Benchmark.xaml | Avalonia window on the same shared code; the WPR ticks become the Linux recorder | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Save and pick benchmark presets | BenchmarkPreset.cs | same code | Lab | not started |  |
+| Queue: next tests, reorder, cancel, resume | WPF on shared queue | Avalonia window on the same shared code | Lab | done | dragged into another order and taken out by mouse 2026-12-21 |
+| Recent tests by day; a page per test | Bench.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Tools under the board: frame times, bottleneck, fast vs smooth, memory over the run, progress over time, test conditions | Dash.cs, DeepUi.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong; pointing at a stutter tells its cause |
+| Head to head A, B (and C) | Bench.cs | Avalonia window on the same shared code | Lab | done | two rows picked by mouse 2026-12-21: numbers, curves, settings that differ, pictures with the divider |
+| Run a test dialog: build, deck / flight, route, preset, name, console, runs, warm-up, WPR, WPR CSV, community test, extra settings | Benchmark.xaml | Avalonia window on the same shared code; the WPR ticks become the Linux recorder | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Save and pick benchmark presets | BenchmarkPreset.cs | same code | Lab | done | saved from the dialog 2026-12-21 |
 | Fair A/B test button | shared code | same code | Lab | not started |  |
 | Busy programs warning before a benchmark | CPU times of processes | the same from /proc (`background_check`) | Linux or driver | in progress | the command works |
 
@@ -98,38 +98,38 @@ same code on both systems.
 |---|---|---|---|---|---|
 | Compare tab: A and B, pictures, frame time curve, fps by second, table, verdict; zoom and drag | Compare.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Compare pictures with a divider | Slider.cs | Avalonia window on the same shared code | Lab | done | the divider follows the mouse; looks as on Windows |
-| Picture viewer (zoom, drag); black bars cropped | Crop.cs | Avalonia window on the same shared code; cropping code moved to shared | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Picture viewer (zoom, drag); black bars cropped | Crop.cs | Avalonia window on the same shared code; cropping code moved to shared | Lab | done | wheel, drag, double click, Escape: checked 2026-12-21 |
 | Share picture (copied and saved) | Share.cs, clipboard | Avalonia window on the same shared code, Wayland clipboard | Lab | in progress | the card is made and looks as on Windows; copying it to be tried |
 | Copy as text; Export (Compare.md, compare.png) | shared code, Windows drawing | shared code, SkiaSharp drawing | Lab | in progress | export command runs on the same code; not checked with a real pair |
 | What differs tab | shared code | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Settings check tab | SettingsCheck.cs | same code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
 | Community tab: board sorted by any column | CommunityTab.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Events tab / window: one card per run, raw log | LabWindows.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Events tab / window: one card per run, raw log | LabWindows.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | This PC tab / window | PcFacts.cs | Avalonia window on the same shared code on LinuxPc.cs | Lab | done | Linux's own facts, in the same window |
-| Analysis window: categories, live charts, Show all, open captures | AnalysisWindow.cs, ChartView.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
-| Analysis summary page | AnalysisSummary.cs | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Analysis window: categories, live charts, Show all, open captures | AnalysisWindow.cs, ChartView.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
+| Analysis summary page | AnalysisSummary.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Charts saved as pictures | GDI+ | SkiaSharp | Lab | done | self-test draws them |
 | Report.md, results.csv, build.md, run.md, run.json, frames.md | shared code | same code | Lab | in progress | written for real runs; a few Windows words left |
-| Free up space window | Cleanup.cs | Avalonia window on the same shared code on shared rules | Lab | not started |  |
-| Tools window: every tool, licence, Get it, Use in every run | Tools.cs | the same list for Linux's tools | Lab | in progress | the list is Linux's; opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Free up space window | Cleanup.cs | Avalonia window on the same shared code on shared rules | Lab | done | every button pressed 2026-12-21, nothing wrong; the rules of what may go are shared code |
+| Tools window: every tool, licence, Get it, Use in every run | Tools.cs | the same list for Linux's tools | Lab | done | the list is Linux's; every button pressed 2026-12-21, nothing wrong |
 
 ## Play page
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Library as cards or list, sort, filter chips, pins, notes, search | WPF | Avalonia window on the same shared code | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Library as cards or list, sort, filter chips, pins, notes, search | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Play and Play with the build's own launcher settings | starts the .exe with captured settings | starts the native program | Lab | done | the same preparation as a benchmark: card, frame timer, X11 or Wayland, shader folder; checked with the test program |
-| Your own save, never the benchmark's | copies and folders | same code | Lab | not started |  |
+| Your own save, never the benchmark's | copies and folders | same code | Lab | done | checked 2026-12-21: the game is given My save, and the benchmark's is not named |
 | Warm up shaders, with progress | the build's preload | the native build's own prepare step | Lab | not started |  |
-| Advanced: every setting the build reads, search, add, reset; Extra settings, keys in game | PlaySettings.cs, reads the program's text | same code on ELF programs | Lab | in progress | opens on Linux and looks as on Windows; its buttons still have to be tried one by one |
+| Advanced: every setting the build reads, search, add, reset; Extra settings, keys in game | PlaySettings.cs, reads the program's text | same code on ELF programs | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Picture shape (16:9, 4:3, wider add-on) | writes the add-on's ini | same files, if native builds carry the add-on | Lab | not started | depends on the build |
-| Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | not started |  |
-| Last played, total time, how sessions ended, session summary | PlayRecord.cs | same code | Lab | not started |  |
-| Play log with scorecard | shared code | same code | Lab | not started |  |
-| Minimize on Play, restore after | window calls | Avalonia; restore may only ask for attention | Lab | not started · not 1:1 | Wayland: a window **cannot** always bring itself to the front |
-| Desktop shortcut that starts through the Lab | .lnk file | .desktop file | Lab | not started |  |
+| Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | in progress | the same checks from Linux's readings; each one still has to be seen |
+| Last played, total time, how sessions ended, session summary | PlayRecord.cs | same code | Lab | done | checked 2026-12-21: a normal end and a crash |
+| Play log with scorecard | shared code | same code | Lab | done | checked 2026-12-21 |
+| Minimize on Play, restore after | window calls | Avalonia; restore may only ask for attention | Lab | done · not 1:1 | checked 2026-12-21 on X11, which the Lab uses here. As a Wayland window it **could not** always bring itself to the front |
+| Desktop shortcut that starts through the Lab | .lnk file | .desktop file on the person's desktop, with the Lab's icon | Lab | done | checked 2026-12-21: started as a desktop does (gio launch), it played the build in the right Lab folder |
 | Update badge and release notes of a build | GitHub | same code, plus git.gtahub.st where a build lives there | Lab | not started |  |
-| Controller moves through the library (XInput, DualSense) | XInput, HID | evdev / SDL | Lab | not started | read only, as today |
+| Controller moves through the library (XInput, DualSense) | XInput, HID | the kernel's input files (evdev), read only | Lab | done | checked 2026-12-21 with a made-up Xbox pad: cards, start, back (`tests/play-with-a-controller.py`). No press was ever read before that. Max's DualSense is seen; its buttons still have to be tried by hand |
 | Helpers: NVIDIA shader heap apply / undo | driver profile through NVAPI | see "NVIDIA shader heap" | Lab | not started |  |
 | Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | not started |  |
 | Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti), but behind a locked screen, where the desktop does not lay it over the game: that part is still to be measured. To be seen once more on the unlocked desktop, and over a native Wayland game |
@@ -363,7 +363,7 @@ same code on both systems.
 | `list_packs` | agent command | `ltl list_packs` | Lab | done |  |
 | `set_game_folder` | agent command | `ltl set_game_folder` | Lab | done |  |
 | `show_to_user` | agent command | xdg-open | Lab | done | folders, report and recordings |
-| Window requests (compare, tab, open, picture, click, slider, close, restart, analyze) | files read by the window | same files, Avalonia | Lab | not started |  |
+| Window requests (compare, tab, open, picture, click, slider, close, restart, analyze) | files read by the window | same files, Avalonia | Lab | done | tab, open, close, select, click, picture, analyze, play, restart and clickable answered 2026-12-21; compare's own page checked by mouse |
 
 ## Queue keys (kinds of run)
 
@@ -378,7 +378,7 @@ same code on both systems.
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see recordings |
-| HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see inside the game |
+| HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | HOOK and TIMER checked in real runs; DRED is Windows' own, GPUCRASHTEST not tried |
 | CAP COMMUNITY BOARD_WHY BENCHMARK_PRESET INI | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | shared code |
 | NSYS NSYS_METRICS TRACY TRACY_ALLOC TRACY_GPU TRACY_PATCH CLEAN WORLDROWS PROFILE ENGINE NSYSDELAY UPROF REFERENCE VISUAL PRESENTMON | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | old keys: ignored or refused by the same code |
 | Any other NAME_X=value, and the packs' prefixes | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | same check, self-tested |
@@ -387,13 +387,13 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Mode (Simple, Advanced); game folder; PS5 game folder | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
+| Mode (Simple, Advanced); game folder; PS5 game folder | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | changed, saved and kept over a restart 2026-12-21 |
 | DefaultRuns, WarmUp, TimedSeconds, AbRounds, BusyCheck, DoneFlash, DoneSound | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | every one changed in the window, the program started again, and shown as saved: `press-everything.py --start kept`, 2026-12-21 |
 | Compile; SkipIntros; MinPlay, RestorePlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart. What MinPlay does is in its own row |
-| ToolOn.* and WprProfiles (tools in every run); CaptureBudgetGB; ArchiveDays | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
+| ToolOn.* and WprProfiles (tools in every run); CaptureBudgetGB; ArchiveDays | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | changed, saved and kept over a restart 2026-12-21 |
 | Overlay, OverlayKey, OverlayHide, BenchOverlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart |
 | SendBugReports, ShareStats, ShareResults, See reports | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | in progress | the boxes save, with their question first; See reports opens. Nothing was ever sent from Linux |
-| Copy the AI setup | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
+| Copy the AI setup | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | pressed 2026-12-21 |
 
 ## Analysis parts
 

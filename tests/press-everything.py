@@ -191,6 +191,7 @@ def drag_test():
     if len(q) >= 3:
         left = 1140   # (the grip at the row's left end)
         (out / "drag-queue-over.jpg").write_bytes(drag(left, q[-1]["y"], left + 30, q[0]["y"])); time.sleep(1.5); (out / "drag-queue-after.jpg").write_bytes(look()); now = names(); ok = now == was[-1:] + was[:-1] and app.up(); bad += not ok; say(f"{'ok   ' if ok else 'WRONG'}  the last test dragged to the top: {now}")
+        gone = q[-1]; mouse("mousemove", gone["x"], gone["y"], "click", 1); time.sleep(1.5); left_over = names(); ok = left_over == now[:-1] and app.up(); bad += not ok; say(f"{'ok   ' if ok else 'WRONG'}  the last test taken out of the queue: {left_over}")
     else: bad += 1; say("WRONG  no queue to drag in")
     return bad
 
