@@ -110,8 +110,8 @@ namespace Ltl
                 // (amdgpu as this PC's AMD card wrote them, 21 Dec 2026; i915 as the kernel's documentation shows them)
                 var amd = LinuxCards.DrmOf("drm-driver:\tamdgpu\ndrm-client-id:\t26\ndrm-pdev:\t0000:04:00.0\ndrm-total-vram:\t413952 KiB\ndrm-resident-vram:\t136616 KiB\ndrm-memory-vram:\t136616 KiB\ndrm-memory-gtt: \t303036 KiB\ndrm-engine-gfx:\t2989499456900 ns\n");
                 var intel = LinuxCards.DrmOf("drm-driver: i915\ndrm-client-id: 7\ndrm-pdev: 0000:00:02.0\ndrm-total-system0: 3104 KiB\ndrm-resident-local0: 2 MiB\ndrm-engine-render: 9288864723 ns\ndrm-engine-capacity-render: 1\n");
-                if (amd == null || amd.Item1 != "26" || amd.Item2 != 2989499456900 || Math.Abs((amd.Item3 ?? 0) - 136616 / 1024.0) > 0.01) throw new Exception($"amdgpu read wrong: {amd}");
-                if (intel == null || intel.Item2 != 9288864723 || intel.Item3 != 2) throw new Exception($"i915 read wrong: {intel}");
+                if (amd == null || amd.Item1 != "26" || amd.Item2 != 2989499456900 || Math.Abs((amd.Item3 ?? 0) - 136616 / 1024.0) > 0.01 || Math.Abs((amd.Item4 ?? 0) - 303036 / 1024.0) > 0.01) throw new Exception($"amdgpu read wrong: {amd}");
+                if (intel == null || intel.Item2 != 9288864723 || intel.Item3 != 2 || Math.Abs((intel.Item4 ?? 0) - 3104 / 1024.0) > 0.01) throw new Exception($"i915 read wrong: {intel}");
                 if (LinuxCards.DrmOf("pos: 0\nflags: 02\n") != null) throw new Exception("a file that is not a card's was read as one.");
                 var t0 = new DateTime(2026, 12, 21, 12, 0, 0); LinuxCards.Watts("check", 100, t0);
                 if (LinuxCards.Watts("check", 145, t0.AddSeconds(0.5)) is not double w || Math.Abs(w - 90) > 0.01) throw new Exception("watts from Intel's energy counter wrong.");

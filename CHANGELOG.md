@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Linux, AMD and Intel cards: the game's memory in the PC's RAM through the card (Windows' "shared") is read and recorded as on Windows
 - Linux: This PC shows whether the kernel's CPU guards (Spectre and its kin) are on, Linux' nearest to Windows' virtualization security
 - Linux: the memory record keeps how long programs waited for memory (the kernel's pressure figure); 10% or more is pointed out as a RAM shortage
 - Analysis: a run timed by the Lab's own card timer says so, instead of saying the build carries the Lab hook

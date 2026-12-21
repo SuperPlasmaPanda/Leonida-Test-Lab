@@ -84,14 +84,14 @@ namespace Ltl
                         if (!perThread.TryGetValue(t.Id, out var l)) perThread[t.Id] = l = new List<double>(); l.Add(Math.Round(pct, 1)); top = Math.Max(top, pct); if (pct >= 50) hot++;
                     }
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
-                    double? gpu, vram, vramAll; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
-                    else { var d = LinuxCards.Drm(pid, card); gpu = Math.Min(100, (d.Item1 - drm0) / 1e7 / s); drm0 = d.Item1; vram = d.Item2; vramAll = LinuxCards.Reading(card).MemUsedMb; }
+                    double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
+                    else { var d = LinuxCards.Drm(pid, card); gpu = Math.Min(100, (d.Item1 - drm0) / 1e7 / s); drm0 = d.Item1; vram = d.Item2; shared = d.Item3; vramAll = LinuxCards.Reading(card).MemUsedMb; }
                     double? shader = null; long sh1 = shaderBytes?.Invoke() ?? -1; if (sh0 >= 0 && sh1 >= 0) shader = Math.Round((sh1 - sh0) / 1048576.0 / s, 4); sh0 = sh1;
                     long m(string n) => b.Mem.GetValueOrDefault(n); double? io(ulong x, ulong y) => a.Io.Ok && b.Io.Ok ? Math.Round((y - x) / 1048576.0 / s, 2) : (double?)null;
                     int? files = null; try { files = Directory.GetFileSystemEntries($"/proc/{pid}/fd").Length; } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     string w(double? v, int digits = 1) => v == null ? "" : Math.Round(v.Value, digits).ToString(U.Inv);
                     lines.Add(string.Join(",", w((b.At - t0).TotalSeconds), w(Busy(a.Cpu["cpu"], b.Cpu["cpu"])), w(each.DefaultIfEmpty(0).Max()), "", w(ClockMhz(), 0), w(game), b.Tasks.Count, w((b.Status.GetValueOrDefault("RssAnon") + b.Status.GetValueOrDefault("VmSwap")) / 1024.0, 0), w(m("MemAvailable") / 1024.0, 0),
-                        w(gpu), "", "", w(vram, 0), w(vramAll, 0), "", w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
+                        w(gpu), "", "", w(vram, 0), w(vramAll, 0), w(shared, 0), w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
                         w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(Math.Min(100, (b.DiskBusyMs - a.DiskBusyMs) / 10.0 / s)), b.DiskQueue,
                         w(rate("pswpin")), w(rate("pswpout")), w(rate("pgmajfault")), m("SwapTotal") > 0 ? w(100.0 * (m("SwapTotal") - m("SwapFree")) / m("SwapTotal")) : "", w((m("Cached") + m("Buffers")) / 1024.0, 0), w(m("Dirty") / 1024.0, 0), b.WaitingNow, w((b.Faults - a.Faults) / s, 0), w(b.Status.GetValueOrDefault("VmHWM") / 1024.0, 0), w(shader, 4)));
                     a = b;
