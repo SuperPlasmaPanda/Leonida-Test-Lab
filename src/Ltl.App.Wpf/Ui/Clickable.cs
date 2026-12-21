@@ -36,7 +36,7 @@ namespace Ltl
                 Point at; try { at = Shell.OnScreen(e, new Point(e.ActualWidth / 2, e.ActualHeight / 2)); } catch (InvalidOperationException) { return; }   // (a window that is closing)
                 var words = new List<string>(); WordsIn(e, words);
                 rows.Add(new Dictionary<string, object> { ["n"] = clickable.Count, ["window"] = window, ["kind"] = e.GetType().Name, ["name"] = e.Name ?? "", ["words"] = string.Join(" ", words), ["tip"] = e.ToolTip as string ?? "",
-                    ["x"] = Math.Round(at.X), ["y"] = Math.Round(at.Y), ["width"] = Math.Round(e.ActualWidth), ["height"] = Math.Round(e.ActualHeight), ["enabled"] = e.IsEnabled });
+                    ["x"] = Math.Round(at.X), ["y"] = Math.Round(at.Y), ["width"] = Math.Round(e.ActualWidth), ["height"] = Math.Round(e.ActualHeight), ["enabled"] = e.IsEnabled, ["on"] = (e as ToggleButton)?.IsChecked });
                 clickable.Add(e);
             }
             if (stop) return;

@@ -31,7 +31,7 @@ namespace Ltl
                 string name = Path.GetFileName(exe ?? "");
                 try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
                 // (a Vulkan game whose card is lost ends in its own way, with no exit code that says so: the Lab's card timer was told)
-                if (Os.Name == "Linux" && CardCrash(label, since) is string card) o.Add(card);
+                if (CardCrash(label, since) is string card) o.Add(card);
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
                 foreach (var d in Os.Crashes.Dumps(since, exe, tree))
                 {
@@ -49,10 +49,14 @@ namespace Ltl
         // What the Lab's card timer wrote when the card was lost (<run>-gpu-crash.txt), as one line; null: it was not lost.
         static string CardCrash(string label, DateTime since)
         {
+            if (Os.Name != "Linux") return null;   // (Windows tells it by itself: its event log and the game's exit code)
             var file = new[] { Lab.R(label + "-gpu-crash.txt"), Lab.R(Path.Combine("play", label + "-gpu-crash.txt")) }.FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTime(f) >= since); if (file == null) return null;
             var l = U.Lines(file); var step = l.Select(x => Regex.Match(x, @"The step it was on: (.+)\.$")).FirstOrDefault(m => m.Success); var address = l.FirstOrDefault(x => x.StartsWith("The card ") && x.Contains("memory it should not have"));
             return "graphics card lost: " + l.FirstOrDefault() + (step != null ? " It was on: " + step.Groups[1].Value + "." : "") + (address != null ? " " + address : "");
         }
+
+        // The card was lost while the game itself is still there: it waits for the card for good, and shows nothing more.
+        public static bool CardLost(string label, DateTime since) => CardCrash(label, since) != null;
 
         // What the record says when nothing in it points anywhere (no exit code, no error from Windows, no dump, no line of
         // the game's own): said plainly, never left blank.

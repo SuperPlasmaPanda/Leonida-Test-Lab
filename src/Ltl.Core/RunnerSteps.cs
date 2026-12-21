@@ -625,7 +625,7 @@ namespace Ltl
                     Event($"{r.Label}: {FrameTimer.Name} saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
                     PauseForNoFrames(r.Label);
                 }
-                else if (ms.Length == 0) { why = "not timed: " + FrameTimer.Name + " recorded no frames (see " + r.Label + "-presentmon.err)"; PauseForNoFrames(r.Label); }
+                else if (ms.Length == 0) { why = "not timed: " + FrameTimer.Name + " recorded no frames (see " + r.Label + "-presentmon.err)"; if (!Crash.CardLost(r.Label, started)) PauseForNoFrames(r.Label); }   // (a crash of this game says nothing of the next one)
                 // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                 // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
                 if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null && !routeMode)   // (a run the watch saw in the world is the game, whatever its frame rate; a flight's own route says it was in the world)
@@ -893,6 +893,11 @@ namespace Ltl
             }
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
             bool interrupted = Interlocked.Read(ref skipAsked) != skip0;
+            if (!interrupted && !File.Exists(Lab.R(r.Label + "-crash.txt")) && (ms == null || ms.Length == 0) && Crash.CardLost(r.Label, started))
+            {
+                why = "the graphics card crashed, and the game hung"; Event($"{r.Label}: {why}");
+                Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct);
+            }
             if (interrupted && rgpSession != null) Rgp.Stop(rgpSession);
             bool rgpOn = !interrupted && AfterTiming(r, exe, pid, timedFrom, pixGpu, rgpSession);
             if (smiPid != 0) StopTool(smiPid);

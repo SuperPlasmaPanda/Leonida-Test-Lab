@@ -14,8 +14,9 @@ lab, out = (pathlib.Path(p).resolve() for p in sys.argv[1:3])
 opt = dict(zip(sys.argv[3::2], sys.argv[4::2])); screen = opt.get("--screen", ":90"); minutes = float(opt.get("--minutes", 20)); starts = opt.get("--start", "").split(",") if opt.get("--start") else "bench play tab1 tab2 tab3 tab4 add benchmark settings cleanup share pictures tools events thispc how-benchmark bug-form reports report-example".split()
 program = os.environ.get("LAB_PROGRAM", str(root / "src/Ltl.App.Avalonia/bin/Release/net10.0/leonida-test-lab"))
 x = dict(os.environ, DISPLAY=screen); internal = lab / "Data/Results/Internal"
-shutil.rmtree(out, ignore_errors=True); box = out / "box"
-for d in ("requests/done", "shots", "bin", "home", "run"): (box / d).mkdir(parents=True)
+box = out / "box"; (box / "work/work").chmod(0o700) if (box / "work/work").exists() else None   # (the kernel leaves it locked)
+shutil.rmtree(out, ignore_errors=True)
+for d in ("requests/done", "shots", "bin", "home", "run", "kept", "work"): (box / d).mkdir(parents=True)
 (box / "errors.txt").touch(); (box / "opened.txt").touch()
 (box / "bin/xdg-open").write_text(f'#!/bin/sh\necho "$*" >> {box}/opened.txt\n'); (box / "bin/xdg-open").chmod(0o755)
 settings = (lab / "Settings.txt").read_text(errors="replace")
@@ -28,7 +29,7 @@ class App:
     def __init__(self): self.n = 0; self.start()
     def start(self):
         here = str(lab); args = ["bwrap", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--tmpfs", "/run/user", "--tmpfs", "/tmp", "--ro-bind", "/tmp/.X11-unix", "/tmp/.X11-unix", "--ro-bind", str(pathlib.Path(program).parent), str(pathlib.Path(program).parent), "--bind", str(box), str(box), "--bind", str(out), str(out),
-            "--overlay-src", here, "--tmp-overlay", here, "--bind", str(box / "requests"), str(internal / "agent-requests"), "--bind", str(box / "shots"), str(internal / "ui-shots"), "--bind", str(box / "errors.txt"), str(internal / "window-errors.txt"),
+            "--overlay-src", here, *(["--overlay", str(box / "kept"), str(box / "work"), here] if starts == ["kept"] else ["--tmp-overlay", here]), "--bind", str(box / "requests"), str(internal / "agent-requests"), "--bind", str(box / "shots"), str(internal / "ui-shots"), "--bind", str(box / "errors.txt"), str(internal / "window-errors.txt"),
             "--setenv", "HOME", str(box / "home"), "--setenv", "XDG_RUNTIME_DIR", str(box / "run"), "--setenv", "PATH", f"{box}/bin:/usr/bin:/bin", "--unsetenv", "WAYLAND_DISPLAY", "--unsetenv", "DBUS_SESSION_BUS_ADDRESS",
             "--setenv", "DISPLAY", screen, "--setenv", "LTL_PREVIEW", "press" + screen.strip(":"), "--chdir", here, program, "--lab", here]
         self.p = subprocess.Popen(args, env=x, stdout=open(out / "app.txt", "a"), stderr=subprocess.STDOUT)
@@ -107,7 +108,49 @@ def found(path):
         seen[k] = True; todo.insert(0, (path, k))
         if t["kind"] == "Border" and t["height"] > 30 and fam[f] == 1 and len(path) < 2: todo.insert(0, (path, (RIGHT, k)))   # (a menu of its own, where it has one)
 
+def kept_test():
+    """"kept" as the only start: every choice of the settings window changed, the window's size too, then the program is started
+    again: what was changed has to be in Settings.txt, and the window has to show it (closing it writes what it shows)."""
+    def values(): return {l.split("=")[0]: l.split("=", 1)[1].strip() for l in app.settings() if "=" in l and not l.startswith("#")}
+    def differ(a, b): return {k: (a.get(k), b.get(k)) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k) and not k.startswith("WarmCmd")}
+    def again(): app.p.terminate(); app.p.wait(20); app.start()
+    def shut():
+        button("DlgClose"); time.sleep(.5)
+    bad = 0; ever = set()
+    for turn in (0, -1):   # (the first choice of every row, then the last: whichever stood there, one of the two is a change)
+        before = values(); app.ask("open", {"what": "settings"}); time.sleep(1); rows = {}; keys = []
+        for t in app.things() or []:
+            if t["window"] != "Settings" or not t["enabled"]: continue
+            if t["kind"] == "CheckBox" and t["name"] not in ("AdvMode", "StatsBox", "Reports", "ResultsBox") and "hare" not in t["words"]: keys.append(ident(t))
+        # (rows of choices have the same words more than once, "Off Small Detailed": pressed by their place)
+        def state(key): return next((t["on"] for t in app.things() or [] if ident(t) == key), None)
+        for key in keys:
+            was = state(key); press(key)
+            if state(key) == was: bad += 1; say(f"WRONG  {told(key)} was pressed and did not change"); (out / f"kept-{turn}-{keys.index(key)}.jpg").write_bytes(look())
+        for t in app.things() or []:   # (asked again: a ticked box can bring more boxes, and the numbers move)
+            if t["window"] == "Settings" and t["kind"] == "RadioButton": rows.setdefault(t["y"], []).append(t)
+        for y in list(rows):
+            rows[y].sort(key=lambda t: t["x"])
+            t = next((q for q in app.things() or [] if q["n"] == rows[y][turn]["n"]), None)
+            if t: app.ask("clickable", {"bring": t["n"]}); time.sleep(.12); t = (app.things() or [])[t["n"]]; mouse("mousemove", t["x"], t["y"], "click", 1); time.sleep(.2)
+        box_ = next((t for t in app.things() or [] if t["name"] == "OverlayKeyBox"), None)
+        if box_: app.ask("clickable", {"bring": box_["n"]}); time.sleep(.12); box_ = app.things()[box_["n"]]; mouse("mousemove", box_["x"], box_["y"], "click", 1, "key", "ctrl+a"); mouse("type", "F8" if turn == 0 else "F9")
+        (out / f"kept-{turn}-chosen.jpg").write_bytes(look()); shut(); mid = values(); d = differ(before, mid); ever |= set(d); say(f"turn {turn}: {len(keys)} boxes, {len(rows)} rows of choices; changed: " + ", ".join(f"{k}: {a} -> {b}" for k, (a, b) in d.items()))
+        wid = subprocess.run([os.environ.get("XDOTOOL", "xdotool"), "search", "--name", "^Leonida Test Lab$"], env=x, capture_output=True, text=True).stdout.split()
+        if wid: mouse("windowsize", wid[-1], 1500 + 90 * turn, 980 + 40 * turn); time.sleep(.6)
+        button("WinClose"); time.sleep(2)
+        if app.up(): app.p.terminate()
+        app.p.wait(20); app.start(); size = values(); d = differ(mid, size); ever |= set(d); say("  after a restart also: " + ", ".join(f"{k}: {a} -> {b}" for k, (a, b) in d.items()))
+        app.ask("open", {"what": "settings"}); time.sleep(1); (out / f"kept-{turn}-shown.jpg").write_bytes(look()); shut(); lost = differ(size, values())
+        if lost: bad += 1; say("WRONG  the settings window showed something else than was saved: " + str(lost))
+        else: say("ok     the settings window shows every saved choice after a restart")
+    want = "DefaultRuns AbRounds TimedSeconds WarmUp BusyCheck Compile SkipIntros MinPlay RestorePlay Overlay BenchOverlay OverlayHide OverlayKey DoneFlash DoneSound WindowPlace".split()
+    for k in want:
+        if k not in ever: bad += 1; say(f"WRONG  {k} was never changed")
+    say(f"kept: {len(ever)} settings changed and read back, {bad} wrong"); return bad
+
 try:
+    if starts == ["kept"]: todo = []; wrong = kept_test()
     while todo and time.time() < end:
         path, key = todo.pop(0)
         if key is None: go(path); found(path); continue

@@ -32,17 +32,22 @@ namespace Ltl
         // The kernel's lines ("2026-12-21T07:12:09-0500 pc kernel: text") as signs. No side effects: tested by the self test.
         internal static List<string> Read(IEnumerable<string> lines, string program)
         {
-            var o = new List<string>(); string shortName = program.Length > 15 ? program.Substring(0, 15) : program;   // (the kernel keeps 15 letters of a name)
+            var o = new List<string>(); var xids = new Dictionary<string, int>(); string shortName = program.Length > 15 ? program.Substring(0, 15) : program;   // (the kernel keeps 15 letters of a name)
             foreach (var line in lines)
             {
                 var m = Regex.Match(line, @"^\S+T(\d\d:\d\d:\d\d)\S* \S+ kernel: (.*)$"); if (!m.Success) continue; string at = m.Groups[1].Value, say = m.Groups[2].Value;
                 bool ours = shortName != "" && Regex.IsMatch(say, @"(^|\W)" + Regex.Escape(shortName) + @"\[\d+\]");
                 var fault = Regex.Match(say, @"\]:? (segfault|general protection|trap invalid opcode|trap divide error|trap int3).*?(?: in ([^\s\[]+)\[|$)");
                 if (fault.Success && ours) o.Add($"exception: {(fault.Groups[1].Value == "trap invalid opcode" ? "SIGILL" : fault.Groups[1].Value == "trap divide error" ? "SIGFPE" : fault.Groups[1].Value == "trap int3" ? "SIGTRAP" : "SIGSEGV")} in {(fault.Groups[2].Success ? fault.Groups[2].Value : "an unknown library")} ({at})");
-                else if (Regex.IsMatch(say, @"NVRM: .*Xid")) { var x = Regex.Match(say, @"Xid[^:]*:[^:]*:[^:]*: (\d+)|: (\d+), "); o.Add($"display driver (NVIDIA Xid {(x.Groups[1].Success ? x.Groups[1].Value : x.Groups[2].Value)}, {at}): {Short(say)}"); }
+                else if (Regex.IsMatch(say, @"NVRM: .*Xid"))
+                {
+                    var x = Regex.Match(say, @"Xid[^:]*:[^:]*:[^:]*: (\d+)|: (\d+), "); string no = x.Groups[1].Success ? x.Groups[1].Value : x.Groups[2].Value;
+                    if (xids.TryGetValue(no, out var n)) xids[no] = n + 1; else { xids[no] = 1; o.Add($"display driver (NVIDIA Xid {no}, {at}): {Short(say)}"); }   // (one fault writes a line for every part of the card)
+                }
                 else if (Regex.IsMatch(say, @"(?i)(amdgpu|radeon|i915|xe|nouveau)\b.*(timeout|reset|hang|fault)")) o.Add($"display driver (kernel, {at}): {Short(say)}");
                 else if (Regex.IsMatch(say, @"(?i)out of memory: killed process|oom-kill:")) o.Add($"out of resources (kernel, {at}): {Short(say)}");
             }
+            foreach (var x in xids.Where(x => x.Value > 1)) { int i = o.FindIndex(l => l.StartsWith($"display driver (NVIDIA Xid {x.Key},")); o[i] += $" (and {x.Value - 1} more lines of Xid {x.Key})"; }
             return o;
         }
         static string Short(string s) => s.Length > 300 ? s.Substring(0, 300) + " …" : s;

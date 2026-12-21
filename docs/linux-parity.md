@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 203 done, 61 in progress, 73 not started. 25 cannot be exactly the same.**
+**337 rows: 214 done, 61 in progress, 62 not started. 25 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -27,6 +27,9 @@ Nothing here stops other work.
   switched off, and one DisplayPort socket of the RTX is free.
 - **Max's PC has been locked since 2026-12-21 07:48.** A locked COSMIC holds the game up about once a second for 80 to 100 ms, so 1% lows of tests run
   then are not real; the Lab says so. Checks that need the keyboard on the real desktop wait for the unlock.
+- **The Windows card timer needs a rebuild on Windows** (`timer/build.cmd`, then one normal run). Its first reading after a level change counted all since
+  the game's start; `timer/cardtimer.cpp` is fixed as the Linux one is. Built but not run on Windows: it was only cross-compiled here (MinGW) to see that it
+  compiles, and `app/ltl-cardtimer.dll` is still the old build, without the fix.
 - To decide, for both systems: a stutter in which neither the CPU nor the card was busy is still named "graphics card" (`Frames.StutterCause`).
   "Held up while handing the frame over" would be truer. Left as it is, because Windows does the same.
 
@@ -64,7 +67,7 @@ same code on both systems.
 | Drop a folder, .zip, program or link on the window; paste a link | WPF drag and drop | Avalonia drag and drop | Lab | not started | to be checked on COSMIC |
 | Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | not started |  |
 | Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | a desktop notification and sound; window attention request | Linux or driver | not started | Depends on COSMIC showing the request |
-| Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | in progress | to be checked over a restart |
+| Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | done | window size kept over a restart (checked 2026-12-21); the panel dividers are hidden in today's design on both systems |
 | Message boxes in the Lab's look | Cleanup.cs | Avalonia window on the same shared code | Lab | done |  |
 | Own fonts and icons (Segoe UI, Segoe MDL2 glyphs) | part of Windows | Selawik (Microsoft, same letter widths as Segoe UI, SIL Open Font License) and Fluent UI System Icons (Microsoft, MIT) | bundled | in progress · not 1:1 | Segoe itself may not be shipped, so **letter shapes differ slightly**. Checked: Selawik's licence allows shipping it. Its makers name missing kerning as an open issue. To do: a match for each of the 55 icons the Lab uses |
 
@@ -136,7 +139,7 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | not started | git.gtahub.st links to be added |
+| Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | in progress | the right file of a release is picked (Linux names, the card's maker), Windows-only releases are refused in words; every packer checked by the self-test 2026-12-21. A download over a real link is still to be tried; git.gtahub.st links to be added |
 | Recognising a build's program | .exe names, or its text (`--execute`, `X_GAME_DIR`) | ELF programs by the same text | Lab | done |  |
 | VIctory-family Windows builds (.exe) | run directly | **cannot run natively**: needs Wine or Proton, which Max ruled out | Lab | not started · not 1:1 | refused with a clear reason. Same fork has to exist as a native build |
 | Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | not started | the pack file needs a Linux part |
@@ -217,7 +220,7 @@ same code on both systems.
 | What each thread waits for | wait reasons, five times a second | /proc state and wchan, plus the kernel's switch events (perf_event_open) | Linux or driver | in progress · not 1:1 | **names differ**: Linux says which kernel call a thread sleeps in, not Windows' reason list |
 | Hardware list (CPU, card, RAM, board, display, drive) | WMI | /proc, DMI, sysfs, EDID | Linux or driver | done |  |
 | HAGS, Game Mode, power plan, virtualization security | registry | power profile and governor; kernel, compositor, CPU mitigations, huge pages | Linux or driver | in progress · not 1:1 | HAGS, Game Mode and VBS **do not exist** on Linux; what can change fps here is recorded instead |
-| Last system update, driver date | registry | package log, driver version | Linux or driver | not started |  |
+| Last system update, driver date | registry | the package log, NVIDIA's own version file; Mesa: its file's day | Linux or driver | done | self-test and this PC, 2026-12-21; other distributions than Debian's family tell only the day |
 
 ## Recordings and captures
 
@@ -244,13 +247,13 @@ same code on both systems.
 |---|---|---|---|---|---|
 | The Lab hook, frames and shader state (LTL_HOOK) | shared memory Local\\LTL-… | POSIX shared memory /dev/shm/LTL-…, same layout | Lab | in progress | the Lab reads it, checked with the test program; builds need the Linux half of hook/larp/lab.rs |
 | The hook's detail: passes, jobs | same block | same block | Lab | in progress |  |
-| Card timer in any build: work by pass, sizes, ray tracing, memory by kind, shaders built, waits, stutters | library put into the game, D3D12 hooks | a Vulkan layer of the Lab with the same report | Lab | not started · not 1:1 | **names can differ**: Vulkan has other work kinds than D3D12, mapped where the meaning is the same |
-| Card timer leaves the board unchanged | measured: no fps cost | must be measured the same way | Lab | not started |  |
+| Card timer in any build: work by pass, sizes, ray tracing, memory by kind, shaders built, waits, stutters | library put into the game, D3D12 hooks | a Vulkan layer of the Lab (timer/linux/ltl-cardtimer.cpp) with the same report | Lab | done · not 1:1 | **names can differ**: Vulkan has other work kinds than D3D12, mapped where the meaning is the same. Checked in real Lab runs of the test game on the RTX 2026-12-21. Not yet tried on a real game build, nor on AMD |
+| Card timer leaves the board unchanged | measured: no fps cost | measured with and without it | Lab | done | Lab runs of the test game, HOOK=0: with 1147.8 and 1155.1 fps, without 1153.3 and 1155.1; read in detail 1147.7. The difference is no bigger than between two equal runs |
 | The build's own pass timer (CARDTIMES=1) | build switch | same switch where the native build has it | Lab | not started |  |
 | Why it closed: exception and module | event log | exit signal; the kernel's line with the library it was in | Linux or driver | done | read without extra rights |
-| Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | in progress | read without extra rights; checked with sample lines, no real reset seen |
+| Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
 | Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | in progress | checked with sample lines |
-| What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | VK_EXT_device_fault and NVIDIA's checkpoints, in the Lab's layer; NVIDIA Aftermath as an option | Lab, optional extra | not started · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts. Checked: this driver offers VK_EXT_device_fault, VK_KHR_device_fault, checkpoints and the diagnostics setting that Aftermath uses |
+| What the card was doing at a crash (DRED breadcrumbs) | Windows' DRED | the Lab's Vulkan layer: step markers written by the card (VK_AMD_buffer_marker) and VK_EXT_device_fault | Lab, optional extra | done · not 1:1 | **DRED is D3D12 only**; the closest Vulkan facts: the steps done, the step it was on, the ones before it, and the address the card should not have touched. Checked with a real fault on the RTX 2026-12-21. Aftermath is not needed for it |
 | Crash dump kept | WER | core dump, size-limited | Lab | not started |  |
 | Crash record, build log's last lines, likely cause | Crash.cs | same code | Lab | done |  |
 | NVIDIA shader heap (0x001ABC0F), nvprofile / remove | driver profile through NVAPI | **not needed and not possible**: it is a D3D12 driver setting, native builds use Vulkan descriptor heaps | Lab | done · not 1:1 | the Lab says "skip" and why |
@@ -385,11 +388,11 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Mode (Simple, Advanced); game folder; PS5 game folder | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
-| DefaultRuns, WarmUp, TimedSeconds, AbRounds, BusyCheck, DoneFlash, DoneSound | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
-| Compile; SkipIntros; MinPlay, RestorePlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
+| DefaultRuns, WarmUp, TimedSeconds, AbRounds, BusyCheck, DoneFlash, DoneSound | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | every one changed in the window, the program started again, and shown as saved: `press-everything.py --start kept`, 2026-12-21 |
+| Compile; SkipIntros; MinPlay, RestorePlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart. What MinPlay does is in its own row |
 | ToolOn.* and WprProfiles (tools in every run); CaptureBudgetGB; ArchiveDays | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
-| Overlay, OverlayKey, OverlayHide, BenchOverlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
-| SendBugReports, ShareStats, ShareResults, See reports | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
+| Overlay, OverlayKey, OverlayHide, BenchOverlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart |
+| SendBugReports, ShareStats, ShareResults, See reports | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | in progress | the boxes save, with their question first; See reports opens. Nothing was ever sent from Linux |
 | Copy the AI setup | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | not started |  |
 
 ## Analysis parts
@@ -430,13 +433,13 @@ same code on both systems.
 | Slowest code by name | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | Slowest shaders to build | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Stutter rhythm | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Stutters and what happened in them (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | not started |  |
+| Stutters and what happened in them (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | done | real Lab run 2026-12-21: each stutter with the shaders built and memory made in it |
 | The build's own CPU jobs (Lab hook) | the hook | the hook over /dev/shm | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The build's warnings and errors | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The card's time by the game's own passes (Lab hook) | the hook | the hook over /dev/shm | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The game's threads | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The game's threads by kind | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| The graphics card crashed | event log, DRED | see crash catcher | Lab | not started |  |
+| The graphics card crashed | event log, DRED | see crash catcher | Lab | done | real Lab run with a real fault, 2026-12-21 |
 | The picture (like for like?) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The same views twice | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The worst frames (stutters) | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |

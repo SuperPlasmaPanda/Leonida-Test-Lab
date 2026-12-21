@@ -1093,7 +1093,13 @@ DWORD WINAPI Keep(void*)
         int is = reader && now - reader <= STALE_MS ? (int)(asked > 2 ? 2 : asked) : 0;
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
         double elapsed = (double)(t.QuadPart - since.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
-        if (is != was) { std::lock_guard<std::mutex> l(g_sumsLock); g_sums = Sums(); since = t; g_level = is; was = is; Log("the Lab reads at level %d", is); continue; }
+        if (is != was)
+        {
+            // (a reader's first reading is of its own time, not of all that came before it)
+            { std::lock_guard<std::mutex> l(g_sumsLock); g_sums = Sums(); } g_pipelineLongestUs = 0;
+            for (auto m : { &Counts::pipelines, &Counts::pipelineUs, &Counts::madeBytes, &Counts::waitUs, &Counts::otherWaitUs, &Counts::submitUs, &Counts::presentUs, &Counts::rays, &Counts::builds, &Counts::frames }) Take(g_pd, m);
+            since = t; g_level = is; was = is; Log("the Lab reads at level %d", is); continue;
+        }
         static uint64_t lastLog = 0;
         if (now - lastLog >= 5000) { lastLog = now; Log("frames %llu, list resets %llu, timed %llu, run %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_resets.load(), (unsigned long long)g_stampedLists.load(), (unsigned long long)g_executed.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || elapsed < PUBLISH_MS) continue;
