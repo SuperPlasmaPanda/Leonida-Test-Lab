@@ -77,9 +77,9 @@ namespace Ltl
             step("linux: the frame timer's numbers under PresentMon's names", () =>
             {
                 var a = new FrameRing.Frame { Start = 1000000000, End = 1002000000 }; var b = new FrameRing.Frame { Start = 1010000000, End = 1011000000, Waited = 3000000, CardFirst = 1004000000, CardLast = 1012000000, CardBusy = 7000000, HasCard = true, SameClock = true };
-                string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false), want = "game,7,10.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000"; Must(row == want, $"{row} (expected {want})");
-                b.HasCard = false; row = PresentMonRows.Row("game", 7, a, b, 0, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA") && row.StartsWith("game,7,1010000000,") && row.Split(',').Length == PresentMonRows.Head(true, 0).Split(',').Length, row);
-                b.HasShown = true; b.Shown = 1020000000; int Columns(int by) => PresentMonRows.Head(false, by).Split(',').Length - PresentMonRows.Head(false, 0).Split(',').Length;
+                string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false, false), want = "game,7,10.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000,Vulkan,,"; Must(row == want, $"{row} (expected {want})");
+                b.HasCard = false; b.Handed = 1; b.Way = 2; row = PresentMonRows.Row("game", 7, a, b, 0, true, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA,Vulkan,0,1,X11: Flip") && row.StartsWith("game,7,1010000000,") && row.Split(',').Length == PresentMonRows.Head(true, 0, true).Split(',').Length, row);
+                b.HasShown = true; b.Shown = 1020000000; int Columns(int by) => PresentMonRows.Head(false, by, false).Split(',').Length - PresentMonRows.Head(false, 0, false).Split(',').Length;
                 foreach (var (by, seen, never, untold) in new[] { (4, ",10.0000,12.0000,8.0000,18.0000", ",NA,NA,NA,NA", ",,,,"), (FrameRing.ByX, ",10.0000,12.0000,8.0000", ",NA,NA,NA", ",,,") })
                 {
                     row = PresentMonRows.Shown(a, b, 1008000000, 1028000000, by); Must(row == seen && row.Count(c => c == ',') == Columns(by), $"shown, told by {by}: {row} (expected {seen})");

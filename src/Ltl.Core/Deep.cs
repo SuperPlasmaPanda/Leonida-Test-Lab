@@ -23,7 +23,7 @@ namespace Ltl
         public double? ThrottlePct; public string ThrottleWhy;                                    // % of timed seconds the card slowed itself
         public double? SharedMb, SharedPeakMb, DedicatedMb;                                       // the game's own GPU memory: in the card, and spilled to shared
         public double? LatencyMs; public string LatencyKind;                                     // PmLatency: input to screen, PC latency, else present to screen
-        public string PresentMode, Tearing, Sync; public bool SlowMode;                          // Composed flip is slower than Independent flip
+        public string PresentMode, Tearing, Sync; public bool SlowMode; public string SlowWhy => PresentMode == "X11: Copy" ? "The X server copies every picture before it is shown: slower than passing it on (fullscreen, or a borderless window on top)." : null;                          // Composed flip is slower than Independent flip
         public double? CpuWaitMs, GpuWaitMs, CpuBusyMs, GpuBusyMs, FrameMs;
         public double? SmoothPct, AnimErrMs;                                                      // frames within ±10% of the median; animation error
         public double? DisplayedFps; public int Dropped; public double? GenPct, RealFps, UnknownTypePct;   // frame generation: generated share, real (app) fps                                          // what reached the screen; frames never shown

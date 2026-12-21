@@ -144,7 +144,8 @@ namespace Ltl
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
                 // (the card the game drew on, read while it ran; else the PC's main card)
                 ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
-                ["driver"] = Json.S(pc, "gpu_driver"), ["windows_build"] = Regex.Match(Json.S(pc, "windows") ?? "", @"\b\d{5}\b").Value,
+                // (windows_build on Linux: the system's name and version, such as "Pop!_OS 26.04")
+                ["driver"] = Json.S(pc, "gpu_driver"), ["windows_build"] = Regex.Match(Json.S(pc, "windows") ?? "", @"\b\d{5}\b") is { Success: true } wb ? wb.Value : Words.SystemOf(pc as IDictionary<string, object> ?? new Dictionary<string, object>()),
                 ["fps_median"] = r1("fps_median"), ["fps_average"] = r1("fps_average"), ["low_1"] = r1("fps_1pct_low"), ["low_01"] = r1("fps_01pct_low"),
                 ["stutters"] = Json.N(fr, "stutters") is double s ? (object)(int)s : null, ["frametime_p99_ms"] = r1("frametime_p99_ms"), ["seconds"] = r1("seconds"),
                 // (how long the CPU and the card were busy per frame: what held this PC back)

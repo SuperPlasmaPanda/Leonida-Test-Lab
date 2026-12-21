@@ -161,6 +161,8 @@ namespace Ltl
             foreach (var warning in preflight.Warnings) Event($"{r.Label}: preflight — {warning}");
             // Timing needs the helper (Windows asks once per session): asked before anything else.
             if (!prepare && !Os.Helper.Ensure()) throw new NeedAdmin();
+            // (the same for the recorder on Linux, which asks for its rights by itself: never in the middle of a run, behind the game)
+            if (!prepare && (r.Key("AFTER") ?? "0") != "0" && Os.Helper.Recorder() is string noRecorder) Event($"{r.Label}: no recording: {noRecorder}");
             Event("started: " + r.Label);
             r.Progress("Getting ready", 1);
             r.Tree = (r.Key("REPO") ?? "").Trim();
@@ -380,11 +382,11 @@ namespace Ltl
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
             var wprProfiles = plan.Wpr; bool wprOn = false;
-            if (wprProfiles != "" && Captures.MakeRoom(150L * 300, r.Label, Event) is string noWpr) { Event($"{r.Label}: no WPR trace: {noWpr}"); wprProfiles = ""; }
+            if (wprProfiles != "" && Captures.MakeRoom(150L * 300, r.Label, Event) is string noWpr) { Event($"{r.Label}: no recording of the run: {noWpr}"); wprProfiles = ""; }
             if (wprProfiles != "")
             {
                 var a = Os.Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 130000);
-                wprOn = a.StartsWith("ok"); Event($"{r.Label}: WPR trace {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
+                wprOn = a.StartsWith("ok"); Event($"{r.Label}: {(Os.Name == "Linux" ? "recording" : "WPR trace")} {(wprOn ? "started (" + a.Substring(2).Trim() + ")" : "not started: " + a)}");
             }
             // RGP=1: AMD's panel must be waiting before the game starts (its driver connects when the game makes its device).
             Rgp.Session rgpSession = null;
@@ -399,6 +401,7 @@ namespace Ltl
             lifetime.Advance(RunLifetime.Phase.Launch);
             var game = LaunchGame(r, exe, gameArgs, workDir, env);
             if (!game.HasValue) return null;
+            if (wprOn && Os.Name == "Linux") { var g = Os.Helper.Request("wpr", new[] { "game", r.Label, game.Value.pid.ToString() }, 15000); if (!g.StartsWith("ok")) Event($"{r.Label}: the recorder was not told which program is the game: {g}"); }
             var session = new BenchmarkSession
             {
                 Run = r, Facts = facts, Plan = plan, Rgp = rgpSession, Wpr = wprOn,
@@ -593,7 +596,7 @@ namespace Ltl
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                 why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
+                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? RunTools.Recorder : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                 if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                 if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
@@ -1120,13 +1123,13 @@ namespace Ltl
                 try
                 {
                     if (Captures.MakeRoom(185L * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
-                    var ws = Os.Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO" }, 130000); bool wOn = ws.StartsWith("ok");
+                    var ws = Os.Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO", pid.ToString() }, 130000); bool wOn = ws.StartsWith("ok");
                     bool pOn = false; if (Tools.PixTool() != null) pOn = Os.Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
                     for (int i = 0; i < afterSecs && Os.Processes.Alive(pid); i++) Sleep(1000);
-                    string wsaved = "not started: " + ws; if (wOn) { var a = Os.Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{r.Label}-after-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
+                    string wsaved = "not started: " + ws; if (wOn) { var a = Os.Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{Path.GetFileName(Captures.NewTrace(r.Label + "-after"))} ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
                     if (pOn) for (int i = 0; i < 120 && !Report.PixProcessFinished(r.Label + "-after") && Os.Processes.Alive(pid); i++) Sleep(1000);
                     AfterReadout(r.Label, exe, r.Tree);
-                    Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. Windows recorder: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : Report.HasPixCapture(r.Label + "-after") ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
+                    Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. {(Os.Name == "Linux" ? "Recorder" : "Windows recorder")}: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : Report.HasPixCapture(r.Label + "-after") ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
                 }
                 catch (StopRunner) { throw; }
                 catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
@@ -1168,10 +1171,10 @@ namespace Ltl
             }
             if (wprOn)
             {
-                r.Progress("Saving the WPR trace", 99);
+                r.Progress("Saving the recording", 99);
                 bool exportCsv = r.Has("WPR_CSV=1");
                 var a = Os.Helper.Request("wpr", WprStopArguments(r.Label, exportCsv), exportCsv ? 1560000 : 660000);
-                Event($"{r.Label}: WPR trace {(a.StartsWith("ok") ? $"saved: {r.Label}-wpr.etl ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a)}");
+                Event($"{r.Label}: {(Os.Name == "Linux" ? "recording" : "WPR trace")} {(a.StartsWith("ok") ? $"saved: {Path.GetFileName(Captures.NewTrace(r.Label))} ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a)}");
             }
 
         }

@@ -210,6 +210,7 @@ namespace Ltl
     {
         bool Running();
         bool Ensure();
+        string Recorder();                             // the system's recorder may be used: null; otherwise why not (Linux asks the person here)
         string Request(string kind, IEnumerable<string> lines, int timeoutMs);
         string PresentMon();
     }

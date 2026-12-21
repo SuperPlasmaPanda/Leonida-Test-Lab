@@ -404,7 +404,7 @@ namespace Ltl
                             double ae = Avg(s10.Select(f => Math.Abs(f.AnimErr))); if (!double.IsNaN(ae) && ae > 0) t.Add($"R|Animation error|{ae:0.0} ms");
                             double lat = Avg(s10.Select(f => f.Latency)); if (!double.IsNaN(lat) && lat > 0) t.Add($"R|Input latency|{lat:0} ms|" + (lat > 100 ? "b" : lat > 60 ? "w" : ""));
                             double scr10 = Avg(s10.Select(f => f.ToScreen)); if (!double.IsNaN(scr10)) t.Add($"R|Present to screen|{scr10:0} ms");
-                            var pm = live.PresentMode; string how = pm.Contains("Independent Flip") ? "direct" : pm.Contains("Composed") ? "via compositor" : pm;
+                            var pm = live.PresentMode; string how = pm == "X11: Flip" ? "without a copy" : pm == "X11: Copy" ? "copied" : pm.Contains("Independent Flip") ? "direct" : pm.Contains("Composed") ? "via compositor" : pm;
                             if (how != "") t.Add($"R|Presented|{how}" + (live.Sync == "" ? "" : $", V-Sync {(live.Sync == "0" ? "off" : "on")}"));
                         }
                         if (Show("card")) {

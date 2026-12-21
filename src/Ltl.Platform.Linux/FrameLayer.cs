@@ -84,7 +84,7 @@ namespace Ltl
                     long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
                     ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; ring.StartAt(start, ref n);
-                    FrameRing.Frame before = default; bool have = false, more = true, headed = false; int shownBy = 0; long shownBefore = 0;
+                    FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0;
                     // A frame's time on the screen ends with the next shown one: rows wait for it (never longer than a second).
                     var held = new Queue<(string row, FrameRing.Frame before, FrameRing.Frame f)>();
                     void Out(long until, long shownNext) { while (held.Count > 0 && held.Peek().f.Start < until) { var h = held.Dequeue(); w.WriteLine(h.row + PresentMonRows.Shown(h.before, h.f, shownBefore, shownNext, shownBy)); if (h.f.HasShown) shownBefore = h.f.Shown; } }
@@ -100,15 +100,15 @@ namespace Ltl
                             if (f.Start > stop) { more = false; break; }
                             if (have && f.Start >= start) 
                             {
-                                if (!headed) { shownBy = ring.ShownBy; w.WriteLine(PresentMonRows.Head(qpc, shownBy)); headed = true; }
-                                var row = PresentMonRows.Row(program, pid, before, f, start, qpc); written++;
+                                if (!headed) { shownBy = ring.ShownBy; w.WriteLine(PresentMonRows.Head(qpc, shownBy, x)); headed = true; }
+                                var row = PresentMonRows.Row(program, pid, before, f, start, qpc, x); written++;
                                 if (shownBy == 0) w.WriteLine(row); else { if (f.HasShown) Out(f.Start, f.Shown); held.Enqueue((row, before, f)); }
                             }
                             before = f; have = true;
                         }
                         Out(FrameRing.Now() - 1000000000L, 0); w.Flush();
                     }
-                    Out(long.MaxValue, 0); if (!headed) w.WriteLine(PresentMonRows.Head(qpc, 0));
+                    Out(long.MaxValue, 0); if (!headed) w.WriteLine(PresentMonRows.Head(qpc, 0, x));
                     outcome = written == 0 ? "the game handed over no frames" : "done"; if (lost > 0) Runner.Event($"{r.Label}: {lost} frames were written over before the Lab read them");
                 }
             }
@@ -121,9 +121,9 @@ namespace Ltl
     sealed class FrameRing : IDisposable
     {
         public const int Frames = 16384, FrameSize = 96, Head = 64, Size = Head + Frames * FrameSize;
-        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown; public bool HasCard, SameClock, HasShown, NeverShown; }
+        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown; public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
         // Who tells when a frame of this window is shown: 0 nobody, 256 the X server, else the graphics driver.
-        public const int ByX = 256; public int ShownBy => v.ReadInt32(52);
+        public const int ByX = 256; public int ShownBy => v.ReadInt32(52); public bool OnX11 => v.ReadInt32(40) == X11;
         readonly MemoryMappedFile map; readonly MemoryMappedViewAccessor v; readonly FileStream file;
         FrameRing(FileStream f) { file = f; map = MemoryMappedFile.CreateFromFile(f, null, Size, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, true); v = map.CreateViewAccessor(0, Size); }
         public static string FileOf(int pid) => "/dev/shm/LTL-frames-" + pid;
@@ -152,7 +152,7 @@ namespace Ltl
         public bool Read(long n, out Frame f)
         {
             long at = Head + n % Frames * FrameSize; f = default; if (v.ReadInt64(at + 88) != n + 1) return false; int flags = v.ReadInt32(at + 60);
-            f = new Frame { Start = v.ReadInt64(at), End = v.ReadInt64(at + 8), Waited = v.ReadInt64(at + 16), CardFirst = v.ReadInt64(at + 24), CardLast = v.ReadInt64(at + 32), CardBusy = v.ReadInt64(at + 40), Shown = v.ReadInt64(at + 48), HasCard = (flags & 1) != 0, SameClock = (flags & 2) != 0, HasShown = (flags & 4) != 0, NeverShown = (flags & 8) != 0 };
+            f = new Frame { Start = v.ReadInt64(at), End = v.ReadInt64(at + 8), Waited = v.ReadInt64(at + 16), CardFirst = v.ReadInt64(at + 24), CardLast = v.ReadInt64(at + 32), CardBusy = v.ReadInt64(at + 40), Shown = v.ReadInt64(at + 48), HasCard = (flags & 1) != 0, SameClock = (flags & 2) != 0, HasShown = (flags & 4) != 0, NeverShown = (flags & 8) != 0, Handed = flags >> 4 & 7, Way = flags >> 7 & 7 };
             Thread.MemoryBarrier(); return v.ReadInt64(at + 88) == n + 1;   // (else: written over while it was read)
         }
         public void Dispose() { v.Dispose(); map.Dispose(); file.Dispose(); }
@@ -161,7 +161,9 @@ namespace Ltl
     // The layer's frames in PresentMon's columns, where they mean the same (timer/linux/SPEC.md, the first table). NA: not known.
     static class PresentMonRows
     {
-        public static string Head(bool qpc, int shownBy) => "Application,ProcessID," + (qpc ? "TimeInQPC" : "TimeInMs") + ",MsBetweenPresents,MsInPresentAPI,MsCPUBusy,MsCPUWait,MsWaitingInFrame,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait" + (shownBy == 0 ? "" : shownBy == FrameRing.ByX ? ",MsUntilTaken,MsBetweenDisplayChange,DisplayedTime" : ",MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency");
+        // How a frame was handed over and shown (SPEC.md); before the columns that only a teller gives.
+        static string How(in FrameRing.Frame f, bool x) { string sync = f.Handed == 0 ? ",," : (f.Handed >= 3 ? ",1" : ",0") + (f.Handed == 1 || f.Handed == 4 ? ",1" : ",0"); return ",Vulkan" + sync + (x ? "," + (f.Way == 0 ? "" : f.Way == 2 ? "X11: Flip" : "X11: Copy") : ""); }
+        public static string Head(bool qpc, int shownBy, bool x) => "Application,ProcessID," + (qpc ? "TimeInQPC" : "TimeInMs") + ",MsBetweenPresents,MsInPresentAPI,MsCPUBusy,MsCPUWait,MsWaitingInFrame,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,PresentRuntime,SyncInterval,AllowsTearing" + (x ? ",PresentMode" : "") + (shownBy == 0 ? "" : shownBy == FrameRing.ByX ? ",MsUntilTaken,MsBetweenDisplayChange,DisplayedTime" : ",MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency");
         // (the X server tells when the desktop took a frame at a refresh, not when its light left the screen: MsUntilTaken, a name of its own, and no latency)
         // (shownBefore, shownNext: when the frames shown before and after this one reached the screen; 0: none)
         public static string Shown(in FrameRing.Frame before, in FrameRing.Frame f, long shownBefore, long shownNext, int shownBy)
@@ -169,19 +171,20 @@ namespace Ltl
             string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); bool x = shownBy == FrameRing.ByX; if (!f.HasShown) { var no = f.NeverShown ? ",NA" : ","; return no + no + no + (x ? "" : no); }   // (NA: never on the screen; empty: not told)
             return $",{Ms(f.Shown - f.Start)},{(shownBefore > 0 ? Ms(f.Shown - shownBefore) : "NA")},{(shownNext > 0 ? Ms(shownNext - f.Shown) : "NA")}" + (x ? "" : "," + Ms(f.Shown - before.End));
         }
-        public static string Row(string program, int pid, in FrameRing.Frame before, in FrameRing.Frame f, long start, bool qpc)
+        public static string Row(string program, int pid, in FrameRing.Frame before, in FrameRing.Frame f, long start, bool qpc, bool x)
         {
             string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); string at = qpc ? ((long)(f.Start / (1e9 / Stopwatch.Frequency))).ToString(U.Inv) : Ms(f.Start - start);
             string latency = f.HasCard && f.SameClock ? Ms(Math.Max(0, f.CardFirst - before.End)) : "NA", card = f.HasCard ? $"{Ms(f.CardLast - f.CardFirst)},{Ms(f.CardBusy)},{Ms(f.CardLast - f.CardFirst - f.CardBusy)}" : "NA,NA,NA";
-            return $"{program},{pid},{at},{Ms(f.Start - before.Start)},{Ms(f.End - f.Start)},{Ms(f.Start - before.End)},{Ms(f.End - f.Start)},{Ms(f.Waited)},{latency},{card}";
+            return $"{program},{pid},{at},{Ms(f.Start - before.Start)},{Ms(f.End - f.Start)},{Ms(f.Start - before.End)},{Ms(f.End - f.Start)},{Ms(f.Waited)},{latency},{card}" + How(f, x);
         }
     }
 
-    // What the Windows helper does with administrator rights, as far as Linux needs it (no such rights): frame times.
+    // What the Windows helper does with administrator rights: frame times (no such rights are needed here) and the recorder (a program of its own that asks for them).
     sealed class LinuxHelper : IAdminHelper
     {
         public bool Running() => true;
         public bool Ensure() => true;
+        public string Recorder() => LinuxRecorder.Ready();
         public string PresentMon() => FrameLayer.Unpacked();   // (the frame timer of this system)
         public string Request(string kind, IEnumerable<string> lines, int timeoutMs)
         {
@@ -193,6 +196,7 @@ namespace Ltl
                 case "live_stop": return FrameLayer.LiveEnd();
                 case "time_end": return FrameLayer.End();
                 case "cancel_capture": FrameLayer.End(); return "ok";
+                case "wpr": return LinuxRecorder.Do(l);
                 case "nvprofile": return "skip: a setting of NVIDIA's Windows driver";
                 default: throw LinuxPlatform.Not("the helper's job \"" + kind + "\"");
             }

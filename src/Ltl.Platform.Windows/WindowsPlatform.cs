@@ -103,6 +103,7 @@ namespace Ltl
     {
         public bool Running() => Ltl.Helper.Running();
         public bool Ensure() => Ltl.Helper.Ensure();
+        public string Recorder() => null;   // (the helper has the rights already)
         public string Request(string kind, IEnumerable<string> lines, int timeoutMs) => Ltl.Helper.Request(kind, lines, timeoutMs);
         public string PresentMon() => Ltl.Helper.PresentMon();
     }

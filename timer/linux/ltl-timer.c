@@ -58,9 +58,9 @@ enum { CHAINS = 8, SHOWN = 1024, SHOWN_ROOM = SHOWN - 64, SHOWN_WAIT = 250000000
 typedef struct { uint8_t type, extension; uint16_t sequence; uint32_t length; uint16_t event; uint8_t kind, mode; uint32_t id, window, serial; uint64_t ust; uint32_t whole; uint64_t msc; } __attribute__((packed)) Announced;
 typedef struct { unsigned sequence; } Cookie;
 static struct { bool tried, there; void *(*connect)(const char *, int *); void (*disconnect)(void *); int (*error)(void *); uint32_t (*id)(void *); int (*flush)(void *); void *(*poll)(void *); Cookie (*select)(void *, uint32_t, uint32_t, uint32_t); void *(*check)(void *, Cookie); } xcb;
-typedef struct { void *line; uint32_t window, id, base, last; bool listening, based; int good, bad; int64_t from[SHOWN]; uint64_t heldId; int64_t heldAt, heardAt; } Listener;
+typedef struct { void *line; uint32_t window, id, base, last; bool listening, based; int good, bad; int64_t from[SHOWN]; uint64_t heldId; int64_t heldAt, heardAt; _Atomic uint32_t way; } Listener;   // (way: how the server showed the newest picture: 0 not told, 1 copied, 2 flipped, 4 copied though it could have been flipped)
 enum { X_COMPLETE = 2, X_SKIPPED = 2, TOLD_BY_X = 0x100, X_PROOF = 8 };
-typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
+typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; VkPresentModeKHR mode; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
 // A frame whose card times, and the moment it was shown, are still coming in (shown: 0 not known yet, -1 never).
 typedef struct { _Atomic int open; _Atomic int64_t shown; bool showing, lateIsNever; int64_t handedAt; _Atomic bool handed, incomplete; uint64_t number; uint32_t count; _Atomic uint32_t submits; Span span[SPANS]; } Pending;
 typedef struct
@@ -155,6 +155,7 @@ static void listener_read(Device *d, Chain *c)
         uint64_t ids = atomic_load(&c->ids); if ((v->type & 127) != 35 || v->event != 1 || v->kind != 0 || !ids) continue;
         if (!x->based) { x->based = true; x->base = v->serial - 1; } else if (v->serial == x->last) { SAY("when frames are shown is not told: this driver does not number its pictures"); c->refused = true; if (block) block->shows = 0; }
         x->last = v->serial; uint32_t id = v->serial - x->base; if (id > ids) { x->base += id - (uint32_t)ids; id = (uint32_t)ids; }   // (an announcement of the window's pictures before this swapchain was the first one heard)
+        if (v->mode != X_SKIPPED) atomic_store(&x->way, v->mode + 1u);
         int64_t at = v->mode == X_SKIPPED ? -1 : (int64_t)v->ust * 1000;
         // Where the server passes pictures straight on (a flip), it gives the refresh before this picture was handed over: that is not when it was shown.
         if (at > 0 && at < x->from[id % SHOWN])
@@ -268,6 +269,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL submit2(VkQueue queue, uint32_t count, con
     }
     return d->submit2(queue, count, out, fence);
 }
+// How the game hands this frame over (its V-sync), and how the X server showed the one before, as the frame's flags.
+static uint32_t how_shown(const VkPresentInfoKHR *info, Chain *c)
+{
+    if (!c) return 0; VkPresentModeKHR m = c->mode;
+    for (const VkBaseInStructure *s = info->pNext; s; s = s->pNext) if (s->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) m = ((const VkSwapchainPresentModeInfoEXT *)s)->pPresentModes[0];
+    uint32_t code = m == VK_PRESENT_MODE_IMMEDIATE_KHR ? 1 : m == VK_PRESENT_MODE_MAILBOX_KHR ? 2 : m == VK_PRESENT_MODE_FIFO_KHR ? 3 : m == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? 4 : m == VK_PRESENT_MODE_FIFO_LATEST_READY_EXT ? 5 : 0;
+    return code << 4 | atomic_load(&c->x.way) << 7;
+}
 static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfoKHR *info)
 {
     Device *d = device_of(queue); if (!block) return d->present(queue, info);
@@ -287,7 +296,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfo
     if (id && result < 0) { atomic_fetch_sub(&c->out, 1); d->pending[mine % WAITING].showing = false; }
     uint64_t number = atomic_fetch_add(&block->written, 1); Frame *f = &block->frame[number % FRAMES]; atomic_store(&f->n, 0);
     f->start = start; f->end = end; f->waited = waited; waited = 0; f->gpu_first = f->gpu_last = f->gpu_busy = f->shown = 0; f->submits = 0; f->result = result; f->chain = info->swapchainCount ? (uint32_t)(uintptr_t)info->pSwapchains[0] : 0;
-    atomic_store(&f->flags, 0); atomic_store_explicit(&f->n, number + 1, memory_order_release);
+    atomic_store(&f->flags, how_shown(info, c)); atomic_store_explicit(&f->n, number + 1, memory_order_release);
     if (d->stamps) { uint64_t k = atomic_load(&d->frame); if (k - atomic_load(&d->finished) < WAITING - 4) { Pending *p = &d->pending[k % WAITING]; p->number = number; p->handedAt = end; atomic_store(&p->handed, true); atomic_store(&d->frame, k + 1); } }
     else atomic_store(&block->resolved, number + 1);
     return result;
@@ -314,9 +323,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL swapchain(VkDevice device, const VkSwapcha
     }
 make:;
     VkResult r = d->swapchain(device, &mine, a, out);
-    if (!r && d->stamps && (window || (stage && !d->timingRoom(device, *out, SHOWN))))
+    if (!r && d->stamps)
     {
-        Chain *c = calloc(1, sizeof *c); c->it = *out; c->stage = stage; if (window && !listener_make(c, window)) { SAY("when frames are shown is not told: the X server does not announce it"); c->refused = true; } pthread_mutex_lock(&d->chains); int i = 0; while (i < CHAINS && d->chain[i]) i++; if (i < CHAINS) d->chain[i] = c; else chain_free(c); pthread_mutex_unlock(&d->chains);
+        Chain *c = calloc(1, sizeof *c); c->it = *out; c->stage = stage; c->mode = info->presentMode; bool told = window || (stage && !d->timingRoom(device, *out, SHOWN)); c->refused = !told; if (window && !listener_make(c, window)) { SAY("when frames are shown is not told: the X server does not announce it"); c->refused = true; } pthread_mutex_lock(&d->chains); int i = 0; while (i < CHAINS && d->chain[i]) i++; if (i < CHAINS) d->chain[i] = c; else chain_free(c); pthread_mutex_unlock(&d->chains);
     }
     if (!r && block) { block->width = info->imageExtent.width; block->height = info->imageExtent.height; } return r;
 }

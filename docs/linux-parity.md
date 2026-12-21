@@ -143,7 +143,7 @@ same code on both systems.
 | Reading a build's own launcher (captured settings) | runs .cmd / .ps1 once | runs its .sh or launcher once, or reads its settings files | Lab | not started |  |
 | Compile from source (Rust, C++) | rustup, Microsoft's compiler | rustup and the system's gcc or clang | Linux or driver | not started |  |
 | Build steps of packs (git apply, copy, cargo) | Packs.cs | same code, Linux's git | Lab | not started |  |
-| Missing runtimes downloaded (get-runtimes.ps1) | PowerShell script of the build | nothing to do for a self-contained build; else its own .sh | Lab | not started |  |
+| Missing runtimes downloaded (get-runtimes.ps1) | PowerShell script of the build | not needed: the script fetches Windows files for Windows builds, and no Linux build ships one | Lab | done | the menu entry is not shown on Linux |
 | Visual C++ runtime beside the game | copied DLL | **no such thing**: a native build uses the system's C library, whose version is checked before the start | Linux or driver | in progress · not 1:1 | skipped for native programs; the version check is not written |
 | Shader cache folder per build | %LOCALAPPDATA% per build | XDG_CACHE_HOME and the driver's cache per build | Linux or driver | done | checked with a small Vulkan program |
 
@@ -225,10 +225,10 @@ same code on both systems.
 |---|---|---|---|---|---|
 | Recording of the timed run (WPR) | wpr.exe, .etl | the kernel's perf_event_open, called by the Lab itself: samples and context switches | Linux or driver | not started | same questions answered; another file format. Its own board. Tried on Pop!_OS (perf_event_paranoid 2): the program's own part and its switches need no rights; the kernel's part does |
 | Recording after the timing (AFTER=1) | wpr.exe | the same recorder, started after the timing | Lab | not started |  |
-| Where the CPU time went, whose code | xperf | the Lab reads its own recording | Lab | not started |  |
-| Slowest code by name | .pdb | DWARF symbols or the program's symbol table | Lab | not started | needs a build that ships symbols, as on Windows |
-| Thread waits, wake-ups, who took the CPU, busiest locks | context switch events | switch events and stacks without rights; who woke whom needs the helper (tracefs) | Lab | not started | locks: the futex address and call stack, not a Windows lock type |
-| Files read while playing | disk events | /proc/<pid>/io and open files without rights; each read needs the helper (tracefs) | Linux or driver | not started |  |
+| Where the CPU time went, whose code | xperf | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked on recordings of the test game and of a busy test program |
+| Slowest code by name | .pdb | the program's own list of functions (ELF), or the .debug file beside it | Lab | done | needs a build that ships its symbols, as on Windows; checked with a program that has them |
+| Thread waits, wake-ups, who took the CPU, busiest locks | context switch events | sched_switch and sched_waking with call stacks, from the recorder | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree. A lock is named by its Linux call (pthread_mutex_lock, pthread_cond_wait ...) |
+| Files read while playing | disk events | the read calls and the pages that came from the disk, from the recorder | Linux or driver | done | checked: the test program's file, count and MB. Files the game maps are counted too, without a time (Linux does not tell it) |
 | VirtualAlloc / RAM traces | WPR profiles | page-fault events with stacks (perf_event_open), /proc/<pid>/smaps | Linux or driver | not started |  |
 | WPR CSV export | tracerpt | the recording written as CSV by the Lab | Lab | not started |  |
 | PIX timing capture (PIX=1) | pixtool | the Lab's recorder plus the layer's card timestamps, as a timeline file; NVIDIA Nsight Systems as an option | Lab, optional extra | not started · not 1:1 | **PIX is Windows only**. Same information, not a .wpix file |
@@ -259,7 +259,7 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| One prompt per session for the helper | UAC | polkit prompt (pkexec), only for the kernel's part of a recording | Linux or driver | not started | timing, card readings and crash records need no rights on Linux |
+| One prompt per session for the helper | UAC | the system's own question (pkexec), asked before the run, and only when a recording is wanted | Linux or driver | done | timing, card readings and crash records need no rights on Linux. This PC gives the rights without asking, so the question itself has not been seen |
 | Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer) | Lab | done | all of them |
 | Recorder jobs: wpr, pix, pixlist, kill | helper | the kernel's part of a recording, in the helper | Linux or driver | not started |  |
 | Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | not started · not 1:1 |  |
@@ -308,18 +308,18 @@ same code on both systems.
 | `baseline_watch` | agent command | `ltl baseline_watch` | Lab | done |  |
 | `queue_test` | agent command | `ltl queue_test` | Lab | done |  |
 | `explore_setting` | agent command | `ltl explore_setting` | Lab | done |  |
-| `explore_result` | agent command | `ltl explore_result` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `explore_result` | agent command | `ltl explore_result` | Lab | done | answer read: names the card as the limit when half the work gives 87% more fps |
 | `bottleneck_test` | agent command | `ltl bottleneck_test` | Lab | done |  |
-| `best_of_builds` | agent command | `ltl best_of_builds` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `port_queue` | agent command | `ltl port_queue` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `best_of_builds` | agent command | `ltl best_of_builds` | Lab | done | answer read, on real Linux runs |
+| `port_queue` | agent command | `ltl port_queue` | Lab | done | answer read, on real Linux runs |
 | `unclaimed_hot_spots` | agent command | `ltl unclaimed_hot_spots` | Lab | not started | needs a recording |
 | `ram_breakdown` | agent command | `ltl ram_breakdown` | Lab | done | the card's data in PC RAM is not told by NVIDIA's driver: left empty |
-| `update_changes` | agent command | `ltl update_changes` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `update_changes` | agent command | `ltl update_changes` | Lab | done | answer read, on real Linux runs |
 | `check_frame_generation` | agent command | `ltl check_frame_generation` | Lab | done |  |
 | `gpu_capture` | agent command | `ltl gpu_capture` | Lab | not started | see PIX graphics capture |
 | `guard` | agent command | `ltl guard` | Lab | done |  |
 | `why` | agent command | `ltl why` | Lab | done |  |
-| `read_recording` | agent command | `ltl read_recording` | Lab | not started | see recordings |
+| `read_recording` | agent command | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | answer and analysis read |
 | `builds_inside` | agent command | `ltl builds_inside` | Lab | done | a Linux library tells its version by its file name |
 | `recordings_storage` | agent command | `ltl recordings_storage` | Lab | done |  |
 | `note_run` | agent command | `ltl note_run` | Lab | done |  |
@@ -398,14 +398,14 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Busiest locks | Windows recording | the Lab's recorder | Lab | not started |  |
+| Busiest locks | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | CPU counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | CPU, every logical CPU | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Data moved per frame (the build's own log) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Disk | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Disk counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Everything the build's log counts | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Files the game read | Windows recording | the Lab's recorder | Lab | not started |  |
+| Files the game read | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | fps second by second | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Frame anatomy: one usual frame | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Frame delivery: from drawn to on screen | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
@@ -429,7 +429,7 @@ same code on both systems.
 | Shaders being built | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Shaders compiled while timed | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Shortcuts the build took (fallback counter) | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Slowest code by name | Windows recording | the Lab's recorder | Lab | not started |  |
+| Slowest code by name | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | Slowest shaders to build | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Stutter rhythm | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Stutters and what happened in them (Lab's card timer) | the Lab's card timer | the Lab's Vulkan layer | Lab | not started |  |
@@ -443,7 +443,7 @@ same code on both systems.
 | The same views twice | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | The worst frames (stutters) | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | This PC at the time | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Threads woken by a timer (lost wake-ups) | Windows recording | the Lab's recorder | Lab | not started |  |
+| Threads woken by a timer (lost wake-ups) | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | Tracy capture | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
 | Tracy: marked sections | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
 | Tracy: the capture's own summary | old runs only | same code, old runs only | Lab | done | Tracy was taken out |
@@ -455,10 +455,10 @@ same code on both systems.
 | Where a frame goes (the build's own log) | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Where the card's time goes, as the build tells it (Lab hook) | the hook | the hook over /dev/shm | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Where the card's time goes, pass by pass | the build's log | same code | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Where the CPU time went (recorded after the timing) | Windows recording | the Lab's recorder | Lab | not started |  |
+| Where the CPU time went (recorded after the timing) | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done |  |
 | Where the frame's time goes (PresentMon) | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| Whose code is it | Windows recording | the Lab's recorder | Lab | not started |  |
-| Who the game's threads wait for | Windows recording | the Lab's recorder | Lab | not started |  |
-| Who took the CPU from the game | Windows recording | the Lab's recorder | Lab | not started |  |
+| Whose code is it | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done |  |
+| Who the game's threads wait for | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
+| Who took the CPU from the game | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | the kernel's own threads are grouped; the graphics card's and other devices' are named |
 | Why it closed | event log, DRED | see crash catcher | Lab | not started |  |
 | Why the card went hungry | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |

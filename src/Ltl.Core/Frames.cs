@@ -237,16 +237,17 @@ namespace Ltl
             var times = t.Times();
             var ft = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents")).ToArray();
             var sortedFt = ft.Where(v => v > 0).Select(v => v.Value).OrderBy(v => v).ToArray(); double med = Pct(sortedFt, 0.5) ?? 1;
+            bool byLab = t.Has("MsWaitingInFrame");   // (a column only the Lab's own timer writes, on Linux)
             var md = new List<string> { "# Frame times in detail", "",
-                $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by {(t.Has("PresentMode") ? FrameTimer.Windows : FrameTimer.Linux)}. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
-                t.Has("PresentMode") ? "## Every PresentMon number (ms unless said)" : "## Every number of the frame timer (ms unless said)", "",
+                $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by {(byLab ? FrameTimer.Linux : FrameTimer.Windows)}. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
+                byLab ? "## Every number of the frame timer (ms unless said)" : "## Every PresentMon number (ms unless said)", "",
                 "| Number | median | 95% of frames under | 99% under | worst | frames without it | What it is |", "|---|---|---|---|---|---|---|" };
             foreach (var c in t.Names)
             {
                 if (TimeCols.Contains(c)) continue;
                 var ok = Enumerable.Range(0, t.Count).Select(i => t.N(i, c)).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
                 if (ok.Length == 0) continue;
-                md.Add($"| {c} | {F2(Pct(ok, 0.5))} | {F2(Pct(ok, 0.95))} | {F2(Pct(ok, 0.99))} | {F2(ok[ok.Length - 1])} | {t.Count - ok.Length} | {(Meaning.TryGetValue(c, out var m) ? m.Replace("{system}", t.Has("PresentMode") ? "Windows" : Os.Name) : "")} |");
+                md.Add($"| {c} | {F2(Pct(ok, 0.5))} | {F2(Pct(ok, 0.95))} | {F2(Pct(ok, 0.99))} | {F2(ok[ok.Length - 1])} | {t.Count - ok.Length} | {(Meaning.TryGetValue(c, out var m) ? m.Replace("{system}", byLab ? "Linux" : "Windows") : "")} |");
             }
             foreach (var c in new[] { "Application", "PresentRuntime", "PresentMode", "AllowsTearing", "SyncInterval", "FrameType" })
                 if (t.Has(c)) md.Add($"| {c} | {string.Join(", ", Enumerable.Range(0, t.Count).GroupBy(i => t.S(i, c)).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))} | | | | | |");

@@ -32,22 +32,22 @@ namespace Ltl
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
         // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.Wpa() : kind == "rgp" ? Rgp.Viewer() : null;
+        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.TraceViewer() : kind == "rgp" ? Rgp.Viewer() : null;
         // Opens a capture file in its viewer: "opened ..." or why not.
         public static string OpenFile(string kind, string file)
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = CaptureViewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : "Windows Performance Analyzer") + " is not on this PC.";
+            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
             // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
-            U.Open(v, (kind == "wpr" ? "-i " : "") + U.Quote(file)); return "opened " + file;
+            U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
         // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
         public static string OpenCapture(string kind, string label)
         {
             if (Report.CaptureInterrupted(label)) return "The run was interrupted. Its capture files may be incomplete.";
-            var f = Lab.R(label + (kind == "pix" ? ".wpix" : kind == "rgp" ? ".rgp" : "-wpr.etl"));
-            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : "WPR trace")} for {label}.";
+            var f = kind == "wpr" ? Captures.Trace(label) ?? Captures.NewTrace(label) : Lab.R(label + (kind == "pix" ? ".wpix" : ".rgp"));
+            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : Os.Name == "Linux" ? "recording" : "WPR trace")} for {label}.";
             return OpenFile(kind, f);
         }
 

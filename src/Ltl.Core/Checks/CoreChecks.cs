@@ -655,6 +655,23 @@ namespace Ltl
                     "                CSwitch,  3200,   game.exe (  77),      5,   16,   -1,        2000,      2000,   thief.exe (  8),      2,    0,   -1,         Waiting,        Executive,  NonSwap,      0,   0,   0,          0,    0,    0,     Utility,   Important",
                     "               DiskRead,  3300,   game.exe (  77),      5,   3, 0xffff, 0x1f0, 0x00100000,         5000,        1, 0x060043,         164,       3, Original, 0xffffc1, \"E:\\g\\world.pak\"" }, "game.exe");
                 if (!etl.Contains("wait,5,render,thread 6,3.9,1") || !etl.Contains("stolen,thief.exe,1,2.0") || !etl.Contains("file,E:\\g\\world.pak,1,1.00,5.0,5.0") || !etl.Any(l => l.StartsWith("thread,5,render,1.0,"))) throw new Exception("recording lists: " + string.Join(" / ", etl));
+                {   // the Linux recorder's file: "game" waits 2 ms for "other", runs 1 ms, is pushed off for 3 ms by a thread of the kernel, and reads 4096 bytes in 5 ms
+                    var by = new List<byte>(); Action<object[]> num = v => { foreach (var o in v) by.AddRange(o is ulong u ? BitConverter.GetBytes(u) : o is int i ? BitConverter.GetBytes(i) : o is ushort h ? BitConverter.GetBytes(h) : (byte[])o); };
+                    Func<string, int, byte[]> txt = (s, n) => { var b = new byte[n]; System.Text.Encoding.ASCII.GetBytes(s).CopyTo(b, 0); return b; };
+                    Action<int, int, object[]> rec = (type, misc, v) => { int at = by.Count; num(new object[] { type, (ushort)misc, (ushort)0 }); num(v); int n = by.Count - at; by[at + 6] = (byte)n; by[at + 7] = (byte)(n >> 8); };
+                    Action<int, int, int, string> comm = (misc, pid, tid, n) => rec(3, misc, new object[] { pid, tid, txt(n, 16), pid, tid, 0ul, 0, 0, 0ul });
+                    Action<int, double, int, int, object[]> ev = (kind, ms, pid, tid, v) => rec(9, 0, new object[] { (ulong)kind, 0ul, pid, tid, (ulong)((ms + 1) * 1e6), 0, 0 }.Concat(v).ToArray());
+                    Func<int, int, int, object[]> sw = (from, state, to) => new object[] { 0ul, 60, txt("", 24), from, 0, (ulong)state, txt("", 16), to };
+                    num(new object[] { txt("PERFILE2", 8), 16ul }); string[] kinds = { "cpu-clock", "sched:sched_switch", "sched:sched_waking", "raw_syscalls:sys_enter", "raw_syscalls:sys_exit", "filemap:mm_filemap_add_to_page_cache" };
+                    for (int i = 0; i < kinds.Length; i++) { rec(64, 0, new object[] { 0, 8, (ulong)i }); rec(78, 0, new object[] { 2ul, (ulong)i, txt(kinds[i], 48) }); }
+                    Action<ulong, string> map = (off, n) => rec(10, 0, new object[] { 7, 7, 0ul, 4096ul, off, 0, 0, 0ul, 0ul, 1, 2, txt(n, 16), 7, 7, 0ul, 0, 0, 0ul }); map(0, "ltl-game"); map(5 << 12, "/g/world.pak");
+                    comm(2, 7, 7, "game"); comm(2, 7, 8, "other"); comm(1, 3, 3, "kworker/3:1");
+                    ev(1, 0, 7, 7, sw(7, 1, 8)); ev(2, 2, 7, 8, new object[] { 40, txt("", 24), 7, 0, 0 }); ev(1, 2, 7, 8, sw(8, 1, 7)); ev(0, 2.5, 7, 7, new object[] { 0ul }); ev(1, 3, 7, 7, sw(7, 0, 3)); ev(1, 6, 3, 3, sw(3, 1, 7));
+                    ev(3, 7, 7, 7, new object[] { 24, txt("", 8), 17ul, 5ul }); ev(5, 8, 7, 7, new object[] { 40, txt("", 8), 1ul, 0ul, 0ul, 0, 0 }); ev(4, 12, 7, 7, new object[] { 24, txt("", 8), 17ul, 4096ul });
+                    var pf = Lab.R("selftest.perf"); File.WriteAllBytes(pf, by.ToArray()); var read = PerfData.Read(pf, "game"); File.Delete(pf);
+                    foreach (var want in new[] { "wait,7,game,other,2.0,1", "stolen,Linux (kworker),1,3.0", "file,/g/world.pak,1,0.00,5.0,5.0", "thread,7,game,1.0,2.0,3.0" }) if (!read.Threads.Contains(want)) throw new Exception("Linux recording: no \"" + want + "\" in " + string.Join(" / ", read.Threads));
+                    if (!read.Cpu.Single().StartsWith("game (7), 1, 100.000,")) throw new Exception("Linux recording: " + string.Join(" / ", read.Cpu));
+                }
                 {   // frame generation: starts of new frames twice as far apart as frames shown give it away; a plain run does not
                     var pres = Enumerable.Repeat(17.0, 300).ToList(); var sim2 = Enumerable.Repeat(34.0, 150).ToList(); var sim1 = Enumerable.Repeat(34.0, 300).ToList(); var pres1 = Enumerable.Repeat(34.0, 300).ToList();
                     if (FrameGen.FromPresents(pres, sim2, 300) == null || FrameGen.FromPresents(pres1, sim1, 300) != null || FrameGen.FromLog(new[] { "frame generation by DLSS available: at most 5 generated (6x)" }) != null || FrameGen.FromLog(new[] { "frame generation by DLSS at the start, 1 generated to each frame (2x)" }) == null || FrameGen.FromLog(new[] { "DLSS frame generation: multi frame generation unlock (up to 4x on RTX 40) on=false" }) != null || FrameGen.FromLog(new[] { "settings frame_generation = 2x (now default)" }) != null) throw new Exception("frame generation: a wrong verdict");
@@ -742,7 +759,7 @@ namespace Ltl
                 if (Runtimes.ComponentsFor(new Card { Vendor = "nvidia" }) != "D3D12,DLSS,Streamline,SDL3") throw new Exception("nvidia components");
                 var rdir = Path.Combine(Path.GetTempPath(), "ltl-selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
                 var rexe = Path.Combine(rdir, "vodka.exe"); File.WriteAllText(rexe, ""); File.WriteAllText(Path.Combine(rdir, "scripts", "get-runtimes.ps1"), "");
-                if (Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
+                if (Os.Name == "Linux" ? Runtimes.ScriptOf(rexe) != null || Runtimes.Missing(rexe) : Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
                 Directory.CreateDirectory(Path.Combine(rdir, "D3D12")); File.WriteAllText(Path.Combine(rdir, "D3D12", "D3D12Core.dll"), "");
                 if (Runtimes.Missing(rexe)) throw new Exception("present D3D12Core flagged missing");
                 Directory.Delete(rdir, true);

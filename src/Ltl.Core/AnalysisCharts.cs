@@ -171,9 +171,13 @@ namespace Ltl
         // A stutter cause as the end of the sentence "N% of the stutter time is ...", with what to do about it.
         static string StutterWords(string cause) => cause == "shaders compiled" ? "shaders being compiled (a longer warm-up or a fuller shader cache removes it)" : cause == "video memory full" ? "video memory being full (the card moves data to the PC's memory: lower textures or resolution)" : cause == "memory paged in" ? "memory read back from the page file (the PC was short of RAM)" : cause == "loading from disk" ? "the game loading from disk (streaming: a faster drive, or the build's loading)" : cause == "CPU spike" ? "CPU spikes in the game itself (see the hitch autopsy and the busiest threads)" : cause == "graphics card" ? "the graphics card taking long (a heavy view, or the driver)" : "of unknown cause";
         // A module of the game's process in plain words (the name stays in brackets).
-        static string ModuleName(string m)
+        static string ModuleName(string m, string program = null)
         {
             string what = Regex.IsMatch(m, @"(?i)-image-|image.*\.dll$") ? "the game's own code, translated" : Regex.IsMatch(m, @"(?i)^(nvwgf|nvoglv|amdxc|atidx|atiu|igd|igc)") ? "the graphics driver" : Regex.IsMatch(m, @"(?i)^(nvlddmkm|amdkmdag|atikmdag|igdkmd)") ? "the graphics driver, in Windows' core" : Regex.IsMatch(m, @"(?i)^d3d12|^dxgi|^dxgkrnl|^dxgmms") ? "DirectX" : Regex.IsMatch(m, @"(?i)^ntoskrnl") ? "Windows' core (memory, threads, waiting)" : Regex.IsMatch(m, @"(?i)^(ntdll|kernelbase|kernel32|ucrtbase|vcruntime|msvcp)") ? "Windows' and C runtime helpers (memory copies, locks)" : Regex.IsMatch(m, @"(?i)nvngx|dlss|^sl\.|ffx|fsr") ? "the upscaler" : Regex.IsMatch(m, @"(?i)\.exe$") ? "the build's own program (the translation layer)" : m == "Unknown" ? "code made while running (not in a file)" : "";
+            if (what == "" && program != null && m == program) what = "the build's own program (the translation layer)";
+            // (Linux: the driver's and the system's libraries by their own names; "[...]" is a part of the kernel)
+            if (what == "") what = Regex.IsMatch(m, @"^(libnvidia|libGLX_nvidia|libvulkan_(radeon|intel|nouveau|lvp|virtio)|libgallium|amdvlk|libLLVM)") ? "the graphics driver" : Regex.IsMatch(m, @"^\[(nvidia|amdgpu|i915|xe|drm|ttm|gpu_sched)") ? "the graphics driver, in Linux' kernel" : Regex.IsMatch(m, @"^libvulkan\.so") ? "Vulkan" : m == "Linux kernel" ? "Linux' kernel (memory, threads, waiting)"
+                : m.StartsWith("[") ? "Linux' kernel" : Regex.IsMatch(m, @"^(libc|libm|libpthread|librt|libstdc\+\+|libc\+\+|libgcc_s|ld-linux.*)([.-]|$)") ? "Linux' and C runtime helpers (memory copies, locks)" : Regex.IsMatch(m, @"^libltl-timer") ? "the Test Lab's frame timer" : "";
             return what == "" ? m : $"{what} ({m})";
         }
     }

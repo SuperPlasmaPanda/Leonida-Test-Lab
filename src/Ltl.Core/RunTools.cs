@@ -53,12 +53,15 @@ namespace Ltl
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
         public static string[] Usable => Os.Name == "Linux" ? OnLinuxPc : OnWindowsPc;
-        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "frametimer", "nvidia-smi" };
+        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "frametimer", "nvidia-smi", "wpr" };
         public static bool IsTimer(string id) => id == "presentmon" || id == "frametimer";   // (always on)
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
         public static readonly string[] Captures = { "wpr", "pix", "rgp" };
         // Shown only where it can work: AMD's profiler only when the card games draw on is AMD's.
         public static bool Offered(string id) => id != "rgp" || Rgp.CardIsAmd();
+        // The system's own recorder: Windows' WPR, the Lab's recorder on Linux (one id and one queue key, WPR=). Its part of a tool set:
+        public static string Recorder => RecorderOn(Os.Name);
+        static string RecorderOn(string system) => system == "Linux" ? "Recorder" : "WPR";
         public const string DefaultWpr = "CPU,VirtualAllocation";
         // One honest line on the cost (the Tools window, the pop-up after an install, Settings).
         public const string CostLine = "Captures make runs slower, so runs with them go on a leaderboard of their own (one per set of tools), never mixed with plain runs.";
@@ -80,7 +83,7 @@ namespace Ltl
             {
                 case "presentmon": case "frametimer": return "times every run (always on: the leaderboards are its numbers)";
                 case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from the card maker's own library (AMD's or Intel's) and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
-                case "wpr": return "a Windows Performance Recorder trace of the whole run";
+                case "wpr": return Os.Name == "Linux" ? "a recording of the whole run by the Test Lab's own recorder: which thread ran where and when, who woke it, the files read" : "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";
                 case "rgp": return "an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (AMD cards, RX 5000 and newer)";
             }
@@ -96,7 +99,7 @@ namespace Ltl
         public static string Plain => PlainOn(Os.Name);
         internal static string PlainOn(string system) => system == "Linux" ? LinuxRun : "";
         static string With(string set, string part) => SetName((set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { part }));
-        static readonly string[] Order = { LinuxRun, "Tracy", "Deep", "WPR", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { LinuxRun, "Tracy", "Deep", "WPR", "Recorder", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -133,7 +136,7 @@ namespace Ltl
         public static string GlobalSet()
         {
             var p = new List<string> { Plain };
-            if (On("wpr")) p.Add("WPR");
+            if (On("wpr")) p.Add(Recorder);
             if (On("pix")) p.Add("PIX");
             if (On("rgp") && Offered("rgp")) p.Add("RGP");
             return SetName(p);
@@ -187,7 +190,7 @@ namespace Ltl
             {
                 // (Tracy parts of old runs: no key any more, Tracy was taken out)
                 if (part == "Tracy (deep)" || part == "Deep") l.Add("DEEP=1");
-                else if (part == "WPR") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
+                else if (part == "WPR" || part == "Recorder") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
                 else if (part == "PIX") l.Add("PIX=1");
                 else if (part == "RGP") l.Add("RGP=1");
             }

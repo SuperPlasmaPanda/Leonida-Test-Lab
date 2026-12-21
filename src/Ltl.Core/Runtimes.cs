@@ -14,7 +14,7 @@ namespace Ltl
         // Finds scripts\get-runtimes.ps1 beside the build's exe or one folder up; null when the build has none.
         public static string ScriptOf(string exe)
         {
-            if (string.IsNullOrEmpty(exe)) return null;
+            if (string.IsNullOrEmpty(exe) || Os.Name == "Linux") return null;   // (the script fetches Windows files for a Windows build; builds for Linux come with what they need)
             try
             {
                 var d = Path.GetDirectoryName(exe);
@@ -58,7 +58,6 @@ namespace Ltl
             var script = ScriptOf(exe);
             if (script == null) return null;
             if (!force && !Missing(exe)) return null;
-            Os.OnlyWindows("downloading a build's missing runtimes");
             var root = Path.GetDirectoryName(Path.GetDirectoryName(script));
             var comps = ComponentsFor(Os.Cards.Main());
             onStatus?.Invoke($"Downloading runtimes ({comps})");

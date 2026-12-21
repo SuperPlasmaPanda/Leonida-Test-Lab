@@ -103,9 +103,9 @@ namespace Ltl
         {
             var d = new Dictionary<string, object>();
             if (CaptureInterrupted(label)) return d;
-            foreach (var k in new[] { Tuple.Create("wpr", "-wpr.etl"), Tuple.Create("pix", ".wpix"), Tuple.Create("rgp", ".rgp"), Tuple.Create("after_wpr", "-after-wpr.etl"), Tuple.Create("after_pix", "-after.wpix") })
+            foreach (var k in new[] { Tuple.Create("wpr", ""), Tuple.Create("pix", ".wpix"), Tuple.Create("rgp", ".rgp"), Tuple.Create("after_wpr", "-after"), Tuple.Create("after_pix", "-after.wpix") })
             {
-                string path = Lab.R(label + k.Item2);
+                string path = k.Item1.EndsWith("wpr") ? Ltl.Captures.Trace(label + k.Item2) : Lab.R(label + k.Item2);
                 if (k.Item1 == "pix" || k.Item1 == "after_pix")
                 {
                     if (HasPixCapture(k.Item1 == "pix" ? label : label + "-after", legacy: true)) d[k.Item1] = path;

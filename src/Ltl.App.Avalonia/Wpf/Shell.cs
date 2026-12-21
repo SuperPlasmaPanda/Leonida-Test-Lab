@@ -18,7 +18,11 @@ namespace Ltl
     static class Shell
     {
         // (the taskbar groups and names a Linux window by its class, which Program.cs gives every window)
-        public static void AppId() { }
+        public static void AppId() => Avalonia.Controls.Primitives.Popup.IsOpenProperty.Changed.AddClassHandler<Avalonia.Controls.Primitives.Popup>((p, e) => { if (e.GetNewValue<bool>()) popups.Add(p); else popups.Remove(p); });
+        public static Point OnScreen(FrameworkElement e, Point at) { var p = e.PointToScreen(at); return new Point(p.X, p.Y); }   // (in the screen's pixels)
+        // The menus and drop-downs that are open: each is a window of its own, and none of the application's.
+        static readonly HashSet<Avalonia.Controls.Primitives.Popup> popups = new();
+        public static IEnumerable<AvaloniaObject> OpenMenus() => popups.Where(p => p.IsOpen && p.Child is { IsVisible: true }).Select(p => (AvaloniaObject)p.Child).ToList();
         public static void Tag(Window w) { }
         public static void Flash(Window w) => X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
         // What a window that restarts itself starts the program with: the same Lab folder, and to wait until this one is closed.

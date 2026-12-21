@@ -26,6 +26,11 @@ NA in the last four: the frame never reached the screen. Empty: not told. The co
   as on Max's AMD card under COSMIC) it gives the refresh before, which says nothing: the first 8 announcements are checked, and the columns
   are left out.
 
+How it is shown, for every frame: `PresentRuntime` (Vulkan), `SyncInterval` (1: waits for a refresh; 0: does not) and `AllowsTearing`, from the way the
+game asks for its pictures to be shown (Vulkan's present mode). Under X11 also `PresentMode`, in the X server's own words: `X11: Flip` (the picture
+itself is passed on) or `X11: Copy`. What the desktop does with it then (its own drawing, or straight to the screen) nobody tells, and under Wayland
+the driver tells neither, so the column is left out there.
+
 Not on Windows: `MsWaitingInFrame`, the part of MsCPUBusy the presenting thread stood in a Vulkan wait (for a fence, a semaphore or the next picture).
 
 All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it twice a second (VK_KHR/EXT_calibrated_timestamps).
@@ -47,5 +52,5 @@ All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it tw
 | 64 | Frame[16384] | frame n (counted from 0) is at n mod 16384 |
 
 Frame, 96 bytes: `start i64, end i64` (the present call), `waited i64, gpu_first i64, gpu_last i64, gpu_busy i64, shown i64`, `submits u32`,
-`flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown), `result i32, chain u32`, `reserved u64[2]`, `n u64`
+`flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown; `flags >> 4 & 7` how the game handed it over: 1 immediate, 2 mailbox, 3 fifo, 4 fifo relaxed, 5 fifo latest ready; `flags >> 7 & 7` how the X server showed the picture before: 1 copied, 2 flipped, 4 copied though a flip was possible; 0 not told), `result i32, chain u32`, `reserved u64[2]`, `n u64`
 (the frame's number plus 1, written last: another number there means the frame was written over).

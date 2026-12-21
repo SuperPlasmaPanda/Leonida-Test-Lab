@@ -74,6 +74,14 @@ namespace Ltl
                 What = "viewer: opens the Windows Performance Recorder traces as graphs and tables", HowGot = "installed from the Microsoft Store by Windows' own winget (no account needed)",
                 Page = "https://apps.microsoft.com/detail/9n0w1b2bxgnz", Winget = "9N0W1B2BXGNZ",
                 Find = () => Exists(System.IO.Path.Combine(Env("LOCALAPPDATA"), "Microsoft", "WindowsApps", "wpa.exe"), System.IO.Path.Combine(Pf86, "Windows Kits", "10", "Windows Performance Toolkit", "wpa.exe"), System.IO.Path.Combine(Pf, "Windows Kits", "10", "Windows Performance Toolkit", "wpa.exe")) },
+            new ToolInfo { Id = "wpr", System = "Linux", Name = "LTL recorder", Maker = "the Test Lab", License = "part of the Test Lab",
+                What = "recorder: what every thread of the PC did for some seconds, told by Linux itself, for the analysis' CPU parts (AFTER=1) and as a recording of a whole run", HowGot = "comes with the Test Lab; the system asks for administrator rights the first time it records",
+                Page = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab",
+                Find = () => Os.Helper.PresentMon() },
+            new ToolInfo { Id = "hotspot", System = "Linux", Name = "Hotspot", Maker = "KDAB", License = "free, open source (GPL)",
+                What = "viewer: opens the recorder's files as graphs and lists (optional)", HowGot = "from your distribution's own app store or package list, as \"hotspot\"",
+                Page = "https://github.com/KDAB/hotspot",
+                Find = () => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(x => x != "").Select(x => System.IO.Path.Combine(x, "hotspot")).FirstOrDefault(File.Exists) },
             new ToolInfo { Id = "pix", System = "Windows", Name = "PIX on Windows", Maker = "Microsoft", License = "free, not open source",
                 What = "Microsoft's profiler and graphics debugger: timing captures of the CPU and the card, and captures of one frame step by step", HowGot = "the newest installer downloaded from Microsoft's servers, its signature checked, then installed (Windows asks for administrator rights)",
                 Page = "https://devblogs.microsoft.com/pix/download/", LinkPage = "https://devblogs.microsoft.com/pix/download/",
@@ -94,7 +102,8 @@ namespace Ltl
         // PIX: pixtool.exe beside WinPix.exe (C:\Program Files\Microsoft PIX\<version>\), the newest version.
         public static string WinPix() => Get("pix")?.Path;
         public static string PixTool() { var w = WinPix(); var t = w == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(w), "pixtool.exe"); return t != null && File.Exists(t) ? t : null; }
-        public static string Wpa() => Get("wpa")?.Path;
+        // What opens the system's own recordings: Windows Performance Analyzer (.etl), Hotspot on Linux (perf.data).
+        public static string TraceViewer() => Get(Os.Name == "Linux" ? "hotspot" : "wpa")?.Path;
         // xperf.exe comes with the Windows Performance Toolkit, beside the recorder. null: not on this PC.
         public static string Xperf()
         {
@@ -103,7 +112,7 @@ namespace Ltl
             return null;
         }
 
-        public static ToolInfo Get(string id) => All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+        public static ToolInfo Get(string id) => All.Where(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)).OrderBy(t => t.System == null || t.System == Os.Name ? 0 : 1).FirstOrDefault();   // (the system's recorder has one id and an entry for each system)
 
         // Gets a tool straight from its maker and installs it. Returns what happened in plain words; "page" is set when
         // the maker wants a sign-in (or the install could not start) and its own page should open instead.

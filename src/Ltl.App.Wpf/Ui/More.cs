@@ -339,7 +339,7 @@ namespace Ltl
                 foreach (var id in RunTools.Usable.Where(x => RunTools.Offered(x) || RunTools.On(x)))
                 {
                     var t = Tools.Get(id); bool h = t.Here || RunTools.ReadsItself(id);
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? RunTools.Recorder : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || RunTools.IsTimer(id) ? "" : " Not on this PC: All tools > Get it.") };
                     ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
@@ -347,8 +347,8 @@ namespace Ltl
                 }
             };
             fillTools();
-            // WPR's profiles (WprProfiles): what its trace records.
-            var wprSeg = (StackPanel)d.FindName("WprSeg"); if (!RunTools.IsUsable("wpr")) ((StackPanel)d.FindName("WprRow")).Visibility = Visibility.Collapsed;
+            // WPR's profiles (WprProfiles): what its trace records. (The recorder on Linux has one kind: threads, code and files together.)
+            var wprSeg = (StackPanel)d.FindName("WprSeg"); if (Os.Name == "Linux") ((StackPanel)d.FindName("WprRow")).Visibility = Visibility.Collapsed;
             foreach (var o in new[] { Tuple.Create("CPU + memory", "CPU,VirtualAllocation"), Tuple.Create("CPU", "CPU"), Tuple.Create("Memory", "VirtualAllocation"), Tuple.Create("GPU", "GPU"), Tuple.Create("Disk", "DiskIO,FileIO") })
             {
                 var rb = new RadioButton { Content = o.Item1, GroupName = "WprSeg", IsChecked = RunTools.WprProfiles == o.Item2, ToolTip = "WPR profiles: " + o.Item2 };

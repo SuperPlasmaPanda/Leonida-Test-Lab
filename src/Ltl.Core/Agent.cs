@@ -736,7 +736,7 @@ namespace Ltl
             Add("read_recording", "Reads a run's recording made after its timed seconds (AFTER=1) again: where the CPU time went, whose code it was, who the game's threads wait for, who took a core from the game, the files read. Then analyses the run again. The raw recording must still be there (the four newest are kept).",
                 new[] { "label:string:The run's name" }, new[] { "label" }, a =>
             {
-                string l = S(a, "label"); if (!File.Exists(Lab.R(l + "-after-wpr.etl"))) return $"The run '{l}' has no recording left ({l}-after-wpr.etl). Queue a run with AFTER=1 to get one.";
+                string l = S(a, "label"); if (Captures.Trace(l + "-after") == null) return $"The run '{l}' has no recording left ({Path.GetFileName(Captures.NewTrace(l + "-after"))}). Queue a run with AFTER=1 to get one.";
                 var sw = U.Lines(Lab.R(l + "-switches.txt")); Func<string, string> key = k => sw.Where(x => x.StartsWith(k + "=")).Select(x => x.Substring(k.Length + 1)).LastOrDefault();
                 if (key("EXE") == null) return $"The run's settings ({l}-switches.txt) do not name its program.";
                 Runner.AfterReadout(l, key("EXE"), key("REPO")); foreach (var n in new[] { "after-cpu.txt", "after-threads.txt" }) if (File.Exists(Lab.R(l + "-" + n))) File.Copy(Lab.R(l + "-" + n), Path.Combine(ExportDir(l), n), true);

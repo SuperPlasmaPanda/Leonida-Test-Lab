@@ -1,6 +1,7 @@
 // What the Lab's windows ask of Windows itself, beyond WPF. (The Avalonia app has the same calls in its own Wpf/Shell.cs.)
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -14,6 +15,9 @@ namespace Ltl
     static class Shell
     {
         public static void AppId() => Native.SetAppId();
+        public static Point OnScreen(FrameworkElement e, Point at) => e.PointToScreen(at);   // (in the screen's pixels)
+        // The menus and drop-downs that are open: each is a window of its own to Windows, and none of the application's.
+        public static IEnumerable<DependencyObject> OpenMenus() => PresentationSource.CurrentSources.OfType<HwndSource>().Select(s => s.RootVisual).Where(v => v != null && !(v is Window) && VisualTreeHelper.GetParent(v) == null && v.GetType().Name == "PopupRoot").ToList();
         public static void Tag(Window w) => Native.TagWindow(new WindowInteropHelper(w).Handle);
         public static void Flash(Window w) => Native.Flash(new WindowInteropHelper(w).Handle);
         public const string RestartWith = "--wait";   // (what a window that restarts itself starts the program with)

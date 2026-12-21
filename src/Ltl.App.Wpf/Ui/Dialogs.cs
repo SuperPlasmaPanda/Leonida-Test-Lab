@@ -113,7 +113,7 @@ namespace Ltl
             var recordWpr = d.Get<CheckBox>("RecordWpr");
             var exportWprCsv = d.Get<CheckBox>("ExportWprCsv");
             string wprProfiles = RunTools.WprProfiles;
-            if (!RunTools.IsUsable("wpr")) { recordWpr.Visibility = exportWprCsv.Visibility = Visibility.Collapsed; d.Get<TextBlock>("SettingsHint").Text = "Use one setting per line. Common options include TIMED=30 and INPUT_SCRIPT=path. A saved preset keeps its timing and capture choices."; }   // (Windows' own recorder)
+            if (Os.Name == "Linux") { recordWpr.Content = "Record the whole run"; exportWprCsv.Content = "Also as text (.csv)"; exportWprCsv.ToolTip = "Every event as a line of text: about 1 GB a minute."; d.Get<TextBlock>("SettingsHint").Text = "Use one setting per line. Common options include TIMED=30, INPUT_SCRIPT=path, WPR=1 and AFTER=1 (recordings). A saved preset keeps its timing and capture choices."; }
             void SyncWprOptions()
             {
                 var lines = editor.Text.Split('\n');
@@ -225,7 +225,8 @@ namespace Ltl
             };
 
             // Said up front: Windows asks once when the first test starts.
-            if (!Os.Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
+            if (!Os.Helper.Running())   // (never on Linux: timing asks for nothing there)
+                 { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
             d.Get<Button>("How").Click += (s, e) => Box(HowBenchmark, "How a benchmark runs", owner: d.W);
             d.Get<Button>("Ok").Click += (s, e) =>

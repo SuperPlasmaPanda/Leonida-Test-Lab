@@ -86,6 +86,8 @@ namespace Ltl
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
             // (the timer and the runner start when the window is loaded, not when it is first drawn: with the screen off or
             //  asleep Windows may not draw it for hours, and requests, queued tests and warm-ups must go on meanwhile)
+            // (a preview copy under test takes its requests at once: tests/press-everything.py asks several a press)
+            if (Environment.GetEnvironmentVariable("LTL_PREVIEW") != null) { var quick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) }; quick.Tick += (s, e) => { if (!restarting) try { DoAgentRequests(); } catch (Exception ex) { WindowError("request: " + ex.Message); } }; quick.Start(); }
             win.Loaded += (s, e) => { SafeRefresh(); timer.Start(); EnsureRunner(false); ErrorsWarning(); System.Threading.Tasks.Task.Run(() => StartupCheck.Run()); ReportsOnStart(); AskReportsLater(); };   // (the start-up self-test, the error count, bug reports: on load too, not on first drawing)
             AddBugButton();   // (the bug button in the title bar: Ui/ReportWindows.cs)
             MarkTestCopy();   // (only in a test copy: "LTL TEST COPY" in the title)
@@ -1041,6 +1043,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 win.Dispatcher.BeginInvoke(act, DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }
+                        case "clickable": note = ListClickable(Json.N(data, "bring")); break;
                         case "close": { int n = 0; foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) if (w != win && w.IsVisible) { try { w.Close(); n++; } catch { } } note = $"closed {n} windows"; break; }
                         // "click": a left click at a point of a window's picture (x, y in the pixels of the "picture" request's PNG),
                         // raised inside the app, so the person's mouse is never moved. For cards, rows and arrows; a real Button

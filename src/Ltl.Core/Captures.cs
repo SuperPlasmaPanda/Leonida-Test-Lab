@@ -16,7 +16,7 @@ namespace Ltl
     {
         public const int DefaultBudgetGb = 10, KeepFreeGb = 15;
         public static int BudgetGb => Lab.GetInt("CaptureBudgetGB", DefaultBudgetGb, 2, 500);
-        static readonly string[] Kinds = { "*.etl", "*.wpix", "*.rgp", "*.tracy", "*.dmp" };
+        static readonly string[] Kinds = { "*.etl", "*.perf", "*.wpix", "*.rgp", "*.tracy", "*.dmp" };
 
         // The raw recordings in Results\Internal: path, bytes, when written. (A recording's symbol folder counts with it.)
         public static List<Tuple<string, long, DateTime>> Files()
@@ -26,6 +26,11 @@ namespace Ltl
             foreach (var d in new DirectoryInfo(Lab.Results).GetDirectories("*.NGENPDB")) { try { l.Add(Tuple.Create(d.FullName, d.GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length), d.LastWriteTime)); } catch { } }
             return l;
         }
+        // The system's own kind of recording of a run (or of <run>-after): Windows' .etl, or the Lab's own recorder's on Linux
+        // (perf.data, which perf, Hotspot and Firefox' profiler open). NewTrace: as this system writes it; Trace: the one there is.
+        public static string NewTrace(string label) => Lab.R(label + (Os.Name == "Linux" ? LinuxTrace : WindowsTrace));
+        public static string Trace(string label) => new[] { WindowsTrace, LinuxTrace }.Select(x => Lab.R(label + x)).FirstOrDefault(File.Exists);
+        const string WindowsTrace = "-wpr.etl", LinuxTrace = "-recording.perf";
         public static long Used() => Files().Sum(f => f.Item2);
 
         // Which recordings to delete, the oldest first, so that a new one of `need` bytes fits under `budget` and leaves

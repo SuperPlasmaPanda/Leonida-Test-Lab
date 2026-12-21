@@ -52,10 +52,10 @@ namespace Ltl
         // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
         static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool pix, bool rgp)
         {
-            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null, rgp ? "RGP" : null });
+            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? RunTools.Recorder : null, pix ? "PIX" : null, rgp ? "RGP" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
             var lines = new List<string> { "set=" + set, "os=" + Os.Name, (Os.Name == "Linux" ? "frametimer" : "presentmon") + "=on (always)", line("nvidia-smi", p.Smi) };
-            if (Os.Name == "Windows") { lines.Add(line("wpr", wpr)); lines.Add(line("pix", pix)); lines.Add(line("rgp", rgp)); }
+            lines.Add(line("wpr", wpr)); if (Os.Name == "Windows") { lines.Add(line("pix", pix)); lines.Add(line("rgp", rgp)); }
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }
             try { var tm = Lab.R(r.Label + "-timer.txt"); if (File.Exists(tm)) lines.Add(File.ReadAllText(tm).Trim()); } catch { }   // (the Lab's card timer in the game: on unless TIMER=0)   // (the overlay over the run: MainUi.BenchOverlayOn)
@@ -442,16 +442,19 @@ namespace Ltl
         internal static void SaveShot(int pid, string path) => Os.Windows.SaveShot(pid, path, LabScreen.Now.WithoutOverlay, Event, Err);
         // A build that failed twice the same way before it was timed: its other queued tests would fail too. They go to
         // queue-held\set-aside (kept, not deleted), so the queue carries on with the next build.
-        // The Windows recording made after the timed seconds, as a plain list: which program and which of its parts
+        // The recording made after the timed seconds (Windows' own, or the Lab's recorder's on Linux), as a plain list: which program and which of its parts
         // (modules) used the CPU (<run>-after-cpu.txt, read by the analysis). Then the raw recordings of older runs are
         // removed: each is 1 to 2 GB, and the four newest are kept.
         internal static void AfterReadout(string label, string exe, string tree)
         {
-            Os.OnlyWindows("reading a Windows performance recording");
             try
             {
-                var etl = Lab.R(label + "-after-wpr.etl"); var xp = Tools.Xperf();
-                if (File.Exists(etl) && xp != null)
+                var etl = Captures.Trace(label + "-after"); var xp = Os.Name == "Windows" ? Tools.Xperf() : null;
+                if (etl != null && etl.EndsWith(".perf"))
+                {
+                    var read = PerfData.Read(etl, Path.GetFileName(exe)); File.WriteAllLines(Lab.R(label + "-after-cpu.txt"), read.Cpu); File.WriteAllLines(Lab.R(label + "-after-threads.txt"), read.Threads);
+                }
+                else if (etl != null && xp != null)
                 {
                     // (function names, where the build ships its symbol file beside its program or in its folder: no build is asked for one)
                     string pdbDir = null; try { string pn = Path.GetFileNameWithoutExtension(exe) + ".pdb"; // (also the build's whole folder under Builds: a build made from source keeps its symbol file beside the source, not beside the copy that runs)
@@ -462,10 +465,10 @@ namespace Ltl
                     using (var p = Process.Start(psi)) if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } }
                     EtlRead.Write(xp, etl, Path.GetFileName(exe), Lab.R(label + "-after-threads.txt"));
                 }
-                var old = Directory.GetFiles(Lab.Results, "*-after-wpr.etl").Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTime).Skip(4).ToList();
+                var old = Directory.GetFiles(Lab.Results, "*-after-wpr.etl").Concat(Directory.GetFiles(Lab.Results, "*-after-recording.perf")).Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTime).Skip(4).ToList();
                 foreach (var f in old)
                 {
-                    string stem = f.FullName.Substring(0, f.FullName.Length - "-wpr.etl".Length);
+                    string stem = f.FullName.Substring(0, f.FullName.LastIndexOf('-'));
                     foreach (var x in new[] { f.FullName, f.FullName + ".NGENPDB", stem + ".wpix" }) { try { if (File.Exists(x)) File.Delete(x); else if (Directory.Exists(x)) Directory.Delete(x, true); } catch { } }
                 }
                 if (old.Count > 0) Event($"{label}: the raw recordings of {old.Count} older run(s) were removed (the four newest are kept; their readouts stay)");
