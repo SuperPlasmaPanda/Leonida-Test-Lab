@@ -101,6 +101,17 @@ namespace Ltl
                 Says("\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", null); Says("\tlibSDL3.so.0 => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", "libSDL3.so.0"); Says("./game: /lib/libc.so.6: version `GLIBC_2.38' not found (required by ./game)\n./game: /lib/libc.so.6: version `GLIBC_2.9' not found (required by ./game)\n", "C library 2.38, and this one is 2.35");
                 Must(Os.Processes.Lacks(Environment.ProcessPath) == null, "this program is said to lack something: " + Os.Processes.Lacks(Environment.ProcessPath));
             });
+            step("linux: any card maker's usage lines read, with their units", () =>
+            {
+                // (amdgpu as this PC's AMD card wrote them, 21 Dec 2026; i915 as the kernel's documentation shows them)
+                var amd = LinuxCards.DrmOf("drm-driver:\tamdgpu\ndrm-client-id:\t26\ndrm-pdev:\t0000:04:00.0\ndrm-total-vram:\t413952 KiB\ndrm-resident-vram:\t136616 KiB\ndrm-memory-vram:\t136616 KiB\ndrm-memory-gtt: \t303036 KiB\ndrm-engine-gfx:\t2989499456900 ns\n");
+                var intel = LinuxCards.DrmOf("drm-driver: i915\ndrm-client-id: 7\ndrm-pdev: 0000:00:02.0\ndrm-total-system0: 3104 KiB\ndrm-resident-local0: 2 MiB\ndrm-engine-render: 9288864723 ns\ndrm-engine-capacity-render: 1\n");
+                if (amd == null || amd.Item1 != "26" || amd.Item2 != 2989499456900 || Math.Abs((amd.Item3 ?? 0) - 136616 / 1024.0) > 0.01) throw new Exception($"amdgpu read wrong: {amd}");
+                if (intel == null || intel.Item2 != 9288864723 || intel.Item3 != 2) throw new Exception($"i915 read wrong: {intel}");
+                if (LinuxCards.DrmOf("pos: 0\nflags: 02\n") != null) throw new Exception("a file that is not a card's was read as one.");
+                var t0 = new DateTime(2026, 12, 21, 12, 0, 0); LinuxCards.Watts("check", 100, t0);
+                if (LinuxCards.Watts("check", 145, t0.AddSeconds(0.5)) is not double w || Math.Abs(w - 90) > 0.01) throw new Exception("watts from Intel's energy counter wrong.");
+            });
             step("linux: no path of this PC in a report", () =>
             {
                 foreach (var (from, to) in new[] { ("opened /mnt/Games/Max's games/GTA 6/Leonida Test Lab/Data/a.log at 3 s", "opened <path>/a.log at 3 s"), ("in /home/max/ltl/x.sav", "in <path>"), ("/run/media/max/disk 2/game/victory (x)", "<path> (x)"), ("libfoo in /usr/lib/x86_64-linux-gnu/libvulkan_radeon.so", "libfoo in <path>/libvulkan_radeon.so"), ("https://github.com/a/b and 3/4 and MB/s", "https://github.com/a/b and 3/4 and MB/s") })

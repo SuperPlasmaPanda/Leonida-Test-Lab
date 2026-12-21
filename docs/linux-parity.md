@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 313 done, 19 in progress, 5 not started. 29 cannot be exactly the same.**
+**337 rows: 313 done, 20 in progress, 4 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -193,8 +193,8 @@ same code on both systems.
 |---|---|---|---|---|---|
 | Load, power, temperature, clocks, memory, once a second (NVIDIA) | nvidia-smi | nvidia-smi (same program) | Linux or driver | done | read on the 5070 Ti |
 | Deep readings: throttle reasons, PCIe, SM and video clocks | nvidia-smi | nvidia-smi / NVML | Linux or driver | done | checked 2026-12-21 in a DEEP=1 run: throttle reasons, PCIe link, SM and video clocks, encoder and decoder |
-| AMD readings | ADL library | sysfs hwmon | Linux or driver | in progress | the old R5 430 gives only some; a modern AMD card is not on this PC |
-| Intel and other cards | Windows' graphics kernel | sysfs, fdinfo | Linux or driver | not started | no such card here to check with |
+| AMD readings | ADL library | sysfs hwmon | Linux or driver | in progress | the old R5 430 gives only some (busy, clocks, memory; no power); a modern AMD card is not on this PC. A game's work and memory read from its usage lines, checked with lines this PC's AMD card wrote (21 Dec 2026), units read |
+| Intel and other cards | Windows' graphics kernel | sysfs, fdinfo | Linux or driver | in progress | written 21 Dec 2026, from the kernel's documented files: a game's work and card memory from its usage lines (i915 render and local memory; units read), clock from gt_cur_freq_mhz (i915) or tile0/gt0/freq0/cur_freq (xe), watts from the energy counter. Self-tested with the documented lines; no Intel card here to check with. xe tells its engine's work in cycles, not read yet |
 | The card a game draws on | its video memory per card | open device files, nvidia-smi per program | Linux or driver | done | checked |
 | The game's video memory | graphics kernel | nvidia-smi per program; fdinfo on AMD and Intel | Linux or driver | done | checked on NVIDIA |
 | The game's card memory in PC RAM (shared) | graphics kernel | no per-game count from NVIDIA's Linux driver; told from its signs instead: the card's memory nearly full (an event at 92%), and the analysis' "fully busy at low power" | Linux or driver | in progress · not 1:1 | checked 21 Dec 2026: NVIDIA 620 gives no drm fdinfo memory lines for a game (201 card files of nativ64 read, none), and NVML counts only video memory per game. Its PCIe traffic is no sign by itself: about 1 GB/s on average (2.5 GB/s peaks) in a normal PS5 Pro flight with 8.7 GB of 16 used. **Not 1:1**: Windows counts the game's shared memory |

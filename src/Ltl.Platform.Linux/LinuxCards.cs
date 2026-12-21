@@ -80,11 +80,25 @@ namespace Ltl
             foreach (var f in files)
             {
                 var t = Sys.Text(f); if (t == null || !t.Contains("drm-pdev:") || !t.Contains($":{c.Bus:x2}:{c.Slot:x2}.{c.Function}")) continue;
-                string v(string name) => Regex.Match(t, "(?m)^" + name + @":\s*(\d+)").Groups[1].Value;
-                if (!seen.Add(v("drm-client-id"))) continue;
-                if (U.TryD(v("drm-engine-gfx"), out var ns)) busy += ns; if (U.TryD(v("drm-memory-vram"), out var kb)) mb = (mb ?? 0) + kb / 1024;
+                var one = DrmOf(t); if (one == null || !seen.Add(one.Item1)) continue;
+                busy += one.Item2; if (one.Item3 is double m) mb = (mb ?? 0) + m;
             }
             return Tuple.Create(busy, mb);
+        }
+        // One open file of a card, as the kernel's DRM usage lines tell it (Documentation/gpu/drm-usage-stats): (its client, ns its
+        // 3D engine worked, MB of the card's own memory it holds). Engine and memory names differ by driver: amdgpu gfx and vram,
+        // Intel's i915 render and local0, xe its memory regions alike; values are in bytes, KiB or MiB. null: not a card's file.
+        internal static Tuple<string, double, double?> DrmOf(string t)
+        {
+            string client = Regex.Match(t, @"(?m)^drm-client-id:\s*(\d+)").Groups[1].Value; if (client == "") return null;
+            double? num(string name, bool size)
+            {
+                var m = Regex.Match(t, "(?m)^" + Regex.Escape(name) + @":\s*(\d+)\s*(KiB|MiB|GiB|ns)?\s*$"); if (!m.Success || !U.TryD(m.Groups[1].Value, out var v)) return null;
+                if (!size) return v; var unit = m.Groups[2].Value; return v * (unit == "KiB" ? 1024 : unit == "MiB" ? 1048576 : unit == "GiB" ? 1073741824 : 1) / 1048576;
+            }
+            double ns = num("drm-engine-gfx", false) ?? num("drm-engine-render", false) ?? 0;
+            var mb = num("drm-resident-vram", true) ?? num("drm-memory-vram", true) ?? num("drm-resident-local0", true) ?? num("drm-total-local0", true);
+            return Tuple.Create(client, ns, mb);
         }
 
         // The driver's readings while a game is timed, for a card nvidia-smi does not know (see CardFacts.Columns).
@@ -114,11 +128,31 @@ namespace Ltl
             var r = new CardReading
             {
                 PowerW = n(hw, "power1_average", 1e6) ?? n(hw, "power1_input", 1e6), PowerLimitW = n(hw, "power1_cap", 1e6), Temp = temp("edge") ?? n(hw, "temp1_input", 1000), Hotspot = temp("junction"), MemTemp = temp("mem"),
-                CoreMhz = n(hw, "freq1_input", 1e6), MemMhz = n(hw, "freq2_input", 1e6), Busy = n(dev, "gpu_busy_percent", 1), MemBusy = n(dev, "mem_busy_percent", 1), MemUsedMb = n(dev, "mem_info_vram_used", 1048576),
+                CoreMhz = n(hw, "freq1_input", 1e6) ?? IntelMhz(dev), MemMhz = n(hw, "freq2_input", 1e6), Busy = n(dev, "gpu_busy_percent", 1), MemBusy = n(dev, "mem_busy_percent", 1), MemUsedMb = n(dev, "mem_info_vram_used", 1048576),
                 FanRpm = n(hw, "fan1_input", 1), Volts = n(hw, "in0_input", 1000)
             };
+            if (r.PowerW == null && n(hw, "energy1_input", 1e6) is double j) r.PowerW = Watts(hw, j);   // (Intel's cards count energy, not power)
             var pwm = n(hw, "pwm1", 1); if (pwm != null) r.FanPct = 100 * pwm / (n(hw, "pwm1_max", 1) ?? 255); if (r.PowerW != null) r.PowerKind = "the driver's (hwmon)";
             return r;
+        }
+
+        // Intel: i915 tells its clock in drm/cardN/gt_cur_freq_mhz, xe in tile0/gt0/freq0/cur_freq.
+        static double? IntelMhz(string dev)
+        {
+            foreach (var f in Sys.Folders(Path.Combine(dev, "drm"), "card*").Select(x => Path.Combine(x, "gt_cur_freq_mhz")).Append(Path.Combine(dev, "tile0", "gt0", "freq0", "cur_freq")))
+                if (Sys.Whole(f) is long v) return v;
+            return null;
+        }
+        // Watts from a counter of joules: the energy since the last reading of the same counter, over the time between.
+        static readonly Dictionary<string, (double j, DateTime at)> energy = new Dictionary<string, (double, DateTime)>();
+        internal static double? Watts(string key, double joules, DateTime? now = null)
+        {
+            var t = now ?? DateTime.UtcNow;
+            lock (energy)
+            {
+                double? w = energy.TryGetValue(key, out var was) && joules >= was.j && (t - was.at).TotalSeconds > 0.05 ? (joules - was.j) / (t - was.at).TotalSeconds : (double?)null;
+                energy[key] = (joules, t); return w;
+            }
         }
 
         // On Linux the driver is told to keep each build's shaders in that build's own cache folder (GameSettings.Shaders), which is
