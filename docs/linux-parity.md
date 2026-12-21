@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 214 done, 61 in progress, 62 not started. 25 cannot be exactly the same.**
+**337 rows: 215 done, 61 in progress, 61 not started. 25 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -461,5 +461,5 @@ same code on both systems.
 | Whose code is it | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done |  |
 | Who the game's threads wait for | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
 | Who took the CPU from the game | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | the kernel's own threads are grouped; the graphics card's and other devices' are named |
-| Why it closed | event log, DRED | see crash catcher | Lab | not started |  |
+| Why it closed | event log, DRED | the kernel's log, the exit code and the card timer | Lab | done | a real card crash that hung the game, 2026-12-21: the cause, the step, Xid 13, and the next test ran on |
 | Why the card went hungry | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |

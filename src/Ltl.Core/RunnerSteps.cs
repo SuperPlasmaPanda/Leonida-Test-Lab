@@ -983,7 +983,7 @@ namespace Ltl
                 var other = Os.Name == "Windows" || !Directory.Exists(r.Tree) ? null : Directory.EnumerateFiles(r.Tree, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
                 r.Done(other != null ? $"not run: this is the build's Windows version ({Path.GetFileName(other)}). On {Os.Name} the Test Lab runs native {Os.Name} builds: add the build's {Os.Name} download instead"
                              : cmake ? $"not run: {CurrentBuild} is C++ source code (CMake), which the Test Lab does not compile. Build it as its own guide says, then add the folder with its exe"
-                             : $"not run: no source (Cargo.toml) or game exe ({string.Join(", ", Engine.All.SelectMany(e => e.Exes))}) found in {r.Tree}"); return null;
+                             : $"not run: no source (Cargo.toml) or game exe ({string.Join(", ", Engine.All.SelectMany(e => e.Exes).Select(x => Os.Name == "Windows" ? x : Path.GetFileNameWithoutExtension(x)))}) found in {r.Tree}"); return null;
             }
             if (!prepare && !eng.GameOk) { r.Done("not run: " + eng.Missing); return null; }
             // A pack is found by its exe, so every fork that shares it (larp.exe: dilih, larp-winner, GIMZZY...) matches the same

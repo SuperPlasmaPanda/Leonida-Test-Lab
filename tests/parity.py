@@ -18,10 +18,16 @@ for row in rows:
     status[words[0].split(" · ")[0]] += 1
     other += "not 1:1" in words[0]
 
-commands = {m for name, code in core.items() if name.startswith("Agent") for m in re.findall(r'\bAdd\("([a-z_]+)"', code)}
+commands = {m for name, code in core.items() if name.startswith("Agent") for m in re.findall(r'(?<!\.)\bAdd\("([a-z_]+)"', code)}
 known = re.search(r"Known = .*?\{(.*?)\n        \};", core["QueueCheck.cs"], re.S).group(1)
 keys = set(re.findall(r'"([A-Z_0-9]+)"', re.sub(r"//.*", "", known)))
 parts = {m for name, code in core.items() if name.startswith("Analysis") for m in re.findall(r'\badd\("([^"{]{4,90})"', code)}
+icons = {f"{int(c, 16):04X}" for c in re.findall(r"0x([0-9A-F]{4})", (root / "src/Ltl.App.Avalonia/Fonts/make-fonts.py").read_text().split("ICONS = {")[1])}
+shown = {}   # (the icons the window shows, as the letter itself, \\uE76F or &#xE76F;)
+for f in [*(root / "src/Ltl.App.Wpf/Ui").glob("*.cs"), *(root / "src/Ltl.App.Wpf/Ui").glob("*.xaml")]:
+    code = f.read_text(errors="replace")
+    for c in [f"{ord(c):04X}" for c in re.findall("[\ue000-\uf8ff]", code)] + [c.upper() for c in re.findall(r"(?:&#x|\\u)([eEfF][0-9a-fA-F]{3})\b", code)]:
+        if 0xE000 <= int(c, 16) <= 0xF8FF: shown[c] = f.name
 words = set(re.findall(r"[A-Z][A-Z_0-9]+", text))
 missing = [f"agent command {c}" for c in sorted(commands) if f"`{c}`" not in text]
 missing += [f"queue key {k}" for k in sorted(keys) if k not in words]
@@ -32,9 +38,10 @@ line = (f"**{len(rows)} rows: {status['done']} done, {status['in progress']} in 
 if "--write" in sys.argv:
     text = re.sub(r"(?m)^\*\*\d+ rows: .*\*\*$", line, text)
     doc.write_text(text)
+missing += [f"icon {c} ({f}): not in the Linux icon font (Fonts/make-fonts.py)" for c, f in sorted(shown.items()) if c not in icons]
 print(line.strip("*"))
 for m in missing:
-    print("no row:", m)
+    print("missing:", m)
 if line not in text:
     print("the counts in the file are old: run this with --write")
 sys.exit(1 if missing or line not in text else 0)

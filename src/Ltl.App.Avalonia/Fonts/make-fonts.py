@@ -26,6 +26,7 @@ ICONS = {
     0xEA37: ("text_bullet_list", .98), 0xE9D2: ("data_area", 1), 0xE964: ("ram", 1), 0xE950: ("developer_board", 1), 0xE90F: ("wrench", 1), 0xE8E5: ("open", 1), 0xE8D2: ("text_font", 1), 0xE8B9: ("image", 1),
     0xE8A7: ("open", .98), 0xE82F: ("lightbulb", 1), 0xE823: ("history", 1), 0xE7F8: ("laptop", 1), 0xE7C3: ("document", 1), 0xE7BC: ("reading_list", 1), 0xE7A7: ("arrow_undo", .96), 0xE787: ("calendar_ltr", 1),
     0xE735: ("star*", 1), 0xE734: ("star", 1), 0xE72D: ("share", 1), 0xE72C: ("arrow_clockwise", .96), 0xE72B: ("arrow_left", .94), 0xE713: ("settings", 1), 0xE70B: ("note_edit", 1), 0xF0E2: ("grid", .96),
+    0xE76F: ("re_order", .9), 0xE91F: ("circle*", .8), 0xE945: ("flash", .98), 0xE9CE: ("question_circle", 1),
 }
 
 def bar(pen, x0, y0, x1, y1):   # a rectangle, clockwise
@@ -49,11 +50,14 @@ def icons(src, out):
         name = f"u{code:04X}"; glyphs[name] = pen.glyph(); cmap[code] = name
     # the window's own buttons: lines a tenth of the square thick, so they are one pixel at the size they are used
     t = EM // 10
-    for code in (0xE921, 0xE922, 0xE8BB):
+    for code in (0xE921, 0xE922, 0xE923, 0xE8BB):
         pen = TTGlyphPen(None)
         if code == 0xE921: bar(pen, 0, EM // 2, EM, EM // 2 + t)
         if code == 0xE922:
             bar(pen, 0, 0, EM, EM); pen.moveTo((t, t)); pen.lineTo((EM - t, t)); pen.lineTo((EM - t, EM - t)); pen.lineTo((t, EM - t)); pen.closePath()
+        if code == 0xE923:   # (put back to its size: a square, and the corner of a second one behind it)
+            m = EM // 5; e = EM - m; bar(pen, 0, 0, e, t); bar(pen, 0, e - t, e, e); bar(pen, 0, t, t, e - t); bar(pen, e - t, t, e, e - t)
+            bar(pen, m, EM - t, EM, EM); bar(pen, EM - t, m, EM, EM - t); bar(pen, m, e, m + t, EM - t); bar(pen, e, m, EM - t, m + t)
         if code == 0xE8BB: d = int(t * .75); slant(pen, (0, 0), (EM, EM), d); slant(pen, (0, EM), (EM, 0), d)
         glyphs[f"u{code:04X}"] = pen.glyph(); cmap[code] = f"u{code:04X}"
     fb = FontBuilder(EM, isTTF=True); fb.setupGlyphOrder(list(glyphs)); fb.setupCharacterMap(cmap); fb.setupGlyf(glyphs)

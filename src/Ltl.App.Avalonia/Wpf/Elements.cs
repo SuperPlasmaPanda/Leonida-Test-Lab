@@ -92,7 +92,9 @@ namespace Ltl
             // (a control that took the pointer gets the release wherever it ends, as in WPF; else it must end on it)
             var m = new MouseButtonEventArgs(e, c); if ((which == null || m.ChangedButton == which) && (m.OriginalSource != null || ReferenceEquals(e.Pointer.Captured, c))) h(s, m);
         }, first ? RoutingStrategies.Tunnel : RoutingStrategies.Bubble);
-        static void Drag(UIElement c, RoutedEvent<Avalonia.Input.DragEventArgs> ev, DragEventHandler h, bool first) => c.AddHandler(ev, (s, e) => h(s, new DragEventArgs(e)), first ? RoutingStrategies.Tunnel : RoutingStrategies.Bubble);
+        // (Avalonia's drag events only go from the inside out, so a "preview" one, which is first on Windows, comes last here: it is told
+        // even of what something inside has answered, and its own answer is the one that counts)
+        static void Drag(UIElement c, RoutedEvent<Avalonia.Input.DragEventArgs> ev, DragEventHandler h, bool first) => c.AddHandler(ev, (s, e) => h(s, new DragEventArgs(e)), RoutingStrategies.Bubble, first);
 
         extension(AvaloniaObject o)
         {
