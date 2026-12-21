@@ -6,6 +6,7 @@
 // With LTL_HOOK=1 it carries the Lab hook (hook/SPEC.md): its frames, one kind of card work and one CPU job.
 // Once a second it logs how many frames it presented (the Lab's own count is checked against that).
 //   TESTGAME_DATA_DIR, TESTGAME_CACHE_DIR (else $XDG_CACHE_HOME/testgame), TESTGAME_COMPILE_S (20), TESTGAME_LOAD_MB (card work a frame)
+//   TESTGAME_AUTOSTART=1: it does not wait for Enter, for checks without the Lab.
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
 #include <fcntl.h>
@@ -138,6 +139,7 @@ int main(int argc, char **argv)
 
     VkSwapchainKHR chain = 0; VkImage images[16]; VkImageView views[16] = { 0 }; int w = 0, h = 0; bool rebuild = true, started = false, world = false, quit = false; VkBuffer big = 0;
     double second = now(); int frames = 0; long total = 0; pthread_t work;
+    if (setting("TESTGAME_AUTOSTART", 0)) { started = true; pthread_create(&work, 0, compile, 0); }
     for (int f = 0; !quit; f = (f + 1) % FLIGHT)
     {
         for (Event e; SDL_PollEvent(&e);)

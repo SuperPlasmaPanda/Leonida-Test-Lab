@@ -1,0 +1,12 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_LTL_timer",
+    "type": "GLOBAL",
+    "library_path": "./libltl-timer.so",
+    "api_version": "1.4.0",
+    "implementation_version": "1",
+    "description": "The Leonida Test Lab's frame timer: times each frame, draws nothing",
+    "functions": { "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion" }
+  }
+}
