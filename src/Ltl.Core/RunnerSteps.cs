@@ -225,7 +225,10 @@ namespace Ltl
                 var rtErr = Runtimes.Ensure(rtExe, Lab.R(r.Label + "-runtimes.log"));
                 Event(rtErr == null ? $"{r.Label}: downloaded runtimes ({Runtimes.ComponentsFor(Os.Cards.Main())})" : $"{r.Label}: runtime download failed: {rtErr}");
             }
-            if (r.Has("PRELOAD=1")) Preload(r, rtExe, cacheDir, userHome);
+            // (only a VIctory build has `victory preload`: another kind's program would be started with words it does not know.
+            //  Its own shader preparation, its pack's prepare step, runs before every game start anyway: step 4 below)
+            if (r.Has("PRELOAD=1") && eng != Engine.Victory) Event($"{r.Label}: PRELOAD=1 left out: it is VIctory's own preload, and this build is {eng.Shown}; its own shader preparation runs instead (its pack's prepare step)");
+            else if (r.Has("PRELOAD=1")) Preload(r, rtExe, cacheDir, userHome);
 
             // (Skip pressed while it was being built, its launcher read or its shaders preloaded: the game is not started)
             if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("not run: skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }

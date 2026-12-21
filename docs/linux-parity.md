@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 301 done, 25 in progress, 12 not started. 28 cannot be exactly the same.**
+**338 rows: 302 done, 24 in progress, 12 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -368,7 +368,7 @@ same code on both systems.
 | REPO PREBUILT EXE ARGS EXTERNAL MAXSECONDS TIMED WHY FROM KIND RUN | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | run with the test program |
 | FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 with a link and a pack |
 | FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
-| LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | LAUNCHER=1, HOME=lab and PREP=0 in every nativ64 run of 2026-12-21; PRELOAD, PRELOAD_MINUTES, PRELOAD_SETTINGS run `victory preload`, VIctory's own program, which has no Linux build; PREPARE to be tried |
+| LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done · not 1:1 | LAUNCHER=1, HOME=lab and PREP=0 in every nativ64 run of 2026-12-21; PREPARE=1 checked 2026-12-21 (the build added, its launcher read, no run). **PRELOAD, PRELOAD_MINUTES, PRELOAD_SETTINGS are VIctory's own `victory preload`**, which no Linux build has: for another kind of build the run now says so and leaves it out (checked with nativ64), on both systems; its pack's own prepare step runs instead |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, compared with Windows, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
