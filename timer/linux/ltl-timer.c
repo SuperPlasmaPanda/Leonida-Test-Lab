@@ -2,6 +2,7 @@
 // Lab asks for it, puts a time stamp of the card before and after each piece of work the game submits.
 // Nothing is drawn, nothing is written to disk. When the Lab does not ask, a submit costs one load and one compare.
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -23,9 +24,9 @@
 static int64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ll + t.tv_nsec; }
 
 // ---- the block the Lab reads ----
-enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2 };
+enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2, HAS_SHOWN = 4, NEVER_SHOWN = 8 };
 typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; uint64_t reserved[2]; _Atomic uint64_t n; } Frame;
-typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, reserved; uint64_t window; Frame frame[FRAMES]; } Block;
+typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; } Block;
 _Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64, "SPEC.md");
 static Block *block; static char blockName[64];
 static pthread_once_t blockOnce = PTHREAD_ONCE_INIT;
@@ -45,13 +46,23 @@ static bool asked(void) { return block && now() - atomic_load_explicit(&block->a
 typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *connection; union { uint64_t xlib; uint32_t xcb; void *wayland; } window; } SurfaceInfo;
 typedef VkResult (VKAPI_PTR *PFN_surface)(VkInstance, const SurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *);
 enum { ON_X11 = 1, ON_WAYLAND = 2 };
-typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; } Instance;
+typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; } Instance;
 enum { SLOTS = 2048, WAITING = 1024, SPANS = 512 };
 typedef struct { int64_t from, to; } Span;
 // Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them.
 typedef struct { uint32_t family; bool ready, bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; } Family;
-// A frame whose card times are still coming in.
-typedef struct { _Atomic int open; _Atomic bool handed, incomplete; uint64_t number; uint32_t count; _Atomic uint32_t submits; Span span[SPANS]; } Pending;
+// The pictures of one window (a swapchain) and when the desktop showed them. An id is a present's number in this swapchain, from 1.
+typedef struct { _Atomic uint64_t id; uint64_t frame; } Asked;
+enum { CHAINS = 8, SHOWN = 1024, SHOWN_ROOM = SHOWN - 64, SHOWN_WAIT = 250000000 };
+// The X server's word for it (its Present extension): every shown picture is announced to who asks. xcb is opened only for a game that draws under X11.
+typedef struct { uint8_t type, extension; uint16_t sequence; uint32_t length; uint16_t event; uint8_t kind, mode; uint32_t id, window, serial; uint64_t ust; uint32_t whole; uint64_t msc; } __attribute__((packed)) Announced;
+typedef struct { unsigned sequence; } Cookie;
+static struct { bool tried, there; void *(*connect)(const char *, int *); void (*disconnect)(void *); int (*error)(void *); uint32_t (*id)(void *); int (*flush)(void *); void *(*poll)(void *); Cookie (*select)(void *, uint32_t, uint32_t, uint32_t); void *(*check)(void *, Cookie); } xcb;
+typedef struct { void *line; uint32_t window, id, base, last; bool listening, based; int good, bad; int64_t from[SHOWN]; uint64_t heldId; int64_t heldAt, heardAt; } Listener;
+enum { X_COMPLETE = 2, X_SKIPPED = 2, TOLD_BY_X = 0x100, X_PROOF = 8 };
+typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
+// A frame whose card times, and the moment it was shown, are still coming in (shown: 0 not known yet, -1 never).
+typedef struct { _Atomic int open; _Atomic int64_t shown; bool showing, lateIsNever; int64_t handedAt; _Atomic bool handed, incomplete; uint64_t number; uint32_t count; _Atomic uint32_t submits; Span span[SPANS]; } Pending;
 typedef struct
 {
     void *key; VkDevice it; VkPhysicalDevice card; PFN_vkGetDeviceProcAddr next; PFN_vkSetDeviceLoaderData setLoader; double period; bool stamps, calibrated;
@@ -59,6 +70,7 @@ typedef struct
     PFN_vkAcquireNextImageKHR acquire; PFN_vkAcquireNextImage2KHR acquire2; PFN_vkWaitForFences waitFences; PFN_vkWaitSemaphores waitSemaphores;
     PFN_vkCreateQueryPool createPool; PFN_vkDestroyQueryPool destroyPool; PFN_vkGetQueryPoolResults results; PFN_vkResetQueryPool reset; PFN_vkCreateCommandPool createCommands; PFN_vkDestroyCommandPool destroyCommands;
     PFN_vkAllocateCommandBuffers allocate; PFN_vkBeginCommandBuffer begin; PFN_vkEndCommandBuffer end; PFN_vkCmdWriteTimestamp stamp; PFN_vkGetCalibratedTimestampsKHR calibrate; VkTimeDomainKHR clock;
+    PFN_vkDestroySwapchainKHR destroySwapchain; PFN_vkSetSwapchainPresentTimingQueueSizeEXT timingRoom; PFN_vkGetSwapchainTimeDomainPropertiesEXT timingClocks; PFN_vkGetPastPresentationTimingEXT timings; bool shows; Instance *instance; Chain *chain[CHAINS]; pthread_mutex_t chains;
     uint32_t families; uint32_t validBits[16]; Family *family[16]; pthread_mutex_t lock;
     _Atomic uint64_t frame, finished; Pending *pending; pthread_t reader; _Atomic bool stop; bool reading; double offset; int64_t alignedAt;   // (offset: this PC's clock minus the card's, ns)
 } Device;
@@ -106,6 +118,83 @@ static void align(Device *d)
     VkCalibratedTimestampInfoKHR what[2] = { { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, 0, VK_TIME_DOMAIN_DEVICE_KHR }, { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, 0, d->clock } };
     uint64_t t[2], off; if (d->calibrate(d->it, 2, what, t, &off)) return; d->offset = (double)(int64_t)t[1] - (double)t[0] * d->period; d->calibrated = true; d->alignedAt = now();
 }
+// ---- when a frame was shown (VK_EXT_present_timing) ----
+static Chain *chain_of(Device *d, VkSwapchainKHR c) { for (int i = 0; i < CHAINS; i++) if (d->chain[i] && d->chain[i]->it == c) return d->chain[i]; return 0; }
+// The times come in a clock the desktop chose: lined up with this PC's (CLOCK_MONOTONIC) twice a second, as the card's is.
+static bool chain_align(Device *d, Chain *c)
+{
+    if (c->domain == d->clock) { c->offset = 0; c->alignedAt = INT64_MAX / 2; return true; } if (!d->calibrate) return false;
+    VkSwapchainCalibratedTimestampInfoEXT which = { VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT, 0, c->it, c->domain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT ? c->stage : 0, c->domainId };
+    bool own = c->domain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT || c->domain == VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT;
+    VkCalibratedTimestampInfoKHR what[2] = { { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, own ? &which : 0, c->domain }, { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, 0, d->clock } };
+    uint64_t t[2], off; if (d->calibrate(d->it, 2, what, t, &off)) return false; c->offset = (double)(int64_t)(t[1] - t[0]); c->alignedAt = now(); return true;
+}
+static void told(Device *d, Chain *c, uint64_t id, int64_t at)   // (at: -1 never shown)
+{
+    Asked *a = &c->asked[id % SHOWN]; if (atomic_load(&a->id) != id) return; if (atomic_load(&d->finished) <= a->frame) atomic_store(&d->pending[a->frame % WAITING].shown, at); atomic_store(&a->id, 0);
+}
+static void chain_free(Chain *c) { if (c->x.line) xcb.disconnect(c->x.line); free(c); }
+static bool xcb_open(void)
+{
+    if (xcb.tried) return xcb.there; xcb.tried = true; void *a = dlopen("libxcb.so.1", RTLD_NOW | RTLD_LOCAL), *b = dlopen("libxcb-present.so.0", RTLD_NOW | RTLD_LOCAL); if (!a || !b) return false;
+    return xcb.there = (xcb.connect = dlsym(a, "xcb_connect")) && (xcb.disconnect = dlsym(a, "xcb_disconnect")) && (xcb.error = dlsym(a, "xcb_connection_has_error")) && (xcb.id = dlsym(a, "xcb_generate_id")) && (xcb.flush = dlsym(a, "xcb_flush"))
+        && (xcb.poll = dlsym(a, "xcb_poll_for_event")) && (xcb.check = dlsym(a, "xcb_request_check")) && (xcb.select = dlsym(b, "xcb_present_select_input_checked"));
+}
+static bool listen_x(Chain *c, bool on) { void *e = xcb.check(c->x.line, xcb.select(c->x.line, c->x.id, c->x.window, on ? X_COMPLETE : 0)); free(e); c->x.listening = on && !e; return !e; }
+// Heard from the window's first picture on: the announcements are numbered by the driver, and the first one tells where its numbers begin.
+static bool listener_make(Chain *c, uint32_t window)
+{
+    if (!window || !xcb_open()) return false; void *line = xcb.connect(0, 0); if (xcb.error(line)) { xcb.disconnect(line); return false; }
+    c->x.line = line; c->x.window = window; c->x.id = xcb.id(line); if (listen_x(c, true)) return true; xcb.disconnect(line); c->x.line = 0; return false;
+}
+static void listener_read(Device *d, Chain *c)
+{
+    Listener *x = &c->x; bool want = asked() && !c->refused; if (want && !x->listening && !listen_x(c, true)) return;
+    for (Announced *v; (v = xcb.poll(x->line)); free(v))
+    {
+        uint64_t ids = atomic_load(&c->ids); if ((v->type & 127) != 35 || v->event != 1 || v->kind != 0 || !ids) continue;
+        if (!x->based) { x->based = true; x->base = v->serial - 1; } else if (v->serial == x->last) { SAY("when frames are shown is not told: this driver does not number its pictures"); c->refused = true; if (block) block->shows = 0; }
+        x->last = v->serial; uint32_t id = v->serial - x->base; if (id > ids) { x->base += id - (uint32_t)ids; id = (uint32_t)ids; }   // (an announcement of the window's pictures before this swapchain was the first one heard)
+        int64_t at = v->mode == X_SKIPPED ? -1 : (int64_t)v->ust * 1000;
+        // Where the server passes pictures straight on (a flip), it gives the refresh before this picture was handed over: that is not when it was shown.
+        if (at > 0 && at < x->from[id % SHOWN])
+        {
+            if (++x->bad == X_PROOF) { SAY("when frames are shown is not told: the X server passes them on without waiting for the screen"); c->refused = true; if (block) block->shows = 0; } continue;
+        }
+        if (at > 0) { x->good++; x->bad = 0; }
+        // Two pictures taken at the same refresh: only the later one was seen.
+        if (x->heldId) told(d, c, x->heldId, at == x->heldAt ? -1 : x->heldAt); x->heldId = 0; if (at < 0) told(d, c, id, -1); else { x->heldId = id; x->heldAt = at; x->heardAt = now(); }
+    }
+    if (x->heldId && now() - x->heardAt > 100000000) { told(d, c, x->heldId, x->heldAt); x->heldId = 0; }
+    if ((c->refused || (!want && x->good >= X_PROOF)) && x->listening && !x->heldId) listen_x(c, false);
+}
+// Asked at the first present that is timed: the clock is known to some drivers only once the window is there.
+static bool chain_ready(Device *d, Chain *c)
+{
+    if (c->refused) return false; if (c->ready) return true; if (c->x.line) { if (c->x.good < X_PROOF) return false; if (block) block->shows = TOLD_BY_X; return c->ready = true; }
+    VkTimeDomainKHR domain[16]; uint64_t id[16]; VkSwapchainTimeDomainPropertiesEXT all = { VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT, 0, 16, domain, id }; VkResult r = d->timingClocks(d->it, c->it, &all, 0);
+    if (r < 0 || !all.timeDomainCount) return false; uint32_t best = 0; for (uint32_t i = 0; i < all.timeDomainCount; i++) if (domain[i] == d->clock) best = i;
+    c->domain = domain[best]; c->domainId = id[best]; if (!chain_align(d, c)) { SAY("when frames are shown is not told: its clock (%d) cannot be lined up", c->domain); c->refused = true; return false; }
+    if (block) block->shows = c->stage; return c->ready = true;
+}
+static void chain_read(Device *d, Chain *c)
+{
+    enum { MANY = 64 }; VkPastPresentationTimingEXT got[MANY]; VkPresentStageTimeEXT stage[MANY][4]; if (now() - c->alignedAt > 500000000ll) chain_align(d, c);
+    for (;;)
+    {
+        for (int i = 0; i < MANY; i++) got[i] = (VkPastPresentationTimingEXT){ VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT, .presentStageCount = 4, .pPresentStages = stage[i] };
+        VkPastPresentationTimingPropertiesEXT all = { VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT, .presentationTimingCount = MANY, .pPresentationTimings = got };
+        VkResult r = d->timings(d->it, &(VkPastPresentationTimingInfoEXT){ VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT, 0, VK_PAST_PRESENTATION_TIMING_ALLOW_OUT_OF_ORDER_RESULTS_BIT_EXT, c->it }, &all); if (r < 0) return;
+        for (uint32_t i = 0; i < all.presentationTimingCount; i++)
+        {
+            Asked *a = &c->asked[got[i].presentId % SHOWN]; atomic_fetch_sub(&c->out, 1); if (atomic_load(&a->id) != got[i].presentId) continue;
+            uint64_t t = 0; for (uint32_t s = 0; s < got[i].presentStageCount && s < 4; s++) if (stage[i][s].stage == c->stage) t = stage[i][s].time;
+            if (t && got[i].timeDomainId != c->domainId) { c->ready = false; t = 0; }   // (the window went to a screen with another clock)
+            told(d, c, got[i].presentId, t ? (int64_t)t + (int64_t)c->offset : -1);
+        }
+        if (r != VK_INCOMPLETE || !all.presentationTimingCount) return;
+    }
+}
 static int by_start(const void *a, const void *b) { int64_t x = ((const Span *)a)->from, y = ((const Span *)b)->from; return x < y ? -1 : x > y; }
 static void frame_finish(Device *d, Pending *p)
 {
@@ -116,6 +205,8 @@ static void frame_finish(Device *d, Pending *p)
         for (uint32_t i = 1; i < p->count; i++) { Span s = p->span[i]; if (s.from > to) { busy += to - from; from = s.from; to = s.to; } else if (s.to > to) to = s.to; }
         r->gpu_first = p->span[0].from; r->gpu_last = to; r->gpu_busy = busy + to - from; r->submits = atomic_load(&p->submits); atomic_fetch_or(&r->flags, HAS_CARD | (d->calibrated ? SAME_CLOCK : 0));
     }
+    int64_t shown = atomic_load(&p->shown); if (p->showing && atomic_load(&r->n) == p->number + 1) { if (shown > 0) { r->shown = shown; atomic_fetch_or(&r->flags, HAS_SHOWN); } else if (shown < 0 || p->lateIsNever) atomic_fetch_or(&r->flags, NEVER_SHOWN); }
+    atomic_store(&p->shown, 0); p->showing = false;
     atomic_store(&block->resolved, p->number + 1); p->count = 0; atomic_store(&p->incomplete, false); atomic_store(&p->submits, 0); atomic_store(&p->handed, false);
 }
 // Reads the stamps as they come in, on a thread of its own, so that the game's threads never wait for them.
@@ -137,7 +228,10 @@ static void *reader(void *x)
             }
             uint64_t tail = atomic_load(&f->tail); while (tail < head && atomic_load(&f->used[tail % SLOTS]) == 2) { atomic_store(&f->used[tail % SLOTS], 0); tail++; } atomic_store(&f->tail, tail);
         }
-        for (uint64_t k = atomic_load(&d->finished); k < atomic_load(&d->frame); k++) { Pending *p = &d->pending[k % WAITING]; if (!atomic_load(&p->handed) || atomic_load(&p->open) > 0) break; frame_finish(d, p); atomic_store(&d->finished, k + 1); }
+        pthread_mutex_lock(&d->chains); for (int i = 0; i < CHAINS; i++) { Chain *c = d->chain[i]; if (c && c->x.line) listener_read(d, c); else if (c && c->ready && atomic_load(&c->out) > 0) chain_read(d, c); } pthread_mutex_unlock(&d->chains);
+        for (uint64_t k = atomic_load(&d->finished); k < atomic_load(&d->frame); k++) { Pending *p = &d->pending[k % WAITING]; if (!atomic_load(&p->handed) || atomic_load(&p->open) > 0) break;
+            if (p->showing && !atomic_load(&p->shown) && now() - p->handedAt < SHOWN_WAIT) break;   // (a frame nobody showed, behind another window for one, may never be told)
+            frame_finish(d, p); atomic_store(&d->finished, k + 1); }
         usleep(idle ? 20000 : 1000);
     }
     return 0;
@@ -177,11 +271,24 @@ static VKAPI_ATTR VkResult VKAPI_CALL submit2(VkQueue queue, uint32_t count, con
 static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfoKHR *info)
 {
     Device *d = device_of(queue); if (!block) return d->present(queue, info);
-    int64_t start = now(); VkResult result = d->present(queue, info); int64_t end = now();
+    // While the Lab asks, the desktop is asked when it shows this frame. (A game that asks for itself is left alone.)
+    uint64_t id = 0; VkPresentInfoKHR with = *info; VkPresentTimingInfoEXT when = { .sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT }; VkPresentTimingsInfoEXT whens = { VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT, info->pNext, 1, &when }; VkPresentId2KHR ids = { VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR, &whens, 1, &id };
+    uint64_t mine = atomic_load(&d->frame); bool room = d->stamps && mine - atomic_load(&d->finished) < WAITING - 4;
+    Chain *c = info->swapchainCount == 1 ? chain_of(d, info->pSwapchains[0]) : 0;
+    if (c && c->x.line)
+    {
+        uint64_t n = atomic_load(&c->ids) + 1; c->x.from[n % SHOWN] = now(); if (room && asked() && chain_ready(d, c)) { Asked *a = &c->asked[n % SHOWN]; a->frame = mine; atomic_store(&a->id, n); d->pending[mine % WAITING].showing = true; d->pending[mine % WAITING].lateIsNever = false; } atomic_store(&c->ids, n);
+    }
+    else if (c && room && asked())
+    {
+        if (chain_ready(d, c) && atomic_load(&c->out) < SHOWN_ROOM) { id = atomic_fetch_add(&c->ids, 1) + 1; when.timeDomainId = c->domainId; when.presentStageQueries = c->stage; with.pNext = &ids; Asked *a = &c->asked[id % SHOWN]; a->frame = mine; atomic_store(&a->id, id); atomic_fetch_add(&c->out, 1); d->pending[mine % WAITING].showing = d->pending[mine % WAITING].lateIsNever = true; }
+    }
+    int64_t start = now(); VkResult result = d->present(queue, id ? &with : info); int64_t end = now();
+    if (id && result < 0) { atomic_fetch_sub(&c->out, 1); d->pending[mine % WAITING].showing = false; }
     uint64_t number = atomic_fetch_add(&block->written, 1); Frame *f = &block->frame[number % FRAMES]; atomic_store(&f->n, 0);
     f->start = start; f->end = end; f->waited = waited; waited = 0; f->gpu_first = f->gpu_last = f->gpu_busy = f->shown = 0; f->submits = 0; f->result = result; f->chain = info->swapchainCount ? (uint32_t)(uintptr_t)info->pSwapchains[0] : 0;
     atomic_store(&f->flags, 0); atomic_store_explicit(&f->n, number + 1, memory_order_release);
-    if (d->stamps) { uint64_t k = atomic_load(&d->frame); if (k - atomic_load(&d->finished) < WAITING - 4) { Pending *p = &d->pending[k % WAITING]; p->number = number; atomic_store(&p->handed, true); atomic_store(&d->frame, k + 1); } }
+    if (d->stamps) { uint64_t k = atomic_load(&d->frame); if (k - atomic_load(&d->finished) < WAITING - 4) { Pending *p = &d->pending[k % WAITING]; p->number = number; p->handedAt = end; atomic_store(&p->handed, true); atomic_store(&d->frame, k + 1); } }
     else atomic_store(&block->resolved, number + 1);
     return result;
 }
@@ -192,14 +299,39 @@ WAIT(, waitFences, (VkDevice device, uint32_t n, const VkFence *f, VkBool32 all,
 WAIT(, waitSemaphores, (VkDevice device, const VkSemaphoreWaitInfo *w, uint64_t limit), (device, w, limit))
 
 // Which window the game draws in, and how big its picture is: the Lab finds the game's window by it.
+static struct { VkSurfaceKHR surface; uint32_t window; } windows[16];   // (X11 only)
 static VKAPI_ATTR VkResult VKAPI_CALL swapchain(VkDevice device, const VkSwapchainCreateInfoKHR *info, const VkAllocationCallbacks *a, VkSwapchainKHR *out)
 {
-    VkResult r = device_of(device)->swapchain(device, info, a, out); if (!r && block) { block->width = info->imageExtent.width; block->height = info->imageExtent.height; } return r;
+    Device *d = device_of(device); VkSwapchainCreateInfoKHR mine = *info; VkPresentStageFlagsEXT stage = 0; uint32_t window = 0; for (int i = 0; i < 16; i++) if (windows[i].surface == info->surface) window = windows[i].window;
+    for (const VkBaseInStructure *s = info->pNext; s && d->shows; s = s->pNext) if (s->sType == VK_STRUCTURE_TYPE_DEVICE_GROUP_SWAPCHAIN_CREATE_INFO_KHR) goto make;
+    if (d->shows && !window && !(info->flags & (VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR)))
+    {
+        VkPresentTimingSurfaceCapabilitiesEXT can = { .sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT }; VkSurfaceCapabilitiesPresentId2KHR ids = { VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR, &can, 0 }; VkSurfaceCapabilities2KHR all = { .sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, .pNext = &ids };
+        if (!d->instance->surfaceIs(d->card, &(VkPhysicalDeviceSurfaceInfo2KHR){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, 0, info->surface }, &all) && can.presentTimingSupported && ids.presentId2Supported)
+            stage = can.presentStageQueries & VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT ? VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT : can.presentStageQueries & VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT;
+        SAY("when frames are shown: %s (stages %x)", stage ? "told" : "not told for this window", can.presentStageQueries);
+        if (stage) mine.flags |= VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR;
+    }
+make:;
+    VkResult r = d->swapchain(device, &mine, a, out);
+    if (!r && d->stamps && (window || (stage && !d->timingRoom(device, *out, SHOWN))))
+    {
+        Chain *c = calloc(1, sizeof *c); c->it = *out; c->stage = stage; if (window && !listener_make(c, window)) { SAY("when frames are shown is not told: the X server does not announce it"); c->refused = true; } pthread_mutex_lock(&d->chains); int i = 0; while (i < CHAINS && d->chain[i]) i++; if (i < CHAINS) d->chain[i] = c; else chain_free(c); pthread_mutex_unlock(&d->chains);
+    }
+    if (!r && block) { block->width = info->imageExtent.width; block->height = info->imageExtent.height; } return r;
 }
-static void surface_note(uint32_t kind, uint64_t window) { pthread_once(&blockOnce, block_make); if (block) { block->window = window; block->surface = kind; } }
-static VKAPI_ATTR VkResult VKAPI_CALL xlibSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xlib(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xlib); return r; }
-static VKAPI_ATTR VkResult VKAPI_CALL xcbSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xcb(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xcb); return r; }
-static VKAPI_ATTR VkResult VKAPI_CALL waylandSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->wayland(it, s, a, out); if (!r) surface_note(ON_WAYLAND, 0); return r; }
+static VKAPI_ATTR void VKAPI_CALL destroySwapchain(VkDevice device, VkSwapchainKHR it, const VkAllocationCallbacks *a)
+{
+    Device *d = device_of(device); pthread_mutex_lock(&d->chains); for (int i = 0; i < CHAINS; i++) if (d->chain[i] && d->chain[i]->it == it) { chain_free(d->chain[i]); d->chain[i] = 0; } pthread_mutex_unlock(&d->chains); d->destroySwapchain(device, it, a);
+}
+static void surface_note(uint32_t kind, uint64_t window, VkSurfaceKHR surface)
+{
+    pthread_once(&blockOnce, block_make); static int next;
+    if (kind == ON_X11) { pthread_mutex_lock(&tables); int i = 0; while (i < 16 && windows[i].surface != surface) i++; if (i == 16) i = next++ % 16; windows[i].window = (uint32_t)window; windows[i].surface = surface; pthread_mutex_unlock(&tables); }
+    if (block) { block->window = window; block->surface = kind; } }
+static VKAPI_ATTR VkResult VKAPI_CALL xlibSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xlib(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xlib, *out); return r; }
+static VKAPI_ATTR VkResult VKAPI_CALL xcbSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->xcb(it, s, a, out); if (!r) surface_note(ON_X11, s->window.xcb, *out); return r; }
+static VKAPI_ATTR VkResult VKAPI_CALL waylandSurface(VkInstance it, const SurfaceInfo *s, const VkAllocationCallbacks *a, VkSurfaceKHR *out) { VkResult r = instance_of(it)->wayland(it, s, a, out); if (!r) surface_note(ON_WAYLAND, 0, *out); return r; }
 
 static void queue_note(Device *d, VkQueue q, uint32_t family)
 {
@@ -214,8 +346,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL createInstance(const VkInstanceCreateInfo 
 {
     VkLayerInstanceCreateInfo *link = (VkLayerInstanceCreateInfo *)info->pNext; while (link && !(link->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && link->function == VK_LAYER_LINK_INFO)) link = (VkLayerInstanceCreateInfo *)link->pNext;
     if (!link) return VK_ERROR_INITIALIZATION_FAILED; PFN_vkGetInstanceProcAddr next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
-    VkResult r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(info, a, out); if (r) return r;
-    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR") }; pthread_mutex_unlock(&tables);
+    // (what a surface can tell about shown frames is asked through an extension of the instance; without it the game starts as it would have)
+    const char *names[info->enabledExtensionCount + 1]; bool window = false, there = false; uint32_t count = info->enabledExtensionCount;
+    for (uint32_t i = 0; i < count; i++) { names[i] = info->ppEnabledExtensionNames[i]; if (!strcmp(names[i], "VK_KHR_surface")) window = true; if (!strcmp(names[i], "VK_KHR_get_surface_capabilities2")) there = true; }
+    VkInstanceCreateInfo mine = *info; if (window && !there) { names[count] = "VK_KHR_get_surface_capabilities2"; mine.enabledExtensionCount = count + 1; mine.ppEnabledExtensionNames = names; }
+    VkLayerInstanceLink *below = link->u.pLayerInfo; VkResult r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(&mine, a, out);
+    if (r == VK_ERROR_EXTENSION_NOT_PRESENT && mine.enabledExtensionCount > count) { link->u.pLayerInfo = below; r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(info, a, out); } if (r) return r;
+    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR"), window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : 0 }; pthread_mutex_unlock(&tables);
     if (i == 16) { SAY("too many Vulkan instances"); return VK_ERROR_INITIALIZATION_FAILED; } return r;
 }
 static VKAPI_ATTR void VKAPI_CALL destroyInstance(VkInstance it, const VkAllocationCallbacks *a) { if (!it) return; Instance *i = instance_of(it); PFN_vkDestroyInstance destroy = i->destroy; i->key = 0; destroy(it, a); }
@@ -228,19 +365,26 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     PFN_vkGetInstanceProcAddr nextI = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; PFN_vkGetDeviceProcAddr nextD = link->u.pLayerInfo->pfnNextGetDeviceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
     // What the stamps need beside what the game asked for: queries reset by the program, and the card's clock lined up with this PC's.
     uint32_t n = 0; PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)nextI(in->it, "vkEnumerateDeviceExtensionProperties"); list(card, 0, &n, 0); VkExtensionProperties *has = calloc(n + 1, sizeof *has); list(card, 0, &n, has);
-    const char *names[info->enabledExtensionCount + 4]; uint32_t count = info->enabledExtensionCount; for (uint32_t i = 0; i < count; i++) names[i] = info->ppEnabledExtensionNames[i];
-    bool reset = false; const char *clock = 0; for (uint32_t i = 0; i < n; i++) { if (!strcmp(has[i].extensionName, "VK_EXT_host_query_reset")) reset = true; if (!strcmp(has[i].extensionName, "VK_KHR_calibrated_timestamps")) clock = "KHR"; if (!clock && !strcmp(has[i].extensionName, "VK_EXT_calibrated_timestamps")) clock = "EXT"; } free(has);
-    const char *want[2] = { reset ? "VK_EXT_host_query_reset" : 0, clock ? *clock == 'K' ? "VK_KHR_calibrated_timestamps" : "VK_EXT_calibrated_timestamps" : 0 };
-    for (int w = 0; w < 2; w++) if (want[w]) { uint32_t i = 0; while (i < count && strcmp(names[i], want[w])) i++; if (i == count) names[count++] = want[w]; }
+    const char *names[info->enabledExtensionCount + 6]; uint32_t count = info->enabledExtensionCount; for (uint32_t i = 0; i < count; i++) names[i] = info->ppEnabledExtensionNames[i];
+    bool reset = false, timing = false, id2 = false; const char *clock = 0; for (uint32_t i = 0; i < n; i++) { if (!strcmp(has[i].extensionName, "VK_EXT_host_query_reset")) reset = true; if (!strcmp(has[i].extensionName, "VK_EXT_present_timing")) timing = true; if (!strcmp(has[i].extensionName, "VK_KHR_present_id2")) id2 = true; if (!strcmp(has[i].extensionName, "VK_KHR_calibrated_timestamps")) clock = "KHR"; if (!clock && !strcmp(has[i].extensionName, "VK_EXT_calibrated_timestamps")) clock = "EXT"; } free(has);
+    // When frames are shown: only for a game that draws in a window, and that does not ask for it itself.
+    bool draws = false; for (uint32_t i = 0; i < count; i++) { if (!strcmp(names[i], "VK_KHR_swapchain")) draws = true; if (!strcmp(names[i], "VK_EXT_present_timing") || !strcmp(names[i], "VK_KHR_present_id2")) timing = false; }
+    PFN_vkGetPhysicalDeviceFeatures2 can = (PFN_vkGetPhysicalDeviceFeatures2)nextI(in->it, "vkGetPhysicalDeviceFeatures2"); if (!can) can = (PFN_vkGetPhysicalDeviceFeatures2)nextI(in->it, "vkGetPhysicalDeviceFeatures2KHR");
+    VkPhysicalDevicePresentId2FeaturesKHR idOn = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR }; VkPhysicalDevicePresentTimingFeaturesEXT timingOn = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT, &idOn, 0, 0, 0 };
+    bool shows = timing && id2 && draws && reset && can && in->surfaceIs && clock && *clock == 'K'; if (shows) { can(card, &(VkPhysicalDeviceFeatures2){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &timingOn, { 0 } }); shows = timingOn.presentTiming && idOn.presentId2; timingOn.presentAtAbsoluteTime = timingOn.presentAtRelativeTime = 0; }
+    const char *want[4] = { reset ? "VK_EXT_host_query_reset" : 0, clock ? *clock == 'K' ? "VK_KHR_calibrated_timestamps" : "VK_EXT_calibrated_timestamps" : 0, shows ? "VK_EXT_present_timing" : 0, shows ? "VK_KHR_present_id2" : 0 };
+    for (int w = 0; w < 4; w++) if (want[w]) { uint32_t i = 0; while (i < count && strcmp(names[i], want[w])) i++; if (i == count) names[count++] = want[w]; }
     VkDeviceCreateInfo mine = *info; mine.enabledExtensionCount = count; mine.ppEnabledExtensionNames = names; VkBool32 *game = 0, was = 0;
     VkPhysicalDeviceHostQueryResetFeatures feature = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES, (void *)info->pNext, VK_TRUE };
     for (VkBaseOutStructure *s = (VkBaseOutStructure *)info->pNext; s; s = s->pNext) if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) game = &((VkPhysicalDeviceVulkan12Features *)s)->hostQueryReset; else if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES) game = &((VkPhysicalDeviceHostQueryResetFeatures *)s)->hostQueryReset;
     if (reset) { if (game) { was = *game; *game = VK_TRUE; } else mine.pNext = &feature; }
+    if (shows) { idOn.pNext = (void *)mine.pNext; mine.pNext = &timingOn; }
     VkResult r = ((PFN_vkCreateDevice)nextI(in->it, "vkCreateDevice"))(card, &mine, a, out); if (game) *game = was; if (r) return r;
 
-    Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; pthread_mutex_init(&d->lock, 0);
+    Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; d->instance = in; d->shows = shows; pthread_mutex_init(&d->lock, 0); pthread_mutex_init(&d->chains, 0);
 #define GET(field, name) d->field = (void *)nextD(*out, name)
-    GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR"); GET(swapchain, "vkCreateSwapchainKHR");
+    GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR"); GET(swapchain, "vkCreateSwapchainKHR"); GET(destroySwapchain, "vkDestroySwapchainKHR");
+    if (shows) { GET(timingRoom, "vkSetSwapchainPresentTimingQueueSizeEXT"); GET(timingClocks, "vkGetSwapchainTimeDomainPropertiesEXT"); GET(timings, "vkGetPastPresentationTimingEXT"); d->shows = d->timingRoom && d->timingClocks && d->timings; }
     GET(acquire, "vkAcquireNextImageKHR"); GET(acquire2, "vkAcquireNextImage2KHR"); GET(waitFences, "vkWaitForFences"); GET(waitSemaphores, "vkWaitSemaphores"); if (!d->waitSemaphores) GET(waitSemaphores, "vkWaitSemaphoresKHR");
     GET(createPool, "vkCreateQueryPool"); GET(destroyPool, "vkDestroyQueryPool"); GET(results, "vkGetQueryPoolResults"); GET(reset, "vkResetQueryPoolEXT"); if (!d->reset) GET(reset, "vkResetQueryPool"); GET(createCommands, "vkCreateCommandPool"); GET(destroyCommands, "vkDestroyCommandPool");
     GET(allocate, "vkAllocateCommandBuffers"); GET(begin, "vkBeginCommandBuffer"); GET(end, "vkEndCommandBuffer"); GET(stamp, "vkCmdWriteTimestamp"); if (clock) GET(calibrate, *clock == 'K' ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT");
@@ -253,7 +397,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
         d->pending = calloc(WAITING, sizeof(Pending)); for (uint32_t i = 0; i < d->families; i++) { d->validBits[i] = fam[i].timestampValidBits; d->family[i] = calloc(1, sizeof(Family)); d->family[i]->family = i; }
         align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); d->stamps = d->reading;
     }
-    else SAY("the card's work is not timed: %s", !block ? "no shared memory" : "the driver has no queries that a program can reset");
+    else { d->shows = false; SAY("the card's work is not timed: %s", !block ? "no shared memory" : "the driver has no queries that a program can reset"); }
     pthread_mutex_lock(&tables); int i = 0; while (i < 16 && devices[i]) i++; if (i < 16) devices[i] = d; pthread_mutex_unlock(&tables); if (i == 16) SAY("too many Vulkan devices");
     return r;
 }
@@ -261,6 +405,7 @@ static VKAPI_ATTR void VKAPI_CALL destroyDevice(VkDevice it, const VkAllocationC
 {
     if (!it) return; Device *d = device_of(it); if (d->reading) { atomic_store(&d->stop, true); pthread_join(d->reader, 0); }
     for (uint32_t i = 0; i < d->families; i++) if (d->family[i]) { if (d->family[i]->pool) d->destroyPool(it, d->family[i]->pool, 0); if (d->family[i]->commands) d->destroyCommands(it, d->family[i]->commands, 0); free(d->family[i]); }
+    for (int i = 0; i < CHAINS; i++) if (d->chain[i]) chain_free(d->chain[i]);
     pthread_mutex_lock(&tables); for (int i = 0; i < 16; i++) if (devices[i] == d) devices[i] = 0; for (int i = 0; i < atomic_load(&queueCount); i++) if (queues[i].device == d) queues[i] = (Queue){ 0 }; pthread_mutex_unlock(&tables);
     PFN_vkDestroyDevice destroy = d->destroy; free(d->pending); free(d); destroy(it, a);
 }
@@ -268,7 +413,7 @@ static VKAPI_ATTR void VKAPI_CALL destroyDevice(VkDevice it, const VkAllocationC
 // ---- which calls go through here ----
 static const struct { const char *name; void *here; size_t next; } deviceCalls[] = {
 #define CALL(name, fn) { name, fn, offsetof(Device, fn) }
-    { "vkDestroyDevice", destroyDevice, offsetof(Device, destroy) }, CALL("vkGetDeviceQueue", getQueue), CALL("vkGetDeviceQueue2", getQueue2), CALL("vkQueueSubmit", submit), CALL("vkQueueSubmit2", submit2), CALL("vkQueueSubmit2KHR", submit2), CALL("vkQueuePresentKHR", present), CALL("vkCreateSwapchainKHR", swapchain),
+    { "vkDestroyDevice", destroyDevice, offsetof(Device, destroy) }, CALL("vkGetDeviceQueue", getQueue), CALL("vkGetDeviceQueue2", getQueue2), CALL("vkQueueSubmit", submit), CALL("vkQueueSubmit2", submit2), CALL("vkQueueSubmit2KHR", submit2), CALL("vkQueuePresentKHR", present), CALL("vkCreateSwapchainKHR", swapchain), CALL("vkDestroySwapchainKHR", destroySwapchain),
     CALL("vkAcquireNextImageKHR", acquire), CALL("vkAcquireNextImage2KHR", acquire2), CALL("vkWaitForFences", waitFences), CALL("vkWaitSemaphores", waitSemaphores), CALL("vkWaitSemaphoresKHR", waitSemaphores) };
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL deviceProc(VkDevice it, const char *name)
 {

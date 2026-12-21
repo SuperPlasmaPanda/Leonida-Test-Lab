@@ -153,9 +153,7 @@ namespace Ltl
         public double? CardUsedMb { get { lock (one) { var now = each.Values.Where(x => (DateTime.Now - x.Item2).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Item1) : (double?)null; } } }
         public NvidiaByProgram(int pid)
         {
-            // (.NET ignores the signal "nobody reads you any more", and what it starts would too: nvidia-smi then ran on for ever when the
-            // Lab was closed in the middle of a test. env gives it the signal back, and it ends within a second.)
-            p = Process.Start(new ProcessStartInfo("env", $"--default-signal=PIPE {U.Quote(Sys.Program("nvidia-smi"))} pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }); string[] names = null;
+            var psi = new ProcessStartInfo(Sys.Program("nvidia-smi"), "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi); string[] names = null;
             p.OutputDataReceived += (s, e) =>
             {
                 if (e.Data == null) return; var f = e.Data.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);

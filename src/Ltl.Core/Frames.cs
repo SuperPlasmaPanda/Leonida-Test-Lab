@@ -179,7 +179,8 @@ namespace Ltl
             st["stutters"] = ms.Count(v => v > 2 * med);
             // (frames Windows never put on the screen: the game's window was covered or the screen was off. Over half: the
             //  frame rate is still the game's, but long gaps in the recording are not real stutters.)
-            if (t.Has("MsUntilDisplayed")) st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, "MsUntilDisplayed") == null) / Math.Max(1, t.Count), 1);
+            var untilShown = t.Has("MsUntilDisplayed") ? "MsUntilDisplayed" : t.Has("MsUntilTaken") ? "MsUntilTaken" : null;
+            if (untilShown != null) st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) == null && t.S(i, untilShown) != "") / Math.Max(1, t.Count), 1);
             var cols = new[] { new[] { "MsCPUBusy", "cpu_busy_ms_median" }, new[] { "MsCPUWait", "cpu_wait_ms_median" }, new[] { "MsGPUBusy", "gpu_busy_ms_median" }, new[] { "MsGPUWait", "gpu_wait_ms_median" }, new[] { "MsGPULatency", "gpu_latency_ms_median" } };
             foreach (var c in cols)
             {
@@ -209,6 +210,7 @@ namespace Ltl
             { "VideoBusy", "graphics card video encode/decode time" },
             { "MsInPresentAPI", ("time inside Present() (handing the frame to " + Os.Name + ")") },
             { "MsUntilDisplayed", "from handing the frame over until it was on screen" },
+            { "MsUntilTaken", "from handing the frame over until the desktop took it for the screen (X11 tells no more: it is on screen up to one refresh later)" },
             { "MsRenderPresentLatency", "from handing the frame over until the graphics card finished it" },
             { "DisplayLatency", "from the start of the frame until it was on screen" },
             { "DisplayedTime", "how long the frame stayed on screen (NA: never shown)" },

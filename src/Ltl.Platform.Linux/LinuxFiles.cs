@@ -44,6 +44,13 @@ namespace Ltl
         public static string Program(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "").Concat(new[] { "/usr/bin", "/usr/games" })
             .Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
         // What a program of this system said; null when it is not installed or did not answer in time.
+        // .NET ignores the signal "nobody reads you any more" (SIGPIPE), and what it starts would too: nvidia-smi ran on for ever when the Lab
+        // was closed in the middle of a test. env gives the program the signal back (it becomes the program: the same process id).
+        public static void EndsWithItsReader(System.Diagnostics.ProcessStartInfo psi)
+        {
+            var env = Program("env"); if (env == null || !System.IO.File.Exists(psi.FileName)) return;   // (a program that is not there fails as before, by its own name)
+            psi.Arguments = $"--default-signal=PIPE {U.Quote(psi.FileName)} {psi.Arguments}"; psi.FileName = env;
+        }
         public static string Ask(string name, string args, int timeoutMs = 8000) { var p = Program(name); if (p == null) return null; var o = U.Run(p, args, null, timeoutMs); return o.StartsWith("error: ") ? null : o; }
     }
 }

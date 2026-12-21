@@ -31,6 +31,8 @@ namespace Ltl
         public LinuxStart(string exe, string args, string dir, string outFile, string errFile, string envBlock, bool game)
         {
             var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = dir };
+            // (a tool ends by itself when nobody reads it any more; a game plays on when the Lab is closed)
+            if (!game) Sys.EndsWithItsReader(psi);
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
             psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
