@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 301 done, 23 in progress, 14 not started. 28 cannot be exactly the same.**
+**338 rows: 301 done, 24 in progress, 13 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -118,7 +118,7 @@ same code on both systems.
 | Your own save, never the benchmark's | copies and folders | same code | Lab | done | checked 2026-12-21: the game is given My save, and the benchmark's is not named |
 | Warm up shaders, with progress | the build's preload | the native build's own prepare step | Lab | done | checked 2026-12-21 with the test game's own `prepare-shaders`: progress, Stop, "Shaders warmed", its cache in the build's folder |
 | Advanced: every setting the build reads, search, add, reset; Extra settings, keys in game | PlaySettings.cs, reads the program's text | same code on ELF programs | Lab | done | every button pressed 2026-12-21, nothing wrong |
-| Picture shape (16:9, 4:3, wider add-on) | writes the add-on's ini | same files, if native builds carry the add-on | Lab | not started | depends on the build |
+| Picture shape (16:9, 4:3, wider add-on) | writes the add-on's ini | nativ64 draws any shape itself: its pack names its size setting (shape_size=NATIV64_VKX_RESOLUTION) and Play puts the size there; builds with the VI-Ultrawide add-on as on Windows | Lab | in progress | checked 21 Dec 2026: nativ64 at 2048x1536 draws a full 4:3 picture (its log: swapchain 2048x1536, DLSS 1365x1024 to 2048x1536; picture looked at). Play's Picture shape rows for it not yet tried in the window |
 | Checks before Play (driver, memory, game files, heap) | PlayMore.cs | the same checks from Linux's readings | Lab | done | seen 2026-12-21: game folder missing, re-apply NVIDIA fix; memory and disk from /proc and the drive itself |
 | Last played, total time, how sessions ended, session summary | PlayRecord.cs | same code | Lab | done | checked 2026-12-21: a normal end and a crash |
 | Play log with scorecard | shared code | same code | Lab | done | checked 2026-12-21 |

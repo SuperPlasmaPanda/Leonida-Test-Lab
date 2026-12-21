@@ -13,7 +13,7 @@ namespace Ltl
 {
     class Engine
     {
-        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "";
+        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, ShapeSize, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "";
         // The pack's settings for a test: name and value. One written {OTHER} takes the value of that setting of the run, and is left out without it.
         public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run)
         {

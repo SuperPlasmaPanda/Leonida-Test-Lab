@@ -29,6 +29,7 @@ Lines of `key=value`:
 | `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
 | `needs` | tools: `rust`, `git` |
 | `note` | shown to the user before the download |
+| `shape_size` | the build's own size setting when it draws any shape itself (e.g. `NATIV64_VKX_RESOLUTION`): Play's Picture shape offers 4:3 and wider for it and puts the size there |
 | `ultrawide` | the switch that turns on the build's built-in VI-Ultrawide add-on (e.g. `LARP_ULTRAWIDE`): Play's Picture shape offers 4:3 and wider for it, and writes the size into `ultrawide\uw-options.ini` beside the exe |
 | `system` | `linux` or `windows`: only that system reads the pack. A Linux pack names its programs without `.exe`; one of them may be a script |
 | `settings` | a program of the build and its arguments that prints the settings its launcher would start the game with, as `NAME=value` lines. It is asked before a run, and the launcher itself is not started |

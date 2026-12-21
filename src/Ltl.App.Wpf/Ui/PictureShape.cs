@@ -3,7 +3,9 @@
 // add-on (outcome's in-memory patcher for the game): a build pack says the add-on is built in with `ultrawide=<switch>`
 // (VODKA: LARP_ULTRAWIDE, Beer: BEER_ULTRAWIDE). Play then turns that switch on, leaves the build's own Resolution
 // unset (a listed size fights the add-on for the same settings field) and writes the size into the add-on's
-// ultrawide\uw-options.ini beside the build's exe. Builds without the add-on built in stay 16:9 for now.
+// ultrawide\uw-options.ini beside the build's exe. A build that draws any shape itself through its own size setting says so
+// with `shape_size=<setting>` (nativ64: NATIV64_VKX_RESOLUTION, 4:3 at 2048x1536 seen drawn full frame, 21 Dec 2026): Play
+// then puts the size there. Other builds stay 16:9 for now.
 // Benchmarks never read Play settings: they stay 16:9 at 2560x1440.
 using System;
 using System.Collections.Generic;
@@ -60,7 +62,7 @@ namespace Ltl
         // Resolution row is to be shown (16:9, or a build that cannot change shape).
         bool AddShapeRows(List<PlaySet> rows, KnownBuild k, Dictionary<string, string> mine, Action<string, string, PlaySet, FrameworkElement> add)
         {
-            var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; var sw = eng.Ultrawide;
+            var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; var sw = eng.Ultrawide; var own = string.IsNullOrEmpty(sw) ? eng.ShapeSize : null;
             PlaySet row(string key, string dflt, string label, string tip)
             {
                 var r = rows.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
@@ -73,7 +75,7 @@ namespace Ltl
                 r.Info = new SetInfo { Key = key, Label = label, Hint = "", Group = "Graphics", Kind = "choice" };
                 return r;
             }
-            if (string.IsNullOrEmpty(sw))
+            if (string.IsNullOrEmpty(sw) && string.IsNullOrEmpty(own))
             {
                 var t = new TextBlock { Text = "16:9 only", Foreground = Brush("#B5ACC4"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
                 cardsAdd(add, "Picture shape", "This build has no ultrawide add-on built in, so it draws the game's own 16:9 picture. 4:3 and wider pictures need VI-Ultrawide inside the build (VODKA and Beer have it).", t);
@@ -88,6 +90,7 @@ namespace Ltl
             // (a size picked for the other shape is not kept: the first size of this shape again)
             if (size.Value != "" && ShapeOf(size.Value) != cur) size.Value = "";
             add("Resolution", size.Tip, size, DropFor(size, sizes, 230));
+            if (own != null) { cardsAdd(add, "How", "This build draws any shape itself: the size goes into its own setting " + own + ".", new TextBlock { Text = "The build's own", Foreground = Brush("#B5ACC4"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center }); return false; }
             cardsAdd(add, "How", "Done by the VI-Ultrawide add-on built into this build (" + sw + "). The build's own Resolution setting is left on its default, as the add-on needs.", new TextBlock { Text = "Built-in Ultrawide add-on", Foreground = Brush("#4FD1A5"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Intro movie and title cards still look zoomed (an add-on limit)." });
             return false;
         }
@@ -96,8 +99,15 @@ namespace Ltl
         // At Play: what the picked shape asks of the build. Returns a line for the play log (null: nothing to do).
         internal static string ApplyShape(KnownBuild k, Engine eng, ProcessStartInfo psi, Dictionary<string, string> over)
         {
-            var sw = eng?.Ultrawide; if (string.IsNullOrEmpty(sw)) return null;
-            var shape = over.TryGetValue(ShapeKey, out var s) && s != "" ? s : "16:9";
+            var sw = eng?.Ultrawide; var shape = over.TryGetValue(ShapeKey, out var s) && s != "" ? s : "16:9";
+            if (string.IsNullOrEmpty(sw))
+            {
+                // (a build that draws any shape itself: 16:9 leaves its own Resolution as the person set it)
+                var own = eng?.ShapeSize; if (string.IsNullOrEmpty(own) || shape == "16:9") return null;
+                var at = over.TryGetValue(ShapeResKey, out var oz) && ShapeOf(oz) == shape ? oz : ShapeSizes(shape).FirstOrDefault().Key;
+                if (at == null) return "Picture shape: " + shape + " (no size known: the build's own Resolution is used)";
+                psi.EnvironmentVariables[own] = at; return "Picture shape: " + shape + " at " + at + " (" + own + "=" + at + ", the build's own)";
+            }
             if (shape == "16:9") { psi.EnvironmentVariables[sw] = "0"; return "Picture shape: 16:9 (" + sw + "=0)"; }
             var size = over.TryGetValue(ShapeResKey, out var z) && ShapeOf(z) == shape ? z : ShapeSizes(shape).FirstOrDefault().Key;
             psi.EnvironmentVariables[sw] = "1";
