@@ -552,7 +552,7 @@ namespace Ltl
                 facts.Measurement.Trigger = byWorld || worldTimed ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
                 facts.Measurement.Seconds = timedSecs; facts.ScreenHz = Os.Windows.PrimaryHz();
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
-                try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
+                try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n{(Os.Windows.Locked() ? "pc_locked=1\r\n" : "")}"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
                 tele = Os.Counters.Record(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop), () => cacheWatch.ShaderBytes);
                 waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));

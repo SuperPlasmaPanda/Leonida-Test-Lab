@@ -79,7 +79,7 @@ namespace Ltl
             if (t.Has("MsBetweenDisplayChange"))
             {
                 var shown = rows.Select(i => t.N(i, "MsBetweenDisplayChange")).ToList();
-                d.Dropped = shown.Count(v => v == null || v <= 0);
+                d.Dropped = Enumerable.Range(0, shown.Count).Count(i => (shown[i] == null || shown[i] <= 0) && t.S(rows[i], "MsBetweenDisplayChange") != "");   // (empty: the Linux frame timer was not told)
                 var ok = shown.Where(v => v > 0).Select(v => v.Value).ToArray(); if (ok.Length > 10) d.DisplayedFps = 1000 / U.Median(ok);
             }
 

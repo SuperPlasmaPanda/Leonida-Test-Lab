@@ -86,7 +86,7 @@ namespace Ltl
             });
             step("this PC", () => { foreach (var kv in Os.Pc.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
             step("deck pictures", () => log.Add($"      recognition ready: {Data.DeckOk()} ({LabDeck.References} references)"));
-            step("tools", () => { log.Add($"      PresentMon: {Os.Helper.PresentMon()}; signed by Intel: {(Os.Helper.PresentMon() != null && Os.Signatures.By(Os.Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
+            if (Os.Name == "Windows") step("tools", () => { log.Add($"      PresentMon: {Os.Helper.PresentMon()}; signed by Intel: {(Os.Helper.PresentMon() != null && Os.Signatures.By(Os.Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
             step("agent", () => log.Add("      " + Agent.SelfTest()));
             CoreChecks.Run(step, log);
             Shell.Checks(step, log);

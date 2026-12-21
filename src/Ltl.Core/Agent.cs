@@ -643,7 +643,7 @@ namespace Ltl
                 if (list.Count == 0) return "No plain timed run with memory records.";
                 list = list.OrderBy(x => (double)x["in_ram_mb"]).ToList();
                 var page = new List<string> { "# Where each build's memory is", "", "MB. In RAM, and reserved but not in RAM, at the end of the run; on the card and the card's data in PC RAM, means of the timed seconds.", "", "| Build | fps | In RAM | Reserved, not in RAM | On the card | Card data in PC RAM | Run |", "|---|---|---|---|---|---|---|" };
-                page.AddRange(list.Select(x => $"| {x["build"]} | {x["fps"]:0.0} | {x["in_ram_mb"]:0} | {x["reserved_not_in_ram_mb"]:0} | {x["on_card_mb"]:0} | {x["card_data_in_pc_ram_mb"]:0} | {x["run"]} |"));
+                page.AddRange(list.Select(x => $"| {x["build"]} | {x["fps"]:0.0} | {x["in_ram_mb"]:0} | {x["reserved_not_in_ram_mb"]:0} | {x["on_card_mb"]:0} | {(x["card_data_in_pc_ram_mb"] is double shared && double.IsNaN(shared) ? "" : $"{x["card_data_in_pc_ram_mb"]:0}")} | {x["run"]} |"));
                 var dirC = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dirC); var pf = Path.Combine(dirC, "ram-breakdown.md"); File.WriteAllLines(pf, page);
                 return new D { ["page"] = pf, ["builds"] = list.Cast<object>().ToList() };
             });
@@ -772,15 +772,17 @@ namespace Ltl
                 // The parts each build brings (by version) where they differ, and how each program was made.
                 var bun = names.ToDictionary(n => n, n => BuildMap.Bundled(Path.Combine(Lab.Builds, n)));
                 res["bundled_parts"] = bun.Values.SelectMany(b => b.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(k => k).Where(k => names.Select(n => bun[n].TryGetValue(k, out var bv) ? bv : "").Distinct().Count() > 1).ToDictionary(k => k, k => (object)names.ToDictionary(n => n, n => (object)(bun[n].TryGetValue(k, out var bv) ? bv : "not there")));
-                Func<string, string> exeOf = n => { var tr = Path.Combine(Lab.Builds, n); var en = Engine.OfTree(tr); return en == null ? null : Directory.EnumerateFiles(tr, en.Exe, SearchOption.AllDirectories).Where(f => !Paths.Has(f, @"\target\")).OrderBy(f => f.Length).FirstOrDefault(); };
+                Func<string, string> exeOf = n => Engine.FindExe(Path.Combine(Lab.Builds, n));
                 res["how_built"] = names.ToDictionary(n => n, n => (object)BuildMap.HowBuilt(Path.Combine(Lab.Builds, n), exeOf(n)));
                 // The game's own imported functions each build supplies: where builds differ is where one replaces the game's call another leaves alone.
                 var gexe = GameHooks.GameExe(Lab.GameDir);
+                var gameImports = gexe == null ? null : GameHooks.Imports(gexe);
                 if (gexe == null) res["hooks"] = "the game's program was not found in " + Lab.GameDir;
+                else if (gameImports.Count == 0) res["hooks"] = Path.GetFileName(gexe) + " is not a whole Windows program: it names no imported functions";
                 else
                 {
                     // (the C runtime the game loads as it is: every build uses the real one, so it says nothing about hooks)
-                    var fns = GameHooks.Imports(gexe).Where(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^(api-ms-win-crt|vcruntime|msvcp|ucrtbase|concrt|vccorlib)")).Select(x => x.Substring(x.IndexOf('!') + 1)).Distinct().ToList();
+                    var fns = gameImports.Where(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^(api-ms-win-crt|vcruntime|msvcp|ucrtbase|concrt|vccorlib)")).Select(x => x.Substring(x.IndexOf('!') + 1)).Distinct().ToList();
                     var sup = names.ToDictionary(n => n, n => exeOf(n) is string e ? GameHooks.Supplied(e, fns) : null);
                     var differ = fns.Where(f => sup.Values.Where(v => v != null).Select(v => v.Contains(f)).Distinct().Count() > 1).OrderBy(f => f).ToList();
                     var hp = Path.Combine(dir, "hooks-across-builds.md");
@@ -958,7 +960,7 @@ namespace Ltl
                 if (c.Length >= 4) launch = new D { ["from"] = c[0], ["exe"] = c[1], ["arguments"] = c[2], ["folder"] = c[3], ["settings"] = c.Skip(4).ToList() };
                 var o = Origin(d);
                 return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")),
-                    ["exe"] = new[] { Path.Combine(d, "target", "release", "victory.exe") }.Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
+                    ["exe"] = new[] { Os.Name == "Windows" ? Path.Combine(d, "target", "release", "victory.exe") : Engine.FindExe(d) }.Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
                     ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch,
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
@@ -1107,7 +1109,7 @@ namespace Ltl
             Add("get_settings", "The Test Lab's Settings.txt (the game folder and any folder overrides) and whether the game is found.", null, null,
                 a => new D { ["file"] = Lab.CfgFile, ["text"] = TextOf(Lab.CfgFile, 4000), ["game_folder"] = Lab.GameDir, ["game_found"] = Lab.GameOk(Lab.GameDir), ["ps5_game_folder"] = Lab.Ps5Dir, ["ps5_game_found"] = Lab.Ps5Ok(Lab.Ps5Dir) });
             Add("list_engines", "The programs the Test Lab can run GTA VI with (VIctory and its forks, XCL, and the PS5 ones: Kyty-family emulators, AnyPS5-converted games): each one's exe names, how it is started, its settings prefix, whether the Test Lab compiles it, and which game files it needs. A queued test can override with KIND=<name>, EXE=<path>, RUN=<arguments>.", null, null,
-                a => Engine.All.Select(e => (object)new D { ["name"] = e.Name, ["shown"] = e.Shown, ["exe_names"] = e.Exes, ["starts_as"] = "<exe> " + e.Run, ["settings_prefix"] = e.Env, ["compiled_by_test_lab"] = e.Package != null, ["game_files"] = e.Ps5 ? "PS5 (folder with eboot.bin)" : "Xbox Series (folder with game_scarlett_master.exe)", ["game_files_found"] = e.GameOk, ["note"] = e.Note }).ToList());
+                a => Engine.All.Select(e => (object)new D { ["name"] = e.Name, ["shown"] = e.Shown, ["exe_names"] = Os.Name == "Windows" ? e.Exes : e.Exes.Select(Path.GetFileNameWithoutExtension).ToArray(), ["starts_as"] = "<exe> " + e.Run, ["settings_prefix"] = e.Env, ["compiled_by_test_lab"] = e.Package != null, ["game_files"] = e.Ps5 ? "PS5 (folder with eboot.bin)" : "Xbox Series (folder with game_scarlett_master.exe)", ["game_files_found"] = e.GameOk, ["note"] = e.Note }).ToList());
             Add("list_packs", "Build packs: the kinds of build other than VIctory forks (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 emulators). Each is a small text file in the Test Lab's GitHub repo (packs/<name>.txt), downloaded only when a build of that kind is added and the user agrees. Lists every pack there is, whether it is on this PC, whether the user agreed to it, what it needs and its steps. A queued test may carry PACK_OK=1 when the user has agreed.", null, null,
                 a => Packs.Index().Select(e => { var have = Engine.Named(e.Name); return (object)new D { ["name"] = e.Name, ["shown"] = e.Shown, ["on_this_pc"] = have != null, ["agreed"] = Packs.Approved(e.Name), ["recognised_by"] = e.Detect, ["needs"] = e.NeedsText(), ["game_files"] = e.Ps5 ? "PS5" : "Xbox Series", ["steps"] = (have ?? e).Steps, ["note"] = e.Note, ["file"] = Packs.Base + e.Name + ".txt" }; }).ToList());
             Add("set_ps5_game_folder", "Sets the PS5 game folder in Settings.txt (an unpacked PS5 copy: the folder with eboot.bin). Needed only for PS5 builds. The Test Lab does not unpack or decrypt .pkg files.", new[] { "folder:string:The folder with eboot.bin" }, new[] { "folder" }, a =>

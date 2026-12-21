@@ -18,7 +18,7 @@ namespace Ltl
         public static List<string> Imports(string exe)
         {
             var b = File.ReadAllBytes(exe); var res = new List<string>();
-            int pe = BitConverter.ToInt32(b, 0x3C); if (BitConverter.ToUInt32(b, pe) != 0x4550) return res;
+            if (b.Length < 0x40) return res; int pe = BitConverter.ToInt32(b, 0x3C); if (pe < 0 || pe + 264 > b.Length || BitConverter.ToUInt32(b, pe) != 0x4550) return res;   // (not a whole Windows program)
             int nSec = BitConverter.ToUInt16(b, pe + 6), optSize = BitConverter.ToUInt16(b, pe + 20), opt = pe + 24;
             bool wide = BitConverter.ToUInt16(b, opt) == 0x20B; int dirs = opt + (wide ? 112 : 96);
             uint impRva = BitConverter.ToUInt32(b, dirs + 8); if (impRva == 0) return res;

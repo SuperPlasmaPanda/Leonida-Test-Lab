@@ -83,12 +83,14 @@ namespace Ltl
             var found = new HashSet<string>(); if (!Directory.Exists(tree) || string.IsNullOrEmpty(prefix)) return found; var rx = new Regex(Regex.Escape(prefix) + "[A-Z0-9_]{3,48}");
             foreach (var f in Directory.EnumerateFiles(tree, "*", SearchOption.AllDirectories))
             {
-                string ext = Path.GetExtension(f).ToLowerInvariant(); if (!Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|ps1|txt|md)$") || Paths.Has(f, @"\target\")) continue;
+                string ext = Path.GetExtension(f).ToLowerInvariant(); if (Paths.Has(f, @"\target\") || !(Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|sh|ps1|txt|md)$") || LinuxLibrary.IsMatch(Path.GetFileName(f)) || Os.Processes.IsProgram(f))) continue;
                 try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; // (in a program, names lie end to end: a match is cut where the next name starts)
                     found.UnionWith(SwitchesIn(f, prefix, rx)); } catch { }
             }
             return found;
         }
+        // A Linux library's file name, with the version it carries: libSDL3.so.0.2.1
+        static readonly Regex LinuxLibrary = new Regex(@"^(.+?\.so)(?:\.(\d[\d.]*))?$");
         // The switches named in one file (a program or a source file): in a program, names lie end to end, so a match is
         // cut where the next name starts (LARP_PIPELINE_WORKERSLARP_PIPELINE_RECOVERY is two names).
         public static HashSet<string> SwitchesIn(string file, string prefix, Regex rx = null)
@@ -144,6 +146,12 @@ namespace Ltl
                 if (Regex.IsMatch(f, @"(?i)\\(target|\.git|linux|tools)\\")) continue;
                 try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); string ver = v.FileVersion ?? v.ProductVersion; string n = Path.GetFileName(f); if (!string.IsNullOrWhiteSpace(ver) && !res.ContainsKey(n)) res[n] = ver.Trim().Replace(", ", "."); } catch { }
             }
+            // (a Linux library states its version in its file's name; the longest is the whole one, the shorter ones are links to it)
+            foreach (var f in Directory.EnumerateFiles(tree, "*.so*", SearchOption.AllDirectories))
+            {
+                var m = LinuxLibrary.Match(Path.GetFileName(f)); if (!m.Success || !m.Groups[2].Success || Paths.Has(f, @"\target\") || Paths.Has(f, @"\.git\")) continue;
+                string n = m.Groups[1].Value, ver = m.Groups[2].Value; if (!res.TryGetValue(n, out var had) || had.Length < ver.Length) res[n] = ver;
+            }
             return new Dictionary<string, string>(res);
         }
         // How a build's program was made, as far as the program and its source say: the compiler's version (stored in the
@@ -158,7 +166,7 @@ namespace Ltl
                     d["program"] = Path.GetFileName(exe); d["program_mb"] = Math.Round(new FileInfo(exe).Length / 1048576.0, 1); string txt = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(exe));
                     var rv = Regex.Match(txt, @"rustc version (\d+\.\d+\.\d+[\w.\-]*)"); if (rv.Success) d["compiler"] = "rustc " + rv.Groups[1].Value; else { var cl = Regex.Match(txt, @"(clang version \d+\.\d+\.\d+|GCC: \([^)]{0,40}\) \d+\.\d+\.\d+)"); if (cl.Success) d["compiler"] = cl.Value; }
                     var hash = Regex.Match(txt, @"[/\\]rustc[/\\]([0-9a-f]{40})[/\\]"); if (hash.Success) d["compiler_commit"] = hash.Groups[1].Value.Substring(0, 12);
-                    d["ships_symbol_file"] = File.Exists(Path.ChangeExtension(exe, ".pdb")); d["built_on_a_path_like"] = Regex.Match(txt, @"[A-Za-z]:\\[\w\\\-. ]{4,60}\\(src|crates)\\").Value;
+                    d["ships_symbol_file"] = File.Exists(Path.ChangeExtension(exe, ".pdb")) || File.Exists(exe + ".debug"); d["built_on_a_path_like"] = Regex.Match(txt, @"[A-Za-z]:\\[\w\\\-. ]{4,60}\\(src|crates)\\|/(home|build|builds|work|workspace|tmp)/[\w/\-. ]{2,60}/(src|crates)/").Value;
                 }
                 foreach (var f in Directory.EnumerateFiles(tree, "*.toml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(Path.GetFileName(f), @"(?i)^(cargo|config)\.toml$") && !Regex.IsMatch(f, @"(?i)\\(target|\.git|vendor)\\")).OrderBy(f => f.Length).Take(40))
                 {

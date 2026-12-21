@@ -25,6 +25,24 @@ Everything the window offers has a tool: the leaderboards, the run going on, the
 resume, skip, cancel, reorder), Benchmark, Play and the BUILD menu, Compare and its Export, the
 pictures, the Events and This PC tabs, the Results menu, the reference, and the settings.
 
+## On Linux
+
+The same Test Lab, the same tools, as a native program (`leonida-test-lab`, one file). What differs:
+
+- Where this file says `Leonida Test Lab.exe` it is `leonida-test-lab`: `./leonida-test-lab agent mcp`, `./leonida-test-lab agent lab_status`.
+  Paths have `/`. There is no permission prompt: nothing in the Lab needs administrator rights.
+- A developer's program without a window, `ltl` (`src/Ltl.Cli`): `ltl <tool> '<json>'`, `ltl mcp`, `ltl selftest`, `ltl --lab <folder> run`
+  (runs the queue without the window).
+- **Builds are native Linux programs that draw with Vulkan.** A Windows build (`victory.exe`) is refused with the reason; there is no Wine or Proton.
+- **Frame times** come from the Lab's own frame timer (a Vulkan layer put into the game, `timer/linux/SPEC.md`), not PresentMon. The columns
+  have PresentMon's names where they mean the same. `MsUntilTaken` (X11) stands in place of `MsUntilDisplayed`: the desktop took the frame, its
+  light comes up to one refresh later. A column that is not in the file was not told, and is never filled in. Linux and Windows results are
+  never on one board.
+- WPR, PIX, ETW and DRED do not exist; a tool that has no Linux half says "not on Linux yet". `docs/linux-parity.md` has every feature's state.
+- **Wayland**: a game on an NVIDIA card runs under X11 (XWayland) when another card draws the desktop (the driver opens no Wayland window there). The Lab can
+  not always bring a window to the front, and the overlay's key is not heard over a native Wayland game on COSMIC.
+- **A locked PC** (`preflight` and the run's events say so): tests run and are timed, but no window gets the keyboard and nothing is shown.
+
 ## Connecting
 
 Replace `C:\Games\Leonida Test Lab` with where the Test Lab is.
@@ -445,7 +463,13 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 - `Ltl.Core`: results, boards, analysis, reports, the queue and the runner, the agent commands. It must build without Windows: what it needs of the system it asks through `Os` (`Ltl.Platform/Os.cs`).
 - `Ltl.Platform`: those questions as interfaces. A job a system does not have yet throws `NotOnThisSystem`, which says so on the error stream and in `runner-errors.txt`; never return a made-up answer instead.
 - `Ltl.Platform.Windows`, `Ltl.Platform.Linux`: how each system does them.
-- `Ltl.App.Wpf`: the window (Windows only). `Ltl.Cli`: `ltl`, the agent commands on Linux.
+- `Ltl.App.Wpf`: the window on Windows, and in `Ui/` the code and XAML both windows share. `Ltl.App.Avalonia`: the window on Linux (and it
+  builds on Windows): `Wpf/` gives the shared code WPF's names on Avalonia and reads the same XAML, `System/` has what only this system does.
+  A new page or button goes into `Ltl.App.Wpf/Ui` and is then on both; what a system does itself goes behind an interface (`Os.cs`, `OverGame`,
+  `Shell`, `Paint`), with a loud "not on Linux yet" where Linux has no half, never a silent nothing. `Words` holds the words that differ.
+- `Ltl.Cli`: `ltl`, the agent commands on Linux without the window. `timer/linux`: the frame timer (C); build it with `timer/linux/build.sh`.
+- Linux checks: `ltl selftest`; `ltl windowcheck <program> <arguments> <pictures folder>` (every job with a game's window, on `tests/linux-game`);
+  `python3 tests/parity.py` (every command, key and setting has a row in `docs/linux-parity.md`). `build-linux.sh` makes the download.
 - Paths in `Ltl.Core`: folders as separate parts of `Path.Combine`, and `Paths` for anything else; a path read from a result may be the other system's.
 
 Windows: build with `build.cmd`; the result is `src\bin\Lab\Leonida Test Lab.exe`, one file with .NET inside.

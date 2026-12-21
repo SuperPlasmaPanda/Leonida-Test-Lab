@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**339 rows: 74 done, 151 in progress, 114 not started. 25 cannot be exactly the same.**
+**339 rows: 116 done, 116 in progress, 107 not started. 25 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -25,6 +25,10 @@ Nothing here stops other work.
   and `COSMIC_RENDER_DEVICE=/dev/dri/renderD128` for the desktop (needs a new sign-in). The Lab warns about it before every test, and
   gives games X11 on such a PC. Checked again 2026-12-21 08:15: the 1440p monitor is still on the AMD card (DP-4); a "PanasonicTV0" is on the RTX,
   switched off, and one DisplayPort socket of the RTX is free.
+- **Max's PC has been locked since 2026-12-21 07:48.** A locked COSMIC holds the game up about once a second for 80 to 100 ms, so 1% lows of tests run
+  then are not real; the Lab says so. Checks that need the keyboard on the real desktop wait for the unlock.
+- To decide, for both systems: a stutter in which neither the CPU nor the card was busy is still named "graphics card" (`Frames.StutterCause`).
+  "Held up while handing the frame over" would be truer. Left as it is, because Windows does the same.
 
 Rules: no Wine or Proton. Nothing on Linux may cost more fps than the same thing on Windows, measured with and without it.
 Linux and Windows results are never put on one board. Agent commands and analysis parts that only read a run's files are the
@@ -125,7 +129,7 @@ same code on both systems.
 | Controller moves through the library (XInput, DualSense) | XInput, HID | evdev / SDL | Lab | not started | read only, as today |
 | Helpers: NVIDIA shader heap apply / undo | driver profile through NVAPI | see "NVIDIA shader heap" | Lab | not started |  |
 | Keep graphics pipelines, DRED toggle | build switches, Windows DRED | build switches; see crash catcher | Lab | not started |  |
-| Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. Its cost is being measured. Not yet looked at over a native Wayland game |
+| Overlay while playing: off, small, detailed, sections, colours of limits | own window over the game, PresentMon | the Lab's own see-through window over the game (X11, never takes a click); frames from the Lab's layer | Lab | in progress | checked over a game: shown, small, detailed, follows the game's window. No fps lost to reading and drawing it: 526.2 and 526.3 without it, 526.1 and 526.7 with it (RTX 5070 Ti), but behind a locked screen, where the desktop does not lay it over the game: that part is still to be measured. To be seen once more on the unlocked desktop, and over a native Wayland game |
 | Overlay key (global) | RegisterHotKey | a key taken from X11 (XGrabKey), as games run under X11 here by default | Linux or driver | in progress · not 1:1 | works over X11 games: off, small, detailed. **COSMIC has no service for keys in native Wayland games** (its portal lacks GlobalShortcuts), so there the overlay is switched in Settings |
 
 ## Adding and preparing builds
@@ -174,15 +178,15 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Frame time of every frame, median, 1% and 0.1% lows, stutters | PresentMon, from Windows' own events | the Lab's own Vulkan layer, inside the game | Lab | done | checked against MangoHud: 2942 frames one to one, median difference 0.0016 ms; no fps lost.same definition: time between presents. A different place of measuring, so Linux and Windows results never share a board |
-| CPU busy and CPU wait per frame | PresentMon | the Lab's Vulkan layer: time outside and inside present, acquire and fence waits | Lab | not started | same meaning, measured another way |
-| Card busy, card wait, card latency per frame | PresentMon, driver events | the Lab's Vulkan layer: timestamps around each submit | Lab | not started · not 1:1 | **close, not identical**: other programs' work on the card is not seen |
-| How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | VK_EXT_present_timing and Wayland presentation feedback: shown directly (zero copy) or composed, V-sync or not | Lab | not started · not 1:1 | **no 1:1 names**: the closest true facts are kept under their Linux names |
-| When a frame reached the screen; dropped frames; displayed time | PresentMon | VK_EXT_present_timing or VK_KHR_present_wait, in the Lab's layer | Lab | not started | checked: this driver (620.73) offers all of them |
+| CPU busy and CPU wait per frame | PresentMon | the Lab's Vulkan layer: time outside and inside present, acquire and fence waits | Lab | done | same meaning, measured in the game: outside and inside the present call |
+| Card busy, card wait, card latency per frame | PresentMon, driver events | the Lab's Vulkan layer: timestamps around each submit | Lab | done · not 1:1 | **close, not identical**: other programs' work on the card is not seen |
+| How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | X11: the X server's Present extension tells copied, passed on or skipped. Wayland: only the game's own window may ask the desktop whether it was shown without a copy | Lab | in progress · not 1:1 | **no 1:1 names**: not recorded yet. Tried: Vulkan's present timing does not carry it |
+| When a frame reached the screen; dropped frames; displayed time | PresentMon | Wayland: VK_EXT_present_timing in the Lab's layer. X11: the X server's own announcements, `MsUntilTaken` (the moment the desktop took the frame, up to one refresh before its light) | Lab | done | checked on a private 40 Hz screen: Wayland and X11 agree (36% of 62 fps never shown, 25.1 ms between shown frames). Not told on X11 where the server passes frames straight on (Max's old AMD card under COSMIC): the columns are then left out |
 | Click to photon and input latency | PresentMon | input event time to presentation feedback | Lab | not started · not 1:1 | **partly**: time inside the monitor is not included on either system |
 | Generated frames told from real ones | PresentMon FrameType | the layer sees which presents the build's frame generator made; the build's log | Lab | not started · not 1:1 | presents are compared with the game's own frames too; driver-made frames (Smooth Motion) **may not** be told apart |
 | Live rows for the overlay and the graph | PresentMon to stdout | the Lab layer's shared memory | Lab | done | starts with the game's first picture; a benchmark's own timing takes over from it |
 | Frame capture cut to a flight's zones | performance counter | CLOCK_MONOTONIC in both files | Lab | not started |  |
-| Raw file columns kept | PresentMon CSV | same names where the meaning is the same; others left out, never filled in | Lab | in progress |  |
+| Raw file columns kept | PresentMon CSV | same names where the meaning is the same; others left out, never filled in | Lab | done | timer/linux/SPEC.md has the table |
 
 ## Card readings
 
@@ -280,74 +284,74 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Every command over MCP and on the command line | `"Leonida Test Lab.exe" agent` | `ltl`, `ltl mcp` | Lab | in progress |  |
-| `queue_ab` | agent command | `ltl queue_ab` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `ab_summary` | agent command | `ltl ab_summary` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `lab_guide` | agent command | `ltl lab_guide` | Lab | in progress | AGENTS.md is not beside `ltl` yet, and it describes Windows |
+| `queue_ab` | agent command | `ltl queue_ab` | Lab | done |  |
+| `ab_summary` | agent command | `ltl ab_summary` | Lab | done |  |
+| `lab_guide` | agent command | `ltl lab_guide` | Lab | done | AGENTS.md has a part about Linux and comes in the download |
 | `preflight` | agent command | `ltl preflight` | Lab | done |  |
 | `lab_status` | agent command | `ltl lab_status` | Lab | done |  |
 | `list_builds` | agent command | `ltl list_builds` | Lab | done |  |
 | `route_leaderboard` | agent command | `ltl route_leaderboard` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `leaderboard` | agent command | `ltl leaderboard` | Lab | done |  |
-| `list_runs` | agent command | `ltl list_runs` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `list_runs` | agent command | `ltl list_runs` | Lab | done |  |
 | `get_run` | agent command | `ltl get_run` | Lab | done |  |
-| `get_frame_detail` | agent command | `ltl get_frame_detail` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `compare` | agent command | `ltl compare` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `get_analysis` | agent command | `ltl get_analysis` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `get_frame_detail` | agent command | `ltl get_frame_detail` | Lab | done |  |
+| `compare` | agent command | `ltl compare` | Lab | done |  |
+| `get_analysis` | agent command | `ltl get_analysis` | Lab | done |  |
 | `get_play_log` | agent command | `ltl get_play_log` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `get_report` | agent command | `ltl get_report` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `read_log` | agent command | `ltl read_log` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `get_report` | agent command | `ltl get_report` | Lab | done |  |
+| `read_log` | agent command | `ltl read_log` | Lab | done |  |
 | `queue_benchmark` | agent command | `ltl queue_benchmark` | Lab | done |  |
 | `warm` | agent command | `ltl warm` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `r` | agent command | `ltl r` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `add_build` | agent command | `ltl add_build` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `benchmark_preflight` | agent command | `ltl benchmark_preflight` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `baseline_watch` | agent command | `ltl baseline_watch` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `benchmark_preflight` | agent command | `ltl benchmark_preflight` | Lab | done |  |
+| `baseline_watch` | agent command | `ltl baseline_watch` | Lab | done |  |
 | `queue_test` | agent command | `ltl queue_test` | Lab | done |  |
-| `explore_setting` | agent command | `ltl explore_setting` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `explore_setting` | agent command | `ltl explore_setting` | Lab | done |  |
 | `explore_result` | agent command | `ltl explore_result` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `bottleneck_test` | agent command | `ltl bottleneck_test` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `bottleneck_test` | agent command | `ltl bottleneck_test` | Lab | done |  |
 | `best_of_builds` | agent command | `ltl best_of_builds` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `port_queue` | agent command | `ltl port_queue` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `unclaimed_hot_spots` | agent command | `ltl unclaimed_hot_spots` | Lab | not started | needs a recording |
-| `ram_breakdown` | agent command | `ltl ram_breakdown` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `ram_breakdown` | agent command | `ltl ram_breakdown` | Lab | done | the card's data in PC RAM is not told by NVIDIA's driver: left empty |
 | `update_changes` | agent command | `ltl update_changes` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `check_frame_generation` | agent command | `ltl check_frame_generation` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `check_frame_generation` | agent command | `ltl check_frame_generation` | Lab | done |  |
 | `gpu_capture` | agent command | `ltl gpu_capture` | Lab | not started | see PIX graphics capture |
-| `guard` | agent command | `ltl guard` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `why` | agent command | `ltl why` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `guard` | agent command | `ltl guard` | Lab | done |  |
+| `why` | agent command | `ltl why` | Lab | done |  |
 | `read_recording` | agent command | `ltl read_recording` | Lab | not started | see recordings |
-| `builds_inside` | agent command | `ltl builds_inside` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `builds_inside` | agent command | `ltl builds_inside` | Lab | done | a Linux library tells its version by its file name |
 | `recordings_storage` | agent command | `ltl recordings_storage` | Lab | done |  |
-| `note_run` | agent command | `ltl note_run` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `export_run` | agent command | `ltl export_run` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `note_run` | agent command | `ltl note_run` | Lab | done |  |
+| `export_run` | agent command | `ltl export_run` | Lab | done |  |
 | `open_capture` | agent command | `ltl open_capture` | Lab | not started | see captures |
-| `wait_for_runs` | agent command | `ltl wait_for_runs` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `cancel_queued` | agent command | `ltl cancel_queued` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `pause_queue` | agent command | `ltl pause_queue` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `wait_for_runs` | agent command | `ltl wait_for_runs` | Lab | done |  |
+| `cancel_queued` | agent command | `ltl cancel_queued` | Lab | done |  |
+| `pause_queue` | agent command | `ltl pause_queue` | Lab | done |  |
 | `settings_check` | agent command | `ltl settings_check` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `skip_run` | agent command | `ltl skip_run` | Lab | not started | needs the window or `ltl run` |
-| `start_tests` | agent command | `ltl start_tests` | Lab | not started | needs the window or `ltl run` |
+| `skip_run` | agent command | `ltl skip_run` | Lab | done | needs the window, as on Windows |
+| `start_tests` | agent command | `ltl start_tests` | Lab | done | needs the window, as on Windows |
 | `play` | agent command | `ltl play` | Lab | not started | needs the window |
-| `select_build` | agent command | `ltl select_build` | Lab | not started | needs the window |
+| `select_build` | agent command | `ltl select_build` | Lab | done | needs the window, as on Windows |
 | `build_settings` | agent command | `ltl build_settings` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `get_events` | agent command | `ltl get_events` | Lab | done |  |
 | `hook_read` | agent command | `ltl hook_read` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `gpu_cards` | agent command | `ltl gpu_cards` | Lab | done |  |
 | `get_pc_info` | agent command | `ltl get_pc_info` | Lab | done |  |
-| `get_picture` | agent command | `ltl get_picture` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `export_comparison` | agent command | `ltl export_comparison` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `list_comparisons` | agent command | `ltl list_comparisons` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `get_build` | agent command | `ltl get_build` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `requeue_run` | agent command | `ltl requeue_run` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `prioritize` | agent command | `ltl prioritize` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `what_differs` | agent command | `ltl what_differs` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `set_note` | agent command | `ltl set_note` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `get_picture` | agent command | `ltl get_picture` | Lab | done |  |
+| `export_comparison` | agent command | `ltl export_comparison` | Lab | done |  |
+| `list_comparisons` | agent command | `ltl list_comparisons` | Lab | done |  |
+| `get_build` | agent command | `ltl get_build` | Lab | done |  |
+| `requeue_run` | agent command | `ltl requeue_run` | Lab | done |  |
+| `prioritize` | agent command | `ltl prioritize` | Lab | done |  |
+| `what_differs` | agent command | `ltl what_differs` | Lab | done |  |
+| `set_note` | agent command | `ltl set_note` | Lab | done |  |
 | `community_share` | agent command | `ltl community_share` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `archive_setup` | agent command | `ltl archive_setup` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `benchmark_again` | agent command | `ltl benchmark_again` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `fair_ab_test` | agent command | `ltl fair_ab_test` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `archive_setup` | agent command | `ltl archive_setup` | Lab | done |  |
+| `benchmark_again` | agent command | `ltl benchmark_again` | Lab | done |  |
+| `fair_ab_test` | agent command | `ltl fair_ab_test` | Lab | done |  |
 | `background_check` | agent command | `ltl background_check` | Lab | done |  |
-| `set_option` | agent command | `ltl set_option` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `set_option` | agent command | `ltl set_option` | Lab | done |  |
 | `list_tools` | agent command | `ltl list_tools` | Lab | done |  |
 | `set_tool` | agent command | `ltl set_tool` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
 | `get_tool` | agent command | `ltl get_tool` | Lab | not started | the list is Windows tools |

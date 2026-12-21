@@ -16,7 +16,9 @@ namespace Ltl
                 .Concat(Warnings.Select(x => "Check — " + x)));
         }
 
-        const string LockedNote = "The PC is locked. The test runs, but its game cannot be brought to the front or get a real key press until the PC is unlocked.";
+        // (measured on COSMIC 1.x with an NVIDIA card under X11: each second one present call was held for 80 to 100 ms while the PC was locked;
+        //  the same game on a screen of its own had no frame over 4 ms)
+        const string LockedNote = "The PC is locked. The test runs, but its game cannot be brought to the front or get a real key press until the PC is unlocked, and the locked screen can hold the game up about once a second: read its usual fps, not its 1% low or stutters.";
 
         internal static string RouteFile(string spec)
         {

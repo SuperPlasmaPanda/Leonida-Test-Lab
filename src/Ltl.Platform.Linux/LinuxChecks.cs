@@ -79,6 +79,12 @@ namespace Ltl
                 var a = new FrameRing.Frame { Start = 1000000000, End = 1002000000 }; var b = new FrameRing.Frame { Start = 1010000000, End = 1011000000, Waited = 3000000, CardFirst = 1004000000, CardLast = 1012000000, CardBusy = 7000000, HasCard = true, SameClock = true };
                 string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false), want = "game,7,10.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000"; Must(row == want, $"{row} (expected {want})");
                 b.HasCard = false; row = PresentMonRows.Row("game", 7, a, b, 0, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA") && row.StartsWith("game,7,1010000000,") && row.Split(',').Length == PresentMonRows.Head(true, 0).Split(',').Length, row);
+                b.HasShown = true; b.Shown = 1020000000; int Columns(int by) => PresentMonRows.Head(false, by).Split(',').Length - PresentMonRows.Head(false, 0).Split(',').Length;
+                foreach (var (by, seen, never, untold) in new[] { (4, ",10.0000,12.0000,8.0000,18.0000", ",NA,NA,NA,NA", ",,,,"), (FrameRing.ByX, ",10.0000,12.0000,8.0000", ",NA,NA,NA", ",,,") })
+                {
+                    row = PresentMonRows.Shown(a, b, 1008000000, 1028000000, by); Must(row == seen && row.Count(c => c == ',') == Columns(by), $"shown, told by {by}: {row} (expected {seen})");
+                    row = PresentMonRows.Shown(a, new FrameRing.Frame { NeverShown = true }, 0, 0, by); Must(row == never, $"never shown: {row}"); row = PresentMonRows.Shown(a, default, 0, 0, by); Must(row == untold, $"not told: {row}");
+                }
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
             });
             step("linux: a build's own timings read over shared memory", () =>
