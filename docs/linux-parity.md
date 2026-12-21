@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 280 done, 29 in progress, 28 not started. 27 cannot be exactly the same.**
+**337 rows: 282 done, 27 in progress, 28 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -45,7 +45,7 @@ same code on both systems.
 | First start: asks for the game folder, then advanced mode | WPF dialogs | Avalonia window on the same shared code | Lab | done | tried on an empty folder with a mouse: welcome, the system's own folder window, advanced mode, the tools list |
 | Settings.txt, Builds, Results, Cache, Presets, Community folders | Ltl.Core | same code | Lab | done | self-test runs on it |
 | Keeping one Lab window per folder; closing it stops tests, a cut-off run goes back in the queue | named mutex, job objects | one per person (a lock the system frees when the Lab ends); a cut-off run is done again | Lab | done | checked: a second start brings the first to the front; a Lab closed in the middle of a test did that test again on its next start |
-| A Lab folder shared by both systems (dual boot) | not needed there | paths of the other system are understood when read; Settings.txt holds one game folder path | Lab | in progress | two paths in one Settings.txt is still open |
+| A Lab folder shared by both systems (dual boot) | not needed there | each system has its own folder lines in Settings.txt (GameDir= on Windows, LinuxGameDir= on Linux); results of either are read on both | Lab | done | checked with self-tests and a Lab folder with both lines. Before this, choosing the game folder on Linux replaced the Windows one |
 | Window heartbeat (tells agents that tests run) | window writes it every second | `ltl run`, later the window too | Lab | done | checked with the window and with `ltl run` |
 | Restart itself, with a newer program put in place | window request `restart` | same code; the program file is swapped and started with the same Lab folder | Lab | done | checked with a newer file: swapped, restarted, the old one removed |
 | Test copy marking (LTL TEST COPY) | title bar and taskbar | same code, `-p:TestCopy=true` | Lab | done | checked 2026-12-21: in the title bar and the window's name |
@@ -109,7 +109,7 @@ same code on both systems.
 | Analysis window: categories, live charts, Show all, open captures | AnalysisWindow.cs, ChartView.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Analysis summary page | AnalysisSummary.cs | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Charts saved as pictures | GDI+ | SkiaSharp | Lab | done | self-test draws them |
-| Report.md, results.csv, build.md, run.md, run.json, frames.md | shared code | same code | Lab | in progress | written for real runs; a few Windows words left |
+| Report.md, results.csv, build.md, run.md, run.json, frames.md | shared code | same code | Lab | done | written for real runs; the newest ones searched 2026-12-21: no Windows words left |
 | Free up space window | Cleanup.cs | Avalonia window on the same shared code on shared rules | Lab | done | every button pressed 2026-12-21, nothing wrong; the rules of what may go are shared code |
 | Tools window: every tool, licence, Get it, Use in every run | Tools.cs | the same list for Linux's tools | Lab | done | the list is Linux's; every button pressed 2026-12-21, nothing wrong |
 

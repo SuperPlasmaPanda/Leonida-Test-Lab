@@ -72,15 +72,27 @@ namespace Ltl
             CfgFile = Path.Combine(Root, "Settings.txt");
             if (File.Exists(CfgFile))
             {
-                foreach (var l in U.Lines(CfgFile))
-                {
-                    var m = System.Text.RegularExpressions.Regex.Match(l, @"^\s*(ResultsDir|ToolsDir|GameDir|BuildsDir|Ps5Dir)\s*=\s*(.+?)\s*$");
-                    if (!m.Success) continue;
-                    var v = m.Groups[2].Value.Trim('"'); if (!Path.IsPathRooted(v)) v = Path.GetFullPath(Path.Combine(Root, v));
-                    switch (m.Groups[1].Value) { case "ResultsDir": Results = v; break; case "ToolsDir": Tools = v; break; case "GameDir": GameDir = v; break; case "BuildsDir": Builds = v; break; case "Ps5Dir": Ps5Dir = v; break; }
-                }
+                var lines = U.Lines(CfgFile); string F(string name, string otherwise) => FolderIn(lines, name, Os.Name == "Linux") is string v ? Path.IsPathRooted(v) ? v : Path.GetFullPath(Path.Combine(Root, v)) : otherwise;
+                Results = F("ResultsDir", Results); Tools = F("ToolsDir", Tools); GameDir = F("GameDir", GameDir); Builds = F("BuildsDir", Builds); Ps5Dir = F("Ps5Dir", Ps5Dir);
             }
             Directory.CreateDirectory(Queue);
+        }
+        // One Lab folder can be used from both systems (dual boot), which name the same folder differently: Windows reads and
+        // writes GameDir=E:\Games\..., Linux LinuxGameDir=/mnt/..., and neither touches the other's line. A plain line that
+        // is no Windows path (one relative to the Lab folder, or from an earlier Linux version) counts on Linux too.
+        const string OfLinux = "Linux";
+        static bool IsWindowsPath(string p) => System.Text.RegularExpressions.Regex.IsMatch(p, @"^([A-Za-z]:|\\\\)");
+        static string ValueIn(IEnumerable<string> lines, string key) { var m = lines.Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^\s*" + key + @"\s*=\s*(.+?)\s*$")).LastOrDefault(x => x.Success); return m?.Groups[1].Value.Trim('"'); }
+        internal static string FolderIn(IEnumerable<string> lines, string name, bool linux)
+        {
+            var plain = ValueIn(lines, name); if (!linux) return plain;
+            return ValueIn(lines, OfLinux + name) ?? (plain != null && !IsWindowsPath(plain) ? plain.Replace('\\', '/') : null);
+        }
+        internal static void SetFolderIn(List<string> lines, string name, string dir, bool linux)
+        {
+            var key = linux ? OfLinux + name : name; lines.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*" + key + @"\s*="));
+            if (linux && ValueIn(lines, name) is string plain && plain.StartsWith("/")) lines.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*" + name + @"\s*="));   // (written by an earlier Linux version)
+            if (!string.IsNullOrEmpty(dir)) lines.Add(key + "=" + dir);
         }
         public static bool GameOk(string dir) => File.Exists(Path.Combine(dir ?? "", "game_scarlett_master.exe"));
         // The PS5 version's files: a folder with eboot.bin in it (as a PS5 dump is laid out).
@@ -88,12 +100,12 @@ namespace Ltl
         public static void SetPs5Dir(string dir)
         {
             Ps5Dir = dir ?? "";
-            EditCfg(l => { l.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*Ps5Dir\s*=")); if (Ps5Dir != "") l.Add("Ps5Dir=" + Ps5Dir); });
+            EditCfg(l => SetFolderIn(l, "Ps5Dir", Ps5Dir, Os.Name == "Linux"));
         }
         public static void SetGameDir(string dir)
         {
             GameDir = dir;
-            EditCfg(l => { l.RemoveAll(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^\s*GameDir\s*=")); l.Add("GameDir=" + dir); });
+            EditCfg(l => SetFolderIn(l, "GameDir", dir, Os.Name == "Linux"));
         }
         // The Test Lab's own options, in Settings.txt beside the folders ("Name=value").
         public static string Get(string key, string fallback)

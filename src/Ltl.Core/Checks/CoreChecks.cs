@@ -378,6 +378,14 @@ namespace Ltl
                 RunQuality.Verdict(a, new[] { 50.0, 51, 49, 50 }, out real);
                 if (!real) throw new Exception("Large repeated difference missed");
             });
+            step("one Lab folder for both systems", () =>
+            {
+                var l = new List<string> { @"GameDir=E:\Games\GTA 6", "MinPlay=1", @"Ps5Dir=ps5\files" };
+                if (Lab.FolderIn(l, "GameDir", true) != null || Lab.FolderIn(l, "GameDir", false) != @"E:\Games\GTA 6" || Lab.FolderIn(l, "Ps5Dir", true) != "ps5/files") throw new Exception("a folder of the other system is used");
+                Lab.SetFolderIn(l, "GameDir", "/mnt/Games/GTA 6", true); if (Lab.FolderIn(l, "GameDir", true) != "/mnt/Games/GTA 6" || Lab.FolderIn(l, "GameDir", false) != @"E:\Games\GTA 6") throw new Exception("after Linux: " + string.Join(" | ", l));
+                Lab.SetFolderIn(l, "GameDir", @"D:\GTA", false); if (Lab.FolderIn(l, "GameDir", true) != "/mnt/Games/GTA 6" || Lab.FolderIn(l, "GameDir", false) != @"D:\GTA" || l.Count != 4) throw new Exception("after Windows: " + string.Join(" | ", l));
+                var old = new List<string> { "GameDir=/home/a/game" }; if (Lab.FolderIn(old, "GameDir", true) != "/home/a/game") throw new Exception("an earlier Linux line"); Lab.SetFolderIn(old, "GameDir", "/b", true); if (string.Join("|", old) != "LinuxGameDir=/b") throw new Exception("replaced: " + string.Join("|", old));
+            });
             step("settings migration", () =>
             {
                 var lines = new List<string> { "# custom", "TimedSeconds=37", "TimedSeconds=90", "BusyCheck=no",

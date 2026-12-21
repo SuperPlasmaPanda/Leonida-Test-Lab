@@ -1123,12 +1123,12 @@ namespace Ltl
             Add("set_ps5_game_folder", "Sets the PS5 game folder in Settings.txt (an unpacked PS5 copy: the folder with eboot.bin). Needed only for PS5 builds. The Test Lab does not unpack or decrypt .pkg files.", new[] { "folder:string:The folder with eboot.bin" }, new[] { "folder" }, a =>
             {
                 if (!Lab.Ps5Ok(S(a, "folder"))) return $"No eboot.bin in {S(a, "folder")}.";
-                Lab.SetPs5Dir(S(a, "folder")); return $"Ps5Dir={S(a, "folder")}";
+                Lab.SetPs5Dir(S(a, "folder")); return $"{(OnLinux ? "Linux" : "")}Ps5Dir={S(a, "folder")}";
             });
             Add("set_game_folder", "Changes the game folder in Settings.txt (the folder with game_scarlett_master.exe). The window reads it when it starts.", new[] { "folder:string:The game folder" }, new[] { "folder" }, a =>
             {
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
-                Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
+                Lab.SetGameDir(S(a, "folder")); return $"{(OnLinux ? "Linux" : "")}GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
             Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, " + (OnLinux ? "a recording (wpr) in Hotspot." : "a PIX capture in PIX, a WPR trace in Windows Performance Analyzer."), new[] { "what:string:results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder", "label:string:The run (run_folder, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
