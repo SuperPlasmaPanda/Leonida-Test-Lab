@@ -97,6 +97,7 @@ namespace Ltl
             {
                 foreach (var (from, to) in new[] { ("opened /mnt/Games/Max's games/GTA 6/Leonida Test Lab/Data/a.log at 3 s", "opened <path>/a.log at 3 s"), ("in /home/max/ltl/x.sav", "in <path>"), ("/run/media/max/disk 2/game/victory (x)", "<path> (x)"), ("libfoo in /usr/lib/x86_64-linux-gnu/libvulkan_radeon.so", "libfoo in <path>/libvulkan_radeon.so"), ("https://github.com/a/b and 3/4 and MB/s", "https://github.com/a/b and 3/4 and MB/s") })
                     Must(BugReport.Scrub(from, "max", "pc-of-x") == to, $"'{from}' became '{BugReport.Scrub(from, "max", "pc-of-x")}' (expected '{to}')");
+                var bundle = DiagnosticBundle.Redact("read /run/media/max/Games disk/a.log\nratio 3/4, 60 frames/s"); Must(!bundle.Contains("max") && !bundle.Contains("Games") && bundle.Contains("3/4, 60 frames/s"), "a diagnostic bundle: " + bundle);
             });
             step("linux: a card crash told by the card timer, and its cause", () =>
             {

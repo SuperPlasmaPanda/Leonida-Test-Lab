@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 263 done, 40 in progress, 34 not started. 26 cannot be exactly the same.**
+**337 rows: 271 done, 37 in progress, 29 not started. 26 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -65,7 +65,7 @@ same code on both systems.
 | Results menu: open folder, copy report, open report, free up space | Explorer, Notepad, clipboard | xdg-open, Wayland clipboard | Linux or driver | done | every button pressed 2026-12-21, nothing wrong; xdg-open is asked for the right folder and file |
 | More menu: Events, This PC, updates, what's new | WPF | Avalonia window on the same shared code | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Drop a folder, .zip, program or link on the window; paste a link | WPF drag and drop | Avalonia drag and drop | Lab | done | checked 2026-12-21 on X11 with a folder, a packed file, a program, a link and a text file (refused); nothing worked before that. On COSMIC itself: still to be looked at |
-| Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | not started |  |
+| Folder and file pickers | Windows' folder window | the desktop's file chooser (portal) | Linux or driver | done | checked 2026-12-21 on a private screen with the system's own picker (GTK's; COSMIC's waits for an unlocked desktop): a folder, a program and a save name come back right |
 | Taskbar: progress and blink when tests are done; a sound | FlashWindow, SystemSounds | window attention request (X11 urgency); the sound theme's "complete" through canberra, PipeWire or PulseAudio | Linux or driver | done · not 1:1 | checked 2026-12-21 at the end of a queue behind another window: the request is set and the player started. How COSMIC shows it is **its own choice** |
 | Panel sizes and column widths remembered | Settings.txt | Avalonia window on the same shared code | Lab | done | window size kept over a restart (checked 2026-12-21); the panel dividers are hidden in today's design on both systems |
 | Message boxes in the Lab's look | Cleanup.cs | Avalonia window on the same shared code | Lab | done |  |
@@ -89,7 +89,7 @@ same code on both systems.
 | Head to head A, B (and C) | Bench.cs | Avalonia window on the same shared code | Lab | done | two rows picked by mouse 2026-12-21: numbers, curves, settings that differ, pictures with the divider |
 | Run a test dialog: build, deck / flight, route, preset, name, console, runs, warm-up, WPR, WPR CSV, community test, extra settings | Benchmark.xaml | Avalonia window on the same shared code; the WPR ticks become the Linux recorder | Lab | done | every button pressed 2026-12-21, nothing wrong |
 | Save and pick benchmark presets | BenchmarkPreset.cs | same code | Lab | done | saved from the dialog 2026-12-21 |
-| Fair A/B test button | shared code | same code | Lab | not started |  |
+| Fair A/B test button | shared code | same code | Lab | done | checked 2026-12-21: 3 rounds queued in turn, run in that order; the button uses the same code as the command |
 | Busy programs warning before a benchmark | CPU times of processes | the same from /proc (`background_check`) | Linux or driver | in progress | the command works |
 
 ## Compare, analysis, results and Lab windows
@@ -169,9 +169,9 @@ same code on both systems.
 | Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | the build's own script host (nativ64 has Lua); otherwise a Linux library of the same bench | Lab | not started | The hook addresses are the game's own, so it may port; proven only when tried |
 | Input reached the game while timed: run again | last-input time, front window | the desktop's idle clock (all input), front window | Lab | done |  |
 | Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
-| Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | not started |  |
-| Redo when shaders were made; retry after an early close; set aside | shared code | same code | Lab | in progress | run again after an early close and set aside after two: checked |
-| Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | in progress |  |
+| Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | done | checked 2026-12-21 with a flat picture. A wrong frame cap is the same shared rule |
+| Redo when shaders were made; retry after an early close; set aside | shared code | same code | Lab | done | checked 2026-12-21: closed early, run again, set aside after two; shaders made while timed: not counted, run again, kept the second time |
+| Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | in progress | a frozen game is closed after a minute and run once more: checked 2026-12-21. Whether a window answers is asked with X11's own ping (_NET_WM_PING). A native Wayland game can only be asked by the desktop: there the rule for a game that does nothing for 5 minutes ends it |
 | Pictures every few seconds | Windows Graphics Capture | X11, or the desktop's capture of one window | Lab | done | also while covered; 60 ms, no fps lost (checked) |
 | Keeps the PC awake | SetThreadExecutionState | systemd-inhibit | Linux or driver | done |  |
 | Window title readings (draws, ms/frame) | window title | X11, or the desktop's window list | Lab | done |  |
@@ -196,7 +196,7 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Load, power, temperature, clocks, memory, once a second (NVIDIA) | nvidia-smi | nvidia-smi (same program) | Linux or driver | done | read on the 5070 Ti |
-| Deep readings: throttle reasons, PCIe, SM and video clocks | nvidia-smi | nvidia-smi / NVML | Linux or driver | in progress | fields answer here; the DEEP run is not tested |
+| Deep readings: throttle reasons, PCIe, SM and video clocks | nvidia-smi | nvidia-smi / NVML | Linux or driver | done | checked 2026-12-21 in a DEEP=1 run: throttle reasons, PCIe link, SM and video clocks, encoder and decoder |
 | AMD readings | ADL library | sysfs hwmon | Linux or driver | in progress | the old R5 430 gives only some; a modern AMD card is not on this PC |
 | Intel and other cards | Windows' graphics kernel | sysfs, fdinfo | Linux or driver | not started | no such card here to check with |
 | The card a game draws on | its video memory per card | open device files, nvidia-smi per program | Linux or driver | done | checked |
@@ -276,9 +276,9 @@ same code on both systems.
 | Lab 2.0.x to 3.0 | its updater refuses 3.0's program | Windows matter | Lab | not started | known; needs a step in between |
 | Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | in progress | the form opens and shows what would be sent; nothing was sent from a test |
 | Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | in progress | scrubbing of /home paths to be checked before it is turned on |
-| First-start questions (reports, stats) | WPF | Avalonia window on the same shared code | Lab | not started |  |
+| First-start questions (reports, stats) | WPF | Avalonia window on the same shared code | Lab | done | checked 2026-12-21 in a sealed copy without network: game folder, then the question; every answer is kept, closing it asks again next time, nothing asked twice |
 | Anonymous stats (opt in) | relay | same code, says Linux | Lab | not started | the relay's tables must accept it; changing it online is Max's step |
-| Diagnostic bundle (review, Save ZIP) | DiagnosticBundle.cs | same code | Lab | not started |  |
+| Diagnostic bundle (review, Save ZIP) | DiagnosticBundle.cs | same code | Lab | done | checked 2026-12-21: opened from a run's page, saved as .zip, no path or user name in it (Linux paths are taken out from any folder) |
 | Share benchmark results; community board; fairness rules | Community.cs, relay | same rules plus the system in every row | Lab | not started | Linux rows need a column in the relay and on the website |
 | Community board on the website | site/ | shows the system | Lab | not started | publishing is Max's step |
 
@@ -374,7 +374,7 @@ same code on both systems.
 | FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see launcher and warm up |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see camera flight |
-| RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | RETRY checked |
+| RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see recordings |

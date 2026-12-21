@@ -39,12 +39,12 @@ namespace Ltl
             path.LostFocus += (s, e) => { if (name.Text == "" && path.Text.Trim('"', ' ') != "") name.Text = Data.NameFrom(path.Text.Trim('"', ' ')); };
             d.Get<Button>("Browse").Click += (s, e) =>
             {
-                var picked = FolderPick.Ask(d.W, "Pick the build's folder (its source code, or the folder with its exe: victory.exe, xcl.exe, or a PS5 emulator)");
+                var picked = FolderPick.Ask(d.W, Os.Name == "Linux" ? "Pick the build's folder (its source code, or the folder with its program: victory, xcl, or a PS5 emulator)" : "Pick the build's folder (its source code, or the folder with its exe: victory.exe, xcl.exe, or a PS5 emulator)");
                 if (picked != null) { path.Text = picked; if (name.Text == "") name.Text = Data.NameFrom(picked); }
             };
             d.Get<Button>("BrowseExe").Click += (s, e) =>
             {
-                var o = Shell.OpenFile(d.W, "Pick a build's exe", "Game exe (victory, xcl, kyty, app)", Os.Name == "Linux" ? "*" : "*.exe");   // (a Linux program has no ending of its own)
+                var o = Os.Name == "Linux" ? Shell.OpenFile(d.W, "Pick a build's program", "Game program (victory, xcl, kyty, app)", "*") : Shell.OpenFile(d.W, "Pick a build's exe", "Game exe (victory, xcl, kyty, app)", "*.exe");   // (a Linux program has no ending of its own)
                 if (o != null) { path.Text = o; if (name.Text == "") name.Text = Data.NameFrom(o); }
             };
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
@@ -59,7 +59,7 @@ namespace Ltl
                 // (a launcher picked instead of the game, vodka-launcher.exe: its folder is added, and the game found in it)
                 if (isExe && !Engine.IsGameExe(p) && Engine.FindExe(System.IO.Path.GetDirectoryName(p)) != null) { p = System.IO.Path.GetDirectoryName(p); isExe = false; }
                 bool isDir = !isUrl && Directory.Exists(p);
-                if (!(isUrl || isExe || isDir)) { err.Text = "Paste a link, or pick a folder or the build's exe."; return; }
+                if (!(isUrl || isExe || isDir)) { err.Text = $"Paste a link, or pick a folder or the build's {Words.Exe}."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
                 string target = isUrl ? System.IO.Path.Combine(Lab.Builds, n) : null;
                 if (isUrl && Lab.QueueFiles(Lab.Queue).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }

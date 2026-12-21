@@ -43,6 +43,7 @@ namespace Ltl
         public static string PageFile => SystemWords.Here.PageFile;
         public static string FolderWindow => Linux ? "the file manager" : "File Explorer";
         public static string PlayProgram => Linux ? "victory" : "victory.exe";   // (a build's program, as an example)
+        public static string Exe => Linux ? "program" : "exe"; public static string AnExe => Linux ? "a program" : "an exe";   // (what a build's game file is called)
         // What compiling gets into the Tools folder, and how much it is.
         public static string CompilerFiles => Linux ? "Rust" : "Rust, Microsoft's C++ files";
         public static string CompilerSize => Linux ? "about 620 MB" : "about 1.2 GB";

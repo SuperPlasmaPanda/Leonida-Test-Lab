@@ -22,6 +22,8 @@ namespace Ltl
             text = Regex.Replace(text, @"(?i)(?:https?|ftp)://[^\s""'<>]+", "[URL]");
             // Quoted and JSON-encoded paths, including UNC shares.
             text = Regex.Replace(text, @"(?i)(?<q>[""'])(?:[A-Z]:[\\/]|\\\\)[^\r\n]*?\k<q>", "\"[path]\"");
+            // (Linux: whatever disk or folder it starts at, /run/media/<name>/ too)
+            if (Os.Name == "Linux") text = Regex.Replace(text, @"(?m)(?<![\w/:.<>~-])/(?!/)[^\s/]+/[^\r\n]*", "[path]");
             // Drop the remainder of a line containing an unquoted absolute path, including spaces in its name.
             return Regex.Replace(text, @"(?im)(?:[A-Z]:[\\/]|\\\\|(?<!\w)/(?:home|mnt|users)/)[^\r\n]*", "[path]");
         }

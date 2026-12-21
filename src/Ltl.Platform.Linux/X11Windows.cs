@@ -33,6 +33,7 @@ namespace Ltl
         [DllImport(X)] static extern IntPtr XGetImage(IntPtr d, IntPtr drawable, int x, int y, uint w, uint h, UIntPtr planes, int format); [DllImport(X)] static extern int XDestroyImage(IntPtr image);
         [DllImport("libXtst.so.6")] static extern int XTestFakeKeyEvent(IntPtr d, uint key, bool down, UIntPtr delay);
         [DllImport(X)] static extern int XQueryPointer(IntPtr d, IntPtr w, out IntPtr root, out IntPtr child, out int rootX, out int rootY, out int x, out int y, out uint buttons); [DllImport(X)] static extern int XQueryKeymap(IntPtr d, byte[] keys);
+        [DllImport(X)] static extern int XSelectInput(IntPtr d, IntPtr w, IntPtr mask); [DllImport(X)] static extern int XPending(IntPtr d); [DllImport(X)] static extern int XNextEvent(IntPtr d, out Message e);
 
         readonly object one = new object(); IntPtr display, root; OnError quiet; int errors;
         // One connection, used by one thread at a time. A window may close between two questions: X11 then reports an error,
@@ -54,6 +55,11 @@ namespace Ltl
         {
             if (XGetWindowProperty(display, w, Atom(prop), IntPtr.Zero, new IntPtr(1), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return null;
             try { return (ulong)n > 0 && format == 32 ? Marshal.ReadInt64(data) : (long?)null; } finally { XFree(data); }
+        }
+        List<long> Numbers(IntPtr w, string prop)
+        {
+            var l = new List<long>(); if (XGetWindowProperty(display, w, Atom(prop), IntPtr.Zero, new IntPtr(64), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return l;
+            try { if (format == 32) for (int i = 0; i < (int)n; i++) l.Add(Marshal.ReadInt64(data, i * 8)); return l; } finally { XFree(data); }
         }
         List<IntPtr> Children(IntPtr w)
         {
@@ -101,6 +107,22 @@ namespace Ltl
         {
             var m = new Message { type = 33, sendEvent = 1, display = display, window = w, messageType = Atom(what), format = 32, l0 = new IntPtr(a), l1 = new IntPtr(b), l2 = new IntPtr(c) };
             XSendEvent(display, root, false, new IntPtr(0x180000), ref m); XSync(display, false); return true;
+        });
+        // Whether a window has stopped answering, asked as desktops do for "is not responding" (_NET_WM_PING): the program sends
+        // the question back to the root window from its own event loop. No answer for 5 s: hung (Windows' own rule for it too).
+        // Asked again only once the last question is answered. A window that does not say it answers these is never called hung.
+        // (its program is kept with it: the number of a closed window is soon given to a new one)
+        const int HungMs = 5000; (IntPtr window, uint owner) asked; uint askedAt, question;
+        public bool NotAnswering(IntPtr w) => Ask(() =>
+        {
+            IntPtr ping = Atom("_NET_WM_PING"); bool answered = false; var it = (w, Owner(w));
+            while (XPending(display) > 0) { XNextEvent(display, out var e); if (e.type == 33 && e.l0 == ping && e.l2 == asked.window && (uint)e.l1.ToInt64() == question) answered = true; }
+            uint now = unchecked((uint)Environment.TickCount64);
+            if (asked == it && !answered) return unchecked(now - askedAt) >= HungMs;
+            asked = default; if (!Numbers(w, "WM_PROTOCOLS").Contains(ping.ToInt64())) return false;
+            XSelectInput(display, root, new IntPtr(0x80000)); asked = it; askedAt = now; question++;
+            var m = new Message { type = 33, sendEvent = 1, display = display, window = w, messageType = Atom("WM_PROTOCOLS"), format = 32, l0 = ping, l1 = new IntPtr(question), l2 = w };
+            XSendEvent(display, w, false, IntPtr.Zero, ref m); XSync(display, false); return false;
         });
         public void GiveFocus(IntPtr w) { if (w != IntPtr.Zero) Tell(w, "_NET_ACTIVE_WINDOW", 2); }
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero) Tell(w, "_NET_WM_STATE", 1, Ask(() => Atom("_NET_WM_STATE_ABOVE").ToInt64())); }

@@ -22,7 +22,7 @@ namespace Ltl
         public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version; public string VersionGap => Version == "" ? "" : "   " + Version;
         public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
         public string MemLine { get; set; } public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
-        public bool IsAdd { get; set; } public bool List { get; set; } public string AddTitle { get; set; } = "Add a build"; public string AddSub { get; set; } = "a link, a folder or an exe";
+        public bool IsAdd { get; set; } public bool List { get; set; } public string AddTitle { get; set; } = "Add a build"; public string AddSub { get; set; } = "a link, a folder or " + Words.AnExe;
         public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
         public Visibility GridVis => List ? Visibility.Collapsed : Visibility.Visible; public Visibility ListVis => List ? Visibility.Visible : Visibility.Collapsed;
         // the fps bar (against #1), the change since the build's previous version, the frame-time line
@@ -209,7 +209,7 @@ namespace Ltl
                 stat.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
                 stat.Inlines.Add(new Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
-            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or an exe.") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
+            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
             if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
@@ -300,7 +300,7 @@ namespace Ltl
                 c.Fps = ""; c.FpsUnit = ""; c.LowText = "Not benchmarked yet"; c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
                 c.Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play, right-click for more";
                 return c;
-            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = find != "" ? "Add one: a link, a folder or an exe" : "a link, a folder or an exe" } } : new BuildCard[0]).ToList();
+            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
             Mark("   card items");
             LayoutCards();
         }

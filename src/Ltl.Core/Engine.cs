@@ -207,8 +207,8 @@ namespace Ltl
             var l = new List<string>();
             foreach (var n in Needs)
             {
-                if (n == "rust") l.Add("Rust and the Microsoft C++ libraries (about 1.2 GB, from rust-lang.org and Microsoft; skipped if already here)");
-                else if (n == "git") l.Add("Git (about 40 MB, from Git for Windows' own releases; skipped if Git is already on this PC)");
+                if (n == "rust") l.Add(Os.Name == "Linux" ? $"Rust ({Words.CompilerSize}, from rust-lang.org; skipped if already here)" : $"Rust and the Microsoft C++ libraries ({Words.CompilerSize}, from rust-lang.org and Microsoft; skipped if already here)");
+                else if (n == "git") l.Add(Os.Name == "Linux" ? "Git (this PC's own)" : "Git (about 40 MB, from Git for Windows' own releases; skipped if Git is already on this PC)");
                 else l.Add(n);
             }
             return l.Count == 0 ? "nothing else" : string.Join("; ", l);

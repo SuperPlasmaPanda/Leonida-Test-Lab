@@ -33,8 +33,8 @@ namespace Ltl
         // (for a Wayland window only the game's own program is known: 0 for every other one)
         public uint FrontProcess() { var w = X11Windows.Here ? x11.Front() : IntPtr.Zero; if (w != IntPtr.Zero) return x11.ProcessOf(w); w = Desktop?.Front()?.Handle ?? IntPtr.Zero; return w != IntPtr.Zero && w == game.window ? game.pid : 0; }
         public bool Exists(IntPtr w) => w != IntPtr.Zero && (OnWayland(w) != null || X11Windows.Here && x11.Exists(w));
-        // (neither has a sure answer to this: a game that stands still is told from its frames, its CPU and its picture, as on Windows too)
-        public bool NotAnswering(IntPtr w) => false;
+        // (a Wayland game can only be asked by the desktop itself, which tells no other program: there a dead game is ended by the rule for one that does nothing for 5 minutes)
+        public bool NotAnswering(IntPtr w) => w != IntPtr.Zero && OnWayland(w) == null && X11Windows.Here && x11.NotAnswering(w);
         public string Caption(IntPtr w) => OnWayland(w)?.Title ?? (w != IntPtr.Zero && X11Windows.Here ? x11.Caption(w) : "");
         // (COSMIC does not follow X11's own wish for it, but has every X11 window in its list too: the same title, program and size)
         public void GiveFocus(IntPtr w)

@@ -18,6 +18,7 @@ namespace Ltl
         // exe: the game's program; tree: the build's folder; since: when the game was started; logs: the game's own
         // output files; last: the last reading of the game (card use, video memory); commitPct: Windows' committed
         // memory as a share of its limit at the end. Never throws: a crash record must not break the run.
+        public const long DumpLimit = 300L << 20;   // bytes
         public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct, int? exitCode = null)
         {
             double vramTotalMb = 0; try { vramTotalMb = Os.Pc.CardMemoryMb(); } catch (NotOnThisSystem) { }   // (0: not known, and left out below)
@@ -35,7 +36,7 @@ namespace Ltl
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
                 foreach (var d in Os.Crashes.Dumps(since, exe, tree))
                 {
-                    if (d.Length < 300L << 20 && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
+                    if (d.Length <= DumpLimit && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
                     else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
                 }
                 o.Add("last lines of the game's own output:");
