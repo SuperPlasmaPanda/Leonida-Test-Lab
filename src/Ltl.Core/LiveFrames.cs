@@ -1,0 +1,119 @@
+// The overlay's sums, and a run's frames read while PresentMon still writes them. (Drawn by the window's Overlay.)
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Ltl
+{
+    // The overlay's rules, apart from the window (the regression checks call these).
+    public static class OverlayMath
+    {
+        // What kind of stutter a told cause is, for its mark on the graph: shader, streaming, cpu, card or other.
+        public static string Kind(string why)
+        {
+            var w = (why ?? "").ToLowerInvariant();
+            return w.Contains("shader") || w.Contains("pipeline") || w.Contains("compil") ? "shader"
+                : w.Contains("stream") || w.Contains("disk") || w.Contains("load") || w.Contains("memory made") || w.Contains("video memory") ? "streaming"
+                : w.Contains("cpu") ? "cpu" : w.Contains("card") || w.Contains("graphics") || w.Contains("present") ? "card" : "other";
+        }
+        // The best earlier result of the same test (its label without the last "-a", "-b" or number), warm-ups left out; NaN when none.
+        public static double BestEarlier(string label)
+        {
+            var stem = System.Text.RegularExpressions.Regex.Replace(label, @"-(?:[a-z]|\d+)$", "");
+            double best = double.NaN;
+            foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1))
+            {
+                var c = l.Split(','); if (c.Length < 4 || c[0] == label || c[0].Contains("warm")) continue;
+                if (!(c[0] == stem || c[0].StartsWith(stem + "-"))) continue;
+                if (double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && f > 0 && !(f <= best)) best = f;
+            }
+            return best;
+        }
+        // What holds the frame back, by PresentMon's busy times over the last second: the same rule as a run's analysis
+        // (one side more than 15% busier than the other), and the frame limit when neither is near the frame's time.
+        public static string HeldBackBy(double frameMs, double cpuMs, double gpuMs)
+        {
+            if (frameMs <= 0 || double.IsNaN(cpuMs) || double.IsNaN(gpuMs)) return null;
+            if (cpuMs < 0.8 * frameMs && gpuMs < 0.8 * frameMs) return "the frame limit";
+            if (gpuMs > cpuMs * 1.15) return "graphics card";
+            if (cpuMs > gpuMs * 1.15) return "CPU";
+            return "CPU and graphics card equally";
+        }
+
+        // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.
+        public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs, bool streaming = false)
+        {
+            if (compiling) return "shader compile";
+            if (loading) return "loading";
+            if (streaming) return "streaming";
+            if (vramFrac >= 0.97) return "video memory full";
+            if (!double.IsNaN(gpuMs) && !double.IsNaN(cpuMs) && gpuMs > cpuMs * 1.15) return "graphics card spike";
+            return "CPU stall";
+        }
+
+        // 1% low as benchmarks count it: 1000 over the 99th percentile frame time.
+        public static double Low1(IList<double> ms) => Low(ms, 0.99, 10);
+        // 0.1% low the same way (1000 over the 99.9th percentile), once there are enough frames for it to mean something.
+        public static double Low01(IList<double> ms) => Low(ms, 0.999, 1000);
+        static double Low(IList<double> ms, double pct, int min)
+        {
+            if (ms.Count < min) return double.NaN;
+            var s = ms.OrderBy(v => v).ToArray(); return 1000 / s[Math.Min(s.Length - 1, (int)Math.Floor(s.Length * pct))];
+        }
+    }
+
+    // PresentMon's live file, read as it grows.
+    sealed class LiveFrames
+    {
+        public struct F { public double T, Ms, Cpu, Gpu, ToScreen, Shown, Latency, CpuWait, GpuWait, AnimErr; public bool Dropped, Generated; }
+        readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; double tScale = 1; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1, iDisp = -1, iLat = -1, iCw = -1, iGw = -1, iAe = -1, iType = -1, iMode = -1, iSync = -1, iTear = -1;
+        // How the frames reach the screen, from the last frame read: PresentMon's present mode, sync interval and tearing.
+        public string PresentMode = "", Sync = "", Tearing = "";
+        public readonly List<F> Frames = new List<F>();   // (the last 60 s)
+        public LiveFrames(string path) { this.path = path; }
+
+        // New frames since the last call; false when the file is not there yet.
+        public bool Update(List<F> added)
+        {
+            if (!File.Exists(path)) return false;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; tScale = 1; enc = Encoding.UTF8; Frames.Clear(); }   // (rewritten: a flight run's capture is cut to the flight when it ends)
+                fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length);
+                // PresentMon writes its standard output as UTF-16 (with its mark): whole characters only, then
+                int skip = 0;
+                if (pos == 0 && got >= 2 && buf[0] == 0xFF && buf[1] == 0xFE) { enc = Encoding.Unicode; skip = 2; }
+                if (enc == Encoding.Unicode) got -= (got - skip) % 2;
+                pos += got;
+                var text = partial + enc.GetString(buf, skip, got - skip); int last = text.LastIndexOf('\n');
+                partial = last < 0 ? text : text.Substring(last + 1); if (last < 0) return true;
+                foreach (var raw in text.Substring(0, last).Split('\n'))
+                {
+                    var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
+                    if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed");
+                        iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = h.IndexOf("MsAllInputToPhotonLatency"); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
+                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = 1000; }
+                        // (a flight run's capture is in QPC ticks, --qpc_time: TimeInMs is then missing, and without a time every
+                        // frame's was NaN, so the overlay said "Waiting for frames" for the whole flight)
+                        if (iT < 0) { iT = h.IndexOf("TimeInQPC"); tScale = 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
+                        continue; }
+                    if (c.Length <= Math.Max(iT, iMs)) continue;
+                    double N(int i) => i >= 0 && i < c.Length && double.TryParse(c[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
+                    string S(int i) => i >= 0 && i < c.Length ? c[i] : "";
+                    var f = new F { T = N(iT) * tScale, Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
+                    if (!(f.Ms > 0)) continue;
+                    f.Dropped = iShow >= 0 && double.IsNaN(f.ToScreen);   // (never reached the screen: PresentMon writes NA)
+                    var ty = S(iType); f.Generated = ty != "" && ty != "Application" && ty != "NotSet" && ty != "NA";
+                    if (S(iMode) != "") PresentMode = S(iMode); if (S(iSync) != "") Sync = S(iSync); if (S(iTear) != "") Tearing = S(iTear);
+                    Frames.Add(f); added?.Add(f);
+                }
+            }
+            if (Frames.Count > 0) { var cut = Frames[Frames.Count - 1].T - 60000; int drop = Frames.FindIndex(x => x.T >= cut); if (drop > 0) Frames.RemoveRange(0, drop); }
+            return true;
+        }
+        public IEnumerable<F> Last(double ms) { if (Frames.Count == 0) return Enumerable.Empty<F>(); var from = Frames[Frames.Count - 1].T - ms; return Frames.Where(x => x.T >= from); }
+    }
+}

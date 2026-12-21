@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>The Test Lab's work with Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Ltl.Core\Ltl.Core.csproj" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+    <InternalsVisibleTo Include="Leonida Test Lab" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>The Test Lab's work with Linux</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Ltl.Core\Ltl.Core.csproj" />
+    <!-- pictures and charts: the drawing library the Linux screens (Avalonia) use as well, in the version they ask for -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+    <InternalsVisibleTo Include="ltl" />
+  </ItemGroup>
+</Project>

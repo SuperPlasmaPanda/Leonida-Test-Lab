@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- the finished program stays where it always was: src\bin\Release\net10.0-windows -->
+    <BaseOutputPath>..\bin\</BaseOutputPath>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>Ltl.Program</StartupObject>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- the Lab loads its .xaml itself (embedded, below) and has its own Main -->
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <AssemblyName>Leonida Test Lab</AssemblyName>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationIcon>ltl.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Description>Leonida Test Lab: benchmarks, profiles and launches VIctory builds</Description>
+    <!-- a test copy (dotnet build -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
+    <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="ltl.ico" LogicalName="Ltl.ltl.ico" />
+    <ProjectReference Include="..\Ltl.Platform.Windows\Ltl.Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,47 @@
+// Leonida Test Lab: is this picture the benchmark's spot (the close view on the deck after
+// loading, before the camera pulls back)? It is compared with reference pictures of that view
+// (deck\deck-*.jpg, different builds' lighting) two ways, both unaffected by brightness:
+//  - the picture's shape in grey (48x27, each brightness normalised), and
+//  - where its edges are (64x36).
+// The right sixth of the screen (money, phone messages) is left out. Both must match.
+// (Not used to tell whether the player was moved: the camera turns and the player idles, so a picture of an
+// untouched game can match none of the references. That is told from a person's input: RunnerSteps, WatchInput.)
+using System; using System.Collections.Generic;
+public static class LabDeck {
+    static List<double[]> refGray = new List<double[]>(), refEdge = new List<double[]>();
+    public const double GrayMin = 0.78, EdgeMin = 0.34;
+    public static int References { get { return refGray.Count; } }
+    // cropTop: the share of the picture's height to leave out at the top (a window's title bar).
+    public static void AddReference(string path) { refGray.Add(Gray(path, 0)); refEdge.Add(Edges(path, 0)); }
+    static double[,] Small(string path, double cropTop, int w, int h) {
+        using (var src = Ltl.Os.Pictures.Open(path)) using (var dst = src.Small(w, h, Ltl.Shrink.Smooth, cropTop)) {
+            var a = new double[h, w];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { var c = dst.Pixel(x, y); a[y, x] = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B; }
+            return a;
+        }
+    }
+    static double[] Norm(List<double> v) {
+        double m = 0, s = 0; foreach (var x in v) m += x; m /= v.Count;
+        foreach (var x in v) s += (x - m) * (x - m); s = Math.Sqrt(s / v.Count) + 1e-6;
+        var r = new double[v.Count]; for (int i = 0; i < v.Count; i++) r[i] = (v[i] - m) / s; return r;
+    }
+    static double[] Gray(string path, double cropTop) {
+        int w = 48, h = 27, keep = (int)(w * 0.8); var a = Small(path, cropTop, w, h); var v = new List<double>();
+        for (int y = 0; y < h; y++) for (int x = 0; x < keep; x++) v.Add(a[y, x]);
+        return Norm(v);
+    }
+    static double[] Edges(string path, double cropTop) {
+        int w = 64, h = 36, keep = (int)(w * 0.8); var a = Small(path, cropTop, w, h); var m = new double[h, w]; double mean = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            double gx = (x > 0 && x < w - 1) ? a[y, x + 1] - a[y, x - 1] : 0, gy = (y > 0 && y < h - 1) ? a[y + 1, x] - a[y - 1, x] : 0;
+            m[y, x] = Math.Sqrt(gx * gx + gy * gy); mean += m[y, x];
+        }
+        mean = mean / (w * h) + 1e-6; var v = new List<double>();
+        for (int y = 0; y < h; y++) for (int x = 0; x < keep; x++) v.Add(Math.Sqrt(m[y, x] / mean));
+        return Norm(v);
+    }
+    static double Best(double[] d, List<double[]> refs) { double best = -1; foreach (var r in refs) { double s = 0; for (int i = 0; i < d.Length; i++) s += d[i] * r[i]; best = Math.Max(best, s / d.Length); } return best; }
+    // [grey match, edge match], each -1..1.
+    public static double[] Score(string path, double cropTop) { return new double[] { Best(Gray(path, cropTop), refGray), Best(Edges(path, cropTop), refEdge) }; }
+    public static bool IsDeck(string path, double cropTop) { var s = Score(path, cropTop); return s[0] >= GrayMin && s[1] >= EdgeMin; }
+}

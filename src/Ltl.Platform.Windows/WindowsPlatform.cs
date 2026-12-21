@@ -1,0 +1,94 @@
+// Windows' side of every job in Ltl.Platform\Os.cs. Each is a thin step to the code that does it, in the files beside this.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace Ltl
+{
+    public sealed class WindowsPlatform : IPlatform
+    {
+        public string Name => "Windows";
+        public IProcesses Processes { get; } = new WindowsProcesses();
+        public IOwnGames OwnGames { get; } = new WindowsOwnGames();
+        public IGameWindows Windows { get; } = new WindowsGameWindows();
+        public ICards Cards { get; } = new WindowsCards();
+        public IGameCounters Counters { get; } = new WindowsGameCounters();
+        public IPcFacts Pc { get; } = new WindowsPcFacts();
+        public IPictures Pictures { get; } = new WindowsPictures();
+        public ICrashSigns Crashes { get; } = new WindowsCrashSigns();
+        public ISignatures Signatures { get; } = new WindowsSignatures();
+        public IAdminHelper Helper { get; } = new WindowsAdminHelper();
+        public ISharedBlocks Blocks { get; } = new WindowsSharedBlocks();
+    }
+
+    sealed class WindowsProcesses : IProcesses
+    {
+        public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.Start(exe, args, dir, outFile, errFile, env, own, load);
+        public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.StartTracked(exe, args, dir, outFile, errFile, env, own, load);
+        public bool LoadQueued => LabProc.LoadQueued;
+        public bool Alive(int pid) => LabProc.Alive(pid);
+        public long StartTicks(int pid) => Ltl.OwnGames.StartTicks(pid);
+        public Process[] Named(string name) => Process.GetProcessesByName(name);
+        public string ProgramOf(Process p) => p.MainModule.FileName;
+        public string[] EnvironmentOf(int pid) => LabProcEnv.Get(pid);
+        public string CommandLine(int pid) => LabProcEnv.CommandLine(pid);
+        public string EndTree(int pid) => U.Run("taskkill.exe", $"/T /F /PID {pid}", null, 10000);
+        public void WatchExit(int pid) => ExitCodes.Watch(pid);
+        public int? ExitCode(int pid) => ExitCodes.ExitCode(pid);
+    }
+
+    sealed class WindowsOwnGames : IOwnGames
+    {
+        public void Add(int pid) => Ltl.OwnGames.Add(pid);
+        public bool Is(int pid) => Ltl.OwnGames.Is(pid);
+        public List<int> Pids() => Ltl.OwnGames.Pids();
+        public string Ticket(int pid) => Ltl.OwnGames.Ticket(pid);
+        public void Keep(string file) => Ltl.OwnGames.Keep(file);
+    }
+
+    sealed class WindowsGameWindows : IGameWindows
+    {
+        public IntPtr Largest(uint pid) => ZWin.Largest(pid);
+        public IntPtr Front() => ZWin.GetForegroundWindow();
+        public uint FrontProcess() => ZWin.FrontProcess();
+        public bool Exists(IntPtr window) => ZWin.IsWindow(window);
+        public bool NotAnswering(IntPtr window) => ZWin.IsHungAppWindow(window);
+        public string Caption(IntPtr window) => ZWin.Caption(window);
+        public void GiveFocus(IntPtr window) => ZWin.GiveFocus(window);
+        public void KeepOnTop(IntPtr window, IntPtr under) => ZWin.KeepOnTop(window, under);
+        public void PressEnter(IntPtr window) => ZWin.PressEnter(window);
+        public void PressKey(IntPtr window, int key, int scan) => ZWin.PressKey(window, key, scan);
+        public void TapKey(int key) => ZWin.TapKey(key);
+        public uint LastInputTick() => ZWin.LastInputTick();
+        public void KeepAwake() => ZWin.SetThreadExecutionState(3);   // (system and display required)
+        public int PrimaryHz() => Screens.PrimaryHz();
+        public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error) => Shots.Save(pid, path, withoutOverlay, say, error);
+    }
+
+    sealed class WindowsCards : ICards
+    {
+        public List<Card> All() => Gpu.Cards();
+        public Card Main() => Gpu.Main();
+        public Card GameCard(int pid) => Gpu.GameCard(pid);
+        public Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop) => Gpu.Record(c, seconds, everyMs, file, stop);
+        public string[] DriverCacheDirs(Card c) => Gpu.DriverCacheDirs(c);
+        public long DriverCacheBytes(Card c) => Gpu.DriverCacheBytes(c);
+        public List<Dictionary<string, object>> Describe() => Gpu.Describe();
+        // The game draws on the PC's fast graphics card: Windows' own choice for one program (Settings, Display, Graphics,
+        // "High performance"), set for this exe unless the person already chose for it. True when it was set now.
+        public bool PreferFast(string exe)
+        {
+            try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; k.SetValue(exe, "GpuPreference=2;"); return true; } } catch { return false; }
+        }
+    }
+
+    sealed class WindowsAdminHelper : IAdminHelper
+    {
+        public bool Running() => Ltl.Helper.Running();
+        public bool Ensure() => Ltl.Helper.Ensure();
+        public string Request(string kind, IEnumerable<string> lines, int timeoutMs) => Ltl.Helper.Request(kind, lines, timeoutMs);
+        public string PresentMon() => Ltl.Helper.PresentMon();
+    }
+}

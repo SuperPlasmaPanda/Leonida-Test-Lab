@@ -1,0 +1,101 @@
+// --selftest: automated self-checks for the Test Lab (see MainWindow.cs).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Path = System.IO.Path;
+using System.Windows.Threading;
+
+namespace Ltl
+{
+    public partial class MainUi
+    {
+        // --selftest: everything that can be checked without a person: the window and its dialogs are
+        // built, every result on this PC is read, a comparison and the agent's tools are tried. The
+        // findings go to Results\Internal\selftest.txt.
+        internal static int RegressionTest()
+        {
+            var report = new List<string>();
+            int failed = 0;
+            Action<string, Action> step = (name, test) =>
+            {
+                try { test(); report.Add("ok " + name); }
+                catch (Exception ex) { failed++; report.Add($"FAIL {name}: {ex}"); }
+            };
+            CoreChecks.Run(step, new List<string>());
+            WindowsChecks.Regression(step);
+            report.Add(failed == 0 ? "ALL OK" : $"{failed} FAILED");
+            File.WriteAllLines(Lab.R("regression.txt"), report);
+            return failed;
+        }
+
+        public static int SelfTest()
+        {
+            var log = new List<string> { "Leonida Test Lab " + Report.Version + " self-check, " + DateTime.Now.ToString("s") }; int bad = 0;
+            Action<string, Action> step = (name, a) => { var sw = Stopwatch.StartNew(); try { a(); log.Add($"ok    {name} ({sw.ElapsedMilliseconds} ms)"); } catch (Exception e) { bad++; log.Add($"FAIL  {name}: {e}"); } };
+            var ui = new MainUi();
+            step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
+            step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
+            step("route board", () =>
+            {
+                var name = ui.boardSets.FirstOrDefault(set => set.StartsWith("Route / "));
+                if (name == null) return;
+                var previous = BoardSet;
+                try
+                {
+                    ui.ShowBoard(name);
+                    var rows = new[] { "BoardX", "BoardS" }.SelectMany(key => ui.E<ItemsControl>(key).ItemsSource as List<BoardRow> ?? new List<BoardRow>()).ToList();
+                    if (rows.Count == 0 || rows.Any(row => row.Method != "RouteBench")) throw new Exception("Missing routes or mixed board");
+                    ui.TableView(rows);
+                    log.Add("      " + name + " (" + rows.Count + " setups)");
+                }
+                finally { ui.ShowBoard(previous); }
+            });
+            step("compare", () =>
+            {
+                var rows = ((ui.E<ItemsControl>("BoardX").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Concat((ui.E<ItemsControl>("BoardS").ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).Where(r => r.Method == "PresentMon").Take(2).ToList();
+                if (rows.Count < 2) { log.Add("      (fewer than two PresentMon setups: skipped)"); return; }
+                ui.cmp[0] = rows[0]; ui.cmp[1] = rows[1]; ui.ShowCompare();
+                log.Add($"      {rows[0].Key} vs {rows[1].Key}: {ui.TB("CmpDelta").Text}; table rows {(ui.E<ItemsControl>("CmpTable").ItemsSource as List<CmpRow>)?.Count}; pictures {(ui.E<Image>("CmpAPic").Source != null)}/{(ui.E<Image>("CmpBPic").Source != null)}");
+                var a = CompareExport.Load(CompareExport.Spec(rows[0].Key, rows[0].Mode, rows[0].Labels)); log.Add($"      A: {a.Runs.Count} runs, {a.AllFt.Count} frames, {a.Settings.Count} settings");
+                bool real; log.Add("      verdict: " + ui.Verdict(rows[0], rows[1], out real)); ui.FillDiffs(); log.Add($"      what differs: {(ui.E<ItemsControl>("SetTable").ItemsSource as List<DiffRow>)?.Count} lines; {ui.TB("SetNote").Text}"); foreach (var dr in ((ui.E<ItemsControl>("SetTable").ItemsSource as List<DiffRow>) ?? new List<DiffRow>()).Where(x => x.HeadVis == Visibility.Visible)) log.Add("        " + dr.Name);
+                log.Add("      as text: " + ui.CompareText().Split('\n').Length + " lines");
+                string pr; var again = Setups.AgainLines(rows[0], Setups.NextRun(rows[0]), "check", out pr); log.Add("      benchmark again: " + (again != null ? again[0] + ", " + again.Count + " lines" : pr));
+                ui.shareQuiet = true; ui.ShareCard(); log.Add("      share picture (A against B): " + ui.lastShare); ui.cmp[1] = null; ui.ShareCard(); log.Add("      share picture (one build): " + ui.lastShare);
+            });
+            step("settings window", () => { var keep = U.Read(Lab.CfgFile); ui.shareQuiet = true; ui.SettingsDialog(); if (U.Read(Lab.CfgFile) == "") throw new Exception("Settings.txt emptied"); log.Add($"      rounds {Lab.GetInt("AbRounds", 3, 2, 5)}, runs {Lab.GetInt("DefaultRuns", 1, 1, 5)}, warm-up {Lab.Get("WarmUp", "1")}, busy check {Lab.Get("BusyCheck", "1")}"); });
+            step("agent files", () => { WriteAgentFiles(); if (Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))) == null) throw new Exception(".mcp.json not readable"); log.Add("      " + U.Read(Path.Combine(Lab.Root, ".mcp.json")).Replace("\n", " ").Replace("  ", " ")); log.Add("      AGENTS.md has this PC's path: " + U.Read(Path.Combine(Lab.Root, "AGENTS.md")).Contains(Path.Combine(Lab.Root, "Leonida Test Lab.exe"))); });
+            step("frame detail", () =>
+            {
+                var pm = new DirectoryInfo(Lab.Results).GetFiles("*-presentmon.csv").OrderByDescending(f => f.LastWriteTime).FirstOrDefault(f => f.Length > 10000); if (pm == null) { log.Add("      (no PresentMon file)"); return; }
+                var l = pm.Name.Replace("-presentmon.csv", ""); var d = Path.Combine(Lab.Results, "selftest-frames"); Directory.CreateDirectory(d);
+                Frames.WriteDetail(pm.FullName, Lab.R(l + "-telemetry.csv"), Data.CardCsv(l), d);
+                var st = Frames.Stats(pm.FullName); log.Add($"      {l}: {st?["fps_median"]} fps, frames.md {new FileInfo(Path.Combine(d, "frames.md")).Length} bytes, chart {File.Exists(Path.Combine(d, "frametimes.png"))}");
+            });
+            step("this PC", () => { foreach (var kv in Os.Pc.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
+            step("deck pictures", () => log.Add($"      recognition ready: {Data.DeckOk()} ({LabDeck.References} references)"));
+            step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
+            step("agent", () => log.Add("      " + Agent.SelfTest()));
+            CoreChecks.Run(step, log);
+            WindowsChecks.Run(step, log);
+            // the graphics cards (any maker): listed, and a reading's row has every column of the card file, with the right units
+            // AMD's profiler: the CLI's arguments as AMD's manual has them, its own leaderboard, its queue key, offered only with an AMD card
+            log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");
+            U.Write(Lab.R("selftest.txt"), string.Join("\r\n", log) + "\r\n");
+            return bad;
+        }
+
+    }
+}

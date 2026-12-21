@@ -1,0 +1,336 @@
+// What the window and the agent read about runs: their settings, pictures, PresentMon numbers,
+// frames, and the builds tested before.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public class RunInfo { public string Mode = "X", Build = "", Why = ""; }
+    public class RunFrames { public double[] Ms; public int[] PerSec; public Dictionary<string, object> Stats; public double? Ram; }
+
+    public static class Data
+    {
+        static readonly Dictionary<string, RunInfo> infoCache = new Dictionary<string, RunInfo>();
+        public static RunInfo Info(string label)
+        {
+            lock (infoCache) if (infoCache.TryGetValue(label, out var c)) return c;
+            var r = new RunInfo(); var f = Lab.R(label + "-switches.txt");
+            if (File.Exists(f))
+            {
+                foreach (var l in U.Lines(f))
+                {
+                    var t = l.Trim('﻿').Trim();
+                    if (t.StartsWith("ARGS=")) r.Mode = t.Contains("series-s") ? "S" : "X";
+                    else if (t.StartsWith("REPO=")) r.Build = U.BuildName(t.Substring(5));
+                    else if (t.StartsWith("WHY=") && r.Why == "") r.Why = t.Substring(4);
+                }
+                lock (infoCache) infoCache[label] = r;
+            }
+            return r;
+        }
+
+        // A run's graphics card readings (nvidia-smi's columns, any maker: Gpu.cs): <run>-gpu.csv, or nvidia.csv in runs made before.
+        public static string CardCsv(string label, string dir = null)
+        {
+            foreach (var p in new[] { Lab.R(label + "-gpu.csv"), dir == null ? null : Path.Combine(dir, "gpu.csv"), Lab.R(label + "-nvidia.csv"), dir == null ? null : Path.Combine(dir, "nvidia.csv") })
+                if (p != null && File.Exists(p)) return p;
+            return Lab.R(label + "-gpu.csv");
+        }
+        public static string CardCsvIn(string dir) { var g = Path.Combine(dir, "gpu.csv"); return File.Exists(g) ? g : Path.Combine(dir, "nvidia.csv"); }
+        public static bool Done(string label) => Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "done|stopped|not run");
+
+        // Pictures by run name (rebuilt on every refresh).
+        static Dictionary<string, List<FileInfo>> imgIndex;
+        public static void ResetIndex() { imgIndex = null; }
+        public static Dictionary<string, List<FileInfo>> Index()
+        {
+            if (imgIndex != null) return imgIndex;
+            var d = new Dictionary<string, List<FileInfo>>();
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(Lab.Results))
+                {
+                    var m = Regex.Match(Path.GetFileName(f), @"^(.+)-(shot-[a-z0-9]+\.jpg|burst-\d+\.jpg|shot-game\.png|deck\.jpg)$");
+                    if (!m.Success) continue;
+                    if (!d.TryGetValue(m.Groups[1].Value, out var l)) d[m.Groups[1].Value] = l = new List<FileInfo>();
+                    l.Add(new FileInfo(f));
+                }
+            }
+            catch { }
+            return imgIndex = d;
+        }
+
+        static volatile bool deckLoaded; static bool deckOk; static readonly object deckGate = new object();
+        public static bool DeckOk()
+        {
+            if (deckLoaded) return deckOk;
+            lock (deckGate)   // (read once, and nobody gets an answer before it is read: the window, its workers and the runner all ask)
+            {
+                if (deckLoaded) return deckOk;
+                try
+                {
+                    var dir = Path.Combine(Lab.AppDir, "deck");
+                    if (Directory.Exists(dir))
+                    {
+                        foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) { try { LabDeck.AddReference(f); } catch { } }   // (one unreadable picture leaves the others)
+                    }
+                    deckOk = LabDeck.References > 0;
+                }
+                catch { }
+                deckLoaded = true;
+                return deckOk;
+            }
+        }
+
+        // The benchmark's spot: <label>-deck.jpg; for older runs, the last of the first stretch of
+        // pictures recognised as the deck. None: no picture (rather than a wrong one).
+        // (a finished run's choice is kept in Results\Internal\pic-cache.txt, label|path, so a start looks at no screenshots)
+        static volatile Dictionary<string, string> picCacheD; static readonly object picCacheGate = new object();
+        static Dictionary<string, string> picCache
+        {
+            get
+            {
+                if (picCacheD != null) return picCacheD;
+                lock (picCacheGate)   // (read once: the window and the picture worker can both ask first)
+                {
+                    if (picCacheD != null) return picCacheD;
+                    var d = new Dictionary<string, string>();
+                    try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { }
+                    return picCacheD = d;
+                }
+            }
+        }
+        static readonly Dictionary<string, Tuple<string, string>> picSoft = new Dictionary<string, Tuple<string, string>>();
+        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label) || picSoft.ContainsKey(label) && Index().TryGetValue(label, out var l) && picSoft[label].Item1 == l.Count + "|" + (l.Count == 0 ? 0 : l.Max(x => x.LastWriteTimeUtc.Ticks)); }
+        public static string Picture(string label)
+        {
+            lock (picCache) if (picCache.TryGetValue(label, out var c)) return c;
+            var files = Index().TryGetValue(label, out var l) ? l : new List<FileInfo>();
+            // (a run not done is kept in memory only, for as long as its pictures are the same ones: looked at again when one is added)
+            var mark = files.Count + "|" + (files.Count == 0 ? 0 : files.Max(x => x.LastWriteTimeUtc.Ticks));
+            lock (picCache) if (picSoft.TryGetValue(label, out var soft) && soft.Item1 == mark) return soft.Item2;
+            string best = "";
+            var deck = files.FirstOrDefault(f => f.Name == label + "-deck.jpg");
+            if (deck != null) best = deck.FullName;
+            else if (DeckOk())
+            {
+                bool inRun = false;
+                foreach (var f in files.Where(f => Regex.IsMatch(f.Name, @"shot-[a-z0-9]+\.jpg$|burst-\d+\.jpg$") && !f.Name.Contains("shot-busy")).OrderBy(f => f.LastWriteTime))
+                {
+                    bool isDeck = false; try { isDeck = LabDeck.IsDeck(f.FullName, ShotCrop.TopOf(f.FullName)); } catch { }
+                    if (isDeck) { best = f.FullName; inRun = true; } else if (inRun) break;
+                }
+            }
+            // (a run timed in the world, not on the deck, has no deck picture: its last picture of the game is used, the end's first)
+            // (a run never timed keeps none: its last picture would be a loading or menu screen)
+            if (best == "" && File.Exists(Lab.R(label + "-timed.txt"))) best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
+            if (Done(label)) lock (picCache) { picCache[label] = best; try { File.AppendAllText(Lab.R("pic-cache.txt"), label + "|" + best + "\r\n"); } catch { } }
+            else lock (picCache) picSoft[label] = Tuple.Create(mark, best);
+            return best;
+        }
+
+        // PresentMon's median fps and 1% low for a run (cached in pm-cache.csv once it is over).
+        static Dictionary<string, double[]> pmCache;
+        public static double[] PmStats(string label)
+        {
+            var cf = Lab.R("pm-cache.csv");
+            if (pmCache == null)
+            {
+                pmCache = new Dictionary<string, double[]>();
+                foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) pmCache[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+            }
+            if (pmCache.TryGetValue(label, out var c)) return c;
+            double[] r = null; var f = Lab.R(label + "-presentmon.csv");
+            if (File.Exists(f))
+            {
+                try
+                {
+                    using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var sr = new StreamReader(fs))
+                    {
+                        var head = (sr.ReadLine() ?? "").Trim('﻿').Split(','); int col = Array.IndexOf(head, "MsBetweenPresents");
+                        var ms = new List<double>(); string line;
+                        while (col >= 0 && (line = sr.ReadLine()) != null) { var cc = line.Split(','); if (cc.Length > col && U.TryD(cc[col], out var v) && v > 0) ms.Add(v); }
+                        if (ms.Count >= 30) { ms.Sort(); r = new[] { 1000 / ms[ms.Count / 2], 1000 / ms[Math.Min(ms.Count - 1, (int)(ms.Count * 0.99))] }; }
+                    }
+                }
+                catch { }
+            }
+            if (Done(label))
+            {
+                pmCache[label] = r;
+                U.Append(cf, label + "," + (r != null ? U.F(r[0], "0.00") : "") + "," + (r != null ? U.F(r[1], "0.00") : ""));
+            }
+            return r;
+        }
+
+        // Set by the window: true when a run's files would be read on its own thread, which the window then reads in the
+        // background instead (a whole PresentMon file or game log per run would hold the window for seconds).
+        public static Func<string, bool> Defer;
+        static readonly Dictionary<string, RunFrames> frameCache = new Dictionary<string, RunFrames>();
+        public static RunFrames FramesOf(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return null;   // (no run picked yet: a Lab with no results)
+            lock (frameCache) if (frameCache.TryGetValue(label, out var c)) return c; if (Data.Defer?.Invoke(label) == true) return null;
+            RunFrames r = null; var pm = Lab.R(label + "-presentmon.csv");
+            var t = PmTable.Load(pm);
+            if (t != null && t.Count >= 30)
+            {
+                var times = t.Times();
+                var ms = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
+                var sec = t.HasTimes ? PerSecond.Count(times) : new int[0];   // (no times: no timeline, not every frame in second 0)
+                var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), CardCsv(label));
+                var ram = tel.T.Select(x => U.TryD(x.Get("game_ram_mb"), out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
+                r = new RunFrames { Ms = ms, PerSec = sec, Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
+            }
+            if (r != null || Done(label)) lock (frameCache) frameCache[label] = r;
+            return r;
+        }
+
+        // Notes on setups (Results\Internal\notes.txt: "mode|setup<tab>note") and the archived ones (archived.txt: "mode|setup").
+        public static Dictionary<string, string> Notes()
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var l in U.Lines(Lab.R("notes.txt"))) { var i = l.IndexOf('\t'); if (i > 0 && l.Substring(i + 1).Trim() != "") d[l.Substring(0, i)] = l.Substring(i + 1).Trim(); }
+            return d;
+        }
+        public static string Note(string mode, string key) => Notes().TryGetValue(mode + "|" + key, out var n) ? n : "";
+        public static void SetNote(string mode, string key, string note)
+        {
+            var d = Notes(); note = (note ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
+            if (note == "") d.Remove(mode + "|" + key); else d[mode + "|" + key] = note;
+            U.Write(Lab.R("notes.txt"), string.Join("\r\n", d.Select(kv => kv.Key + "\t" + kv.Value)) + "\r\n");
+        }
+        public static HashSet<string> Archived() => new HashSet<string>(U.Lines(Lab.R("archived.txt")).Select(l => l.Trim()).Where(l => l != ""));
+        public static void ToggleArchived(string mode, string key)
+        {
+            var a = Archived(); if (!a.Remove(mode + "|" + key)) a.Add(mode + "|" + key);
+            U.Write(Lab.R("archived.txt"), string.Join("\r\n", a) + "\r\n");
+        }
+        public static double? Sd(IEnumerable<double> v)
+        {
+            var x = v.ToList(); if (x.Count < 2) return null; double m = x.Average();
+            return Math.Sqrt(x.Sum(q => (q - m) * (q - m)) / (x.Count - 1));
+        }
+
+        public static string GroupKey(string label) => Regex.Replace(label, @"(-r\d+|-round\d+)$", "");
+
+        // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
+        static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)
+        public static List<KnownBuild> KnownBuilds()
+        {
+            var list = new List<KnownBuild>();
+            var dir = Lab.R("launchers");
+            if (!Directory.Exists(dir)) return list;
+            foreach (var f in Directory.GetFiles(dir, "*.txt"))
+            {
+                var c = U.Lines(f); if (c.Length < 4) continue;
+                var exe = c[1]; var d = c[3].TrimEnd('\\', '/');
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
+                if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) d = Path.GetDirectoryName(exe);
+                var folder = U.Leaf(Paths.OutOfTarget(d)); var name = U.BuildName(d);
+                string src = "";
+                foreach (var l in U.Lines(Path.Combine(d, "downloaded-from.txt"))) if (l.StartsWith("link: ")) src = Regex.Replace(l, @"^link: (https?://)?(github\.com/)?", "");
+                list.Add(new KnownBuild { Name = name, Folder = folder, Label = $"{name}   ({Regex.Replace(c[0], @" \(.*$", "")})", Info = src != "" ? src : "local build", Dir = d, Exe = exe, Args = c[2], Settings = c.Skip(4).ToArray() });
+            }
+            // Presets (Data\Presets\<name>.txt): a build tested before, played with settings of its own on top of its
+            // launcher's. Line 1: the build's folder name (as in Data\Builds); then KEY=value lines (VICTORY_ settings;
+            // HOME=user plays in the player's own victory folder, where a launcher release keeps its warmed shaders).
+            var pdir = Path.Combine(Lab.Data, "Presets");
+            if (Directory.Exists(pdir))
+                foreach (var f in Directory.GetFiles(pdir, "*.txt"))
+                {
+                    var c = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.StartsWith("#")).ToArray(); if (c.Length < 1) continue;
+                    // The build's folder and its saved launcher (exe line empty: `victory play` builds run their own victory.exe).
+                    var tree = Path.Combine(Lab.Builds, c[0]);
+                    var lf = Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
+                    string exe = null; string[] lc = new string[0];
+                    if (File.Exists(lf)) { lc = U.Lines(lf); if (lc.Length < 4) continue; exe = lc[1]; if (string.IsNullOrEmpty(exe)) exe = Engine.Victory.Built(tree); }
+                    else { var match = list.FirstOrDefault(x => string.Equals(x.Name, c[0], StringComparison.OrdinalIgnoreCase) || string.Equals(x.Folder, c[0], StringComparison.OrdinalIgnoreCase)); if (match != null) { exe = match.Exe; lc = new[] { "", "", "", "" }.Concat(match.Settings).ToArray(); } else if (Directory.Exists(tree)) exe = Engine.FindExe(tree); }
+                    if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
+                    var keys = new HashSet<string>(c.Skip(1).Select(l => l.Split('=')[0]), StringComparer.OrdinalIgnoreCase);
+                    var name = Path.GetFileNameWithoutExtension(f);
+                    list.Add(new KnownBuild { Name = name, Label = $"{name}   (preset: {c[0]} + {c.Length - 1} settings)", Info = "preset of " + c[0], Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "",
+                        Settings = lc.Skip(4).Where(l => !keys.Contains(l.Split('=')[0])).Concat(c.Skip(1)).ToArray() });
+                }
+            // Builds\<name> folders never benchmarked: listed too, with the game exe found inside (no launcher settings yet)
+            try
+            {
+                var bdir = Lab.Builds;
+                if (Directory.Exists(bdir))
+                    foreach (var tree in Directory.GetDirectories(bdir))
+                    {
+                        var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there)
+                        if (exe == null || !File.Exists(exe)) continue;
+                        // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
+                        var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
+                        if (lc.Length >= 4)
+                            list.Add(new KnownBuild { Name = bn, Folder = bn, Label = $"{bn}   ({Regex.Replace(lc[0], @" \(.*$", "")})", Info = "local build", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = lc[2], Settings = lc.Skip(4).ToArray() });
+                        else
+                            list.Add(new KnownBuild { Name = bn, Folder = bn, Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
+                    }
+            }
+            catch { }
+            // two folders of one build (Builds\x\Larp\bin and Builds\x\src): the ready one keeps the name; a source tree (its exe
+            // under target\) is "x (source)", listed last; any other is told apart by its own folder
+            Func<KnownBuild, bool> built = b => Regex.IsMatch(b.Exe ?? "", @"[\\/]target[^\\/]*[\\/](release|debug)[\\/]", RegexOptions.IgnoreCase);
+            foreach (var g in list.GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+            {
+                var main = g.FirstOrDefault(b => !built(b)) ?? g.First();
+                foreach (var b in g.Where(b => b != main))
+                {
+                    b.Source = built(b); b.Name = b.Name + " (" + (b.Source ? "source" : b.Folder) + ")";
+                    b.Label = b.Name + "   " + Regex.Replace(b.Label, @"^\S+\s+", "");
+                }
+            }
+            return list.OrderBy(b => b.Source).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public static string NameFrom(string p)
+        {
+            string n;
+            // (a release's tag goes in the name too: v1.5.2 and v1.5.3 of one fork are two builds, not one written over the other)
+            var m = Regex.Match(p, @"^https?://github\.com/[^/]+/([^/#?]+)(?:/(?:tree|releases/tag|releases/download)/([^/#?]+))?");
+            if (m.Success) n = m.Groups[1].Value + (m.Groups[2].Success && m.Groups[2].Value != "" ? "-" + m.Groups[2].Value : "");
+            else if (Regex.IsMatch(p, "^https?://")) { try { n = Path.GetFileNameWithoutExtension(new Uri(p).AbsolutePath); } catch { n = "build"; } }
+            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = U.BuildName(Path.GetDirectoryName(p));
+            else n = U.BuildName(p);
+            return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
+        }
+        public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");
+        // A run's name that a finished run has (its status "done ..."): its files would be written over by another run.
+        public static bool LabelTaken(string label) { try { return U.Read(Lab.R(label + "-status.txt")).TrimStart().StartsWith("done"); } catch { return false; } }
+        public static bool NameUsed(string name)
+        {
+            if (File.Exists(Lab.R(name + "-status.txt"))) return true;
+            try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
+            // (queued, paused or held: a set waiting anywhere has the name too)
+            foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch { }
+            return false;
+        }
+        public static string TreeOf(string dir) => Paths.OutOfTarget((dir ?? "").TrimEnd('\\', '/'));
+
+        // A queued test: written in queue-staging, then moved in (the runner never sees half a file). A queued file of
+        // the same name is never replaced: this one gets _02, _03, ... before .txt (so it runs right after the first).
+        public static string Enqueue(string fileName, IEnumerable<string> lines)
+        {
+            Os.OnlyWindows("running tests (nothing was queued)");
+            var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
+            var f = FreePath(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
+            var dest = FreePath(Lab.Queue, fileName);
+            File.Move(f, dest); return dest;
+        }
+        // A path in dir for fileName that no file has yet: name.txt, else name_02.txt, name_03.txt, ... (nothing is written
+        // over). '_' (0x5F) sorts after '.' (0x2E), so in the queue's ordinal name order the copy runs right after the
+        // original (a '-2' would sort before it, '-' being 0x2D), and two digits keep _02 .. _99 in order.
+        public static string FreePath(string dir, string fileName)
+        {
+            var p = Path.Combine(dir, fileName); if (!File.Exists(p)) return p;
+            string stem = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
+            for (int i = 2; ; i++) { p = Path.Combine(dir, $"{stem}_{i:D2}{ext}"); if (!File.Exists(p)) return p; }
+        }
+    }
+}

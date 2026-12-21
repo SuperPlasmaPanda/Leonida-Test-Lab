@@ -1,0 +1,18 @@
+<Project>
+  <!-- the same for every project of the Lab -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Ltl</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>2.0.12</Version>
+    <Company>Leonida Test Lab</Company>
+    <Product>Leonida Test Lab</Product>
+    <Copyright>Leonida Test Lab, open source</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- the old web and certificate calls still work on .NET 10; replaced as each file is ported -->
+    <NoWarn>$(NoWarn);SYSLIB0014;SYSLIB0057</NoWarn>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>

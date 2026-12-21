@@ -1,0 +1,76 @@
+// What Windows wrote down about a crashed program: its own event logs, and the exit code of a watched one.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public sealed class WindowsCrashSigns : ICrashSigns
+    {
+        public List<string> Since(DateTime since, string name, string tree)
+        {
+            var o = new List<string>();
+            // Application log: a crashed program (Application Error 1000), Windows Error Reporting (1001), a hang (1002).
+            foreach (var e in Recent("Application", since, x => (x.Source == "Application Error" || x.Source == "Application Hang" || x.Source == "Windows Error Reporting") && Mentions(x.Message, name, tree)))
+            {
+                var msg = e.Message ?? "";
+                var code = Regex.Match(msg, @"(?i)exception code:\s*(0x[0-9a-f]+)"); var mod = Regex.Match(msg, @"(?i)faulting module name:\s*([^,\r\n]+)");
+                if (e.Source == "Application Error" && code.Success) o.Add($"exception: {code.Groups[1].Value.ToLowerInvariant()} in {(mod.Success ? mod.Groups[1].Value.Trim() : "an unknown module")} ({e.TimeGenerated:HH:mm:ss})");
+                else if (e.Source == "Application Hang") o.Add($"hang: Windows found the program not answering ({e.TimeGenerated:HH:mm:ss})");
+                else o.Add($"windows error report ({e.TimeGenerated:HH:mm:ss}): {Crash.One(msg, 300)}");
+            }
+            // System log: the display driver was reset or reported an error; Windows ran out of memory.
+            foreach (var e in Recent("System", since, x => Regex.IsMatch(x.Source ?? "", "(?i)^(Display|nvlddmkm|amdkmdag|amdwddmg|atikmdag|igfx|intelgfx|dxgkrnl)") || (x.Source ?? "").Contains("Resource-Exhaustion")))
+                o.Add(((e.Source ?? "").Contains("Resource-Exhaustion") ? "out of resources" : "display driver") + $" ({e.Source} {e.InstanceId & 0xFFFF}, {e.TimeGenerated:HH:mm:ss}): {Crash.One(e.Message, 300)}");
+            return o;
+        }
+        static bool Mentions(string msg, string name, string tree) => msg != null && ((name != "" && msg.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) || (!string.IsNullOrEmpty(tree) && msg.IndexOf(tree, StringComparison.OrdinalIgnoreCase) >= 0));
+        // The newest entries of a Windows log since a moment, newest 400 looked at (reading backwards is quick).
+        static List<EventLogEntry> Recent(string logName, DateTime since, Func<EventLogEntry, bool> want)
+        {
+            var found = new List<EventLogEntry>();
+            try
+            {
+                using (var log = new EventLog(logName))
+                {
+                    int n = log.Entries.Count;
+                    for (int i = n - 1; i >= Math.Max(0, n - 400); i--)
+                    {
+                        var e = log.Entries[i]; if (e.TimeGenerated < since.AddSeconds(-5)) break;
+                        if (want(e)) found.Add(e);
+                    }
+                }
+            }
+            catch { }
+            found.Reverse(); return found;
+        }
+
+    }
+
+    static class ExitCodes
+    {
+        // ---------------- the exit code ----------------
+        // A process's exit code can be read only through a handle opened before it ended: Watch opens one (once per pid,
+        // with the least rights: wait and read its state), ExitCode reads it once the game is gone and lets it go.
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr h, out int code);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        static readonly Dictionary<int, IntPtr> watched = new Dictionary<int, IntPtr>();
+        public static void Watch(int pid)
+        {
+            if (pid <= 0) return;
+            lock (watched) { if (watched.ContainsKey(pid)) return; try { var h = OpenProcess(0x00100000 | 0x1000, false, pid); if (h != IntPtr.Zero) watched[pid] = h; } catch { } }
+        }
+        // null: not watched, or still running.
+        public static int? ExitCode(int pid)
+        {
+            lock (watched)
+            {
+                if (!watched.TryGetValue(pid, out var h)) return null;
+                try { if (!GetExitCodeProcess(h, out var code) || code == 259) return null; CloseHandle(h); watched.Remove(pid); return code; }   // (259: STILL_ACTIVE)
+                catch { return null; }
+            }
+        }
+    }
+}

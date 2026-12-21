@@ -1,0 +1,260 @@
+// What a build from source needs, the first time it is needed, all in Tools\ (nothing installed):
+// Rust (Tools\Rust) and, without Visual Studio's C++ tools on the PC, Microsoft's C++ compiler and
+// the Windows SDK unpacked from Microsoft's own catalogue (Tools\Microsoft C++).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    public static class Toolchain
+    {
+        static string Log => Lab.R("toolchain-install.txt");
+        static string Temp() { var d = Path.Combine(Lab.Tools, "Downloads"); Directory.CreateDirectory(d); return d; }
+        public static void Env(string k, string v) => Environment.SetEnvironmentVariable(k, v);
+        static void PrependPath(string p) => Env("PATH", p + ";" + Environment.GetEnvironmentVariable("PATH"));
+
+        public static string RustDir => Path.Combine(Lab.Tools, "Rust");
+        public static string Cargo => Path.Combine(RustDir, "cargo", "bin", "cargo.exe");
+        public static string Rustup => Path.Combine(RustDir, "cargo", "bin", "rustup.exe");
+
+        const string LinkerKey = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER";
+        static string vsPath;
+        static string VsPath()
+        {
+            var vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+            if (vsPath == null) vsPath = File.Exists(vswhere) ? U.Run(vswhere, "-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", null, 30000).Trim() : "";
+            return vsPath;
+        }
+        static string FullDir => Path.Combine(Lab.Tools, "Microsoft C++"); static string LibsDir => Path.Combine(Lab.Tools, "Microsoft C++ libraries");
+        // Is Microsoft's whole C++ compiler here (Visual Studio's, or the copy in Tools)?
+        public static bool HasFullCpp() => VsPath() != "" || File.Exists(Path.Combine(FullDir, "parts", "sdk.done")) && Directory.Exists(Path.Combine(FullDir, "VC", "Tools", "MSVC"));
+
+        // What compiling needs (the Tools window: on this PC or not).
+        public static bool HasCpp() => HasFullCpp() || Directory.Exists(LibsDir);
+        // What compiling needs, got into Tools the first time. full: Microsoft's whole C++ compiler; otherwise
+        // only its libraries, linked with the linker that comes with Rust
+        // (a much smaller download). minimalOnly: for checking that small set on a PC that has more.
+        public static bool Ensure(Action<string> progress, Action<string> evt, bool forcePortableCpp = false, bool full = false, bool minimalOnly = false)
+        {
+            Os.OnlyWindows("compiling a build from its source code");
+            try
+            {
+                Env("RUSTUP_HOME", Path.Combine(RustDir, "rustup")); Env("CARGO_HOME", Path.Combine(RustDir, "cargo"));
+                if (!(Environment.GetEnvironmentVariable("PATH") ?? "").Contains(Path.Combine(RustDir, "cargo", "bin"))) PrependPath(Path.Combine(RustDir, "cargo", "bin"));
+                if (!File.Exists(Cargo))
+                {
+                    progress("Getting Rust into the Tools folder (one time, a few minutes)"); evt("getting Rust (one time)");
+                    var ri = Path.Combine(Temp(), "rustup-init.exe");
+                    const string ru = "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe";   // (not signed: checked against the .sha256 rust-lang.org publishes beside it)
+                Net.Download(ru, ri, Net.Get(ru + ".sha256").Split(' ')[0]);
+                    File.AppendAllText(Log, U.Run(ri, "-y --no-modify-path --profile minimal --default-toolchain none", null, 900000));
+                    try { File.Delete(ri); } catch { }
+                }
+                Env(LinkerKey, null); Env("CARGO_FEATURE_PURE", null);
+                var vs = minimalOnly ? "" : VsPath();
+                if (vs == "" || forcePortableCpp)
+                {
+                    if (!minimalOnly && UseMsvc(FullDir)) return File.Exists(Cargo);
+                    if (full)
+                    {
+                        evt("getting Microsoft's C++ compiler and the Windows SDK (one time)");
+                        GetMsvc(FullDir, progress);
+                        if (!UseMsvc(FullDir)) { File.AppendAllText(Log, "the C++ compiler could not be unpacked\r\n"); return false; }
+                    }
+                    else
+                    {
+                        if (!UseLibs(LibsDir))
+                        {
+                            evt("getting Microsoft's C++ libraries (one time)");
+                            GetLibs(LibsDir, progress);
+                            if (!UseLibs(LibsDir)) { File.AppendAllText(Log, "the C++ libraries could not be unpacked\r\n"); return false; }
+                        }
+                    }
+                }
+                return File.Exists(Cargo);
+            }
+            catch (Exception e) { File.AppendAllText(Log, DateTime.Now.ToString("s") + " " + e + "\r\n"); return false; }
+        }
+
+        // A source without its own rust-toolchain file builds with the newest stable Rust.
+        public static void RustFor(string tree)
+        {
+            if (File.Exists(Path.Combine(tree, "rust-toolchain.toml")) || File.Exists(Path.Combine(tree, "rust-toolchain"))) return;
+            if (!U.Run(Rustup, "toolchain list", null, 60000).Contains("stable")) File.AppendAllText(Log, U.Run(Rustup, "toolchain install stable --profile minimal", null, 1800000));
+            U.Run(Rustup, "default stable", null, 60000);
+        }
+
+        // ---- Microsoft's catalogue of Visual Studio parts ----
+        static Dictionary<string, object> cat;
+        static Dictionary<string, object> Catalogue()
+        {
+            if (cat != null) return cat;
+            var ch = Json.Parse(Net.Get("https://aka.ms/vs/17/release/channel"));
+            var item = Json.L(ch, "channelItems").First(x => Json.S(x, "id") == "Microsoft.VisualStudio.Manifests.VisualStudio");
+            var url = Json.S(Json.L(item, "payloads")[0], "url");
+            var f = Path.Combine(Temp(), "vs-catalogue.json"); Net.Download(url, f, Json.S(Json.L(item, "payloads")[0], "sha256"));
+            var man = Json.Parse(File.ReadAllText(f)); File.Delete(f);
+            var byId = new Dictionary<string, object>();
+            foreach (var p in Json.L(man, "packages"))
+            {
+                var lang = Json.S(p, "language"); if (!string.IsNullOrEmpty(lang) && lang != "en-US") continue;
+                var id = (Json.S(p, "id") ?? "").ToLowerInvariant(); if (!byId.ContainsKey(id)) byId[id] = p;
+            }
+            return cat = byId;
+        }
+        static string MsvcVersion(Dictionary<string, object> c) => c.Keys.Select(k => Regex.Match(k, @"^microsoft\.vc\.(\d+\.\d+\.\d+\.\d+)\.tools\.hostx64\.targetx64\.base$")).Where(m => m.Success).Select(m => new Version(m.Groups[1].Value)).OrderByDescending(v => v).First().ToString();
+        static bool ExpandPackage(Dictionary<string, object> c, string id, string dest)
+        {
+            if (!c.TryGetValue(id.ToLowerInvariant(), out var p)) return false;
+            foreach (var pl in Json.L(p, "payloads"))
+            {
+                var f = Path.Combine(Temp(), "package.vsix"); Net.Download(Json.S(pl, "url"), f, Json.S(pl, "sha256"));   // (every file in Microsoft's catalogue has its checksum)
+                using (var z = ZipFile.OpenRead(f))
+                    foreach (var e in z.Entries)
+                    {
+                        var name = Uri.UnescapeDataString(e.FullName);
+                        if (!name.StartsWith("Contents/") || name.EndsWith("/") || name.EndsWith(".pdb")) continue;
+                        var to = Path.Combine(dest, name.Substring(9).Replace('/', '\\'));
+                        Directory.CreateDirectory(Path.GetDirectoryName(to)); e.ExtractToFile(to, true);
+                    }
+                File.Delete(f);
+            }
+            return true;
+        }
+        static void GetMsvc(string dest, Action<string> progress)
+        {
+            var c = Catalogue(); var v = MsvcVersion(c);
+            progress($"Getting Microsoft's C++ compiler {v} (one time, about 1 GB, nothing installed)");
+            foreach (var part in new[] { "Tools.HostX64.TargetX64.base", "Tools.HostX64.TargetX64.Res.base", "CRT.Headers.base", "CRT.x64.Desktop.base", "CRT.x64.Store.base", "CRT.Redist.X64.base" })
+            {
+                var mark = Path.Combine(dest, "parts", part + ".done"); if (File.Exists(mark)) continue;
+                if (ExpandPackage(c, $"Microsoft.VC.{v}.{part}", dest)) U.Write(mark, "");
+            }
+            if (File.Exists(Path.Combine(dest, "parts", "sdk.done"))) return;
+            var sdkId = c.Keys.Where(k => Regex.IsMatch(k, @"^win1[01]sdk_10\.0\.\d+$")).OrderByDescending(k => int.Parse(k.Substring(k.LastIndexOf('.') + 1))).First();
+            progress("Getting the Windows SDK (one time, nothing installed)");
+            var want = new[] { "Windows SDK for Windows Store Apps Tools-x86_en-us.msi", "Windows SDK for Windows Store Apps Headers-x86_en-us.msi", "Windows SDK for Windows Store Apps Libs-x86_en-us.msi",
+                "Universal CRT Headers Libraries and Sources-x86_en-us.msi", "Windows SDK Desktop Headers x86-x86_en-us.msi", "Windows SDK Desktop Headers x64-x86_en-us.msi", "Windows SDK Desktop Libs x64-x86_en-us.msi" };
+            var pls = new Dictionary<string, string>();
+            var shas = new Dictionary<string, string>();
+            foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
+            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl); int sdkBad = 0;
+            foreach (var m in want)
+            {
+                if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
+                var msi = Path.Combine(dl, m); Net.Download(u, msi, shas[m.ToLowerInvariant()]);
+                var cabs = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(msi)), "[0-9a-f]{32}\\.cab").Cast<Match>().Select(x => x.Value).Distinct();
+                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
+                // An administrative install only unpacks the files: nothing is registered on the PC.
+                using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
+                { p.WaitForExit(); File.AppendAllText(Log, $"SDK {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
+            }
+            try { Directory.Delete(dl, true); } catch { }
+            foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch { }
+            if (sdkBad == 0) U.Write(Path.Combine(dest, "parts", "sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
+        }
+        // The small set: only the libraries a build is linked with (Microsoft's C runtime and Windows' own),
+        // for the linker that comes with Rust. No compiler, no headers.
+        static void GetLibs(string dest, Action<string> progress)
+        {
+            var c = Catalogue(); var v = MsvcVersion(c);
+            progress("Getting Microsoft's C++ libraries (one time, nothing installed)");
+            var mark = Path.Combine(dest, "parts", "crt.done");
+            if (!File.Exists(mark) && ExpandPackage(c, $"Microsoft.VC.{v}.CRT.x64.Desktop.base", dest) && ExpandPackage(c, $"Microsoft.VC.{v}.CRT.x64.Store.base", dest)) U.Write(mark, "");
+            if (File.Exists(Path.Combine(dest, "parts", "sdk.done"))) return;
+            var sdkId = c.Keys.Where(k => Regex.IsMatch(k, @"^win1[01]sdk_10\.0\.\d+$")).OrderByDescending(k => int.Parse(k.Substring(k.LastIndexOf('.') + 1))).First();
+            progress("Getting Windows' libraries (one time, nothing installed)");
+            var pls = new Dictionary<string, string>();
+            var shas = new Dictionary<string, string>();
+            foreach (var pl in Json.L(c[sdkId], "payloads")) { var fn = Path.GetFileName(Json.S(pl, "fileName") ?? "").ToLowerInvariant(); pls[fn] = Json.S(pl, "url"); shas[fn] = Json.S(pl, "sha256"); }
+            var dl = Path.Combine(Temp(), "sdk"); Directory.CreateDirectory(dl); int sdkBad = 0;
+            foreach (var m in new[] { "Universal CRT Headers Libraries and Sources-x86_en-us.msi", "Windows SDK for Windows Store Apps Libs-x86_en-us.msi", "Windows SDK Desktop Libs x64-x86_en-us.msi" })
+            {
+                if (!pls.TryGetValue(m.ToLowerInvariant(), out var u)) continue;
+                var msi = Path.Combine(dl, m); Net.Download(u, msi, shas[m.ToLowerInvariant()]);
+                var cabs = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(msi)), "[0-9a-f]{32}\\.cab").Cast<Match>().Select(x => x.Value).Distinct();
+                foreach (var cb in cabs) if (pls.TryGetValue(cb, out var cu) && !File.Exists(Path.Combine(dl, cb))) Net.Download(cu, Path.Combine(dl, cb), shas[cb]);
+                using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
+                { p.WaitForExit(); File.AppendAllText(Log, $"SDK libraries {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
+            }
+            try { Directory.Delete(dl, true); } catch { }
+            // Only the 64-bit libraries are kept.
+            try
+            {
+                var kit = Path.Combine(dest, "sdk", "Windows Kits", "10");
+                foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch { }
+                foreach (var d in new[] { "Include", "Source", "bin", "Redist" }) if (Directory.Exists(Path.Combine(kit, d))) Directory.Delete(Path.Combine(kit, d), true);
+                foreach (var kd in Directory.GetDirectories(Path.Combine(kit, "Lib"))) foreach (var part in Directory.GetDirectories(kd)) foreach (var arch in Directory.GetDirectories(part)) if (!arch.EndsWith("\\x64", StringComparison.OrdinalIgnoreCase)) Directory.Delete(arch, true);
+                var vcRoot = Path.Combine(dest, "VC", "Tools", "MSVC");
+                foreach (var vd in Directory.GetDirectories(vcRoot)) foreach (var sub in Directory.GetDirectories(Path.Combine(vd, "lib", "x64"))) Directory.Delete(sub, true);   // (store, uwp, onecore variants)
+            }
+            catch { }
+            if (sdkBad == 0) U.Write(Path.Combine(dest, "parts", "sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
+        }
+        static bool UseLibs(string dest)
+        {
+            var vcRoot = Path.Combine(dest, "VC", "Tools", "MSVC"); var libs = Path.Combine(dest, "sdk", "Windows Kits", "10", "Lib");
+            if (!Directory.Exists(vcRoot) || !Directory.Exists(libs) || !File.Exists(Path.Combine(dest, "parts", "sdk.done"))) return false;
+            Func<string, Version> ver = n => Version.TryParse(Path.GetFileName(n), out var v) ? v : new Version(0, 0);
+            var vc = Directory.GetDirectories(vcRoot).OrderByDescending(ver).FirstOrDefault(); var k = Directory.GetDirectories(libs).OrderByDescending(ver).FirstOrDefault();
+            if (vc == null || k == null || !File.Exists(Path.Combine(vc, "lib", "x64", "msvcrt.lib")) || !File.Exists(Path.Combine(k, "um", "x64", "kernel32.lib")) || !File.Exists(Path.Combine(k, "ucrt", "x64", "ucrt.lib"))) return false;
+            Env("LIB", string.Join(";", new[] { $@"{vc}\lib\x64", $@"{k}\ucrt\x64", $@"{k}\um\x64" }));
+            // Rust's own linker; and no C code in the build (blake3 then uses its Rust version).
+            Env(LinkerKey, "rust-lld"); Env("CARGO_FEATURE_PURE", "1");
+            return true;
+        }
+        static bool UseMsvc(string dest)
+        {
+            var vcRoot = Path.Combine(dest, "VC", "Tools", "MSVC"); var kit = Path.Combine(dest, "sdk", "Windows Kits", "10");
+            if (!Directory.Exists(vcRoot) || !Directory.Exists(Path.Combine(kit, "Include"))) return false;
+            Func<string, Version> ver = n => Version.TryParse(Path.GetFileName(n), out var v) ? v : new Version(0, 0);
+            var vc = Directory.GetDirectories(vcRoot).OrderByDescending(ver).FirstOrDefault();
+            var sv = Directory.GetDirectories(Path.Combine(kit, "Include")).OrderByDescending(ver).FirstOrDefault();
+            if (vc == null || sv == null || !File.Exists(Path.Combine(vc, "bin", "Hostx64", "x64", "link.exe")) || !File.Exists(Path.Combine(vc, "lib", "x64", "msvcrt.lib"))) return false;
+            var k = Path.GetFileName(sv);
+            Env("VCINSTALLDIR", Path.Combine(dest, "VC") + "\\"); Env("VCToolsInstallDir", vc + "\\"); Env("VSCMD_ARG_TGT_ARCH", "x64"); Env("VSCMD_ARG_HOST_ARCH", "x64");
+            Env("WindowsSdkDir", kit + "\\"); Env("WindowsSDKVersion", k + "\\"); Env("UniversalCRTSdkDir", kit + "\\"); Env("UCRTVersion", k);
+            Env("INCLUDE", string.Join(";", new[] { $@"{vc}\include", $@"{kit}\Include\{k}\ucrt", $@"{kit}\Include\{k}\shared", $@"{kit}\Include\{k}\um", $@"{kit}\Include\{k}\winrt", $@"{kit}\Include\{k}\cppwinrt" }));
+            Env("LIB", string.Join(";", new[] { $@"{vc}\lib\x64", $@"{kit}\Lib\{k}\ucrt\x64", $@"{kit}\Lib\{k}\um\x64" }));
+            if (!(Environment.GetEnvironmentVariable("PATH") ?? "").Contains(vc)) PrependPath($@"{vc}\bin\Hostx64\x64;{kit}\bin\{k}\x64");
+            return true;
+        }
+
+        // The Visual C++ runtime (vcruntime140.dll): Windows has it once anything installed it; else a
+        // copy (Tools\Microsoft C++ runtime) is put beside the game for the run only (listed in stubs).
+        public static void PlaceVcRuntime(string exePath, string stubList)
+        {
+            Os.OnlyWindows("putting the Visual C++ runtime beside a game");
+            var win = Environment.GetEnvironmentVariable("windir");
+            if (File.Exists(Path.Combine(win, "System32", "vcruntime140.dll"))) return;
+            var rt = Path.Combine(Lab.Tools, "Microsoft C++ runtime");
+            if (!Directory.Exists(rt) || Directory.GetFiles(rt, "vcruntime140*.dll").Length == 0)
+            {
+                Directory.CreateDirectory(rt);
+                var msDir = Path.Combine(Lab.Tools, "Microsoft C++");
+                var src = Directory.Exists(msDir) ? Directory.GetFiles(msDir, "vcruntime140.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains("\\x64\\") && f.Contains("CRT")) : null;
+                if (src != null) foreach (var f in Directory.GetFiles(Path.GetDirectoryName(src), "*.dll")) File.Copy(f, Path.Combine(rt, Path.GetFileName(f)), true);
+                else
+                {
+                    var c = Catalogue(); var tmp = Path.Combine(Temp(), "crt");
+                    ExpandPackage(c, $"Microsoft.VC.{MsvcVersion(c)}.CRT.Redist.X64.base", tmp);
+                    var d = Directory.GetFiles(tmp, "vcruntime140.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains("\\x64\\"));
+                    if (d != null) foreach (var f in Directory.GetFiles(Path.GetDirectoryName(d), "*.dll")) File.Copy(f, Path.Combine(rt, Path.GetFileName(f)), true);
+                    try { Directory.Delete(tmp, true); } catch { }
+                }
+            }
+            var dir = Path.GetDirectoryName(exePath);
+            foreach (var f in Directory.GetFiles(rt, "*.dll"))
+            {
+                var to = Path.Combine(dir, Path.GetFileName(f));
+                if (!File.Exists(to)) StagedFile.Copy(f, to, stubList);
+            }
+        }
+    }
+}
