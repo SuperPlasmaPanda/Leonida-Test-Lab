@@ -16,6 +16,8 @@ namespace Ltl
                 .Concat(Warnings.Select(x => "Check — " + x)));
         }
 
+        const string LockedNote = "The PC is locked. The test runs, but its game cannot be brought to the front or get a real key press until the PC is unlocked.";
+
         internal static string RouteFile(string spec)
         {
             return RouteBench.Route(spec);
@@ -74,6 +76,7 @@ namespace Ltl
                 if (string.IsNullOrEmpty(route) && Os.Helper.PresentMon() == null)
                     { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("The Test Lab's own frame timer could not be unpacked into " + Lab.AppDir + "."); }
                 var detour = Os.Cards.Detour(); if (detour != null) result.Warnings.Add(detour);
+                if (Os.Windows.Locked()) result.Warnings.Add(LockedNote);
                 var plan = PlanTools(r, report: false);
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
                 if (r.Has("PIXGPU=1") && Tools.PixTool() == null)

@@ -66,6 +66,7 @@ namespace Ltl
         public void PressKey(IntPtr window, int key, int scan) => ZWin.PressKey(window, key, scan);
         public void TapKey(int key) => ZWin.TapKey(key);
         public uint LastInputTick() => ZWin.LastInputTick();
+        public bool Locked() => false;   // (Windows is not asked: its runs are as they were)
         public void KeepAwake() => ZWin.SetThreadExecutionState(3);   // (system and display required)
         public int PrimaryHz() => Screens.PrimaryHz();
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error) => Shots.Save(pid, path, withoutOverlay, say, error);

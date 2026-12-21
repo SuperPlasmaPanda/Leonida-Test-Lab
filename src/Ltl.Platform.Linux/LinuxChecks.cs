@@ -12,7 +12,9 @@ namespace Ltl
         // `ltl windowcheck <program> <arguments> <folder for the pictures>`: every job with a game's window, on a real program (tests/linux-game).
         public static int Windows(string exe, string args, string pictures)
         {
-            Directory.CreateDirectory(pictures); Lab.Init(Path.Combine(pictures, "lab")); int bad = 0; void Say(bool ok, string what) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what); }
+            Directory.CreateDirectory(pictures); Lab.Init(Path.Combine(pictures, "lab")); int bad = 0, open = 0; void Say(bool ok, string what) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what); }
+            // (a locked PC gives the keyboard to no window: what needs it is left open, and said so)
+            bool locked = Os.Windows.Locked(); void InFront(bool ok, string what) { if (locked) { open++; Console.WriteLine("OPEN  not checked, the PC is locked: " + what); } else Say(ok, what); }
             Os.Windows.KeepAwake(); IntPtr before = Os.Windows.Front(); Console.WriteLine($"desktop drawn by card {GameSettings.DesktopCard() ?? "(not told)"}, lacking: {string.Join(", ", WaylandWindows.Desktop()?.Missing() ?? new System.Collections.Generic.List<string>())}; in front: '{Os.Windows.Caption(before)}'");
             var o = Path.Combine(pictures, "out.txt"); string Out() { using (var f = new StreamReader(new FileStream(o, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return f.ReadToEnd(); }
             var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(x => (string)x.Key, x => (string)x.Value); FrameLayer.Add(env); WaylandWindows.Desktop();
@@ -28,11 +30,11 @@ namespace Ltl
                     var time = Stopwatch.StartNew(); var w = Find(g); Say(w != mine, "it is not taken for the other window");
                     var s = FrameRing.SurfaceOf(g.Id); Say(w != IntPtr.Zero && s != null, $"found its window in {time.ElapsedMilliseconds} ms: '{Os.Windows.Caption(w)}', {(s?.Kind == 2 ? "Wayland" : "X11")}, {s?.Width}x{s?.Height}"); if (w == IntPtr.Zero) return 1;
                     System.Threading.Thread.Sleep(1000); s = FrameRing.SurfaceOf(g.Id); int Keys() => Out().Split('\n').Count(l => l.StartsWith("key 40 "));
-                    Os.Windows.GiveFocus(mine); System.Threading.Thread.Sleep(500); Say(Os.Windows.Front() == mine, "the window that was in front before is back in front"); 
+                    Os.Windows.GiveFocus(mine); System.Threading.Thread.Sleep(500); InFront(Os.Windows.Front() == mine, "the window that was in front before is back in front"); 
                     string Shot(string name) { var f = Path.Combine(pictures, name + ".jpg"); File.Delete(f); string why = null; Os.Windows.SaveShot(g.Id, f, a => a(), x => { }, x => why = x); if (File.Exists(f)) using (var p = Os.Pictures.Open(f)) return $"{p.Width}x{p.Height}"; return why; }
                     var size = $"{s.Width}x{s.Height}"; time.Restart(); var got = Shot("behind"); Say(got == size, $"its picture while another window is in front: {got}, {time.ElapsedMilliseconds} ms");
-                    Os.Windows.PressEnter(w); System.Threading.Thread.Sleep(300); Say(Keys() == 1, $"Enter reached it {Keys()} times (1 pressed) while another window was in front"); Say(Os.Windows.Front() == mine, "the other window is still in front after it");
-                    Os.Windows.GiveFocus(w); System.Threading.Thread.Sleep(500); Say(Os.Windows.Front() == w && Os.Windows.FrontProcess() == (uint)g.Id, "brought to the front, and told as the program in front");
+                    Os.Windows.PressEnter(w); System.Threading.Thread.Sleep(300); Say(Keys() == 1, $"Enter reached it {Keys()} times (1 pressed) while another window was in front"); InFront(Os.Windows.Front() == mine, "the other window is still in front after it");
+                    Os.Windows.GiveFocus(w); System.Threading.Thread.Sleep(500); InFront(Os.Windows.Front() == w && Os.Windows.FrontProcess() == (uint)g.Id, "brought to the front, and told as the program in front");
                     Os.Windows.PressEnter(w); System.Threading.Thread.Sleep(300); Say(Keys() == 2, $"Enter reached it {Keys()} times (2 pressed)"); System.Threading.Thread.Sleep(2500); got = Shot("in-front"); Say(got == size, "its picture in front: " + got);
                     // What it costs: the same seconds with and without all that a run asks of the window (twice a second), in turns.
                     double still = 0, asked = 0, shots = 0; using (var ring = FrameRing.Open(g.Id))
@@ -47,7 +49,7 @@ namespace Ltl
                 }
                 finally { g.End(); other.End(); if (before != IntPtr.Zero) Os.Windows.GiveFocus(before); }
             }
-            Console.WriteLine(bad == 0 ? "ALL OK" : bad + " FAILED"); return bad == 0 ? 0 : 1;
+            Console.WriteLine((bad == 0 ? "ALL OK" : bad + " FAILED") + (open > 0 ? $", {open} NOT CHECKED (unlock the PC and run it again)" : "")); return bad == 0 ? 0 : 1;
         }
 
         public static void Run(Action<string, Action> step)

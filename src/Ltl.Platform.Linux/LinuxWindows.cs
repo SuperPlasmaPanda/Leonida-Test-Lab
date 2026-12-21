@@ -55,6 +55,15 @@ namespace Ltl
 
         // The desktop's own clock of it covers every window; without one, X11's (the game's windows only).
         uint lastInput;
+        // COSMIC does not tell the system that it is locked (LockedHint stays "no"): its lock screen (cosmic-greeter) keeps a file in the
+        // person's runtime folder for as long as it is up. Other desktops set LockedHint. A screen without Wayland of its own is not locked by it.
+        public bool Locked()
+        {
+            if (Desktop == null) return false;
+            var folder = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"); var session = Environment.GetEnvironmentVariable("XDG_SESSION_ID");
+            if (!string.IsNullOrEmpty(folder) && System.IO.Directory.Exists(folder) && System.IO.Directory.GetFiles(folder, $"cosmic-greeter-{(string.IsNullOrEmpty(session) ? "*" : session)}.lock").Length > 0) return true;
+            return (Sys.Ask("loginctl", $"show-session {(string.IsNullOrEmpty(session) ? "auto" : session)} -p LockedHint --value") ?? "").Trim() == "yes";
+        }
         public uint LastInputTick()
         {
             var t = Desktop?.LastInput() ?? x11.LastInputTick(); if (unchecked(t - WaylandWindows.LabInput + 400) > 800 || WaylandWindows.LabInput == 0) lastInput = t; return lastInput;   // (the Lab's own key presses are not a person's)
@@ -67,7 +76,8 @@ namespace Ltl
         {
             if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; if (Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500);   // (until its screens are on)
             var tool = Sys.Program("systemd-inhibit"); if (tool == null) throw LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)");
-            var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false }); before?.Dispose();   // (the earlier one ends by itself)
+            var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });   // (its own output: it would keep the Lab's open for 90 s)
+            before?.Dispose();   // (the earlier one ends by itself)
         }
         public int PrimaryHz() => (int)Math.Round(XScreens.Main()?.Hz ?? 0);
 
