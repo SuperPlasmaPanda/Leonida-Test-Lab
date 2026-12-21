@@ -36,6 +36,7 @@ namespace Ltl
         {
             var k = kinds.ToList(); if (k.Count == 0) return null;
             if (k.Any(x => string.IsNullOrEmpty(x.Work))) return "the measured work of " + string.Join(", ", k.Where(x => string.IsNullOrEmpty(x.Work)).Select(x => x.Label).Take(4)) + " is not recorded";
+            if (k.Select(x => RunTools.OnLinux(x.Tools)).Distinct().Count() > 1) return "some runs were made on Linux and some on Windows";
             if (k.Select(x => x.Tools).Distinct().Count() > 1) return "the runs used different capture tools";
             if (k.Select(x => x.Console).Distinct().Count() > 1) return "the runs used different console modes";
             if (k.Select(x => x.Method).Distinct().Count() > 1) return "the runs were timed differently (frame timer)";

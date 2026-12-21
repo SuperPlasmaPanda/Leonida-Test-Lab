@@ -54,7 +54,7 @@ namespace Ltl
         {
             var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? "WPR" : null, pix ? "PIX" : null, rgp ? "RGP" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
-            var lines = new List<string> { "set=" + set, "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix), line("rgp", rgp) };
+            var lines = new List<string> { "set=" + set, "os=" + Os.Name, Os.Name == "Linux" ? "presentmon=on (always; MangoHud on Linux)" : "presentmon=on (always)", line("nvidia-smi", p.Smi), line("wpr", wpr), line("pix", pix), line("rgp", rgp) };
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }
             try { var tm = Lab.R(r.Label + "-timer.txt"); if (File.Exists(tm)) lines.Add(File.ReadAllText(tm).Trim()); } catch { }   // (the Lab's card timer in the game: on unless TIMER=0)   // (the overlay over the run: MainUi.BenchOverlayOn)

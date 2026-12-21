@@ -159,7 +159,7 @@ namespace Ltl
             File.Move(Path.Combine(rq, id + ".tmp"), Path.Combine(rq, id + ".json")); return id;
         }
         // ToolSet: the capture tools the run used (RunTools: "" = none); each set has its leaderboard. Profiled: it had some.
-        class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public bool Warm; public bool Profiled => ToolSet != ""; }
+        class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public bool Warm; public bool Profiled => ToolSet != RunTools.Plain; }
         static List<RunRow> RunsTable() => SavedResult.Ranked().Select(r => new RunRow
         {
             Label = r.Label, Setup = Data.GroupKey(r.Label), Build = r.Build, Console = r.Mode == "S" ? "series-s" : "series-x",
@@ -174,7 +174,7 @@ namespace Ltl
         }
         // The set of capture tools a name stands for: its plain runs when it has any (as before there were boards per set),
         // else the set of its newest run.
-        static string SetFor(List<RunRow> rows) => rows.Any(r => r.ToolSet == "") ? "" : rows[rows.Count - 1].ToolSet;
+        static string SetFor(List<RunRow> rows) => rows.Any(r => r.ToolSet == RunTools.Plain) ? RunTools.Plain : rows[rows.Count - 1].ToolSet;
         // tools: the set of capture tools (its leaderboard); null: SetFor (its plain runs if it has any).
         static Setup RowOf(string n, string console = null, string tools = null)
         {
@@ -291,7 +291,7 @@ namespace Ltl
                 var sets = rows.Select(r => r.ToolSet).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
                 o["tool_sets"] = sets.Select(x => (object)new D { ["tools"] = RunTools.Shown(x), ["runs"] = rows.Count(r => r.ToolSet == x) }).ToList();
                 var want = (S(a, "tools") ?? "none").Trim(); bool every = want.Equals("all", StringComparison.OrdinalIgnoreCase);
-                string pick = every ? null : want == "" || want.Equals("none", StringComparison.OrdinalIgnoreCase) || want.Equals(RunTools.Shown(""), StringComparison.OrdinalIgnoreCase) ? "" : sets.FirstOrDefault(x => x.Equals(want, StringComparison.OrdinalIgnoreCase)) ?? RunTools.SetName(want.Split('+').Select(x => x.Trim()));
+                string pick = every ? null : want == "" || want.Equals("none", StringComparison.OrdinalIgnoreCase) || want.Equals(RunTools.Shown(RunTools.Plain), StringComparison.OrdinalIgnoreCase) ? RunTools.Plain : sets.FirstOrDefault(x => x.Equals(want, StringComparison.OrdinalIgnoreCase)) ?? RunTools.SetName(want.Split('+').Select(x => x.Trim()));
                 o["tools"] = every ? "all" : RunTools.Shown(pick);
                 if (!every) rows = rows.Where(r => r.ToolSet == pick).ToList();
                 foreach (var m in new[] { "series-x", "series-s" })
@@ -570,13 +570,13 @@ namespace Ltl
             Add("port_queue", "One ranked list of what to port into a build: every part of a frame where another build (newest version of each, plain timed runs) is faster than it by 5% and 0.2 ms at least, the biggest saving first, each with the leads to the code: the other build's switches whose names speak of that part, its source files that differ and speak of it (when both builds ship source), and the game functions only it answers. A page port-queue.md in Results\\Comparisons.",
                 new[] { "build:string:The build to port into (a build's folder name; default: the one with the highest fps)", "top:integer:How many parts (default 15)" }, null, a =>
             {
-                var every = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList(); var rows = every.Where(r => r.ToolSet == "").ToList();
+                var every = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList(); var rows = every.Where(r => r.ToolSet == RunTools.Plain).ToList();
                 var arch = Data.Archived(); rows = rows.Where(r => !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup)).ToList();   // (setups hidden from the leaderboard stay out)
                 rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();   // (only the newest version of each build)
                 var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
                 foreach (var g in rows.GroupBy(r => r.Build)) foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
                 // (the pass-by-pass times come from a run of the build's own pass timer, which is slower: only its "card: " parts are taken)
-                foreach (var b in data.Keys.ToList()) { var ct = every.LastOrDefault(r => r.Build == b && r.ToolSet == "Card times"); if (ct != null) foreach (var kv in BuildMap.Metrics(ExportDir(ct.Label)).Where(x => x.Key.StartsWith("card: "))) data[b][kv.Key] = kv.Value; }
+                foreach (var b in data.Keys.ToList()) { var ct = every.LastOrDefault(r => r.Build == b && r.ToolSet == RunTools.SetName(new[] { RunTools.Plain, "Card times" })); if (ct != null) foreach (var kv in BuildMap.Metrics(ExportDir(ct.Label)).Where(x => x.Key.StartsWith("card: "))) data[b][kv.Key] = kv.Value; }
                 if (data.Count < 2) return "Fewer than two builds have a plain timed run with an analysis.";
                 string me = S(a, "build") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(me)) return $"The build '{me}' has no plain timed run among these: {string.Join(", ", data.Keys)}.";
                 var table = BuildMap.Table(me, data).Where(r => r.Best != me && !double.IsNaN(r.RefMs) && r.BestMs > 0).Take(I(a, "top", 15)).ToList();
@@ -626,7 +626,7 @@ namespace Ltl
                 new[] { "builds:strings:Only these builds (default: all)" }, null, a =>
             {
                 var arch = Data.Archived(); var only = Json.L(a, "builds").Select(x => Convert.ToString(x, U.Inv)).ToList();
-                var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build) && r.ToolSet == "" && !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup) && (only.Count == 0 || only.Contains(r.Build, StringComparer.OrdinalIgnoreCase))).ToList();
+                var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build) && r.ToolSet == RunTools.Plain && !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup) && (only.Count == 0 || only.Contains(r.Build, StringComparer.OrdinalIgnoreCase))).ToList();
                 rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();
                 var list = new List<D>();
                 foreach (var g in rows.GroupBy(r => r.Build))
@@ -681,7 +681,7 @@ namespace Ltl
             Add("guard", "The guard on a build of our own: is its newest result worse than a reference's? Compares up to three newest timed runs of each (plain runs, same number of timed seconds): fps, 1% low, stutters, frames shown off the beat, and every part of the frame both measure. Answers ok, worse or better, with each reason; a gap inside what runs differ by is ok. Run it after every change to a build before keeping the change.",
                 new[] { "build:string:The build to check (its folder name, or the start of its runs' names)", "reference:string:What it must not be worse than (a build's folder name, or the start of its runs' names)" }, new[] { "build", "reference" }, a =>
             {
-                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && (r.ToolSet == "" || r.ToolSet == RunTools.Experiments)).ToList();
+                var all = RunsTable().Where(r => !r.Warm && r.Fps > 0 && (r.ToolSet == RunTools.Plain || r.ToolSet == RunTools.SetName(new[] { RunTools.Plain, RunTools.Experiments }))).ToList();
                 Func<string, List<RunRow>> pick = n => { var m = all.Where(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)).ToList(); if (m.Count == 0) m = all.Where(r => r.Label.StartsWith(n, StringComparison.OrdinalIgnoreCase)).ToList(); return m; };
                 var mine = pick(S(a, "build")); var refs = pick(S(a, "reference"));
                 if (mine.Count == 0 || refs.Count == 0) return $"No plain timed run found for '{(mine.Count == 0 ? S(a, "build") : S(a, "reference"))}' (a build's folder name or the start of its runs' names; list_runs shows them).";

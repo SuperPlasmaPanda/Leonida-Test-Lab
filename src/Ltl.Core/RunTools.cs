@@ -52,7 +52,15 @@ namespace Ltl
         }
 
         // ---- tool sets: the leaderboard a run goes on ----
-        static readonly string[] Order = { "Tracy", "Deep", "WPR", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        // Not a tool either: a run made on Linux. The same build runs on other drivers there and is timed by another frame timer,
+        // so its results have boards of their own and are never compared with Windows' ones. Said by the run's own tools file
+        // ("os=Linux"); a run without that line was made on Windows, as every run before 3.0 was.
+        public const string LinuxRun = "Linux";
+        // A run with no capture tools on the system the Lab runs on now: the board shown first.
+        public static string Plain => PlainOn(Os.Name);
+        internal static string PlainOn(string system) => system == "Linux" ? LinuxRun : "";
+        static string With(string set, string part) => SetName((set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { part }));
+        static readonly string[] Order = { LinuxRun, "Tracy", "Deep", "WPR", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -76,7 +84,7 @@ namespace Ltl
             return abLabels.Contains(label);
         }
         // How a set is shown: "No capture tools" for plain runs.
-        public static string Shown(string set) => string.IsNullOrEmpty(set) ? "No capture tools" : set;
+        public static string Shown(string set) => string.IsNullOrEmpty(set) ? "No capture tools" : set == LinuxRun ? "Linux, no capture tools" : set;
         // The name of Tracy's part: its variants are not like each other (a deep run costs much more than plain Tracy).
         public static string TracyPart(bool tracy, bool deep, bool alloc, bool gpu)
         {
@@ -88,7 +96,7 @@ namespace Ltl
         // The set a run gets when its queue file says nothing about tools (what Settings has on now).
         public static string GlobalSet()
         {
-            var p = new List<string>();
+            var p = new List<string> { Plain };
             if (On("wpr")) p.Add("WPR");
             if (On("pix")) p.Add("PIX");
             if (On("rgp") && Offered("rgp")) p.Add("RGP");
@@ -118,11 +126,12 @@ namespace Ltl
                 if (has("WPR")) p.Add("WPR");
                 set = SetName(p); final = st != "" && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$");
             }
+            if (U.Key(U.Lines(tf), "os") == "Linux") set = With(set, LinuxRun);
             // (the pass timer costs the card a little: such runs go on a list of their own)
-            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1")) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { "Card times" }));
+            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1")) set = With(set, "Card times");
             // (a test of a change against its reference is an experiment, not a build's result: a list of its own)
-            if (Experiment(label)) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { Experiments }));
-            if (File.Exists(FrameGen.Marker(label))) set = SetName(set.Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { GenFrames }));
+            if (Experiment(label)) set = With(set, Experiments);
+            if (File.Exists(FrameGen.Marker(label))) set = With(set, GenFrames);
             if (final) lock (cache) { if (cache.Count > 5000) cache.Clear(); cache[label] = set; }
             return set;
         }
@@ -163,7 +172,8 @@ namespace Ltl
         // The queue keys that choose tools (left out when a run is queued again with KeysFor).
         public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|RGP|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
         // A line on two tool sets that are not the same, or null when they are.
-        public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";
+        public static bool OnLinux(string set) => (set ?? "").Split(new[] { " + " }, StringSplitOptions.None).Contains(LinuxRun);
+        public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : OnLinux(a) != OnLinux(b) ? $"not like for like: A ran on {(OnLinux(a) ? "Linux" : "Windows")}, B on {(OnLinux(b) ? "Linux" : "Windows")} (other drivers and another frame timer: compare runs of one system)" : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";
         static string Low(string set) => string.IsNullOrEmpty(set) ? "no capture tools" : set;
     }
 }

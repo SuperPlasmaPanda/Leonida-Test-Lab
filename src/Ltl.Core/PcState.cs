@@ -11,7 +11,7 @@ namespace Ltl
     static class PcState
     {
         static string File0 => Lab.R("pc-state.txt");
-        static readonly string[] watched = { "gpu", "gpu_driver", "windows", "windows_last_update", "game_gpu" };
+        static readonly string[] watched = { "gpu", "gpu_driver", "windows", "windows_last_update", "system", "game_gpu" };
 
         // Reads the state, adds "changed" (what differs from the previous line, "before -> now"), appends it, and returns it.
         public static Dictionary<string, object> Take(string what)
@@ -20,7 +20,7 @@ namespace Ltl
             try
             {
                 var h = Os.Pc.Hardware();
-                foreach (var k in new[] { "gpu", "gpu_driver", "windows", "windows_last_update", "display" }) if (h.TryGetValue(k, out var v)) s[k] = Convert.ToString(v);
+                foreach (var k in new[] { "gpu", "gpu_driver", "windows", "windows_last_update", "system", "display" }) if (h.TryGetValue(k, out var v)) s[k] = Convert.ToString(v);
                 try { s["game_gpu"] = Os.Cards.Main()?.Name; } catch { }
                 try { var d = new DriveInfo(Lab.Root); s["free_gb"] = Math.Round(d.AvailableFreeSpace / 1073741824.0, 1); s["drive"] = d.Name.Length > 1 ? Paths.Bare(d.Name) : d.Name; } catch { }
                 var before = Last();

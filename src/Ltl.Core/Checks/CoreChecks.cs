@@ -705,6 +705,21 @@ namespace Ltl
                 if (!RunTools.IsCapture("rgp") || RunTools.Offered("rgp") != Rgp.CardIsAmd()) throw new Exception("offered only with an AMD card");
                 if (!System.Text.RegularExpressions.Regex.IsMatch("https://gpuopen.com/download/RadeonDeveloperToolSuite-2026-10-02-1872.zip", Tools.Get("rgp").LinkPattern)) throw new Exception("download link pattern");
             });
+            step("Linux and Windows results are kept apart", () =>
+            {
+                string id = Guid.NewGuid().ToString("N"), win = "selftest-win-" + id, old = "selftest-old-" + id, lin = "selftest-lin-" + id;
+                try
+                {
+                    File.WriteAllText(Lab.R(win + "-tools.txt"), "set=\r\nos=Windows\r\n"); File.WriteAllText(Lab.R(old + "-tools.txt"), "set=\r\n"); File.WriteAllText(Lab.R(lin + "-tools.txt"), "set=\r\nos=Linux\r\n");
+                    if (RunTools.Of(win) != "" || RunTools.Of(old) != "") throw new Exception("a Windows run, or one from before 3.0, left its board");
+                    if (RunTools.Of(lin) != RunTools.PlainOn("Linux") || RunTools.Shown(RunTools.Of(lin)) == RunTools.Shown("")) throw new Exception("a Linux run is on Windows' board");
+                    if (!(RunTools.Mismatch(RunTools.Of(lin), RunTools.Of(win)) ?? "").Contains("Linux")) throw new Exception("a comparison does not name the systems");
+                    RunKind Kind(string l) => new RunKind { Label = l, Work = "v1/spin", Console = "Series X", Method = "PresentMon", Tools = RunTools.Of(l) };
+                    if (RunKind.Differ(new[] { Kind(win), Kind(old) }) != null) throw new Exception("two Windows runs called different");
+                    if (RunKind.Differ(new[] { Kind(win), Kind(lin) }) == null || Kind(win).Key == Kind(lin).Key) throw new Exception("a Linux and a Windows run called alike");
+                }
+                finally { foreach (var l in new[] { win, old, lin }) File.Delete(Lab.R(l + "-tools.txt")); RunTools.ResetCache(); }
+            });
             step("env block", () => { var b = EnvBlock.With(new Dictionary<string, string> { ["VICTORY_X"] = "1" }); if (!b.Contains("VICTORY_X=1")) throw new Exception("bad"); });
             step("frame gen log, runtimes", () =>
             {
