@@ -146,7 +146,7 @@ namespace Ltl
             var buildBox = new ComboBox { Style = (Style)w.FindResource("BuildBox"), Width = 230, Height = 30, Margin = new Thickness(12, 0, 0, 0), ToolTip = "Only this build's runs" }; top.Children.Add(buildBox);
             var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right }; DockPanel.SetDock(right, Dock.Right); top.Children.Insert(0, right);
             var raw = new CheckBox { Content = "Raw log", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), ToolTip = "The runner's own lines, as written" }; right.Children.Add(raw);
-            right.Children.Add(Flat("Open file", "\uE8E5", () => U.Open("notepad.exe", U.Quote(file)), file));
+            right.Children.Add(Flat("Open file", "\uE8E5", () => Os.Desktop.OpenText(file), file));
             int shown = 120; var open = new HashSet<EvRun>(); var openLabels = new HashSet<string>(); bool labOpen = false; List<EvRun> runs = new List<EvRun>(); var lab = new List<string>(); long len = -1;
             var fps = new Dictionary<string, string>();
             // (a finished run's card facts are read once: the log grows every few seconds during a run, and each read made
@@ -306,6 +306,24 @@ namespace Ltl
             var head = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
             var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(text.ToString()); } catch { } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
             var ht = Tx(H("cpu") + ", " + (gpus.Count > 0 ? gpus[0].Item1 : H("gpu")) + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
+            // What this system sets that can change a game's speed: its page file, or swap, and its own card.
+            List<string[]> PagingRows() => Os.Name == "Linux"
+                ? new List<string[]> { new[] { "Swap space", W("swap_gb") + " GB", U.D(W("swap_gb")) == 0 ? WarnC : TxtC, "Where Linux puts memory when the RAM is full. None: a program is closed when it runs out" }, new[] { "Swap now", W("swap_used_gb") + " GB used" } }
+                : new List<string[]> { new[] { "Page file", string.Join(", ", W("page_file_setting").Split(';').Select(x => Regex.Match(x.Trim(), @"^(\w):\\\S+ (\d+) (\d+)$")).Where(m => m.Success).Select(m => m.Groups[1].Value.ToUpper() + ": " + (m.Groups[3].Value == "0" ? "Windows decides" : $"{U.D(m.Groups[2].Value) / 1024:0}-{U.D(m.Groups[3].Value) / 1024:0} GB"))), null, "Where the page file is and its size; it limits how much memory games can commit. " + W("page_file_setting") }, new[] { "Page file now", $"{W("page_file_size_mb")} MB, at most {W("page_file_peak_use_mb")} MB used" } };
+            UIElement SystemCard()
+            {
+                if (Os.Name == "Linux")
+                {
+                    string power = W("power_plan"), pref = W("cpu_energy_preference");
+                    return card("Linux", "\uE7F8", new List<string[]> { new[] { W("system") }, new[] { "Kernel", W("kernel") }, new[] { "Desktop", W("desktop") }, new[] { "GameMode", W("game_mode"), TxtC, "Feral's GameMode: gives a game the CPU's full clock while it runs" },
+                        new[] { "Power profile", power, power.StartsWith("Performance", StringComparison.OrdinalIgnoreCase) ? TxtC : WarnC, "Balanced or a battery profile can hold the CPU clock back" },
+                        new[] { "CPU governor", W("cpu_governor") + (pref != "" ? ", " + pref.Replace('_', ' ') : ""), TxtC, "How fast the CPU raises its clock, and what the system asks it to favour" }, new[] { "Huge pages", W("huge_pages"), TxtC, "Bigger pieces of memory for programs with much of it: madvise = only those that ask" } });
+                }
+                string hags = W("hardware_accelerated_gpu_scheduling"), plan = W("power_plan"), vbs = W("virtualization_based_security"), gm = W("game_mode");
+                return card("Windows", "\uE7F8", new List<string[]> { new[] { H("windows") }, new[] { "Build", W("windows_build") }, new[] { "Game Mode", gm, gm.StartsWith("off") ? WarnC : TxtC, "Off lets background work take CPU time during a run" },
+                    new[] { "GPU scheduling", hags, hags == "on" ? TxtC : WarnC, "Hardware-accelerated GPU scheduling: needed for DLSS frame generation; changes frame pacing" }, new[] { "Power plan", plan, plan == "Balanced" || plan == "Power saver" ? WarnC : TxtC, "Balanced or Power saver can hold the CPU clock back" },
+                    new[] { "Virtualization security", vbs, vbs == "on" ? WarnC : TxtC, "On costs a few percent of CPU" } });
+            }
             var grid = new UniformGrid { Columns = w.Width >= 1100 ? 3 : 2 }; list.Children.Add(grid);
             grid.Children.Add(card("Processor", "\uE950", new List<string[]> { new[] { H("cpu") }, new[] { "Cores, threads", $"{H("cpu_cores")} cores, {H("cpu_threads")} threads" }, new[] { "Base clock", H("cpu_max_mhz") + " MHz" }, new[] { "Motherboard", H("motherboard") } }));
             var gr = new List<string[]>();
@@ -314,15 +332,12 @@ namespace Ltl
             grid.Children.Add(card("Graphics", "\uE7F4", gr));
             double ram = U.D(H("ram_gb")), free = U.D(W("ram_free_now_gb"));
             grid.Children.Add(card("Memory", "\uE964", new List<string[]> { new[] { $"{H("ram_gb")} GB RAM" }, new[] { "Sticks, speed", $"{H("ram_sticks")} sticks at {H("ram_mts")} MT/s" }, new[] { "Free now", free.ToString("0.0", U.Inv) + " GB", free < 4 ? WarnC : TxtC, "Under 4 GB free: the game pages to disk; close other programs before a run" },
-                new[] { "Committed now", $"{W("committed_now_gb")} of {W("commit_limit_gb")} GB" }, new[] { "Page file", string.Join(", ", W("page_file_setting").Split(';').Select(x => Regex.Match(x.Trim(), @"^(\w):\\\S+ (\d+) (\d+)$")).Where(m => m.Success).Select(m => m.Groups[1].Value.ToUpper() + ": " + (m.Groups[3].Value == "0" ? "Windows decides" : $"{U.D(m.Groups[2].Value) / 1024:0}-{U.D(m.Groups[3].Value) / 1024:0} GB"))), null, "Where the page file is and its size; it limits how much memory games can commit. " + W("page_file_setting") }, new[] { "Page file now", $"{W("page_file_size_mb")} MB, at most {W("page_file_peak_use_mb")} MB used" } }));
-            string hags = W("hardware_accelerated_gpu_scheduling"), plan = W("power_plan"), vbs = W("virtualization_based_security"), gm = W("game_mode");
-            grid.Children.Add(card("Windows", "\uE7F8", new List<string[]> { new[] { H("windows") }, new[] { "Build", W("windows_build") }, new[] { "Game Mode", gm, gm.StartsWith("off") ? WarnC : TxtC, "Off lets background work take CPU time during a run" },
-                new[] { "GPU scheduling", hags, hags == "on" ? TxtC : WarnC, "Hardware-accelerated GPU scheduling: needed for DLSS frame generation; changes frame pacing" }, new[] { "Power plan", plan, plan == "Balanced" || plan == "Power saver" ? WarnC : TxtC, "Balanced or Power saver can hold the CPU clock back" },
-                new[] { "Virtualization security", vbs, vbs == "on" ? WarnC : TxtC, "On costs a few percent of CPU" } }));
-            grid.Children.Add(card("Display", "\uE7F4", new List<string[]> { new[] { H("display").Replace("x", "×") }, new[] { "Driven by", gpus.Count > 0 ? gpus[0].Item1 : H("gpu") } }));
+                new[] { "Committed now", $"{W("committed_now_gb")} of {W("commit_limit_gb")} GB" } }.Concat(PagingRows()).ToList()));
+            grid.Children.Add(SystemCard());
+            grid.Children.Add(card("Display", "\uE7F4", new List<string[]> { new[] { H("display").Replace("x", "×") }, new[] { "Driven by", H("display_gpu") != "" ? H("display_gpu") : gpus.Count > 0 ? gpus[0].Item1 : H("gpu") } }));
             // disks: the drives the Test Lab's folders are on
             var folders = new[] { Tuple.Create("Game", Lab.GameDir), Tuple.Create("Test Lab", Lab.Root), Tuple.Create("Builds", Lab.Builds), Tuple.Create("Results", Lab.Export), Tuple.Create("Shader caches", Lab.Cache), Tuple.Create("Tools", Lab.Tools) }.Where(f => !string.IsNullOrEmpty(f.Item2)).ToList();
-            var dsp = new StackPanel(); var drives = folders.Select(f => System.IO.Path.GetPathRoot(f.Item2)).Concat(new[] { System.IO.Path.GetPathRoot(Environment.SystemDirectory) }).Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var dsp = new StackPanel(); var drives = folders.Select(f => Paths.Drive(f.Item2)).Concat(new[] { Os.Name == "Linux" ? "/" : Paths.Drive(Environment.SystemDirectory) }).Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var drows = new List<string[]>(); if (!string.IsNullOrEmpty(H("game_drive"))) drows.Add(new[] { "Game drive", H("game_drive") });
             var dcard = (Border)card("Disks", "\uEDA2", drows); var dstack = (StackPanel)dcard.Child;
             foreach (var d in drives)
@@ -330,7 +345,7 @@ namespace Ltl
                 try
                 {
                     var di = new DriveInfo(d); if (!di.IsReady) continue; double tot = di.TotalSize / 1e9, fr = di.AvailableFreeSpace / 1e9; string col = fr < 50 ? BadC : fr < 150 ? WarnC : GoodC;
-                    var row = new Grid { Margin = new Thickness(0, 8, 0, 0), ToolTip = "Under 50 GB free: builds, shader caches and the page file can run out of room" }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) }); row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var row = new Grid { Margin = new Thickness(0, 8, 0, 0), ToolTip = "Under 50 GB free: builds, shader caches and the " + Words.PageFile + " can run out of room" }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(drives.Max(x => x.Length) > 3 ? 110 : 40) }); row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     row.Children.Add(Tx(d.TrimEnd('\\'), 13, TxtC, FontWeights.SemiBold));
                     var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, tot - fr), GridUnitType.Star) }); track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, fr), GridUnitType.Star) });
                     track.Children.Add(new Border { Background = Brush(col), CornerRadius = new CornerRadius(3, 0, 0, 3) }); var rest = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(0, 3, 3, 0) }; Grid.SetColumn(rest, 1); track.Children.Add(rest);
@@ -344,7 +359,7 @@ namespace Ltl
             {
                 double used = Captures.Used() / 1e9; int cap = Captures.BudgetGb;
                 var rrow = Tx($"Recordings: {used:0.0} of {cap} GB allowed", 12.5, used > cap * 0.9 ? WarnC : Txt2C); rrow.Margin = new Thickness(0, 12, 0, 0);
-                rrow.ToolTip = "Raw recordings (Windows' recorder, PIX, crash dumps). The oldest are deleted when a new one needs room. Change the limit with the CaptureBudgetGB setting.";
+                rrow.ToolTip = (Os.Name == "Linux" ? "Raw recordings (captures, crash dumps)" : "Raw recordings (Windows' recorder, PIX, crash dumps)") + ". The oldest are deleted when a new one needs room. Change the limit with the CaptureBudgetGB setting.";
                 dstack.Children.Add(rrow); text.AppendLine($"  recordings: {used:0.0} of {cap} GB allowed");
             }
             catch { }
@@ -357,7 +372,7 @@ namespace Ltl
                 var g = new Grid { Margin = new Thickness(0, 2, 0, 2) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.Children.Add(Tx(f.Item1, 13, TxtC)); var p = Tx(f.Item2, 12, Txt2C); p.FontFamily = MonoF; p.ToolTip = f.Item2; Grid.SetColumn(p, 1); g.Children.Add(p);
                 var bs = new StackPanel { Orientation = Orientation.Horizontal }; var path = f.Item2;
-                bs.Children.Add(Flat("Open", "\uE838", () => Os.Desktop.OpenFolder(path), "Open in File Explorer")); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch { } }, "Copy the path"));
+                bs.Children.Add(Flat("Open", "\uE838", () => Os.Desktop.OpenFolder(path), "Open in " + Words.FolderWindow)); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch { } }, "Copy the path"));
                 Grid.SetColumn(bs, 2); g.Children.Add(bs); fl.Children.Add(g); text.AppendLine($"  {f.Item1}: {f.Item2}");
             }
             list.Children.Add(new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 12), Margin = new Thickness(0, 0, 10, 0), Child = fl });

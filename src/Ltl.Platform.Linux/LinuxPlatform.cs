@@ -30,7 +30,7 @@ namespace Ltl
         public ISharedBlocks Blocks { get; } = new LinuxSharedBlocks();
         public IDesktop Desktop { get; }
 
-        public LinuxPlatform() { Cards = new LinuxCards(); Counters = new LinuxGameCounters(Cards); Pc = new LinuxPcFacts(Cards); Desktop = new LinuxDesktop(Cards); }
+        public LinuxPlatform() { var cards = new LinuxCards(); Cards = cards; Counters = new LinuxGameCounters(cards); Pc = new LinuxPcFacts(cards); Desktop = new LinuxDesktop(Cards); }
         internal static NotOnThisSystem Not(string job) => new NotOnThisSystem("Linux", job);
     }
 

@@ -99,7 +99,7 @@ namespace Ltl
         // PC's path. Nothing outside the Test Lab's folder is touched.
         public static string AgentJson(bool vscode = false)
         {
-            var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe").Replace("\\", "\\\\");
+            var exe = Words.LabProgram.Replace("\\", "\\\\");
             return vscode ? "{\n  \"servers\": {\n    \"leonida-test-lab\": {\n      \"type\": \"stdio\",\n      \"command\": \"" + exe + "\",\n      \"args\": [\"agent\", \"mcp\"]\n    }\n  }\n}\n"
                 : "{\n  \"mcpServers\": {\n    \"leonida-test-lab\": {\n      \"command\": \"" + exe + "\",\n      \"args\": [\"agent\", \"mcp\"]\n    }\n  }\n}\n";
         }
@@ -109,11 +109,11 @@ namespace Ltl
             {
                 try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f) && File.ReadAllText(f) == text) return; Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f, text); } catch { }
             };
-            put(".mcp.json", AgentJson()); put(@".cursor\mcp.json", AgentJson()); put(@".vscode\mcp.json", AgentJson(true));
+            put(".mcp.json", AgentJson()); put(".cursor/mcp.json", AgentJson()); put(".vscode/mcp.json", AgentJson(true));
             // (hidden, so the folder stays tidy: AI programs find them all the same)
             foreach (var h in new[] { ".mcp.json", ".cursor", ".vscode" }) { try { var hp = Path.Combine(Lab.Root, h); if (File.Exists(hp) || Directory.Exists(hp)) File.SetAttributes(hp, File.GetAttributes(hp) | FileAttributes.Hidden); } catch { } }
             var md = Path.Combine(Lab.Root, "AGENTS.md"); if (!File.Exists(md)) return;
-            var old = File.ReadAllText(md); string exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe");
+            var old = File.ReadAllText(md); string exe = Words.LabProgram;
             var now = Regex.Replace(old, @"[A-Za-z]:\\\\[^""\r\n]*?Leonida Test Lab\.exe", m => exe.Replace("\\", "\\\\"));
             now = Regex.Replace(now, @"[A-Za-z]:\\(?!\\)[^""\r\n]*?Leonida Test Lab\.exe", m => exe);
             now = Regex.Replace(now, @"Replace `[^`\r\n]*` with where the Test Lab is\.", "These lines have this PC's path already (the Test Lab writes it at each start). Opened in this folder, Claude Code, Cursor and VS Code find the Test Lab by themselves (.mcp.json).");
@@ -166,10 +166,12 @@ namespace Ltl
                     Lab.Set("FirstRunAsked", "1");
                     if (AdvancedMode) return;
                 }
+                var tools = Os.Name == "Linux" ? "Nothing is downloaded. The frame timer comes with the Test Lab, and nvidia-smi with NVIDIA's driver.\n\n"
+                    : "Nothing is downloaded. PresentMon comes with the Test Lab; Windows Performance Recorder, and nvidia-smi with NVIDIA's driver, are already on Windows.\n\n"
+                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n";
                 var text = "Turn on advanced mode?\n\n"
                     + "Advanced mode adds the Analysis window: charts and breakdowns of every run (where each frame's time goes, the CPU, the graphics card, memory, stutters and their causes).\n\n"
-                    + "Nothing is downloaded. PresentMon comes with the Test Lab; Windows Performance Recorder, and nvidia-smi with NVIDIA's driver, are already on Windows.\n\n"
-                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n"
+                    + tools
                     + "You can change this later in Settings (the cog).";
                 if (!Box(text, "Advanced mode", "Turn it on") || preview) return;
                 Lab.Set("Advanced", "1");
@@ -207,8 +209,8 @@ namespace Ltl
                 {
                     if (use == null) return; bool h = t.Here || RunTools.ReadsItself(t.Id);
                     bool ok = RunTools.Offered(t.Id);   // (AMD's profiler: only with an AMD card)
-                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = t.Id != "presentmon" && ((h && ok) || RunTools.On(t.Id));   // (on but gone from this PC: it can still be turned off)
-                    use.ToolTip = (t.Id == "presentmon" ? "" : !ok ? "Only for AMD cards: the card games draw on here is not AMD's. " : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
+                    use.IsChecked = RunTools.On(t.Id); use.IsEnabled = !RunTools.IsTimer(t.Id) && ((h && ok) || RunTools.On(t.Id));   // (on but gone from this PC: it can still be turned off)
+                    use.ToolTip = (RunTools.IsTimer(t.Id) ? "" : !ok ? "Only for AMD cards: the card games draw on here is not AMD's. " : h ? "" : "Not on this PC: get it first. ") + char.ToUpper(RunTools.InRuns(t.Id)[0]) + RunTools.InRuns(t.Id).Substring(1) + ".";
                 };
                 if (use != null)
                 {
@@ -283,13 +285,13 @@ namespace Ltl
                 + "<CheckBox x:Name=\"Reports\" Content=\"Send bug reports automatically\"/>"
                 + "<CheckBox x:Name=\"StatsBox\" Content=\"Share anonymous stats\" Margin=\"0,6,0,0\" ToolTip=\"Crashes by build and card, warm-up times, the settings you play with, how Play sessions end, stutter causes, video memory use and Lab steps that fail. No names, folders, log text, saves or pictures. What went out: Results\\Internal\\stats\\sent.jsonl\"/>"
                 + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><Button x:Name=\"ReportsWrite\" Content=\"Report a bug or request…\" Style=\"{StaticResource Btn}\" ToolTip=\"Write one in your own words (the bug button in the title bar does the same)\"/><Button x:Name=\"ReportsShow\" Content=\"See reports…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/><TextBlock x:Name=\"ReportsState\" Foreground=\"#7E7590\" FontSize=\"11\" VerticalAlignment=\"Center\" Margin=\"12,0,0,0\"/></StackPanel>"
-                + row("COMMUNITY BOARD", "Fair, uncapped benchmark runs (Run a test > Community test) go to the public community board, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, Windows version), the build and the numbers. No names, folders, saves or pictures.")
+                + row("COMMUNITY BOARD", "Fair, uncapped benchmark runs (Run a test > Community test) go to the public community board, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, " + Os.Name + " version), the build and the numbers. No names, folders, saves or pictures.")
                 + "<CheckBox x:Name=\"Share\" Content=\"Share my benchmark results\"/>"
                 + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
 
-                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside (PIX, Windows Performance Analyzer...): where each comes from and whether it is on this PC\"/></StackPanel>"
+                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside" + (Os.Name == "Linux" ? "" : " (PIX, Windows Performance Analyzer...)") + ": where each comes from and whether it is on this PC\"/></StackPanel>"
                 + "</StackPanel></Grid>"
                 + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#877D98\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
@@ -313,7 +315,7 @@ namespace Ltl
                 // (the first time: what a report holds, before anything is sent)
                 if (reports.IsChecked == true && Lab.Get("ReportsExplained", "0") != "1")
                 {
-                    if (!Box("A report holds the build and its version, the setting and what the game's log says about it, a few log lines, and your graphics card, driver and Windows version.\n\nNever your name or your PC's name, your folders, saves or pictures. See reports shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
+                    if (!Box("A report holds the build and its version, the setting and what the game's log says about it, a few log lines, and your graphics card, driver and " + Os.Name + " version.\n\nNever your name or your PC's name, your folders, saves or pictures. See reports shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
                     Lab.Set("ReportsExplained", "1");
                 }
                 Lab.SetMany(new Dictionary<string, string> { ["SendBugReports"] = reports.IsChecked == true ? "1" : "0", ["ReportsAsked"] = "1" });   // (an answer in Settings counts: the first-start question is not asked)
@@ -336,8 +338,8 @@ namespace Ltl
                 foreach (var id in RunTools.Usable.Where(x => RunTools.Offered(x) || RunTools.On(x)))
                 {
                     var t = Tools.Get(id); bool h = t.Here || RunTools.ReadsItself(id);
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
-                        ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
+                        ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || RunTools.IsTimer(id) ? "" : " Not on this PC: All tools > Get it.") };
                     ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
                     useTools.Children.Add(cb);
@@ -345,7 +347,7 @@ namespace Ltl
             };
             fillTools();
             // WPR's profiles (WprProfiles): what its trace records.
-            var wprSeg = (StackPanel)d.FindName("WprSeg");
+            var wprSeg = (StackPanel)d.FindName("WprSeg"); if (!RunTools.IsUsable("wpr")) ((StackPanel)d.FindName("WprRow")).Visibility = Visibility.Collapsed;
             foreach (var o in new[] { Tuple.Create("CPU + memory", "CPU,VirtualAllocation"), Tuple.Create("CPU", "CPU"), Tuple.Create("Memory", "VirtualAllocation"), Tuple.Create("GPU", "GPU"), Tuple.Create("Disk", "DiskIO,FileIO") })
             {
                 var rb = new RadioButton { Content = o.Item1, GroupName = "WprSeg", IsChecked = RunTools.WprProfiles == o.Item2, ToolTip = "WPR profiles: " + o.Item2 };

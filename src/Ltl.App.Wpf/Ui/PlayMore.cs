@@ -252,8 +252,8 @@ namespace Ltl
                 if (k != null && !File.Exists(k.Exe)) w.Add(Tuple.Create("its program is missing", "Not found: " + k.Exe));
                 if (!Directory.Exists(Lab.GameDir) || !Directory.EnumerateFileSystemEntries(Lab.GameDir).Any()) w.Add(Tuple.Create("game folder missing", "The game folder isn't there or is empty: " + Lab.GameDir));
                 if (Os.Pc.Memory(out var cm, out var lim, out var free) && free < 4096) w.Add(Tuple.Create($"{free / 1024:0.0} GB RAM free", $"Only {free / 1024:0.0} GB of RAM is free (committed {cm / 1024:0.0} of {lim / 1024:0.0} GB). Close something big for smoother play"));
-                if (lim > 0 && cm / lim > 0.85) w.Add(Tuple.Create("page file nearly full", $"Windows has committed {cm / 1024:0.0} of its {lim / 1024:0.0} GB (RAM + page file): the game may fail to get memory"));
-                var drive = k != null ? Path.GetPathRoot(k.Dir ?? k.Exe) : null;
+                if (lim > 0 && cm / lim > 0.85) w.Add(Tuple.Create(Words.PageFile + " nearly full", $"{Os.Name} has committed {cm / 1024:0.0} of its {lim / 1024:0.0} GB (RAM + {Words.PageFile}): the game may fail to get memory"));
+                var drive = k != null ? Paths.Drive(k.Dir ?? k.Exe) : null;
                 if (!string.IsNullOrEmpty(drive)) { var di = new DriveInfo(drive); if (di.IsReady && di.AvailableFreeSpace < 5L << 30) w.Add(Tuple.Create($"{Bytes(di.AvailableFreeSpace)} free on {drive.TrimEnd('\\')}", $"Low disk space on {drive}: shader caches and saves need room")); }
                 var heavy = Process.GetProcesses().Where(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.WorkingSet64 > 1.5 * (1L << 30) && !Engine.ProcNames.Contains(p.ProcessName); } catch { return false; } }).Select(p => p.ProcessName).Distinct().Take(3).ToList();
                 if (heavy.Count > 0) w.Add(Tuple.Create("heavy programs open", "Using more than 1.5 GB of RAM each: " + string.Join(", ", heavy)));

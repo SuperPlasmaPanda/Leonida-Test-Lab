@@ -12,8 +12,8 @@ namespace Ltl
 {
     public sealed class LinuxPcFacts : IPcFacts
     {
-        readonly ICards cards;
-        public LinuxPcFacts(ICards cards) { this.cards = cards; }
+        readonly LinuxCards cards;
+        public LinuxPcFacts(LinuxCards cards) { this.cards = cards; }
         Dictionary<string, object> known; DateTime knownAt;
 
         public Dictionary<string, object> Hardware()
@@ -23,7 +23,7 @@ namespace Ltl
             var cpu = Sys.Lines("/proc/cpuinfo").Select(l => l.Split(new[] { ':' }, 2)).Where(p => p.Length == 2).ToLookup(p => p[0].Trim(), p => p[1].Trim());
             h["cpu"] = cpu["model name"].FirstOrDefault(); h["cpu_cores"] = int.TryParse(cpu["cpu cores"].FirstOrDefault(), out var cores) ? cores : (object)null;
             h["cpu_threads"] = Environment.ProcessorCount;
-            h["cpu_max_mhz"] = Sys.Whole("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") / 1000;
+            h["cpu_max_mhz"] = BaseMhz();
             var all = cards.All(); var main = cards.Main();
             if (main != null)
             {
@@ -31,6 +31,7 @@ namespace Ltl
                 if (all.Count > 1) h["other_gpus"] = string.Join(", ", all.Where(c => c != main).Select(c => c.Name));
             }
             var screen = XScreens.Main(); if (screen != null) h["display"] = $"{screen.Width}x{screen.Height} at {Math.Round(screen.Hz)} Hz";
+            h["display_gpu"] = cards.Drives(screen?.Name)?.Name;
             h["ram_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("MemTotal") / 1048576.0);
             var sticks = Memory("SIZE"); if (sticks.Count > 0) { h["ram_gb"] = Math.Round(sticks.Sum() / (1L << 30)); h["ram_sticks"] = sticks.Count; h["ram_mts"] = Memory("CONFIGURED_SPEED_MTS").DefaultIfEmpty(0).Max(); }
             h["power_plan"] = Power(); h["game_drive"] = Drive(Lab.GameDir);
@@ -48,6 +49,9 @@ namespace Ltl
             d["game_drive"] = Drive(Lab.GameDir);
             if (Memory(out var used, out var limit, out var free)) { d["commit_limit_gb"] = Math.Round(limit / 1024, 1); d["committed_now_gb"] = Math.Round(used / 1024, 1); d["ram_free_now_gb"] = Math.Round(free / 1024, 1); }
             d["swap_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapTotal") / 1048576.0, 1);
+            d["swap_used_gb"] = Math.Round((Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapTotal") - Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapFree")) / 1048576.0, 1);
+            d["cpu_governor"] = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+            d["game_mode"] = Sys.Ask("gamemoded", "--status") is { } gm ? (gm.Contains("inactive") ? "installed, not in use now" : "in use now") : "not installed";
             return d;
         }
         public List<Tuple<string, double, string>> Gpus() => cards.All().Select(c => Tuple.Create(c.Name, c.VramMb / 1024, c.DriverShown)).ToList();
@@ -60,6 +64,12 @@ namespace Ltl
             usedMb = (total - left + swap - swapLeft) / 1024.0; limitMb = (total + swap) / 1024.0; freeMb = left / 1024.0; return total > 0;
         }
 
+        // The processor's base clock, as Windows tells it (not its boost). AMD: its nominal clock; Intel: its base; neither told: its highest.
+        static long? BaseMhz()
+        {
+            const string cpu = "/sys/devices/system/cpu/cpu0/";
+            return Sys.Whole(cpu + "cpufreq/base_frequency") / 1000 ?? Sys.Whole(cpu + "acpi_cppc/nominal_freq") ?? Sys.Whole(cpu + "cpufreq/cpuinfo_max_freq") / 1000;
+        }
         static string Kernel() => Sys.Text("/proc/sys/kernel/osrelease");
         static string Release(string name) => Sys.Lines("/etc/os-release").Where(l => l.StartsWith(name + "=")).Select(l => l.Substring(name.Length + 1).Trim('"')).FirstOrDefault();
         static string Power()

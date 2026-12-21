@@ -59,7 +59,7 @@ namespace Ltl
         static Brush Grad(string a, string b) => Paint.Gradient(1, 0, ((Color)ColorConverter.ConvertFromString(a), 0), ((Color)ColorConverter.ConvertFromString(b), 1));
         static string Res(string name)
         {
-            using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd();
+            using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd().Replace("{PROGRAM}", Words.PlayProgram);
         }
         void Msg(string text, string title) => Box(text, title);
 
@@ -205,7 +205,7 @@ namespace Ltl
             bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
             if (!lowRam && !lowCommit) return;
             playMemWarned = DateTime.Now;
-            string what = lowRam ? $"Only {free / 1024:0.0} GB of RAM is free" : $"Windows has {cm / 1024:0.0} of its {lim / 1024:0.0} GB committed";
+            string what = lowRam ? $"Only {free / 1024:0.0} GB of RAM is free" : $"{Os.Name} has {cm / 1024:0.0} of its {lim / 1024:0.0} GB committed";
             Runner.Event($"play: {playName}: the PC is short of memory ({what}; {free / 1024:0.0} GB of RAM free, {cm / 1024:0.0} of {lim / 1024:0.0} GB committed)");
             Toast("Your PC is low on memory", what + ": the game makes its shaders more slowly and may stutter. Closing other programs (browser, Discord, music) helps.", WarnC, null);
         }
@@ -601,7 +601,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             };
             E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; Shell.OpenMenu(m); };
             menuOpen.Click += (s, e) => { Directory.CreateDirectory(Lab.Export); Os.Desktop.OpenFolder(Lab.Export); };
-            menuReport.Click += (s, e) => { var rep = System.IO.Path.Combine(Lab.Export, "Report.md"); if (File.Exists(rep)) U.Open("notepad.exe", U.Quote(rep)); else Msg("No report yet: it is written after the first run.", "Report"); };
+            menuReport.Click += (s, e) => { var rep = System.IO.Path.Combine(Lab.Export, "Report.md"); if (File.Exists(rep)) Os.Desktop.OpenText(rep); else Msg("No report yet: it is written after the first run.", "Report"); };
             menuCopy.Click += (s, e) => CopyReport();
             E<Button>("WinMin").Click += (s, e) => win.WindowState = WindowState.Minimized;
             E<Button>("WinMax").Click += (s, e) => win.WindowState = win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -722,7 +722,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             // (Windows takes a second or two to answer: read in the background.)
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { var h = Os.Pc.Hardware(); sysText = $"CPU: {h.Get("cpu")}\nGPU: {h.Get("gpu")} (driver {h.Get("gpu_driver")})\nRAM: {h.Get("ram_gb")} GB\nOS: {h.Get("windows")}"; }
+                try { var h = Os.Pc.Hardware(); sysText = $"CPU: {h.Get("cpu")}\nGPU: {h.Get("gpu")} (driver {h.Get("gpu_driver")})\nRAM: {h.Get("ram_gb")} GB\nOS: {Words.SystemOf(h)}"; }
                 catch (Exception e) { sysText = "Could not read this PC's details: " + e.Message; }
                 try { win.Dispatcher.BeginInvoke(new Action(() => TB("SysInfo").Text = sysText + folders)); } catch { }
             });
@@ -914,7 +914,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     try
                     {
                         System.Threading.Thread.Sleep(300); int secs = (int)(DateTime.Now - started).TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
-                        double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"Windows had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
+                        double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"{Os.Name} had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");

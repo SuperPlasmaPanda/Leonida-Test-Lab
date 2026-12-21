@@ -79,9 +79,9 @@ namespace Ltl
             d.W.ShowDialog();
         }
 
-        const string HowBenchmark = "1. Warm-up: the first start of a build makes its shaders. That can take a while, once per build, and this run is not counted.\n\n"
+        static readonly string HowBenchmark = "1. Warm-up: the first start of a build makes its shaders. That can take a while, once per build, and this run is not counted.\n\n"
             + "2. The game loads the benchmark save. The Test Lab presses through the start screens.\n\n"
-            + "3. On the deck of Jason's house, the camera turns by itself while Intel's PresentMon times every frame. 44 s is two full turns; Settings sets the length.\n\n"
+            + "3. On the deck of Jason's house, the camera turns by itself while " + (Os.Name == "Linux" ? "the Lab's own frame timer" : "Intel's PresentMon") + " times every frame. 44 s is two full turns; Settings sets the length.\n\n"
             + "4. The numbers go on the leaderboard and in Recent tests.\n\n"
             + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
         void BenchmarkDialog()
@@ -113,6 +113,7 @@ namespace Ltl
             var recordWpr = d.Get<CheckBox>("RecordWpr");
             var exportWprCsv = d.Get<CheckBox>("ExportWprCsv");
             string wprProfiles = RunTools.WprProfiles;
+            if (!RunTools.IsUsable("wpr")) { recordWpr.Visibility = exportWprCsv.Visibility = Visibility.Collapsed; d.Get<TextBlock>("SettingsHint").Text = "Use one setting per line. Common options include TIMED=30 and INPUT_SCRIPT=path. A saved preset keeps its timing and capture choices."; }   // (Windows' own recorder)
             void SyncWprOptions()
             {
                 var lines = editor.Text.Split('\n');

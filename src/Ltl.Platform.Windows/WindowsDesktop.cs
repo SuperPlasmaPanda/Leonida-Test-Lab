@@ -13,6 +13,7 @@ namespace Ltl
     sealed class WindowsDesktop : IDesktop
     {
         public void OpenFolder(string dir) => U.Open("explorer.exe", U.Quote(dir));
+        public void OpenText(string file) => U.Open("notepad.exe", U.Quote(file));
 
         static Screens.DEVMODE Mode() => new Screens.DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(Screens.DEVMODE)) };
         public (int Width, int Height) ScreenSize() { var dm = Mode(); Screens.EnumDisplaySettings(null, -1, ref dm); return (dm.dmPelsWidth, dm.dmPelsHeight); }

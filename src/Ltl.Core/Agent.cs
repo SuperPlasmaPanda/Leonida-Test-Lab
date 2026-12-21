@@ -1126,7 +1126,7 @@ namespace Ltl
                 switch (S(a, "what"))
                 {
                     case "results_folder": return folder(Lab.Export, "No results yet.");
-                    case "report": { var r = Path.Combine(Lab.Export, "Report.md"); if (!File.Exists(r)) return "No report yet."; U.Open("notepad.exe", U.Quote(r)); return "opened " + r; }
+                    case "report": { var r = Path.Combine(Lab.Export, "Report.md"); if (!File.Exists(r)) return "No report yet."; Os.Desktop.OpenText(r); return "opened " + r; }
                     case "run_folder": return folder(ExportDir(lb), $"No folder for {lb} yet.");
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");

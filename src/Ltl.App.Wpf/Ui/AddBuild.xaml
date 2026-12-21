@@ -1,10 +1,10 @@
       <TextBlock Text="LINK, FOLDER OR GAME PROGRAM" Style="{StaticResource Lbl}"/>
       <DockPanel Margin="0,5,0,4">
-        <Button x:Name="BrowseExe" DockPanel.Dock="Right" Content="victory.exe..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
+        <Button x:Name="BrowseExe" DockPanel.Dock="Right" Content="{PROGRAM}..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
         <Button x:Name="Browse" DockPanel.Dock="Right" Content="Folder..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
         <TextBox x:Name="Path"/>
       </DockPanel>
-      <TextBlock Text="A release or .zip link, a folder, or a ready victory.exe: a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs &quot;Compile&quot; ticked below." Foreground="#A39AB3" TextWrapping="Wrap"/>
+      <TextBlock Text="A release or .zip link, a folder, or a ready {PROGRAM}: a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs &quot;Compile&quot; ticked below." Foreground="#A39AB3" TextWrapping="Wrap"/>
       <TextBlock Text="NAME" Style="{StaticResource Lbl}" Margin="0,14,0,0"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
       <CheckBox x:Name="Compile" Margin="0,16,0,0">

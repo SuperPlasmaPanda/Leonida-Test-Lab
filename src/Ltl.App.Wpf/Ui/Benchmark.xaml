@@ -35,7 +35,7 @@
                 ToolTip="For the community board: the build runs as fast as it can. With Share my benchmark results on (Settings), each fair run is shared. A run held at one rate by a cap or V-sync is never shared."/>
       <TextBlock Text="EXTRA SETTINGS" Style="{StaticResource Lbl}" Margin="0,16,0,0"/>
       <TextBox x:Name="Settings" Height="96" Margin="0,5,0,0" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas"/>
-      <TextBlock Text="Use one setting per line. Common options include TIMED=30, INPUT_SCRIPT=path, PIX=1 and WPR=CPU. A saved preset keeps its timing and capture choices." Foreground="#A39AB3" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <TextBlock x:Name="SettingsHint" Text="Use one setting per line. Common options include TIMED=30, INPUT_SCRIPT=path, PIX=1 and WPR=CPU. A saved preset keeps its timing and capture choices." Foreground="#A39AB3" TextWrapping="Wrap" Margin="0,4,0,0"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button x:Name="How" Content="?" Style="{StaticResource Btn}" Margin="0,0,8,0" ToolTip="How a benchmark runs"/>
         <Button x:Name="Cancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,0"/>

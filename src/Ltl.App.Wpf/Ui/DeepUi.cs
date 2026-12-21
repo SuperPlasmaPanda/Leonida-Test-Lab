@@ -25,9 +25,9 @@ namespace Ltl
                 var s = new StackPanel { Margin = new Thickness(0, 0, 28, 10), ToolTip = tip }; s.Children.Add(Caps(cap));
                 var v = Tx((warn ? "⚠ " : "") + val, 13, warn ? WarnC : TxtC); v.TextTrimming = TextTrimming.None; v.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(v); wrap.Children.Add(s);
             };
-            if (d == null) { wrap.Children.Add(Tx("No PresentMon record for this run.", 13, Txt3C)); return wrap; }
+            if (d == null) { wrap.Children.Add(Tx($"No {FrameTimer.Name} record for this run.", 13, Txt3C)); return wrap; }
             item("Display mode", ModeShort(d.PresentMode) + (d.Sync == "0" ? "" : d.Sync != null ? " · vsync" : ""), r != null && r.PresentMode != null && d.PresentMode != r.PresentMode,
-                $"PresentMon: {d.PresentMode ?? "?"}, tearing allowed: {d.Tearing ?? "?"}, sync interval: {d.Sync ?? "?"}" + (d.SlowMode ? "\nComposed flip goes through Windows' compositor: slower and with more latency than independent flip (fullscreen or a borderless window on top)." : "") + (r != null ? $"\n#1: {r.PresentMode ?? "?"}" : ""));
+                $"{FrameTimer.Name}: {d.PresentMode ?? "?"}, tearing allowed: {d.Tearing ?? "?"}, sync interval: {d.Sync ?? "?"}" + (d.SlowMode ? $"\nComposed flip goes through {Words.Its} compositor: slower and with more latency than independent flip (fullscreen or a borderless window on top)." : "") + (r != null ? $"\n#1: {r.PresentMode ?? "?"}" : ""));
             item("Latency", d.LatencyMs != null ? F1(d.LatencyMs, "0") + " ms" : null, r?.LatencyMs != null && d.LatencyMs > r.LatencyMs * 1.2,
                 (d.LatencyKind == "present to screen" ? "Present to screen: from the game's present call until the frame was on screen (PresentMon's until-displayed). Input latency is not known on this run." : d.LatencyKind == "PC latency" ? "PC latency: input received until the frame went to the display (PresentMon, with the game's Reflex markers)" : "From any input until it showed on screen (PresentMon)") + (r?.LatencyMs != null ? $"\n#1: {r.LatencyMs:0} ms" : ""));
             item("Smooth", d.SmoothPct != null ? F1(d.SmoothPct, "0") + "%" : null, false, "Frames within ±10% of the median frame time: higher is steadier" + (d.AnimErrMs != null ? $"\nAnimation error (how far motion on screen was off from the game's own timing): {d.AnimErrMs:0.0} ms" : ""));
@@ -55,7 +55,7 @@ namespace Ltl
         UIElement StutterTable(string label)
         {
             var d = DeepView.DeepOf(label); var sp = new StackPanel();
-            if (d == null || d.Spikes.Count == 0) { sp.Children.Add(Tx(d == null ? "No PresentMon record for this run." : "No spikes: no frame took over twice the median.", 13, Txt3C)); return sp; }
+            if (d == null || d.Spikes.Count == 0) { sp.Children.Add(Tx(d == null ? $"No {FrameTimer.Name} record for this run." : "No spikes: no frame took over twice the median.", 13, Txt3C)); return sp; }
             var groups = d.Spikes.SelectMany(s => s.Causes.Count == 0 ? new[] { "no cause in the records" } : s.Causes.Select(CauseKey)).GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).ToList();
             var sum = Tx($"{d.Spikes.Count} spike{(d.Spikes.Count == 1 ? "" : "s")}" + (groups.Count > 0 ? " · most with " + string.Join(", ", groups.Select(g => g.Key.Trim() + $" ({g.Count()})")) : ""), 13, Txt2C);
             sum.TextWrapping = TextWrapping.Wrap; sum.TextTrimming = TextTrimming.None; sum.Margin = new Thickness(0, 0, 0, 6); sp.Children.Add(sum);

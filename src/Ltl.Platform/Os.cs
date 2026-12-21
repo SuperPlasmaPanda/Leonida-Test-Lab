@@ -210,6 +210,7 @@ namespace Ltl
     public interface IDesktop
     {
         void OpenFolder(string dir);
+        void OpenText(string file);                                 // in the system's text editor
         (int Width, int Height) ScreenSize();                       // the main screen, in pixels, now; 0 x 0: not told
         HashSet<(int Width, int Height)> ScreenSizes();             // every size it can be set to
         List<string> CardNames();                                   // the real graphics cards, as the system names them

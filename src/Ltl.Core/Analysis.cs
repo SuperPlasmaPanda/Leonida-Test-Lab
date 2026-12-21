@@ -138,7 +138,7 @@ namespace Ltl
                     if (sync != null) shown.Add($"| V-sync | {(sync == "0" ? "Off" : "On, every " + sync + " refresh" + (sync == "1" ? "" : "es"))} |");
                     if (tear != null) shown.Add($"| Tearing allowed | {(tear == "1" ? "Yes" : "No")} |");
                     if (ftypes != null || gen) shown.Add($"| Generated frames counted | {(gen ? "Yes: " + genWhy : ftypes.Unknown > 0 ? $"No ({ftypes.Unknown} frames of a type PresentMon did not know)" : "No")} |");
-                    if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : ("Frames pass through " + Os.Name + "' compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.")) + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
+                    if (shown.Count > 2) add("How the frames were shown", (fast ? "Frames go straight to the screen, the fastest way." : ("Frames pass through " + Words.Its + " compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.")) + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
                 // Frame anatomy: one usual frame laid out as its fparts, in the order they happen (medians, so one odd frame
@@ -315,7 +315,7 @@ namespace Ltl
             {
                 var xs = mem.Select(r => U.D(r.Get("time_s"))).ToArray(); Func<string, double?[]> gb = c => Col(mem, c).Select(v => v / 1024).ToArray();
                 LineChart(F("analysis-memory.png"), "Memory through the run (GB)", xs,
-                    new List<Tuple<string, double?[]>> { Tuple.Create("Game, committed", gb("game_committed_mb")), Tuple.Create("Game, in RAM", gb("game_in_ram_mb")), Tuple.Create(Os.Name + ", committed", gb("windows_committed_mb")), Tuple.Create(Os.Name + "' commit limit", gb("windows_commit_limit_mb")), Tuple.Create("Free RAM", gb("ram_free_mb")) }, "GB");
+                    new List<Tuple<string, double?[]>> { Tuple.Create("Game, committed", gb("game_committed_mb")), Tuple.Create("Game, in RAM", gb("game_in_ram_mb")), Tuple.Create(Os.Name + ", committed", gb("windows_committed_mb")), Tuple.Create(Words.Its + " commit limit", gb("windows_commit_limit_mb")), Tuple.Create("Free RAM", gb("ram_free_mb")) }, "GB");
                 double gPeak = Col(mem, "game_committed_mb").Max() ?? 0, sPeak = Col(mem, "windows_committed_mb").Max() ?? 0, lim = Col(mem, "windows_commit_limit_mb").Max() ?? 0, freeMin = Col(mem, "ram_free_mb").Min() ?? 0;
                 // Growth is judged over the last third of the run only (loading always grows), and only when that is half a minute or more.
                 var dk = Regex.Match(Json.S(run, "loading") ?? "", @"on the deck at (\d+) s"); double fromS = dk.Success ? U.D(dk.Groups[1].Value) + 10 : double.MaxValue;

@@ -25,7 +25,18 @@ namespace Ltl
     }
 
     // This system's words in the pages the Lab writes about a run made on it (with Os.Name).
-    public static class Words { public static string PageFile => Os.Name == "Linux" ? "swap space" : "page file"; }
+    public static class Words
+    {
+        static bool Linux => Os.Name == "Linux";
+        public static string PageFile => Linux ? "swap space" : "page file";
+        public static string Its => Linux ? "Linux's" : "Windows'";
+        public static string FolderWindow => Linux ? "the file manager" : "File Explorer";
+        public static string PlayProgram => Linux ? "victory" : "victory.exe";   // (a build's program, as an example)
+        // The system's own name and version, from the facts of a PC (IPcFacts.Hardware, or a run's results.json).
+        public static string SystemOf(IDictionary<string, object> pc) => Convert.ToString((pc.TryGetValue("windows", out var w) ? w : null) ?? (pc.TryGetValue("system", out var s) ? s : null) ?? "", U.Inv);
+        // The Lab's program, as another program (an AI's) starts it.
+        public static string LabProgram => Linux ? Environment.ProcessPath : System.IO.Path.Combine(Lab.Root, "Leonida Test Lab.exe");
+    }
 
     public static class RunTools
     {

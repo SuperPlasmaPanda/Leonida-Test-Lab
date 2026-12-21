@@ -52,6 +52,13 @@ namespace Ltl
 
         // Games are always started on this one (GameSettings.OnCard): the card with the most memory of its own.
         public Card Main() => All().FirstOrDefault();
+        // The card a screen's cable is in (screen: its connector, as xrandr names it). Two cards can have a connector of the same name: the one with a picture on it.
+        public Card Drives(string screen)
+        {
+            if (string.IsNullOrEmpty(screen)) return null;
+            var on = Directory.GetDirectories("/sys/class/drm", "card*-" + screen).FirstOrDefault(d => Sys.Text(Path.Combine(d, "enabled")) == "enabled"); if (on == null) return null;
+            var card = Path.GetFileName(Sys.Link(Path.Combine(on, "device", "device")) ?? ""); return All().FirstOrDefault(c => string.Equals(c.BusId, "0000" + card, StringComparison.OrdinalIgnoreCase));
+        }
         public Card GameCard(int pid)
         {
             // (by its open device files: Vulkan opens every card while it looks for one, so the card with most memory in use by the game counts)

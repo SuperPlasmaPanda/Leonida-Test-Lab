@@ -26,7 +26,7 @@ namespace Ltl
             // An older run whose folder was written while it still ran holds a progress line; its end is in the results list.
             if (System.Text.RegularExpressions.Regex.IsMatch(r, @"\(\d+%, \d\d:\d\d\)$") && label != null) { var line = U.Lines(Lab.R("summary.csv")).LastOrDefault(l => l.StartsWith(label + ",")); if (line != null) { var c = line.Split(','); if (c.Length >= 12) r = string.Join(",", c.Skip(11)).Trim(); } }
             var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d\d:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value;
-            r = r.Replace("external: ", "").Replace("timed by PresentMon for", "timed for").Replace(" s from", " s by PresentMon, from"); if (m.Success) r += " · " + m.Groups[2].Value + " in all";
+            r = r.Replace("external: ", "").Replace($"timed by {FrameTimer.Name} for", "timed for").Replace(" s from", $" s by {FrameTimer.Name}, from"); if (m.Success) r += " · " + m.Groups[2].Value + " in all";
             return r.Length > 0 && char.IsLower(r[0]) ? char.ToUpper(r[0]) + r.Substring(1) : r;
         }
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
@@ -179,8 +179,8 @@ namespace Ltl
             };
             pick.SelectionChanged += (s, e) => fill();
             bFolder.Click += (s, e) => Os.Desktop.OpenFolder(dirNow());
-            ((Button)w.FindName("BLog")).Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "game-log.txt")));
-            bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
+            ((Button)w.FindName("BLog")).Click += (s, e) => Os.Desktop.OpenText(Path.Combine(dirNow(), "game-log.txt"));
+            bText.Click += (s, e) => Os.Desktop.OpenText(Path.Combine(dirNow(), "analysis.md"));
             foreach (var bc in new[] { bPix, bRgp, bWpa })
                 bc.Click += (s, e) =>
                 {

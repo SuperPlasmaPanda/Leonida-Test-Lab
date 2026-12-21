@@ -66,7 +66,7 @@ namespace Ltl
                 new[] { "CPU", $"{Regex.Replace(h.Get("cpu"), @" \d+-Core Processor| Processor|\(R\)|\(TM\)", "").Trim()} ({h.Get("cpu_cores")}C/{h.Get("cpu_threads")}T)" },
                 new[] { "Graphics", $"{h.Get("gpu")}{(h.Get("gpu_vram_gb") != "" ? ", " + h.Get("gpu_vram_gb") + " GB" : "")}" }, new[] { "Driver", h.Get("gpu_driver") },
                 new[] { "Memory", $"{h.Get("ram_gb")} GB{(h.Get("ram_mts") != "" && h.Get("ram_mts") != "0" ? " at " + h.Get("ram_mts") + " MT/s" : "")}" },
-                new[] { "Display", h.Get("display") }, new[] { "Windows", Regex.Replace(h.Get("windows"), "^Microsoft ", "") }, new[] { "Game drive", Regex.Replace(h.Get("game_drive"), @"^\w: ", "") } };
+                new[] { "Display", h.Get("display") }, new[] { Os.Name, Regex.Replace(Words.SystemOf(h), "^Microsoft ", "") }, new[] { "Game drive", Regex.Replace(h.Get("game_drive"), @"^\w: ", "") } };
         }
         // How a setup ran: its console mode, where the build is from, its launcher, and the settings the
         // test added on top (settings left empty in a test only switch a launcher's setting off: not shown).

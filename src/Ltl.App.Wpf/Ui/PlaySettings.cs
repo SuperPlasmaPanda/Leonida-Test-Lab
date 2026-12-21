@@ -199,7 +199,7 @@ namespace Ltl
                 if (cards.Count <= 1) { r.Hidden = true; continue; }
                 var info = new SetInfo { Key = r.Info.Key, Label = r.Info.Label, Hint = "", Group = r.Info.Group, Kind = "choice", Default = r.Info.Default, Where = r.Info.Where, FromSource = r.Info.FromSource };
                 var cur = r.Value != "" ? r.Value : r.Dflt ?? "";
-                info.Choices.Add(new KeyValuePair<string, string>("", "Windows decides"));
+                info.Choices.Add(new KeyValuePair<string, string>("", Os.Name + " decides"));
                 bool matched = false;
                 foreach (var c in cards)
                 {
@@ -328,7 +328,7 @@ namespace Ltl
             ["DLSS preset"] = "NVIDIA's model. Newer letters are sharper.",
             ["Frame generation"] = "Extra frames: smoother, a little more delay.",
             ["Frame generator"] = "What makes the in-between frames.",
-            ["HDR"] = "Needs Windows in HDR mode too.",
+            ["HDR"] = "Needs " + Os.Name + " in HDR mode too.",
             ["HDR peak brightness"] = "The brightest highlights, in nits.",
             ["HDR paper white"] = "How bright white menus and text are, in nits.",
             ["DualSense triggers"] = "Resistance in a DualSense's triggers.",

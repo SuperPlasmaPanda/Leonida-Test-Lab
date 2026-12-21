@@ -17,6 +17,12 @@ namespace Ltl
 
         // A path as this system writes it: every \ and / as its own separator.
         public static string Local(string path) => path.Replace(other, Path.DirectorySeparatorChar);
+        // The drive a folder is on: "E:\", or where Linux has its disk ("/mnt/games", "/").
+        public static string Drive(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || Path.DirectorySeparatorChar == '\\') return Path.GetPathRoot(folder);
+            var at = Folder(Path.GetFullPath(folder)); return DriveInfo.GetDrives().Select(d => d.Name).Where(d => at.StartsWith(Folder(d))).OrderByDescending(d => d.Length).FirstOrDefault();
+        }
         // Without its last separator, and with exactly one.
         public static string Bare(string dir) => (dir ?? "").TrimEnd(Path.DirectorySeparatorChar);
         public static string Folder(string dir) => Bare(dir) + Sep;

@@ -101,7 +101,7 @@ namespace Ltl
             var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
             var logsMark = Glyph("\uE73E", 14, GoodC);
             var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and Windows. Your name, PC name and folders are taken out."), 8);
+            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
             var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
             logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
             sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));
@@ -168,7 +168,7 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             sp.Children.Add(Heading("Help fix bugs?"));
             sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
-            var g = Lists(new[] { "The build and setting", "A few log lines", "Card, driver, Windows" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
+            var g = Lists(new[] { "The build and setting", "A few log lines", "Card, driver, " + Os.Name }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
             sp.Children.Add(Gap(Card(g, 12), 12));
             sp.Children.Add(Gap(Para(StatsWhy), 12));
             var example = LinkBtn("Example"); var statsEx = LinkBtn("Stats example"); var no = Act("No thanks"); var only = Act("Bug reports only"); var yes = Act("Reports and stats", true);
@@ -254,7 +254,7 @@ namespace Ltl
             o.Add(Section("Summary", KindName(S("kind")), null, Facts(new[] {
                 (user ? "Title" : "Check", user ? S("title") : S("check")), ("Asked", S("asked")), ("Log says", S("log_says")),
                 ("Build", build), ("Test Lab", $"{S("lab_version")}" + (string.IsNullOrEmpty(S("self_test")) ? "" : $"  ·  self-test {S("self_test")}")),
-                ("PC", string.Join(", ", new[] { S("gpu"), S("driver") == null ? null : "driver " + S("driver"), S("windows") }.Where(x => !string.IsNullOrEmpty(x)))), ("Note", S("note")) }), openFirst));
+                ("PC", string.Join(", ", new[] { S("gpu"), S("driver") == null ? null : "driver " + S("driver"), S("windows") ?? S("system") }.Where(x => !string.IsNullOrEmpty(x)))), ("Note", S("note")) }), openFirst));
             if (user) o.Add(Section("Your message", null, null, Para(S("message") ?? "", TxtC), true));
             var proof = Json.L(r, "proof").Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
             if (proof.Count > 0) o.Add(Section("Log lines", $"{proof.Count} line{(proof.Count == 1 ? "" : "s")}", null, Mono(string.Join("\n", proof)), true));

@@ -698,7 +698,7 @@ namespace Ltl
             var dir = Report.RunDir(label);
             var of = Flat("Open folder", "\uE838", () => { if (dir != null) Os.Desktop.OpenFolder(dir); }); of.IsEnabled = dir != null; acts.Children.Add(of);
             var logF = dir == null ? null : Path.Combine(dir, "game-log.txt");
-            var ol = Flat("Open log", "\uE7C3", () => { if (logF != null && File.Exists(logF)) U.Open("notepad.exe", U.Quote(logF)); }); ol.IsEnabled = logF != null && File.Exists(logF); acts.Children.Add(ol);
+            var ol = Flat("Open log", "\uE7C3", () => { if (logF != null && File.Exists(logF)) Os.Desktop.OpenText(logF); }); ol.IsEnabled = logF != null && File.Exists(logF); acts.Children.Add(ol);
             acts.Children.Add(Flat("Diagnostic bundle", "\uE8B7", () => DiagnosticDialog(label)));
             acts.Children.Add(Flat("Analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(label), Report.RunName(label)), null, true));
             bar.Children.Add(acts);
@@ -834,7 +834,7 @@ namespace Ltl
             {
                 var m = new ContextMenu { PlacementTarget = lab, Placement = PlacementMode.Bottom };
                 var ev = new MenuItem { Header = "Events", ToolTip = "The test runner's log: what it did and why" }; ev.Click += (s2, e2) => EventsWindow(); m.Items.Add(ev);
-                var pc = new MenuItem { Header = "This PC", ToolTip = "The hardware and Windows settings the numbers come from" }; pc.Click += (s2, e2) => ThisPcWindow(); m.Items.Add(pc);
+                var pc = new MenuItem { Header = "This PC", ToolTip = $"The hardware and {Os.Name} settings the numbers come from" }; pc.Click += (s2, e2) => ThisPcWindow(); m.Items.Add(pc);
                 Shell.OpenMenu(m);
             };
             // More (⋯), in both modes: what used to be Analysis, Results and Lab in Benchmark's bar, and the updates
@@ -852,7 +852,7 @@ namespace Ltl
                     m.Items.Add(new Separator());
                 }
                 item("Events", "The test runner's log: what it did and why", () => EventsWindow());
-                item("This PC", "The hardware and Windows settings the numbers come from", () => ThisPcWindow());
+                item("This PC", $"The hardware and {Os.Name} settings the numbers come from", () => ThisPcWindow());
                 m.Items.Add(new Separator());
                 item("Check for updates", "Look for a newer Test Lab (this is " + Report.Version + ")", () => UpdateLab());
                 item("What's new in this version", "This version's patch notes", () => LabNotes());

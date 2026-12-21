@@ -10,6 +10,7 @@ namespace Ltl
     sealed class LinuxDesktop(ICards cards) : IDesktop
     {
         public void OpenFolder(string dir) => U.Open(dir);   // (xdg-open: the desktop's own file manager)
+        public void OpenText(string file) => U.Open(file);   // (and its own text editor)
 
         public (int Width, int Height) ScreenSize() { var s = XScreens.Main(); return s == null ? (0, 0) : (s.Width, s.Height); }
         public HashSet<(int Width, int Height)> ScreenSizes()

@@ -366,7 +366,7 @@
           <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="138" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-          <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe. You can also drop one on the window, or paste a link.">
+          <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a {PROGRAM}. You can also drop one on the window, or paste a link.">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
         <StackPanel x:Name="BenchBar" Orientation="Horizontal" VerticalAlignment="Center">
@@ -383,7 +383,7 @@
             </ControlTemplate></Button.Template>
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock Text="Run a test" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-          <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+          <Button x:Name="BtnNewBuild" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a {PROGRAM}">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
               <TextBlock x:Name="LblNewBuild" Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
@@ -653,7 +653,7 @@
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid VerticalAlignment="Top" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate><Grid>
               <!-- the last tile: add a build (a link, a folder or an exe) -->
-              <Button Visibility="{Binding AddVis}" Tag="add-build" Margin="4" Height="210" Width="300" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="Hand" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a victory.exe">
+              <Button Visibility="{Binding AddVis}" Tag="add-build" Margin="4" Height="210" Width="300" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="Hand" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a {PROGRAM}">
                 <Button.Template><ControlTemplate TargetType="Button">
                   <Grid Background="Transparent">
                     <Rectangle x:Name="r" RadiusX="12" RadiusY="12" Stroke="#3A3346" StrokeThickness="1.5" StrokeDashArray="5 4" Fill="#17141E"/>
