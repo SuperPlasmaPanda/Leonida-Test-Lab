@@ -20,6 +20,10 @@ The Lab reads the issues back (public API, no token): a closed issue tells the p
 fixed (label `fixed-in-<version>`, or the milestone, says in which version), and an open issue labelled `build-bug`
 puts a "Known bug" tag on that build's Play card.
 
+## Linux Labs (3.0)
+
+Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (Max's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
+
 ## Community results
 
 The same worker also holds the community board (design: `docs/superpowers/specs/2026-12-20-community-board-design.md`):

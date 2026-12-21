@@ -124,7 +124,7 @@ namespace Ltl
             step("community: the upload holds only what the design lists", () =>
             {
                 var r = Community.Make(RunOf(41.2, route: ""), Check(), "fedcba9876543210", "0011223344556677");
-                var want = "schema lab_id lab_version test save_fingerprint width height dlss_mode upscaler rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms frame_hist";
+                var want = "schema lab_id lab_version system test save_fingerprint width height dlss_mode upscaler rr build_name build_version build_fingerprint gpu gpu_vram_gb cpu ram_gb driver windows_build fps_median fps_average low_1 low_01 stutters frametime_p99_ms seconds cpu_busy_ms gpu_busy_ms frame_hist";
                 var got = string.Join(" ", r.Keys); if (got != want) throw new Exception("fields: " + got);
                 var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
                 if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
@@ -143,6 +143,13 @@ namespace Ltl
                 if (Community.Group(new[] { pc("a", 30), other }).Count != 2) throw new Exception("two setups were mixed");
                 var cpu2 = (Dictionary<string, object>)pc("e", 40); cpu2["cpu"] = "Core i9-14900K";
                 if (Community.Group(new[] { pc("a", 30), cpu2 }).Count != 2) throw new Exception("two processors were mixed");
+                // (Linux and Windows results are never on one board: a row of the other system is a setup of its own, and each Lab
+                //  shows only its own system's rows; a row with no system is a Windows one, from a Lab before 3.0)
+                var lin = (Dictionary<string, object>)pc("h", 30); lin["system"] = "linux"; var win = (Dictionary<string, object>)pc("i", 30); win["system"] = "windows";
+                if (Community.Group(new[] { pc("a", 30), lin }).Count != 2 || Community.Group(new[] { pc("a", 30), win }).Count != 1) throw new Exception("Linux and Windows rows were mixed, or an old row was not Windows");
+                var ours = (List<object>)Community.Ours(new List<object> { pc("a", 30), lin, win });
+                if (ours.Count != (Community.OwnSystem == "linux" ? 1 : 2) || ours.Any(o => Community.SystemOf(o) != Community.OwnSystem)) throw new Exception("the Lab showed another system's rows");
+                if ((string)Community.Make(RunOf(41.2), Check(), "fedcba9876543210", null)["system"] != Community.OwnSystem) throw new Exception("the upload does not say its system");
                 if (g[0].LimitedBy != "CPU") throw new Exception("limited by: " + g[0].LimitedBy);
                 var held = (Dictionary<string, object>)pc("f", 99); held["unconfirmed"] = true;
                 if (Community.Group(new[] { pc("a", 30), held })[0].Fps != 30) throw new Exception("an unconfirmed outlier was counted");

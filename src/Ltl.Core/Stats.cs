@@ -70,7 +70,7 @@ namespace Ltl
             var p = U.Pretty(build ?? "");
             var e = new Dictionary<string, object>
             {
-                ["kind"] = kind, ["at"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["lab_version"] = Report.Version, ["lab_id"] = BugReport.LabId(),
+                ["kind"] = kind, ["at"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["lab_version"] = Report.Version, ["lab_id"] = BugReport.LabId(), ["system"] = Community.OwnSystem,
                 ["build_name"] = build == null ? "" : p[0], ["build_version"] = build == null ? "" : p[1],
                 ["gpu"] = hw("gpu"), ["gpu_maker"] = hw("gpu_maker"), ["vram_gb"] = pc.TryGetValue("gpu_vram_gb", out var vr) ? vr : null, ["driver"] = hw("gpu_driver"),
                 ["cpu"] = hw("cpu"), ["cpu_threads"] = pc.TryGetValue("cpu_threads", out var ct) ? ct : null, ["ram_gb"] = pc.TryGetValue("ram_gb", out var rg) ? rg : null,

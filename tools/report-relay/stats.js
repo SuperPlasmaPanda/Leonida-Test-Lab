@@ -12,7 +12,9 @@ export function validateStat(e, scrub) {
   if (!STAT_KINDS.includes(e.kind)) return "unknown kind";
   if (!/^[0-9a-f]{16}$/.test(e.lab_id || "")) return "bad lab_id";
   if (!/^\d+\.\d+\.\d+$/.test(e.lab_version || "")) return "bad lab_version";
-  const out = { kind: e.kind, lab_id: e.lab_id, lab_version: e.lab_version };
+  // (the system the Lab ran on; none from a Lab before 3.0, which ran on Windows)
+  if (e.system != null && !["windows", "linux"].includes(e.system)) return "unknown system";
+  const out = { kind: e.kind, lab_id: e.lab_id, lab_version: e.lab_version, system: e.system ?? "windows" };
   for (const [k, max] of Object.entries(TOP)) {
     const v = e[k] == null ? "" : e[k];
     if (typeof v !== "string" || v.length > max) return "bad " + k;

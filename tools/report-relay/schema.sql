@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS results (
   gpu TEXT NOT NULL, gpu_vram_gb REAL, cpu TEXT NOT NULL, ram_gb REAL, driver TEXT, windows_build TEXT,
   fps_median REAL NOT NULL, fps_average REAL, low_1 REAL NOT NULL, low_01 REAL, stutters INTEGER, frametime_p99_ms REAL, seconds REAL,
   cpu_busy_ms REAL, gpu_busy_ms REAL,
-  changes TEXT                   -- what the run changed from its build's defaults, JSON [{setting, value, why}] (the board's *); NULL: none
+  changes TEXT,                  -- what the run changed from its build's defaults, JSON [{setting, value, why}] (the board's *); NULL: none
+  system TEXT NOT NULL DEFAULT 'windows'   -- windows | linux: never on one board (results.js SYSTEMS)
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
 
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS stats (
   lab_version TEXT NOT NULL,
   build_name TEXT, build_version TEXT,
   gpu TEXT, gpu_maker TEXT, vram_gb REAL, driver TEXT, cpu TEXT, cpu_threads INTEGER, ram_gb REAL,
-  data TEXT NOT NULL             -- the event's own numbers and short words, as JSON
+  data TEXT NOT NULL,            -- the event's own numbers and short words, as JSON
+  system TEXT NOT NULL DEFAULT 'windows'   -- windows | linux
 );
 CREATE INDEX IF NOT EXISTS stats_kind ON stats(kind, received);

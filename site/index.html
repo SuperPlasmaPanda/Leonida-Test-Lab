@@ -147,6 +147,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   <nav class="main" aria-label="Pages">
     <a href="#/">Find my PC</a><a href="#/board">Leaderboard</a><a href="#/builds">Builds</a><a href="#/compare">Compare</a><a href="#/how">How we test</a>
   </nav>
+  <div class="seg" id="sys" role="group" aria-label="System" title="Linux and Windows results are never on one board: they are measured in different places"><button data-sys="windows">Windows</button><button data-sys="linux">Linux</button></div>
   <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest">Download the Lab</a>
 </div></header>
 
@@ -165,7 +166,17 @@ const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board";
 const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
 const PICTURE = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr"];
 const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
-let ROWS = [], MADE = null;
+let ROWS = [], MADE = null, ALL = [];
+// The system whose board is shown: Linux and Windows results are never on one board (Windows measures with PresentMon, Linux
+// with the Lab's own Vulkan layer). A row with no system is from a Lab before 3.0, which ran on Windows alone.
+let SYS = localStorage.getItem("ltl-system") === "linux" ? "linux" : "windows";
+const systemOf = r => r.system || "windows";
+function showSystem() {
+  ROWS = ALL.filter(r => systemOf(r) === SYS);
+  document.querySelectorAll("#sys button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sys === SYS)));
+}
+document.querySelectorAll("#sys button").forEach(b => b.addEventListener("click", () => { SYS = b.dataset.sys; localStorage.setItem("ltl-system", SYS); showSystem(); route(); }));
+showSystem();
 
 // ---------- helpers (text always goes in as text, never as markup) ----------
 function h(tag, attrs, ...kids) {
@@ -468,15 +479,16 @@ function how(view) {
       item("The middle result", "Each PC's own middle run is taken first, then the middle PC of a group. One PC running a build fifty times still counts once, and one odd result can't move the number."),
       item("Held back by", "PresentMon measures how long the processor and the graphics card were busy each frame. The one busy over 15% longer held the PC back. On a build held back by the processor, a faster card won't help."),
       item("Checked for tampering", "The Lab is open source, so nothing can stop every fake, but a fake can't move the board. Each result sends its frame times, and the summary is worked out again from them. The fps, lows and busy times have to fit each other. A result much faster than every other PC with the same card and build waits until a second PC gets close to it. Each PC counts once, and the board shows the middle PC."),
+      item("Linux and Windows apart", "Windows results are measured with PresentMon, Linux results with the Lab's own Vulkan layer inside the game. The two are never on one board: the switch at the top picks which one you see."),
       item("Faster means on the same PC", "Version to version and Compare only count PCs that ran both builds at the same picture setting. Under 2% is called the same: that's within run-to-run noise."),
-      item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver and Windows version, the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
+      item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver, the system (Windows and its version, or Linux and its name and version), the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
       item("Join in", ["Download the Lab, then turn on Settings > Share my benchmark results and tick Community test when you run a test. ", h("a", { href: "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest" }, "Download the Lab")]) ));
 }
 
 window.addEventListener("hashchange", route);
 fetch(BOARD).then(r => r.json()).then(j => {
   if (!j.ok) throw new Error(j.error || "no board");
-  ROWS = j.rows || []; MADE = j.made;
+  ALL = j.rows || []; MADE = j.made; showSystem();
   document.getElementById("made").textContent = `Community results from the Leonida Test Lab. Updated ${new Date(MADE).toLocaleString()}, every 5 minutes.`;
   route();
 }).catch(() => {

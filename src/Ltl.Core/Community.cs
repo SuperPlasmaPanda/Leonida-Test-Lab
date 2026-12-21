@@ -139,7 +139,7 @@ namespace Ltl
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             var up = new Dictionary<string, object>
             {
-                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version,
+                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
                 ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
@@ -301,16 +301,23 @@ namespace Ltl
             {
                 var req = (HttpWebRequest)WebRequest.Create(Relay("board")); req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                 string text; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) text = rd.ReadToEnd();
-                var o = Json.Parse(text); if (Json.B(o, "ok")) { Directory.CreateDirectory(Dir); U.Write(keep, text); when = "now"; return Json.At(o, "rows"); }
+                var o = Json.Parse(text); if (Json.B(o, "ok")) { Directory.CreateDirectory(Dir); U.Write(keep, text); when = "now"; return Ours(Json.At(o, "rows")); }
             }
             catch (Exception e) { Log("board: " + e.Message); }
             if (!File.Exists(keep)) return null;
             when = File.GetLastWriteTime(keep).ToString("d MMM HH:mm", U.Inv);
-            return Json.At(Json.Parse(U.Read(keep)), "rows");
+            return Ours(Json.At(Json.Parse(U.Read(keep)), "rows"));
         }
+        // The system a Lab's results are of. Linux and Windows results are never put on one board: they are measured in
+        // different places (PresentMon on Windows, the Lab's Vulkan layer on Linux), so each Lab shows its own system's
+        // board. A row with no system is from a Lab before 3.0, which ran on Windows alone.
+        public static string OwnSystem => OperatingSystem.IsWindows() ? "windows" : "linux";
+        public static string SystemOf(object row) => Json.S(row, "system") is { Length: > 0 } s ? s : "windows";
+        public static string SetupValue(object row, string key) => key == "system" ? SystemOf(row) : Json.S(row, key) ?? "";
+        internal static object Ours(object rows) => rows is List<object> l ? l.Where(r => SystemOf(r) == OwnSystem).ToList() : rows;
 
         // The same setup: test, save, picture, PC parts (card AND processor: a CPU-bound build's number is the processor's) and build.
-        public static readonly string[] Setup = { "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
+        public static readonly string[] Setup = { "system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version" };
         // What a board row changed from its build's defaults ("changes" from the relay: [{setting, value, why}], the *), and
         // the part of its setup's key they make (settings and values, sorted; "" for a base run): never mixed with base runs.
         public static List<object> ChangesOf(object row) => Json.L(row, "changes").Where(c => Json.S(c, "setting") != null).ToList();
@@ -324,7 +331,7 @@ namespace Ltl
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
         // (unconfirmed rows: a new outlier the relay holds until a second PC comes near it; never counted)
         public static List<Row> Group(IEnumerable<object> pcRows) =>
-            pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => Json.S(r, k) ?? "").Concat(new[] { ChangeKey(r) }))).Select(g =>
+            pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => SetupValue(r, k)).Concat(new[] { ChangeKey(r) }))).Select(g =>
             {
                 var x = new Row { Pcs = g.Count(), Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)), PcRows = g.ToList() };
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);

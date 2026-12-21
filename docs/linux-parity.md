@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 300 done, 21 in progress, 17 not started. 28 cannot be exactly the same.**
+**338 rows: 300 done, 24 in progress, 14 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -273,10 +273,10 @@ same code on both systems.
 | Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | in progress | the form opens and shows what would be sent; nothing was sent from a test |
 | Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | done | checked 2026-12-21 in a copy with no network and a pretend relay on the PC itself: a crash is queued, sent and filed, with no path or name in it. The scrubber missed Linux paths after a colon, after file:// and starting at ~: fixed, with checks. Nothing was sent to the real relay |
 | First-start questions (reports, stats) | WPF | Avalonia window on the same shared code | Lab | done | checked 2026-12-21 in a sealed copy without network: game folder, then the question; every answer is kept, closing it asks again next time, nothing asked twice |
-| Anonymous stats (opt in) | relay | same code, says Linux | Lab | not started | the relay's tables must accept it; changing it online is Max's step |
+| Anonymous stats (opt in) | relay | same code; every event says its system | Lab | in progress | code done 21 Dec 2026 and tested (relay: node test.mjs; Lab: self-tests; website: a copy on this PC with a made-up board, the switch shows each system's rows only). **Not online**: deploying the relay and its migration is Max's step (tools/report-relay/README.md) |
 | Diagnostic bundle (review, Save ZIP) | DiagnosticBundle.cs | same code | Lab | done | checked 2026-12-21: opened from a run's page, saved as .zip, no path or user name in it (Linux paths are taken out from any folder) |
-| Share benchmark results; community board; fairness rules | Community.cs, relay | same rules plus the system in every row | Lab | not started | Linux rows need a column in the relay and on the website |
-| Community board on the website | site/ | shows the system | Lab | not started | publishing is Max's step |
+| Share benchmark results; community board; fairness rules | Community.cs, relay | same rules; the system is part of every setup, so Linux and Windows rows never share a board; the Lab shows its own system's rows | Lab | in progress | code done 21 Dec 2026 and tested (relay: node test.mjs; Lab: self-tests; website: a copy on this PC with a made-up board, the switch shows each system's rows only). **Not online**: deploying the relay and its migration is Max's step (tools/report-relay/README.md) |
+| Community board on the website | site/ | a Windows / Linux switch over every page | Lab | in progress | code done 21 Dec 2026 and tested (relay: node test.mjs; Lab: self-tests; website: a copy on this PC with a made-up board, the switch shows each system's rows only). **Not online**: deploying the relay and its migration is Max's step (tools/report-relay/README.md) |
 
 ## Agent commands
 

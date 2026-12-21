@@ -37,7 +37,7 @@ namespace Ltl
         }
 
         static bool Same(object a, string k, string v) => string.Equals(Json.S(a, k) ?? "", v ?? "", StringComparison.OrdinalIgnoreCase);
-        static string SetupKey(object r) => string.Join("\u0001", Community.Setup.Select(k => Json.S(r, k) ?? "").Concat(new[] { Community.ChangeKey(r) }));
+        static string SetupKey(object r) => string.Join("\u0001", Community.Setup.Select(k => Community.SetupValue(r, k)).Concat(new[] { Community.ChangeKey(r) }));
 
         void FillCommunity(StackPanel box)
         {

@@ -9,6 +9,9 @@ export const MODES = ["dlaa", "quality", "balanced", "performance", "ultra-perfo
 // the upscaler that made the picture (a Lab before 2.0.13 sends none: those runs were DLSS)
 export const UPSCALERS = ["dlss", "xess", "fsr"];
 export const RESULTS_PER_DAY = 60;
+// the system the Lab ran on (a Lab before 3.0 sends none: it ran on Windows). Linux and Windows results are never on one
+// board: Windows measures with PresentMon, Linux with the Lab's own Vulkan layer, so they are setups of their own.
+export const SYSTEMS = ["windows", "linux"];
 
 // text from a PC: no control characters, no markup, trimmed and cut to max
 const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -23,8 +26,9 @@ export function validateResult(r, scrub = s => s) {
   if (!MODES.includes(r.dlss_mode)) return "unknown dlss_mode";
   if (typeof r.rr !== "boolean") return "bad rr";
   if (r.upscaler != null && !UPSCALERS.includes(r.upscaler)) return "unknown upscaler";
+  if (r.system != null && !SYSTEMS.includes(r.system)) return "unknown system";
   if (!Number.isInteger(r.width) || !Number.isInteger(r.height) || !num(r.width, 320, 8192) || !num(r.height, 240, 8192)) return "bad size";
-  const out = { lab_version: r.lab_version, test: r.test, width: r.width, height: r.height, dlss_mode: r.dlss_mode, upscaler: r.upscaler ?? "dlss", rr: r.rr ? 1 : 0 };
+  const out = { lab_version: r.lab_version, test: r.test, width: r.width, height: r.height, dlss_mode: r.dlss_mode, upscaler: r.upscaler ?? "dlss", rr: r.rr ? 1 : 0, system: r.system ?? "windows" };
   for (const [k, max, need] of [["build_name", 60, true], ["build_version", 40, true], ["gpu", 80, true], ["cpu", 80, true], ["driver", 40, false], ["windows_build", 40, false]]) {
     const v = r[k];
     if (v == null || v === "") { if (need) return "no " + k; out[k] = null; continue; }
@@ -115,7 +119,7 @@ export function median(xs) {
 const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 
 // what makes two results comparable (the same setup: build, test, picture and PC parts)
-export const SETUP = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
+export const SETUP = ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
 // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
 export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
@@ -144,7 +148,7 @@ export function pcRows(rows) {
   return [...by.values()].map(g => {
     const f = g[0];
     const row = { pc: f.pc.slice(0, 8), ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
-    for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : k === "upscaler" ? f[k] ?? "dlss" : f[k];
+    for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : k === "upscaler" ? f[k] ?? "dlss" : k === "system" ? f[k] ?? "windows" : f[k];
     row.changes = changesOf(f);   // (the same for every run of the row: they are part of its key)
     for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
     return row;
@@ -157,7 +161,7 @@ export function pcRows(rows) {
 export const OUTLIER = 1.35;
 export function vet(rows, hidden = []) {
   const shown = rows.filter(r => !hidden.includes(r.pc));
-  const peerKey = r => ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
+  const peerKey = r => ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
   const by = new Map(); for (const r of shown) (by.get(peerKey(r)) || by.set(peerKey(r), []).get(peerKey(r))).push(r);
   for (const r of shown) {
     const others = by.get(peerKey(r)).filter(x => x.pc !== r.pc);
