@@ -130,8 +130,8 @@ namespace Ltl
         // Look: one quiet ink panel; numbers right-aligned in even-width figures so they line up from row to row; colour
         // only where it means something (blue CPU, orange graphics card, amber a problem); sections parted by a hairline.
         static readonly FontFamily Ui = new FontFamily("Segoe UI Variable Text, Segoe UI"), Display = new FontFamily("Segoe UI Variable Display, Segoe UI");
-        static SolidColorBrush Br(byte r, byte g, byte b, byte a = 0xFF) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
-        static readonly SolidColorBrush Ink = Br(0xF3, 0xF0, 0xF7), Soft = Br(0xB8, 0xB1, 0xC6), Muted = Br(0x80, 0x79, 0x91), Rule = Br(0xFF, 0xFF, 0xFF, 0x16),
+        static Brush Br(byte r, byte g, byte b, byte a = 0xFF) => Paint.Solid(Color.FromArgb(a, r, g, b));
+        static readonly Brush Ink = Br(0xF3, 0xF0, 0xF7), Soft = Br(0xB8, 0xB1, 0xC6), Muted = Br(0x80, 0x79, 0x91), Rule = Br(0xFF, 0xFF, 0xFF, 0x16),
             Track = Br(0xFF, 0xFF, 0xFF, 0x12), Panel = Br(0x17, 0x14, 0x1E, 0xE0), Edge = Br(0xFF, 0xFF, 0xFF, 0x1C),
             Cpu = Br(0x8F, 0xB8, 0xFF), CpuLine = Br(0x8F, 0xB8, 0xFF, 0xB0), Card = Br(0xFF, 0xA4, 0x5C), CardFill = Br(0xFF, 0xA4, 0x5C, 0x2A), Warn = Br(0xFF, 0xC8, 0x6B), Bad = Br(0xFF, 0x6B, 0x6B),
             Shader = Br(0xC9, 0xA2, 0xFF), Stream = Br(0x6F, 0xD3, 0xC0);

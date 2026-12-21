@@ -38,7 +38,7 @@ namespace Ltl
         // the main window's drop-down, for the windows here
         static string BuildBoxStyle() => Between(Res("MainWindow.xaml"), "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"");
         static readonly FontFamily Mdl2 = new FontFamily("Segoe MDL2 Assets"), MonoF = new FontFamily("Cascadia Mono, Consolas"), DisplayF = new FontFamily("Segoe UI Variable Display, Segoe UI");
-        static Brush Tint(string hex, byte a) { var c = (Color)ColorConverter.ConvertFromString(hex); var b = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)); b.Freeze(); return b; }
+        static Brush Tint(string hex, byte a) { var c = (Color)ColorConverter.ConvertFromString(hex); return Paint.Solid(Color.FromArgb(a, c.R, c.G, c.B)); }
         // A status pill: icon and word in its colour on a faint wash of it. pulse: a breathing dot (a run going on).
         static Border Pill(string text, string color, string icon, bool pulse = false, string tip = null)
         {

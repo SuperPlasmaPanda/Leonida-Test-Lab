@@ -12,6 +12,9 @@ namespace Ltl
     static class Paint
     {
         // A colour gradient across what it paints: from the top left corner towards (x, y), in parts of its width and height.
+        // A brush of one colour that any thread may make and use, and the colour of such a brush.
+        public static Brush Solid(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        public static Color ColorOf(Brush b) => ((SolidColorBrush)b).Color;
         public static Brush Gradient(double x, double y, params (Color Color, double At)[] stops)
         {
             var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(x, y) };

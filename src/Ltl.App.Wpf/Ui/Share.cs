@@ -108,7 +108,7 @@ namespace Ltl
                     if (picA != null) root.Children.Add(new Image { Source = picA, Stretch = Stretch.UniformToFill, Width = W / 2, Height = H, HorizontalAlignment = HorizontalAlignment.Left });
                     if (picB != null) root.Children.Add(new Image { Source = picB, Stretch = Stretch.UniformToFill, Width = W / 2, Height = H, HorizontalAlignment = HorizontalAlignment.Right });
                 }
-                root.Children.Add(new Rectangle { Fill = b == null ? fade(ink(0xE8), ink(0x38), true) : (Brush)new SolidColorBrush(ink(0x50)) });
+                root.Children.Add(new Rectangle { Fill = b == null ? fade(ink(0xE8), ink(0x38), true) : Paint.Solid(ink(0x50)) });
                 root.Children.Add(new Rectangle { Fill = fade(ink(0x30), ink(0xD0), false) });
                 var body = new DockPanel { Margin = new Thickness(48, 36, 48, 30) };
                 // header

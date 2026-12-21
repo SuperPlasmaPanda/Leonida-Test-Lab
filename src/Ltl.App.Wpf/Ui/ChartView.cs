@@ -13,7 +13,7 @@ namespace Ltl
 {
     public static class ChartView
     {
-        static Brush B(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        static Brush B(string hex) => Paint.Solid((Color)ColorConverter.ConvertFromString(hex));
         static TextBlock Txt(string s, double size, string hex, bool bold = false) => new TextBlock { Text = s, FontSize = size, Foreground = B(hex), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
         static ToolTip Tip(string text)
         {

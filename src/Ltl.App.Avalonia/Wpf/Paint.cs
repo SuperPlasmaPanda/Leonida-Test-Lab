@@ -14,11 +14,14 @@ namespace Ltl
     static class Paint
     {
         // A colour gradient across what it paints: from the top left corner towards (x, y), in parts of its width and height.
+        // A brush of one colour that any thread may make and use, and the colour of such a brush.
+        public static Brush Solid(Color c) => new Avalonia.Media.Immutable.ImmutableSolidColorBrush(c);
+        public static Color ColorOf(Brush b) => ((ISolidColorBrush)b).Color;
         public static Brush Gradient(double x, double y, params (Color Color, double At)[] stops)
         {
             var g = new Avalonia.Media.LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(x, y, RelativeUnit.Relative) };
             foreach (var s in stops) g.GradientStops.Add(new GradientStop(s.Color, s.At));
-            return g;
+            return g.ToImmutable();
         }
 
         // ---------------- pictures ----------------

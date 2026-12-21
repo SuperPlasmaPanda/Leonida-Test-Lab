@@ -55,7 +55,7 @@ namespace Ltl
 
         T E<T>(string n) where T : class => (ui.TryGetValue(n, out var e) ? e : ui[n] = win.FindName(n) as FrameworkElement) as T;   // (looked up in the layout the first time it is asked for)
         TextBlock TB(string n) => E<TextBlock>(n);
-        internal static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        internal static Brush Brush(string hex) => Paint.Solid((Color)ColorConverter.ConvertFromString(hex));
         static Brush Grad(string a, string b) => Paint.Gradient(1, 0, ((Color)ColorConverter.ConvertFromString(a), 0), ((Color)ColorConverter.ConvertFromString(b), 1));
         static string Res(string name)
         {

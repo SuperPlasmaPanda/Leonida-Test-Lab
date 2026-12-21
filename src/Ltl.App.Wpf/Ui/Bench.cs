@@ -331,7 +331,7 @@ namespace Ltl
             chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
             Put(g, chev, "chev");
             var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + (wideTable ? "" : $"\n0.1% low {(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : "–")} · {ln.Runs} runs") };
-            if (mark != null) { row.Background = new SolidColorBrush(Color.FromArgb(0x16, ((SolidColorBrush)Brush(mark)).Color.R, ((SolidColorBrush)Brush(mark)).Color.G, ((SolidColorBrush)Brush(mark)).Color.B)); row.BorderBrush = Brush(mark); row.BorderThickness = new Thickness(2, 0, 0, 1); }
+            if (mark != null) { row.Background = Tint(mark, 0x16); row.BorderBrush = Brush(mark); row.BorderThickness = new Thickness(2, 0, 0, 1); }
             else { row.Background = Brushes.Transparent; row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonUp += (s, e) =>
             {
@@ -564,7 +564,7 @@ namespace Ltl
                 foreach (var r in rows)
                 {
                     ri++; mt.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
-                    at(Tx(r.Name, 13, Txt2C), ri, 0); at(Num(r.A, 13), ri, 1); at(Num(r.B, 13), ri, 2); at(Num(r.Diff, 13, ((SolidColorBrush)r.DiffColor).Color == ((SolidColorBrush)Brush("#A39AB3")).Color ? Txt3C : r.DiffColor.ToString(), FontWeights.SemiBold), ri, 3);
+                    at(Tx(r.Name, 13, Txt2C), ri, 0); at(Num(r.A, 13), ri, 1); at(Num(r.B, 13), ri, 2); at(Num(r.Diff, 13, Paint.ColorOf(r.DiffColor) == Paint.ColorOf(Brush("#A39AB3")) ? Txt3C : r.DiffColor.ToString(), FontWeights.SemiBold), ri, 3);
                 }
                 // memory: lower is better
                 Func<BoardRow, Tuple<double?, double?, bool>> sm = SetupMem; var ma = sm(a); var mb = sm(b);
@@ -751,7 +751,7 @@ namespace Ltl
                 g.Children.Add(Tx(r.Name, 13, TxtC));
                 var a = Tx(r.A, 11, Txt2C); a.FontFamily = new FontFamily("Consolas"); a.ToolTip = r.A; a.Margin = new Thickness(0, 0, 10, 0); Grid.SetColumn(a, 1); g.Children.Add(a);
                 var lg = Tx(r.B, 11, Txt3C); lg.FontFamily = new FontFamily("Consolas"); lg.ToolTip = r.B; lg.Margin = new Thickness(0, 0, 10, 0); Grid.SetColumn(lg, 2); g.Children.Add(lg);
-                var st = Num(r.Diff, 13, ((SolidColorBrush)r.DiffColor).Color.ToString(), FontWeights.SemiBold); Grid.SetColumn(st, 3); g.Children.Add(st);
+                var st = Num(r.Diff, 13, Paint.ColorOf(r.DiffColor).ToString(), FontWeights.SemiBold); Grid.SetColumn(st, 3); g.Children.Add(st);
                 body.Children.Add(new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1) });
             }
             // the end of the game's log
