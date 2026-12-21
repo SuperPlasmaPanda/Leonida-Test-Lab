@@ -1083,6 +1083,7 @@ namespace Ltl
                 else
                 {
                     Event($"{r.Label}: compiling ({need})");
+                    if (Os.Name == "Linux" && (r.Has("PORTABLE_CPP=1") || r.Has("MINIMAL_CPP=1"))) Event($"{r.Label}: PORTABLE_CPP and MINIMAL_CPP choose which of Microsoft's compiler files a Windows build uses; on Linux the system's own C compiler is used, so they change nothing here");
                     if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), false, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: " + Toolchain.Why); return null; }
                     Toolchain.RustFor(r.Tree);
                     var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
