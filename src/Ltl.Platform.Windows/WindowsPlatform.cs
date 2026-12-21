@@ -28,6 +28,7 @@ namespace Ltl
     {
         public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.Start(exe, args, dir, outFile, errFile, env, own, load);
         public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.StartTracked(exe, args, dir, outFile, errFile, env, own, load);
+        public Process StartPlay(ProcessStartInfo game) => Process.Start(game);
         public bool LoadQueued => LabProc.LoadQueued;
         public bool LoadInto(int pid, string library) => LabProc.LoadInto(pid, library);
         public bool Alive(int pid) => LabProc.Alive(pid);
@@ -83,6 +84,14 @@ namespace Ltl
         // The game draws on the PC's fast graphics card: Windows' own choice for one program (Settings, Display, Graphics,
         // "High performance"), set for this exe unless the person already chose for it. True when it was set now.
         public string Detour() => null;   // (Windows shows a game on the card its screen is on, and is not asked)
+        sealed class CardNow : ICardReader
+        {
+            readonly Card card; readonly Dictionary<string, System.Diagnostics.PerformanceCounter> keep = new Dictionary<string, System.Diagnostics.PerformanceCounter>();
+            public CardNow(Card c) { card = c; }
+            public CardReading Now() => Gpu.Read(card, keep);
+            public void Dispose() { foreach (var k in keep.Values) try { k.Dispose(); } catch { } keep.Clear(); }
+        }
+        public ICardReader Reader(Card c) => new CardNow(c);
         public bool PreferFast(string exe)
         {
             try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; k.SetValue(exe, "GpuPreference=2;"); return true; } } catch { return false; }

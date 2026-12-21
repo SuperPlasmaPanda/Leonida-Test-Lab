@@ -23,7 +23,7 @@ namespace Ltl
     {
         public sealed class Window
         {
-            public uint Listed, Cosmic; public string Title = "", Program = "", Id = ""; public bool InFront, Minimized, Fullscreen, Closed; public int Width, Height; public DateTime Seen;
+            public uint Listed, Cosmic; public string Title = "", Program = "", Id = ""; public bool InFront, Minimized, Fullscreen, Closed; public int X, Y, Width, Height; public DateTime Seen; internal uint Screen;   // (its place on that screen)
             public IntPtr Handle;   // (the Lab's own number for it)
         }
         [DllImport("libc", SetLastError = true)] static extern int memfd_create(string name, uint flags);
@@ -44,7 +44,8 @@ namespace Ltl
         }
         WaylandWindows(WaylandWire wire)
         {
-            w = wire; registry = w.New((op, r) => { if (op == 0) { uint name = r.U(); var what = r.S(); offered[what] = (name, r.U()); } }); w.Send(1, 1, registry); w.Sync();
+            w = wire; registry = w.New((op, r) => { if (op == 0) { uint name = r.U(); var what = r.S(); offered[what] = (name, r.U()); if (what == "wl_output") screensOffered.Add(offered[what]); } }); w.Send(1, 1, registry); w.Sync();
+            AddScreens();
             if (Bind("zcosmic_toplevel_info_v1", 3, null) != 0 && Has("ext_foreign_toplevel_list_v1")) { Bind("ext_foreign_toplevel_list_v1", 1, NewWindow); w.Sync(); w.Sync(); }   // (twice: their names, then what COSMIC adds)
             if (Has("ext_idle_notifier_v1") && Bind("wl_seat", 5, null) != 0)
             {
@@ -52,6 +53,26 @@ namespace Ltl
                 bool all = offered["ext_idle_notifier_v1"].version >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]);
             }
         }
+        // The desktop's screens: a window's place is told on one of them.
+        public sealed class Screen { public string Name; public int Width, Height; public bool On = true; internal uint Switch; }   // (in the desktop's points)
+        readonly Dictionary<uint, Screen> screens = new Dictionary<uint, Screen>(); readonly List<(uint name, uint version)> screensOffered = new List<(uint, uint)>();
+        void AddScreens()
+        {
+            uint sizes = Bind("zxdg_output_manager_v1", 3, null), power = Bind("zwlr_output_power_manager_v1", 1, null);
+            foreach (var o in screensOffered.Where(o => o.version >= 4))
+            {
+                var s = new Screen();
+                lock (w.Lock)
+                {
+                    var id = w.New((op, r) => { if (op == 4) s.Name = r.S(); }); w.Send(registry, 0, o.name, "wl_output", 4u, id); screens[id] = s;
+                    if (sizes != 0) { var of = w.New((op, r) => { if (op == 1) { s.Width = r.I(); s.Height = r.I(); } }); w.Send(sizes, 1, of, id); }
+                    if (power != 0) { var of = w.New((op, r) => { if (op == 0) s.On = r.U() == 1; }); w.Send(power, 0, of, id); s.Switch = of; }
+                }
+            }
+        }
+        public List<Screen> Screens() { w.Sync(); lock (w.Lock) return screens.Values.ToList(); }
+        public void Power(Screen s, bool on) { if (s.Switch != 0) w.Send(s.Switch, 0, on ? 1u : 0u); }
+        public Screen ScreenOf(Window x) { lock (w.Lock) return screens.GetValueOrDefault(x.Screen); }
         bool Has(string what) => offered.ContainsKey(what);
         // An offered thing, taken in the newest version both know; 0: this desktop does not have it.
         uint Bind(string what, uint newest, Action<int, WireReader> events)
@@ -72,7 +93,7 @@ namespace Ltl
             x.Cosmic = w.New((o, e) =>
             {
                 if (o == 8) { var s = e.Numbers(); x.Minimized = s.Contains(1u); x.InFront = s.Contains(2u); x.Fullscreen = s.Contains(3u); }
-                else if (o == 9) { e.U(); e.I(); e.I(); x.Width = e.I(); x.Height = e.I(); }
+                else if (o == 9) { x.Screen = e.U(); x.X = e.I(); x.Y = e.I(); x.Width = e.I(); x.Height = e.I(); }
             });
             w.Send(bound["zcosmic_toplevel_info_v1"], 1, x.Cosmic, x.Listed);
         }
@@ -143,6 +164,12 @@ namespace Ltl
         {
             var id = Keyboard(); foreach (var down in new[] { 1u, 0u }) { w.Send(id, 1, unchecked((uint)Environment.TickCount64), (uint)code, down); w.Sync(); if (down == 1) Thread.Sleep(60); }
             LabInput = unchecked((uint)Environment.TickCount64);
+        }
+        // A desktop nobody has used for a while turns its screens off. A key no program knows (F24) counts as use: it wakes them
+        // and keeps them on. (An X11 game was not slowed by screens that are off, 21 Dec 2026; one on Wayland was not measured.)
+        public bool WakeAfter(int idleMs)
+        {
+            if (LastInput() is not uint t || unchecked((uint)Environment.TickCount64 - t) < idleMs) return false; lock (keys) Hit(194); return true;
         }
         internal static uint LabInput;   // when the Lab itself last pressed a key
 

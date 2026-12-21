@@ -898,7 +898,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (timerDll != null) { psi.EnvironmentVariables["LTL_TIMER_LOG"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-timer.log")); psi.EnvironmentVariables["LTL_GPU_CRASH"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-gpu-crash.txt")); }
             Os.Cards.PreferFast(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
-            try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
+            try { playProc = Os.Processes.StartPlay(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             if (timerDll != null) { bool put = false; try { put = Os.Processes.LoadInto(playProc.Id, timerDll); } catch { } lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
             playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)

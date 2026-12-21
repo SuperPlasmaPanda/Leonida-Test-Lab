@@ -38,6 +38,13 @@ namespace Ltl
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
             Id = p.Id; p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
+        // A game started for playing: its output is its caller's.
+        LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
+        public static Process Play(ProcessStartInfo psi)
+        {
+            var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName);
+            var p = Process.Start(psi); new LinuxStart(p, mark); return p;
+        }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         static void Line(StreamWriter w, string line) { if (line != null) lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
@@ -57,7 +64,7 @@ namespace Ltl
             for (int round = 0; round < 30; round++) { var left = Marked(); if (left.Count == 0) return "ended"; foreach (var x in left) kill(x, 9); Thread.Sleep(100); }
             return $"{Marked().Count} of its programs could not be ended";
         }
-        public void Dispose() { if (HasExited) { lock (all) all.Remove(this); lock (to) to.Dispose(); lock (errTo) errTo.Dispose(); } }
+        public void Dispose() { if (HasExited) { lock (all) all.Remove(this); to?.Dispose(); errTo?.Dispose(); } }
     }
 
     // What the Lab adds to a game's environment on Linux.

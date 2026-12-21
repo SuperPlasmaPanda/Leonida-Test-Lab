@@ -102,6 +102,9 @@ namespace Ltl
             }) { IsBackground = true };
             t.Start(); return t;
         }
+        // NVIDIA's driver tells through its own library, the others in /sys.
+        public ICardReader Reader(Card c) => c.Vendor == "nvidia" ? new NvidiaNow(c.BusId) : new FromSys(c);
+        sealed class FromSys : ICardReader { readonly Card card; public FromSys(Card c) { card = c; } public CardReading Now() => Reading(card); public void Dispose() { } }
         internal static CardReading Reading(Card c)
         {
             var dev = Device(c); var hw = Sys.Folders(Path.Combine(dev, "hwmon")).FirstOrDefault() ?? "";

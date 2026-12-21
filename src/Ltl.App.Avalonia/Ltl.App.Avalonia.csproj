@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- the screens: one set of files for both apps -->
-    <Compile Include="..\Ltl.App.Wpf\Ui\*.cs" LinkBase="Ui" Exclude="..\Ltl.App.Wpf\Ui\Overlay.cs;..\Ltl.App.Wpf\Ui\Pad.cs;..\Ltl.App.Wpf\Ui\FolderPick.cs;..\Ltl.App.Wpf\Ui\FrameApi.cs" />
+    <Compile Include="..\Ltl.App.Wpf\Ui\*.cs" LinkBase="Ui" Exclude="..\Ltl.App.Wpf\Ui\Pad.cs;..\Ltl.App.Wpf\Ui\FolderPick.cs;..\Ltl.App.Wpf\Ui\FrameApi.cs" />
     <Compile Include="..\Ltl.App.Wpf\WindowScreen.cs" LinkBase="Ui" />
     <EmbeddedResource Include="..\Ltl.App.Wpf\Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Ltl.App.Wpf\ltl.ico" LogicalName="Ltl.ltl.ico" />

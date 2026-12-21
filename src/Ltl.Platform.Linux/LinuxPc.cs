@@ -16,6 +16,7 @@ namespace Ltl
         public LinuxPcFacts(LinuxCards cards) { this.cards = cards; }
         Dictionary<string, object> known; DateTime knownAt;
 
+        public string CpuName() => Hardware().TryGetValue("cpu", out var n) ? n as string : null;
         public Dictionary<string, object> Hardware()
         {
             if (known != null && (DateTime.Now - knownAt).TotalMinutes < 10) return known;

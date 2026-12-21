@@ -75,6 +75,8 @@ namespace Ltl
         // it and everything it starts count as the Lab's own (IOwnGames). load: a library put into the game as it starts.
         int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
+        // A game started for playing: what the caller set up, and what this system adds for its games.
+        Process StartPlay(ProcessStartInfo game);
         bool LoadQueued { get; }             // whether the last start's library went in
         bool LoadInto(int pid, string library);   // a library put into a game that runs already
         bool Alive(int pid);
@@ -133,8 +135,11 @@ namespace Ltl
         long DriverCacheBytes(Card c);
         List<Dictionary<string, object>> Describe();
         string Detour();                     // why frames of the games' card reach the screen slower than they could; null: they do not
+        ICardReader Reader(Card c);          // its readings now, asked again and again (the overlay)
         bool PreferFast(string exe);         // the system's own choice of card for a program; true when it was set now
     }
+
+    public interface ICardReader : IDisposable { CardReading Now(); }
 
     // What a running game uses.
     public interface IGameCounters
@@ -148,6 +153,7 @@ namespace Ltl
         bool Used(int pid, out GameUse use); // cheap: two calls on the game's own process
         double GpuBusy(int pid);
         double VramMb(int pid);
+        double[] CpuLoads();                 // each logical CPU's load since the last call, in percent (the whole PC); null: not told yet
     }
     public struct GameUse { public long CpuTicks; public ulong ReadBytes, WriteBytes; }   // (CpuTicks: 100 ns each, all threads)
 
@@ -156,6 +162,7 @@ namespace Ltl
     {
         Dictionary<string, object> Hardware();
         Dictionary<string, object> SystemFacts();
+        string CpuName();
         List<Tuple<string, double, string>> Gpus();   // name, video memory GB, driver; the most memory first
         double CardMemoryMb();                        // the largest card's own memory; 0: not known
         bool Memory(out double committedMb, out double limitMb, out double ramFreeMb);

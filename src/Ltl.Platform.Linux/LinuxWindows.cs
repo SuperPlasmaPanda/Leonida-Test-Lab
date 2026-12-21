@@ -1,8 +1,10 @@
 // The game's window on Linux, by whichever way the game draws in it: X11 (X11Windows.cs) or Wayland (WaylandWindows.cs).
 // The Lab's frame timer in the game says which (FrameRing.Surface); before it has said so, X11 is asked first.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using SkiaSharp;
 
 namespace Ltl
@@ -19,6 +21,13 @@ namespace Ltl
             if (w == IntPtr.Zero && s?.Kind != FrameRing.X11) w = Desktop?.OfGame(LinuxProcesses.NameOf((int)pid), LinuxProcesses.Started((int)pid), s?.Width ?? 0, s?.Height ?? 0)?.Handle ?? IntPtr.Zero;
             if (w != IntPtr.Zero) game = (w, pid); return w;
         }
+        // A window's place in X11's pixels, whichever way it draws. null: not told.
+        public WindowPlace PlaceOf(IntPtr w, List<XScreen> screens)
+        {
+            var o = OnWayland(w); if (o == null) return x11.PlaceOf(w); var s = Desktop.ScreenOf(o); if (s == null || s.Width == 0) return null;
+            var screen = screens.FirstOrDefault(x => x.Name == s.Name); if (screen == null) return null; double by = (double)screen.Width / s.Width;   // (the desktop counts in its own points)
+            return new WindowPlace { X = screen.X + o.X * by, Y = screen.Y + o.Y * by, Width = o.Width * by, Height = o.Height * by, Minimized = o.Minimized };
+        }
         // (an X11 window is told by its X11 number; the desktop's own list has it too)
         public IntPtr Front() { var w = X11Windows.Here ? x11.Front() : IntPtr.Zero; return w != IntPtr.Zero ? w : Desktop?.Front()?.Handle ?? IntPtr.Zero; }
         // (for a Wayland window only the game's own program is known: 0 for every other one)
@@ -27,7 +36,17 @@ namespace Ltl
         // (neither has a sure answer to this: a game that stands still is told from its frames, its CPU and its picture, as on Windows too)
         public bool NotAnswering(IntPtr w) => false;
         public string Caption(IntPtr w) => OnWayland(w)?.Title ?? (w != IntPtr.Zero && X11Windows.Here ? x11.Caption(w) : "");
-        public void GiveFocus(IntPtr w) { var o = OnWayland(w); if (o != null) Desktop.BringForward(o); else x11.GiveFocus(w); }
+        // (COSMIC does not follow X11's own wish for it, but has every X11 window in its list too: the same title, program and size)
+        public void GiveFocus(IntPtr w)
+        {
+            if (w == IntPtr.Zero) return; var o = OnWayland(w) ?? InDesktopList(w); if (o != null) Desktop.BringForward(o); else x11.GiveFocus(w);
+        }
+        WaylandWindows.Window InDesktopList(IntPtr w)
+        {
+            var d = Desktop; if (d == null || d.Missing().Count > 0 || !X11Windows.Here || !x11.Exists(w)) return null;
+            string title = x11.Caption(w), program = x11.ProgramOf(w); var same = d.All().Where(x => x.Title == title && string.Equals(x.Program, program, StringComparison.OrdinalIgnoreCase)).ToList(); if (same.Count < 2) return same.FirstOrDefault();
+            var p = x11.PlaceOf(w); return same.FirstOrDefault(x => p != null && Math.Abs(x.Width - p.Width) < 2 && Math.Abs(x.Height - p.Height) < 2) ?? same[0];
+        }
         // (Wayland has no such wish: there a game's window can be covered. Its picture and its frame times do not need it on top)
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero && OnWayland(w) == null) x11.KeepOnTop(w, under); }
         public void PressEnter(IntPtr w) => PressKey(w, 0x0D, 0x1C);
@@ -42,10 +61,12 @@ namespace Ltl
         }
 
         // The system is asked not to sleep or blank the screen for the next minutes, and asked again while a test goes on.
+        // (COSMIC blanks it all the same: there a key press keeps it on)
         Process awake; DateTime awakeAt;
         public void KeepAwake()
         {
-            if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; var tool = Sys.Program("systemd-inhibit"); if (tool == null) throw LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)");
+            if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; if (Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500);   // (until its screens are on)
+            var tool = Sys.Program("systemd-inhibit"); if (tool == null) throw LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)");
             var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false }); before?.Dispose();   // (the earlier one ends by itself)
         }
         public int PrimaryHz() => (int)Math.Round(XScreens.Main()?.Hz ?? 0);

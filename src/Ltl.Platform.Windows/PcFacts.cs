@@ -13,6 +13,7 @@ namespace Ltl
     {
         Dictionary<string, object> IPcFacts.Hardware() => Hardware();
         Dictionary<string, object> IPcFacts.SystemFacts() => WindowsFacts();
+        string IPcFacts.CpuName() => Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string;
         public List<Tuple<string, double, string>> Gpus() => Displays().Select(x => Tuple.Create(x.Item1, x.Item2, x.Item3)).ToList();
         double IPcFacts.CardMemoryMb() => CardMemoryMb();
         public bool Memory(out double committedMb, out double limitMb, out double ramFreeMb) => ZWin.Memory(out committedMb, out limitMb, out ramFreeMb);

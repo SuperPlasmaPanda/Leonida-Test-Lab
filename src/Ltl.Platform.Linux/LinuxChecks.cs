@@ -13,7 +13,7 @@ namespace Ltl
         public static int Windows(string exe, string args, string pictures)
         {
             Directory.CreateDirectory(pictures); Lab.Init(Path.Combine(pictures, "lab")); int bad = 0; void Say(bool ok, string what) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what); }
-            IntPtr before = Os.Windows.Front(); Console.WriteLine($"desktop drawn by card {GameSettings.DesktopCard() ?? "(not told)"}, lacking: {string.Join(", ", WaylandWindows.Desktop()?.Missing() ?? new System.Collections.Generic.List<string>())}; in front: '{Os.Windows.Caption(before)}'");
+            Os.Windows.KeepAwake(); IntPtr before = Os.Windows.Front(); Console.WriteLine($"desktop drawn by card {GameSettings.DesktopCard() ?? "(not told)"}, lacking: {string.Join(", ", WaylandWindows.Desktop()?.Missing() ?? new System.Collections.Generic.List<string>())}; in front: '{Os.Windows.Caption(before)}'");
             var o = Path.Combine(pictures, "out.txt"); string Out() { using (var f = new StreamReader(new FileStream(o, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return f.ReadToEnd(); }
             var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(x => (string)x.Key, x => (string)x.Value); FrameLayer.Add(env); WaylandWindows.Desktop();
             LinuxStart Begin(string name) => new LinuxStart(exe, args, pictures, Path.Combine(pictures, name + ".txt"), Path.Combine(pictures, name + "-err.txt"), string.Join("\0", env.Select(e => e.Key + "=" + e.Value)) + "\0", false);

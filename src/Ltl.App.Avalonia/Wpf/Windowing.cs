@@ -36,8 +36,11 @@ namespace Ltl
         public bool AllowsTransparency { set { if (value) TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent }; } }
         // WPF counts a window's place in its own units (96 to the inch); Avalonia in the screen's pixels.
         double Units => Application.Screens.Primary?.Scaling ?? 1;
-        public double Left { get => Position.X / Units; set { WindowStartupLocation = WindowStartupLocation.Manual; Position = new PixelPoint((int)Math.Round(value * Units), Position.Y); } }
-        public double Top { get => Position.Y / Units; set { WindowStartupLocation = WindowStartupLocation.Manual; Position = new PixelPoint(Position.X, (int)Math.Round(value * Units)); } }
+        // (what was asked for last counts until the window is there: X11 tells it later, and Left would be forgotten when Top is set)
+        PixelPoint? asked;
+        void Ask(int? x, int? y) { WindowStartupLocation = WindowStartupLocation.Manual; var p = asked ?? Position; asked = p = new PixelPoint(x ?? p.X, y ?? p.Y); Position = p; }
+        public double Left { get => Position.X / Units; set => Ask((int)Math.Round(value * Units), null); }
+        public double Top { get => Position.Y / Units; set => Ask(null, (int)Math.Round(value * Units)); }
         public double ActualWidth => Bounds.Width; public double ActualHeight => Bounds.Height;
 
         public LabWindow()
@@ -49,7 +52,7 @@ namespace Ltl
             AddHandler(KeyDownEvent, (s, e) => Keyboard.Now = e.KeyModifiers | Of(e.Key), RoutingStrategies.Tunnel);
             AddHandler(KeyUpEvent, (s, e) => Keyboard.Now = e.KeyModifiers & ~Of(e.Key), RoutingStrategies.Tunnel);
             Deactivated += (s, e) => Keyboard.Now = KeyModifiers.None;
-            Closed += (s, e) => Application.Current?.Gone(this); PositionChanged += (s, e) => Placed();
+            Closed += (s, e) => Application.Current?.Gone(this); PositionChanged += (s, e) => { if (e.Point == asked) asked = null; Placed(); };
         }
         static KeyModifiers Of(Key k) => k is Key.LeftCtrl or Key.RightCtrl ? KeyModifiers.Control : k is Key.LeftShift or Key.RightShift ? KeyModifiers.Shift : k is Key.LeftAlt or Key.RightAlt ? KeyModifiers.Alt : KeyModifiers.None;
 

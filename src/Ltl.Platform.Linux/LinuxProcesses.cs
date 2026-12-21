@@ -19,6 +19,7 @@ namespace Ltl
             var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own); if (own) Os.OwnGames.Add(s.Id); return s;
         }
         public bool LoadInto(int pid, string library) => throw LinuxPlatform.Not("putting a library into a game that runs already");
+        public Process StartPlay(ProcessStartInfo game) => LinuxStart.Play(game);
         public bool LoadQueued => false;   // (the Lab's card timer is a Windows library: nothing is put into a game here)
 
         // Gone, or ended with its parent not told yet (state Z): not alive.

@@ -2,6 +2,7 @@
 // the card's work and memory from Windows' counters.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -37,6 +38,17 @@ namespace Ltl
         }
         public double GpuBusy(int pid) => PcCounters.GameGpuBusy(pid, gpu);
         public double VramMb(int pid) => PcCounters.GameVramMb(pid);
-        public void Dispose() { foreach (var c in gpu.Values) { try { c.Dispose(); } catch { } } gpu.Clear(); }
+        // (Windows' own counters)
+        readonly List<PerformanceCounter> cpus = new List<PerformanceCounter>();
+        public double[] CpuLoads()
+        {
+            try
+            {
+                if (cpus.Count == 0) for (int i = 0; i < Environment.ProcessorCount; i++) { var pc = new PerformanceCounter("Processor", "% Processor Time", i.ToString()); pc.NextValue(); cpus.Add(pc); }
+                return cpus.Select(pc => (double)Math.Min(100, pc.NextValue())).ToArray();
+            }
+            catch { cpus.Clear(); return null; }
+        }
+        public void Dispose() { foreach (var c in gpu.Values.Concat(cpus)) { try { c.Dispose(); } catch { } } gpu.Clear(); cpus.Clear(); }
     }
 }

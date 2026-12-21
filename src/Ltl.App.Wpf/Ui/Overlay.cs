@@ -9,12 +9,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -22,21 +20,6 @@ namespace Ltl
 {
     public sealed class Overlay : Window
     {
-        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
-        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
-        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
-        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
-        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
-        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
-        [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
-        [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
-        const int HotId = 0x4C54, GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
-
         // bench: the benchmark run it is over (null: Play). In a benchmark it reads the run's own PresentMon file and the hook
         // along with the run's own reader: nothing more is captured, and the hook stays at the run's level.
         readonly string bench;
@@ -48,26 +31,17 @@ namespace Ltl
         static bool Show(string id) => !hide.Contains("," + id + ",");
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel { Width = PanelW };   // (a fixed width: one long line never stretches the panel and pushes the values off the screen)
         const double PanelW = 330;
-        readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0];
-        bool liveAsked, liveOk, keyOn; string[] shown; string hiddenWhy = "";
+        readonly DispatcherTimer tick; Thread reader; volatile bool closing; volatile string[] text = new string[0]; readonly OverGame over;
+        bool liveAsked, liveOk; string[] shown; string hiddenWhy = "";
 
         public Overlay(Process game, string bench = null)
         {
             this.game = game; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
-            Content = new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines };
-            SourceInitialized += (s, e) =>
-            {
-                var h = new WindowInteropHelper(this).Handle;
-                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
-                HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
-                {
-                    if (msg == 0x0312 && wp.ToInt32() == HotId) { Cycle(); handled = true; }
-                    return IntPtr.Zero;
-                });
-            };
-            Closed += (s, e) => { closing = true; shownHwnd = null; try { if (keyOn) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotId); } catch { } if (liveAsked) try { Helper.Request("live_stop", new string[0], 5000); } catch { } };
+            over = new OverGame(this, pid, Cycle);
+            Content = over.Body(new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines });
+            Closed += (s, e) => { closing = true; shownHwnd = null; try { over.Dispose(); } catch { } if (liveAsked) try { Os.Helper.Request("live_stop", new string[0], 5000); } catch { } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
             tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
             tick.Tick += (s, e) => Place(); tick.Start();
@@ -85,46 +59,33 @@ namespace Ltl
         void Place()
         {
             if (closing) { tick.Stop(); return; }
-            IntPtr gw = IntPtr.Zero; try { game.Refresh(); if (game.HasExited) { Close(); return; } gw = ZWin.Largest((uint)pid); } catch { }   // (the game's own window: VODKA puts a larger black, untitled backdrop behind it, and that is often MainWindowHandle)
-            // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
-            // with a chat on another): never over another window on the game's own screen.
-            var fg = GetForegroundWindow(); GetWindowThreadProcessId(fg, out int fgPid);
+            var at = over.None; try { game.Refresh(); if (game.HasExited) { Close(); return; } at = over.See(); } catch { }
             // Play: the overlay's key (OverlayKey, ~ unless changed) is taken only while the game has the keyboard, so it
             // types as usual everywhere else.
-            if (bench == null && (fgPid == pid) != keyOn)
-            {
-                var h = new WindowInteropHelper(this).Handle;
-                if (keyOn) { UnregisterHotKey(h, HotId); keyOn = false; }
-                else if (OverlayKey.Parse(Lab.Get("OverlayKey", "~"), out var mods, out var vk)) keyOn = RegisterHotKey(h, HotId, mods | 0x4000, vk);
-            }
-            bool front = fgPid == pid || (fg != IntPtr.Zero && gw != IntPtr.Zero && MonitorFromWindow(fg, 2) != MonitorFromWindow(gw, 2));
+            if (bench == null) over.Key(at.HasKeyboard);
+            // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
+            // with a chat on another): never over another window on the game's own screen.
+            bool front = at.HasKeyboard || at.OtherScreen;
             if (bench != null) front = true;   // (a benchmark keeps its game above the other windows: the overlay goes with it)
-            string why = Mode == "off" ? null : gw == IntPtr.Zero ? "the game has no window yet" : IsIconic(gw) ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
+            string why = Mode == "off" ? null : at.Window == IntPtr.Zero ? "the game has no window yet" : at.Minimized ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
             if (why != hiddenWhy) { if (Mode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
             bool show = Mode != "off" && why == null;
             if (!show) { if (IsVisible) Hide(); shownHwnd = null; return; }
             var t = text; if (shown == null || !shown.SequenceEqual(t)) { Fill(t); shown = t; }
-            var p = new POINT(); ClientToScreen(gw, ref p); var dpi = VisualTreeHelper.GetDpi(this);
             // Below the game's health and stamina bars, placed against the game's picture, not its window: a 16:9 picture in
             // a 4:3 window (Max's 2048x1536) has black bars above and below, and the HUD sits on the picture. The picture's
             // shape is the card timer's output size when it is read; else the game's own 16:9.
-            GetClientRect(gw, out var cr); int cw = cr.R - cr.L, ch = cr.B - cr.T;
+            double cw = at.Width, ch = at.Height, scale = over.Scale;
             double aspect = outAspect > 0.5 ? outAspect : 16.0 / 9, picW = Math.Min(cw, ch * aspect), picH = picW / aspect, offX = (cw - picW) / 2, offY = (ch - picH) / 2;
             // (measured at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px between bars:
             // the panel starts one such gap below it)
-            Left = (p.X + offX + Math.Max(12, picH * 0.0295)) / dpi.DpiScaleX; Top = (p.Y + offY + Math.Max(12, picH * 0.112)) / dpi.DpiScaleY; 
+            Left = (at.X + offX + Math.Max(12, picH * 0.0295)) / scale; Top = (at.Y + offY + Math.Max(12, picH * 0.112)) / scale;
             // Never past the picture's foot: with every section on, the panel is shrunk to the room left below the bars.
-            if (Content is FrameworkElement body)
-            {
-                double room = (picH - Math.Max(12, picH * 0.112) - Math.Max(12, picH * 0.03)) / dpi.DpiScaleY;
-                body.LayoutTransform = Transform.Identity; body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                double need = body.DesiredSize.Height, f = need > room && room > 100 ? Math.Max(0.6, room / need) : 1;
-                body.LayoutTransform = f < 1 ? new ScaleTransform(f, f) : Transform.Identity;
-            }
+            over.Fit((picH - Math.Max(12, picH * 0.112) - Math.Max(12, picH * 0.03)) / scale);
             Opacity = 1;
             if (!IsVisible) Show();
-            shownHwnd = new WindowInteropHelper(this).Handle;
-            if (bench != null) SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (above the game, which the runner keeps on top: topmost, no move, size or focus)
+            shownHwnd = over.Handle;
+            if (bench != null) over.Raise();   // (above the game, which the runner keeps on top)
         }
 
         // Look: one quiet ink panel; numbers right-aligned in even-width figures so they line up from row to row; colour
@@ -285,16 +246,13 @@ namespace Ltl
         static volatile object shownHwnd;
         volatile float outAspect;   // (the game's picture shape, from the card timer's output size; 0 until read)
         volatile Dictionary<string, double[]> spark = new Dictionary<string, double[]>();
-        [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
-        [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
-        // The CPU's name as Windows has it, shortened ("AMD Ryzen 7 9800X3D 8-Core Processor" -> "Ryzen 7 9800X3D").
+        // The CPU's name, shortened ("AMD Ryzen 7 9800X3D 8-Core Processor" -> "Ryzen 7 9800X3D").
         static readonly string CpuName = ReadCpuName();
         static string ReadCpuName()
         {
             try
             {
-                var n = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "";
-                n = System.Text.RegularExpressions.Regex.Replace(n, @"\((R|TM)\)|\b\d+-Core Processor\b|\bProcessor\b|\bCPU\b|@.*$|^(AMD|Intel)\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var n = System.Text.RegularExpressions.Regex.Replace(Os.Pc.CpuName() ?? "", @"\((R|TM)\)|\b\d+-Core Processor\b|\bProcessor\b|\bCPU\b|@.*$|^(AMD|Intel)\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 return System.Text.RegularExpressions.Regex.Replace(n, @"\s+", " ").Trim();
             }
             catch { return ""; }
@@ -310,11 +268,11 @@ namespace Ltl
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             int stutterTotal = 0, stutterSeen = 0;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
-            Card card = null; CardReading cr = null; var keep = new Dictionary<string, PerformanceCounter>();
-            var hist = new Dictionary<string, Queue<double>>(); var cores = new List<PerformanceCounter>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
+            Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
+            var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
             void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; DateTime lastSlow = DateTime.UtcNow; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
-            try { card = Gpu.GameCard(pid); cardMb = card?.VramMb ?? 0; } catch { }
+            try { card = Os.Cards.GameCard(pid) ?? Os.Cards.Main(); cardMb = card?.VramMb ?? 0; if (card != null) cardNow = Os.Cards.Reader(card); } catch { }
             try
             {
                 while (!closing)
@@ -322,7 +280,7 @@ namespace Ltl
                     Thread.Sleep(250);
                     if (Mode == "off") { text = new string[0]; continue; }
                     if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); }
-                    if (!liveAsked && !onBench) { liveAsked = true; var a = Helper.Ensure() ? Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
+                    if (!liveAsked && !onBench) { liveAsked = true; var a = Os.Helper.Ensure() ? Os.Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(5); }
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
@@ -335,10 +293,10 @@ namespace Ltl
                     {
                         var now = DateTime.UtcNow; double dt = (now - lastSlow).TotalSeconds; slowAt = now.AddMilliseconds(500);
                         if (now > hideAt) { hide = "," + Lab.Get("OverlayHide", "") + ","; hideAt = now.AddSeconds(1); }
-                        vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(now, vram)); while (vramHist.Count > 0 && (now - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); }
+                        vram = meter.VramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(now, vram)); while (vramHist.Count > 0 && (now - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); }
                         if (Mode == "detailed")
                         {
-                            try { cr = Gpu.Read(card, keep); } catch { }
+                            try { cr = cardNow?.Now(); } catch { }
                             try
                             {
                                 game.Refresh(); var cpu = game.TotalProcessorTime; ramGb = game.WorkingSet64 / 1073741824.0;   // (what it holds in RAM: its committed memory counts the console memory it reserves)
@@ -346,17 +304,11 @@ namespace Ltl
                                 double best = 0; var seen = new Dictionary<int, TimeSpan>();
                                 foreach (ProcessThread th in game.Threads) try { var tt = th.TotalProcessorTime; seen[th.Id] = tt; if (lastThreads.TryGetValue(th.Id, out var was) && dt > 0) best = Math.Max(best, (tt - was).TotalSeconds / dt * 100); } catch { }
                                 if (lastThreads.Count > 0) threadPct = Math.Min(100, best); lastThreads = seen;
-                                if (GetProcessIoCounters(game.Handle, out var io)) { if (lastRead > 0 && dt > 0) readMbS = (io.ReadBytes - lastRead) / 1048576.0 / dt; lastRead = io.ReadBytes; }
+                                if (meter.Used(pid, out var io)) { if (lastRead > 0 && dt > 0) readMbS = (io.ReadBytes - lastRead) / 1048576.0 / dt; lastRead = io.ReadBytes; }
                             }
                             catch { }
-                            // Each logical CPU's load (Windows' own counters), and a minute of the readings that drift.
-                            try
-                            {
-                                if (cores.Count == 0 && Show("cores"))
-                                    for (int i = 0; i < Environment.ProcessorCount; i++) { var pc = new PerformanceCounter("Processor", "% Processor Time", i.ToString()); pc.NextValue(); cores.Add(pc); }
-                                if (cores.Count > 0) coreNow = cores.Select(pc => (double)Math.Min(100, pc.NextValue())).ToArray();
-                            }
-                            catch { cores.Clear(); coreNow = null; }
+                            // Each logical CPU's load (the system's own counters), and a minute of the readings that drift.
+                            coreNow = Show("cores") ? meter.CpuLoads() : null;
                             if (vram > 0) Keep("vram", vram); if (cr?.Temp > 0) Keep("temp", cr.Temp.Value); if (ramGb > 0) Keep("ram", ramGb);
                         }
                         lastSlow = now;
@@ -494,7 +446,7 @@ namespace Ltl
                             t.Add("H|CPU and memory|" + CpuName);
                             if (cpuPct >= 0) t.Add($"R|Game CPU|{Math.Min(100, cpuPct):0}%" + (threadPct >= 0 ? $", busiest thread {threadPct:0}%" : "") + "|" + (threadPct >= 95 ? "w" : ""));
                             if (ramGb > 0) t.Add($"R|Game RAM|{ramGb:0.0} GB||ram");
-                            if (ZWin.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC RAM free|{freeMb / 1024:0.0} GB|" + (freeMb < 1024 ? "b" : freeMb < 2048 ? "w" : ""));
+                            if (Os.Pc.Memory(out var commitMb, out var limitMb, out var freeMb)) t.Add($"R|PC RAM free|{freeMb / 1024:0.0} GB|" + (freeMb < 1024 ? "b" : freeMb < 2048 ? "w" : ""));
                         }
                         if (readMbS >= 0 && Show("cpu")) t.Add($"R|Disk reads|{readMbS:0} MB/s");
                         if (coreNow != null && Show("cores")) t.Add("C|Each CPU thread, whole PC|" + string.Join(",", coreNow.Select(v => v.ToString("0", CultureInfo.InvariantCulture))));
@@ -534,7 +486,7 @@ namespace Ltl
                 }
             }
             catch (Exception ex) { Runner.Event("overlay: stopped reading: " + ex.Message); }
-            finally { hook?.Dispose(); timer?.Dispose(); foreach (var k in keep.Values) try { k.Dispose(); } catch { } }
+            finally { hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch { } }
         }
     }
 }

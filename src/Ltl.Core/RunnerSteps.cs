@@ -1055,7 +1055,7 @@ namespace Ltl
 
         static (int pid, bool pixGpu, int pixGpuTool)? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env)
         {
-            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1");
+            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1"); Os.Windows.KeepAwake();   // (a screen that is off comes on before the game opens its window)
             foreach (var k in Engine.OwnPanelSwitches(exe)) env[k] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
             if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             if (pixGpu && Captures.MakeRoom(PixGpuMb, r.Label, Event) is string noGpu) { pixGpu = false; Event($"{r.Label}: no PIX graphics capture: {noGpu}"); }

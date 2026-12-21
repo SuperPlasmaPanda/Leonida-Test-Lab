@@ -44,12 +44,27 @@ namespace Ltl
         }
 
         sealed class Recording { public string Label; public Thread Watch; public volatile bool Stop; }
+        // The overlay's: every frame from now on, until LiveEnd or the game ends.
+        const string LiveLabel = "live";
+        // (asked as the game starts: its frame timer is there from its first picture on, which may take minutes)
+        public static string Live(int pid)
+        {
+            lock (one)
+            {
+                if (now != null && now.Watch.IsAlive) { if (now.Label != LiveLabel) return "error: a benchmark's frame timing is running"; End(); }
+                string csv = Lab.R(LiveLabel + "-presentmon.csv"), done = Lab.R(LiveLabel + "-presentmon.done"); File.Delete(csv); File.Delete(done); var r = new Recording { Label = LiveLabel };
+                r.Watch = new Thread(() => { FrameRing ring = null; while (!r.Stop && Os.Processes.Alive(pid) && (ring = FrameRing.Open(pid)) == null) Thread.Sleep(250); if (ring != null) Record(r, ring, pid, 7 * 24 * 3600, false, csv, done); }) { IsBackground = true, Name = "frame timer, live" };
+                now = r; r.Watch.Start(); return "ok";
+            }
+        }
+        public static string LiveEnd() { lock (one) if (now == null || now.Label != LiveLabel) return "ok"; End(); return "ok"; }
         // qpc: the frames' times are written in this PC's clock ticks (a camera flight's file is cut by them).
         public static string Start(int pid, int seconds, string label, bool qpc)
         {
             string csv = Lab.R(label + "-presentmon.csv"), done = Lab.R(label + "-presentmon.done");
             lock (one)
             {
+                if (now != null && now.Watch.IsAlive && now.Label == LiveLabel) End();   // (the overlay's own look makes way for a test)
                 if (now != null && now.Watch.IsAlive) return $"error: {now.Label} is still being timed";
                 var ring = FrameRing.Open(pid); if (ring == null) return "error: the Lab's frame timer is not in this game (it was not started by this Test Lab, or it does not draw with Vulkan)";
                 File.Delete(done); File.Delete(csv);
@@ -156,6 +171,8 @@ namespace Ltl
             switch (kind)
             {
                 case "time": return FrameLayer.Start(int.Parse(l[0]), int.Parse(l[1]), l[2], l.Length > 3 && l[3] == "qpc");
+                case "live": return FrameLayer.Live(int.Parse(l[0]));
+                case "live_stop": return FrameLayer.LiveEnd();
                 case "time_end": return FrameLayer.End();
                 case "cancel_capture": FrameLayer.End(); return "ok";
                 case "nvprofile": return "skip: a setting of NVIDIA's Windows driver";

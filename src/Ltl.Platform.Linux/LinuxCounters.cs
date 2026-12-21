@@ -187,6 +187,14 @@ namespace Ltl
             var now = LinuxCards.Drm(pid, c).Item1; double s = (DateTime.Now - drmAt).TotalSeconds, pct = drmAt == default(DateTime) ? 0 : Math.Min(100, Math.Max(0, (now - drm) / 1e7 / s)); drm = now; drmAt = DateTime.Now; return pct;
         }
         public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (c.Vendor != "nvidia") return LinuxCards.Drm(pid, c).Item2 ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
+        Dictionary<string, (double busy, double all)> cpusBefore;
+        public double[] CpuLoads()
+        {
+            // ("cpu0 user nice system idle iowait irq softirq steal", in ticks since the start)
+            var now = Sys.Lines("/proc/stat").Select(l => l.Split(' ')).Where(f => f[0].StartsWith("cpu") && f[0].Length > 3).ToDictionary(f => f[0], f => { var v = f.Skip(1).Take(8).Select(double.Parse).ToArray(); return (v.Sum() - v[3] - v[4], v.Sum()); });
+            var before = cpusBefore; cpusBefore = now; if (before == null) return null;
+            return now.Where(c => before.ContainsKey(c.Key)).Select(c => { var b = before[c.Key]; double all = c.Value.Item2 - b.all; return all > 0 ? Math.Min(100, Math.Max(0, 100 * (c.Value.Item1 - b.busy) / all)) : 0; }).ToArray();
+        }
         public void Dispose() { smi?.Dispose(); smi = null; }
     }
 }

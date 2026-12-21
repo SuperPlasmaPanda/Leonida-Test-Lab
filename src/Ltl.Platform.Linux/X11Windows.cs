@@ -29,6 +29,7 @@ namespace Ltl
         [DllImport(X)] static extern int XGetWindowProperty(IntPtr d, IntPtr w, IntPtr prop, IntPtr offset, IntPtr length, bool delete, IntPtr type, out IntPtr actual, out int format, out UIntPtr items, out UIntPtr after, out IntPtr data);
         [DllImport(X)] static extern int XFetchName(IntPtr d, IntPtr w, out IntPtr name); [DllImport(X)] static extern byte XKeysymToKeycode(IntPtr d, UIntPtr sym);
         [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool propagate, IntPtr mask, ref Key e); [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool propagate, IntPtr mask, ref Message e);
+        [DllImport(X)] static extern bool XTranslateCoordinates(IntPtr d, IntPtr from, IntPtr to, int x, int y, out int toX, out int toY, out IntPtr child);
         [DllImport(X)] static extern IntPtr XGetImage(IntPtr d, IntPtr drawable, int x, int y, uint w, uint h, UIntPtr planes, int format); [DllImport(X)] static extern int XDestroyImage(IntPtr image);
         [DllImport("libXtst.so.6")] static extern int XTestFakeKeyEvent(IntPtr d, uint key, bool down, UIntPtr delay);
         [DllImport(X)] static extern int XQueryPointer(IntPtr d, IntPtr w, out IntPtr root, out IntPtr child, out int rootX, out int rootY, out int x, out int y, out uint buttons); [DllImport(X)] static extern int XQueryKeymap(IntPtr d, byte[] keys);
@@ -90,6 +91,12 @@ namespace Ltl
             { try { if ((ulong)n > 0) return Marshal.PtrToStringUTF8(data, (int)n); } finally { XFree(data); } }
             if (XFetchName(display, w, out var name) == 0 || name == IntPtr.Zero) return ""; try { return Marshal.PtrToStringUTF8(name) ?? ""; } finally { XFree(name); }
         });
+        // Its class (WM_CLASS, the second of its two names), which a Wayland desktop shows as the program's name.
+        public string ProgramOf(IntPtr w) => Ask(() =>
+        {
+            if (XGetWindowProperty(display, w, Atom("WM_CLASS"), IntPtr.Zero, new IntPtr(256), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return "";
+            try { return format == 8 ? Marshal.PtrToStringUTF8(data, (int)n).Split('\0').Where(s => s != "").LastOrDefault() ?? "" : ""; } finally { XFree(data); }
+        });
         bool Tell(IntPtr w, string what, long a, long b = 0, long c = 0) => Ask(() =>
         {
             var m = new Message { type = 33, sendEvent = 1, display = display, window = w, messageType = Atom(what), format = 32, l0 = new IntPtr(a), l1 = new IntPtr(b), l2 = new IntPtr(c) };
@@ -98,8 +105,16 @@ namespace Ltl
         public void GiveFocus(IntPtr w) { if (w != IntPtr.Zero) Tell(w, "_NET_ACTIVE_WINDOW", 2); }
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero) Tell(w, "_NET_WM_STATE", 1, Ask(() => Atom("_NET_WM_STATE_ABOVE").ToInt64())); }
 
+        // Its picture's place on the desktop. null: it is gone.
+        public WindowPlace PlaceOf(IntPtr w) => Ask(() =>
+        {
+            if (XGetWindowAttributes(display, w, out var a) == 0) return null; XTranslateCoordinates(display, w, root, 0, 0, out var x, out var y, out _);
+            return new WindowPlace { X = x, Y = y, Width = a.width, Height = a.height, Minimized = a.mapState != 2 };
+        });
+
         // The keys the Lab presses, by Windows' numbers for them (the shared code's), as X11 names them.
-        static uint Sym(int key) => key == 0x0D ? 0xff0d : key == 0x1B ? 0xff1b : key == 0x09 ? 0xff09 : key >= 0x70 && key <= 0x7B ? (uint)(0xffbe + key - 0x70) : key >= 0x41 && key <= 0x5A ? (uint)(key + 32) : (uint)key;
+        static readonly Dictionary<int, uint> Other = new Dictionary<int, uint> { { 0xC0, 0x60 }, { 0x08, 0xff08 }, { 0x13, 0xff13 }, { 0x91, 0xff14 }, { 0x2C, 0xff61 }, { 0x2D, 0xff63 }, { 0x2E, 0xffff }, { 0x24, 0xff50 }, { 0x25, 0xff51 }, { 0x26, 0xff52 }, { 0x27, 0xff53 }, { 0x28, 0xff54 }, { 0x21, 0xff55 }, { 0x22, 0xff56 }, { 0x23, 0xff57 } };   // (`, Backspace, Pause, Scroll Lock, Print, Insert, Delete, Home, the arrows, Page Up and Down, End)
+        internal static uint Sym(int key) => Other.TryGetValue(key, out var o) ? o : key == 0x0D ? 0xff0d : key == 0x1B ? 0xff1b : key == 0x09 ? 0xff09 : key >= 0x70 && key <= 0x87 ? (uint)(0xffbe + key - 0x70) : key >= 0x41 && key <= 0x5A ? (uint)(key + 32) : (uint)key;
         public void PressEnter(IntPtr w) => PressKey(w, 0x0D, 0x1C);
         // To this window alone, wherever the keyboard is.
         public void PressKey(IntPtr w, int key, int scan)
