@@ -50,7 +50,7 @@ namespace Ltl
         public static BitmapSource Snapshot(FrameworkElement e, double scale, Color? behind)
         {
             var on = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)), new Vector(96 * scale, 96 * scale)); var all = new Rect(0, 0, e.ActualWidth, e.ActualHeight);
-            using (var dc = on.CreateDrawingContext()) { if (behind != null) dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None }, null, all); }
+            using (var dc = on.CreateDrawingContext()) { if (behind != null) dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, all); }
             return on;
         }
         public static void SavePng(BitmapSource b, string file) { using var s = File.Create(file); b.Save(s, new PngBitmapEncoderOptions()); }
