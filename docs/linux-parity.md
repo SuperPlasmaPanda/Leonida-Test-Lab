@@ -23,7 +23,8 @@ Nothing here stops other work.
 - **The desktop on Max's PC is drawn by the old AMD card** (its two monitors, the 1440p one too, hang on it), so every frame of the RTX is
   copied across: slow frames in a window, and NVIDIA's driver opens no native Wayland window at all. Better: the 1440p monitor on the RTX,
   and `COSMIC_RENDER_DEVICE=/dev/dri/renderD128` for the desktop (needs a new sign-in). The Lab warns about it before every test, and
-  gives games X11 on such a PC.
+  gives games X11 on such a PC. Checked again 2026-12-21 08:15: the 1440p monitor is still on the AMD card (DP-4); a "PanasonicTV0" is on the RTX,
+  switched off, and one DisplayPort socket of the RTX is free.
 
 Rules: no Wine or Proton. Nothing on Linux may cost more fps than the same thing on Windows, measured with and without it.
 Linux and Windows results are never put on one board. Agent commands and analysis parts that only read a run's files are the

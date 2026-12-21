@@ -150,7 +150,7 @@ namespace Ltl
         void Build()
         {
             win = (Window)XamlReader.Parse(Res("MainWindow.xaml")); Current = this;
-            foreach (var n in new[] { "IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","RefHead","CmpGrow","CmpGrowIcon","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote","PlaySets","PlaySetsNote","PlaySetsReset","BenchBar","BenchView", "PlayHero", "ToastHost", "KHost","BtnLab","LblLab","HeadSearch","HeadSearchHint","LblAnalysis","LblResults","LblNewBuild","PlayAdvSearch","PlayAdvHint","PlayAdvList","PlayAddBtn","PlayAddPop","PlayAddSearch","PlayAddHint","PlayAddList","PlayScroll","PlayPhTitle","PlayPhVer","PlayVer","PlayVerChip","PlayStat","PlayFriendly","PlayFriendlyNote","PlayAdvBtn","PlayAdvIcon","PlayAdv","CardsScroll" })
+            foreach (var n in new[] { "PlayKeyHint","IdlePaused","IdleResume","BtnAnalysis","BtnNewBuild","BuildBox","PlayX","PlayS","BtnPlay","NowPills","RefPanel","CmpCurve","CmpSecs","CmpTable","CmpFull","CmpShare","CmpPics","BtnAdd","Tabs","CmpAPic","CmpBPic","CmpHint","CmpAPicBox","CmpBPicBox","CmpASlot","CmpBSlot","CmpAFrame","CmpBFrame","CmpAEmpty","CmpBEmpty","CmpABadge","CmpBBadge","CmpAName","CmpBName","CmpAInfo","CmpBInfo","CmpAFps","CmpBFps","CmpDelta","CmpDeltaInfo","CmpDeltaPill","CmpHead","BtnSettings","CmpCurveT","CmpSecsT","IdleStrip","NowCard","NextCard","SearchS","SearchX","SearchHintS","SearchHintX","ArchS","ArchX","SetS","SetX","CmpBtns","CmpAb","CmpText","SetNote","SetHead","SetHeadA","SetHeadB","SetTable","SysInfo","WinMin","WinMax","WinClose","PauseIcon","PauseText","HeaderInfo","BtnClean","BtnPause","BtnSkip","BtnFolder","NowLabel","NowWhy","NowModePill","NowMode","NowBuild","NowBar","NowBarBox","NextEmpty","NowPhase","RefFps","RefInfo","NextTitle","NextList","BoardS","BoardX","Recent","Events","CardS","CardX","FlipS","FlipX","RefHead","CmpGrow","CmpGrowIcon","NowLive","NowGraph","NowFps","NowLeft","BuildsTitle","BuildCards","CheckNote","CheckTable","ModePlay","ModeBench","PlayView","RecentCard","CmpCard","SplitXR","SplitCmp","PlayRunningBox","PlayRunning","PlayPic","PlayNoPic","PlayName","PlayInfo","PlayBig","PlayBigText","PlayCheck","PlayCheckNote","PlaySets","PlaySetsNote","PlaySetsReset","BenchBar","BenchView", "PlayHero", "ToastHost", "KHost","BtnLab","LblLab","HeadSearch","HeadSearchHint","LblAnalysis","LblResults","LblNewBuild","PlayAdvSearch","PlayAdvHint","PlayAdvList","PlayAddBtn","PlayAddPop","PlayAddSearch","PlayAddHint","PlayAddList","PlayScroll","PlayPhTitle","PlayPhVer","PlayVer","PlayVerChip","PlayStat","PlayFriendly","PlayFriendlyNote","PlayAdvBtn","PlayAdvIcon","PlayAdv","CardsScroll" })
                 ui[n] = win.FindName(n) as FrameworkElement;
             var menu = E<Button>("BtnFolder").ContextMenu;
             menuOpen = (MenuItem)menu.Items[0]; menuCopy = (MenuItem)menu.Items[1]; menuReport = (MenuItem)menu.Items[2];
@@ -232,11 +232,13 @@ namespace Ltl
             });
         }
 
-        string refreshError;   // (written down once, not every 3 s)
+        // A part of the page that could not be drawn: written down once, not every 3 s.
+        readonly HashSet<string> drawErrors = new HashSet<string>();
+        void DrawError(string part, Exception ex) { if (drawErrors.Add(part + ex.Message)) WindowError(part + ": " + ex); }
         void SafeRefresh()
         {
-            try { Refresh(); refreshError = null; }
-            catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; if (refreshError != ex.Message) { refreshError = ex.Message; WindowError("refresh: " + ex); } }
+            try { Refresh(); }
+            catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; DrawError("refresh", ex); }
         }
 
         void Tick()
@@ -741,9 +743,9 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 var m = Series; var rows = (E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
                 var best = rows.Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
-                try { HomeExtras(rows, best, m); } catch { }
+                HomeExtras(rows, best, m);
             }
-            catch { }
+            catch (Exception ex) { DrawError("the page", ex); }
         }
 
         List<KnownBuild> allBuilds;   // (every build the menu knows, also the folders it shows as one)
