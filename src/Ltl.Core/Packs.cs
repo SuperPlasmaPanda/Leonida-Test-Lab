@@ -109,7 +109,8 @@ namespace Ltl
         // Git: one already on this PC, else the small official one (MinGit) into Data\Tools.
         public static string Git(Action<string> progress)
         {
-            Os.OnlyWindows("getting Git for the build packs");
+            // (Linux: the system's own; every distribution has it, most have it installed)
+            if (Os.Name == "Linux") return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "").Select(d => Path.Combine(d, "git")).FirstOrDefault(File.Exists) ?? throw new Exception("this build needs Git, and this PC has none: install the package \"git\"");
             var c = new List<string>();
             foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) try { var t = d.Trim().Trim('"'); if (t != "") c.Add(Path.Combine(t, "git.exe")); } catch { }
             foreach (var v in new[] { "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)" }) { var p = Environment.GetEnvironmentVariable(v); if (!string.IsNullOrEmpty(p)) c.Add(Path.Combine(p, "Git", "cmd", "git.exe")); }

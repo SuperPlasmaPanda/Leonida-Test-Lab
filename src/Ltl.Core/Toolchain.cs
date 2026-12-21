@@ -17,11 +17,23 @@ namespace Ltl
         static string Log => Lab.R("toolchain-install.txt");
         static string Temp() { var d = Path.Combine(Lab.Tools, "Downloads"); Directory.CreateDirectory(d); return d; }
         public static void Env(string k, string v) => Environment.SetEnvironmentVariable(k, v);
-        static void PrependPath(string p) => Env("PATH", p + ";" + Environment.GetEnvironmentVariable("PATH"));
+        static void PrependPath(string p) => Env("PATH", p + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
 
         public static string RustDir => Path.Combine(Lab.Tools, "Rust");
-        public static string Cargo => Path.Combine(RustDir, "cargo", "bin", "cargo.exe");
-        public static string Rustup => Path.Combine(RustDir, "cargo", "bin", "rustup.exe");
+        public static string Cargo => Path.Combine(RustDir, "cargo", "bin", Linux ? "cargo" : "cargo.exe");
+        public static string Rustup => Path.Combine(RustDir, "cargo", "bin", Linux ? "rustup" : "rustup.exe");
+        static bool Linux => Os.Name == "Linux";
+        // Why the last Ensure did not work, in words.
+        public static string Why = "";
+        // The C compiler a Linux build is linked with: the system's own (it knows where the system's libraries are, which a copy in
+        // Tools would not). It has to be installed by the person: what to type, for the package tools there are.
+        static string CompilerLacks()
+        {
+            bool has(string program) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Any(d => d != "" && File.Exists(Path.Combine(d, program)));
+            if (has("cc")) return null;
+            var how = new[] { ("apt", "sudo apt install build-essential"), ("dnf", "sudo dnf install gcc gcc-c++ make"), ("pacman", "sudo pacman -S base-devel"), ("zypper", "sudo zypper install gcc gcc-c++ make") }.Where(x => has(x.Item1)).Select(x => x.Item2).FirstOrDefault();
+            return "compiling needs a C compiler, and this PC has none" + (how == null ? ": install gcc" : $". In a terminal: {how}");
+        }
 
         const string LinkerKey = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER";
         static string vsPath;
@@ -42,20 +54,23 @@ namespace Ltl
         // (a much smaller download). minimalOnly: for checking that small set on a PC that has more.
         public static bool Ensure(Action<string> progress, Action<string> evt, bool forcePortableCpp = false, bool full = false, bool minimalOnly = false)
         {
-            Os.OnlyWindows("compiling a build from its source code");
+            Why = "Rust could not be installed (see toolchain-install.txt)";
             try
             {
+                if (Linux && CompilerLacks() is string lacks) { Why = lacks; File.AppendAllText(Log, DateTime.Now.ToString("s") + " " + lacks + "\r\n"); return false; }
                 Env("RUSTUP_HOME", Path.Combine(RustDir, "rustup")); Env("CARGO_HOME", Path.Combine(RustDir, "cargo"));
                 if (!(Environment.GetEnvironmentVariable("PATH") ?? "").Contains(Path.Combine(RustDir, "cargo", "bin"))) PrependPath(Path.Combine(RustDir, "cargo", "bin"));
                 if (!File.Exists(Cargo))
                 {
                     progress("Getting Rust into the Tools folder (one time, a few minutes)"); evt("getting Rust (one time)");
-                    var ri = Path.Combine(Temp(), "rustup-init.exe");
-                    const string ru = "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe";   // (not signed: checked against the .sha256 rust-lang.org publishes beside it)
+                    var ri = Path.Combine(Temp(), Linux ? "rustup-init" : "rustup-init.exe");
+                    var ru = "https://static.rust-lang.org/rustup/dist/" + (Linux ? "x86_64-unknown-linux-gnu/rustup-init" : "x86_64-pc-windows-msvc/rustup-init.exe");   // (not signed: checked against the .sha256 rust-lang.org publishes beside it)
                 Net.Download(ru, ri, Net.Get(ru + ".sha256").Split(' ')[0]);
+                    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(ri, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                     File.AppendAllText(Log, U.Run(ri, "-y --no-modify-path --profile minimal --default-toolchain none", null, 900000));
                     try { File.Delete(ri); } catch { }
                 }
+                if (Linux) return File.Exists(Cargo);
                 Env(LinkerKey, null); Env("CARGO_FEATURE_PURE", null);
                 var vs = minimalOnly ? "" : VsPath();
                 if (vs == "" || forcePortableCpp)

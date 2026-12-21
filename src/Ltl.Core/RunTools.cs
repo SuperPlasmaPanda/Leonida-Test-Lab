@@ -43,6 +43,9 @@ namespace Ltl
         public static string PageFile => SystemWords.Here.PageFile;
         public static string FolderWindow => Linux ? "the file manager" : "File Explorer";
         public static string PlayProgram => Linux ? "victory" : "victory.exe";   // (a build's program, as an example)
+        // What compiling gets into the Tools folder, and how much it is.
+        public static string CompilerFiles => Linux ? "Rust" : "Rust, Microsoft's C++ files";
+        public static string CompilerSize => Linux ? "about 620 MB" : "about 1.2 GB";
         // The system's own name and version, from the facts of a PC (IPcFacts.Hardware, or a run's results.json).
         public static string SystemOf(IDictionary<string, object> pc) => Convert.ToString((pc.TryGetValue("windows", out var w) ? w : null) ?? (pc.TryGetValue("system", out var s) ? s : null) ?? "", U.Inv);
         // The Lab's program, as another program (an AI's) starts it.

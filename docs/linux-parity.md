@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 259 done, 38 in progress, 40 not started. 26 cannot be exactly the same.**
+**337 rows: 263 done, 40 in progress, 34 not started. 26 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -142,10 +142,10 @@ same code on both systems.
 | Add a build from a link, .zip, folder or program | Fetch, unzip | same code; .tar.gz / .tar.zst / AppImage too; run permission set | Lab | done | checked 2026-12-21 over http with a packed Linux build: progress, unpacked, made runnable, added; a web page, a missing file and a server that is not there are each said in words and leave nothing behind |
 | Recognising a build's program | .exe names, or its text (`--execute`, `X_GAME_DIR`) | ELF programs by the same text | Lab | done |  |
 | VIctory-family Windows builds (.exe) | run directly | **cannot run natively**: needs Wine or Proton, which Max ruled out | Lab | not started · not 1:1 | refused with a clear reason. Same fork has to exist as a native build |
-| Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | not started | the pack file needs a Linux part |
+| Build packs (XCL, ScarlettPort, Vilocity, AnyXboxX, Kelvaroq, PS5 ones) | text files on GitHub | same files with a Linux program name where such a build exists | Lab | in progress | packs work on Linux: found, compiled, started (their file names are read without .exe). Whether each of these projects has a Linux version is up to its makers; none tried |
 | Reading a build's own launcher (captured settings) | runs .cmd / .ps1 once | runs its .sh once and reads the settings from the game it starts; else reads the script's text | Lab | done | checked 2026-12-21 in a real run: play.sh picked (not build.sh), 2 settings and its arguments read, used for the run; the text reader is in the self-test |
-| Compile from source (Rust, C++) | rustup, Microsoft's compiler | rustup and the system's gcc or clang | Linux or driver | not started |  |
-| Build steps of packs (git apply, copy, cargo) | Packs.cs | same code, Linux's git | Lab | not started |  |
+| Compile from source (Rust, C++) | rustup, Microsoft's compiler | Rust from rust-lang.org into Tools (620 MB, checksum checked), and the PC's own C compiler; without one the Lab says what to install | Linux or driver | done | checked 2026-12-21 with a small Rust source: fetched, compiled, started, timed. No fork's own source tried yet |
+| Build steps of packs (git apply, copy, cargo) | Packs.cs | same code; the PC's own Git (named when it is missing) | Lab | done | checked 2026-12-21 with a made-up pack that uses read, copy_dir, git_apply, cargo, copy_file and skip_if_exists; github_zip is the same download as adding from a link |
 | Missing runtimes downloaded (get-runtimes.ps1) | PowerShell script of the build | not needed: the script fetches Windows files for Windows builds, and no Linux build ships one | Lab | done | the menu entry is not shown on Linux |
 | Visual C++ runtime beside the game | copied DLL | **no such thing**: a native build uses the system's C library, whose version is checked before the start | Linux or driver | in progress · not 1:1 | skipped for native programs; the version check is not written |
 | Shader cache folder per build | %LOCALAPPDATA% per build | XDG_CACHE_HOME and the driver's cache per build | Linux or driver | done | checked with a small Vulkan program |
@@ -161,7 +161,7 @@ same code on both systems.
 | Start with captured settings, own save copy, intro skipped | shared code | same code | Lab | in progress |  |
 | Enter and Space through the start screens | posted to its window | X11: sent to its window only. Wayland: the desktop's virtual keyboard, with the game brought forward for the moment | Lab | done | checked on both |
 | Focus handed back to the person; game kept on top | window calls | through the desktop (COSMIC's window protocols) | Lab | done · not 1:1 | handed back: checked on both. **On Wayland a game cannot be kept on top**: no desktop offers it; pictures and frame times do not need it |
-| No controller reaches the game | xinput stand-in, SDL switch | SDL switch, and /dev/input hidden from the game when needed | Lab | not started |  |
+| No controller reaches the game | xinput stand-in, SDL switch | SDL told to skip every controller | Lab | done | checked 2026-12-21: a run saw 0 controllers, with GUARD=0 it saw this PC's 1. A build that reads controllers without SDL is not covered |
 | Compiling told from shader cache growth, CPU and disk | GameWatch, CacheWatch | same code; /proc and the cache's files | Linux or driver | done | told apart from the world in the test program's first run, absent in the next ones |
 | In the world told from video memory, card use and picture | GameWatch | same code | Lab | done |  |
 | The deck recognised in pictures | deck.cs | same code | Lab | not started | needs a real build |
@@ -370,8 +370,8 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | REPO PREBUILT EXE ARGS EXTERNAL MAXSECONDS TIMED WHY FROM KIND RUN | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | run with the test program |
-| FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see adding builds |
-| FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started · not 1:1 | see compiling. The two C++ keys are about **Microsoft's compiler only** |
+| FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 with a link and a pack |
+| FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see launcher and warm up |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see camera flight |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | RETRY checked |

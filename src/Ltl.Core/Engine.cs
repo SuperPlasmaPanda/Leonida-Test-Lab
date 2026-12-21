@@ -182,7 +182,7 @@ namespace Ltl
             catch { }
             Directory.CreateDirectory(inside); return inside;
         }
-        public string Built(string tree, string target = null) => Path.Combine(target ?? Path.Combine(tree, "target"), "release", Exe);
+        public string Built(string tree, string target = null) => Path.Combine(target ?? Path.Combine(tree, "target"), "release", Os.Name == "Linux" ? Regex.Replace(Exe, @"\.exe$", "") : Exe);
         public string GameFolder => Ps5 ? Lab.Ps5Dir : Lab.GameDir;
         public bool GameOk => Ps5 ? Lab.Ps5Ok(Lab.Ps5Dir) : Lab.GameOk(Lab.GameDir);
         public string Missing => Ps5 ? "the PS5 game folder is not set (the cog, \"PS5 game folder\": the folder with eboot.bin in it)" : "the game folder is not set (the folder with game_scarlett_master.exe in it)";

@@ -273,7 +273,7 @@ namespace Ltl
                 + row("WHEN THE TESTS ARE DONE", "When the last queued test has finished.")
                 + "<StackPanel Orientation=\"Horizontal\"><CheckBox x:Name=\"Flash\" Content=\"Blink the taskbar button\"/><CheckBox x:Name=\"Sound\" Content=\"Play a sound\" Margin=\"24,0,0,0\"/></StackPanel>"
                 + "</StackPanel><StackPanel Grid.Column=\"2\" Margin=\"0,-16,0,0\">"
-                + row("COMPILING", "A build is compiled once, and again only when its source code changes; otherwise the game as built is used. Off: nothing is ever compiled unless you tick Compile when adding a build. On: for people changing the code. What compiling needs (Rust and some of Microsoft's C++ files) is downloaded once into Tools.")
+                + row("COMPILING", "A build is compiled once, and again only when its source code changes; otherwise the game as built is used. Off: nothing is ever compiled unless you tick Compile when adding a build. On: for people changing the code. What compiling needs (" + Words.CompilerFiles + ", " + Words.CompilerSize + ") is downloaded once into Tools.")
                 + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
                 + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
                 + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"

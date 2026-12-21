@@ -18,7 +18,6 @@ namespace Ltl
         // ---------------- building ----------------
         static int Cargo(string args, string tree, string targetDir, string log, Run r)
         {
-            Os.OnlyWindows("compiling a build from its source code");
             if (!File.Exists(Toolchain.Cargo)) { U.Write(log, "cargo not found"); return 1; }
             var psi = new ProcessStartInfo(Toolchain.Cargo, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = tree };
             if (targetDir != null) psi.EnvironmentVariables["CARGO_TARGET_DIR"] = targetDir;
@@ -134,7 +133,7 @@ namespace Ltl
                 if (commit == "") get = br != "" ? $"https://{host}/{o}/{rp}/archive/{br}.zip" : $"https://{host}/{o}/{rp}/archive/main.zip";
             }
             var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
-            var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
+            var file = Path.Combine(tmp, "download.bin"); try { Net.DownloadBuild(get, file); } catch { try { Directory.Delete(tmp, true); } catch { } throw; }
             Check();
             BuildFile.Kind kind; try { kind = BuildFile.Of(file); } catch { try { Directory.Delete(tmp, true); } catch { } throw; }
             if (kind == BuildFile.Kind.CannotUnpack) { try { Directory.Delete(tmp, true); } catch { } throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder"); }
@@ -213,7 +212,7 @@ namespace Ltl
             Func<string, string> fill = s => Regex.Replace(s, @"\{(\w+)\}", m => vars.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
             Func<string, string> inside = p =>
             {
-                var full = Path.GetFullPath(fill(p));
+                var full = Path.GetFullPath(Paths.Local(fill(p))); if (Os.Name == "Linux") full = Regex.Replace(full, @"\.exe$", "");   // (packs name files as Windows does)
                 if (!Paths.In(full, build) && !Paths.In(full, work)) throw new Exception("a step's path leaves the build's folder: " + p);
                 return full;
             };
@@ -263,7 +262,7 @@ namespace Ltl
                     case "cargo":
                     {
                         var dir = inside(a[1]);
-                        if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, false, false, false)) throw new Exception("Rust could not be installed");
+                        if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, false, false, false)) throw new Exception(Toolchain.Why);
                         Toolchain.RustFor(dir);
                         var log2 = buildLog + ".pack"; int code = Cargo(string.Join(" ", a.Skip(2).Select(fill)), dir, null, log2, r);
                         try { U.Append(buildLog, U.Read(log2)); File.Delete(log2); } catch { }

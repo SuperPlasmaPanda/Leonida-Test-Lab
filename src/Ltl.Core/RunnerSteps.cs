@@ -1040,7 +1040,7 @@ namespace Ltl
                 else
                 {
                     Event($"{r.Label}: compiling ({need})");
-                    if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), false, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: Rust could not be installed (see toolchain-install.txt)"); return null; }
+                    if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), false, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: " + Toolchain.Why); return null; }
                     Toolchain.RustFor(r.Tree);
                     var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
                     int rc = Cargo(cargoArgs, r.Tree, target, buildLog, r);
