@@ -2,12 +2,16 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Ltl
 {
     public sealed class WindowsCrashSigns : ICrashSigns
     {
+        public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree) =>
+            new[] { System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, System.IO.Path.GetDirectoryName(program ?? "") }.Where(d => !string.IsNullOrEmpty(d) && System.IO.Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase)
+                .SelectMany(dir => new System.IO.DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1));
         public List<string> Since(DateTime since, string name, string tree)
         {
             var o = new List<string>();

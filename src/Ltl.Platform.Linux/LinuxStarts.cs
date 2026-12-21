@@ -28,13 +28,13 @@ namespace Ltl
         }
 
         // game: it, or what it starts, draws: it then gets the card, the frame timer and the shader folder (GameSettings).
-        public LinuxStart(string exe, string args, string dir, string outFile, string errFile, string envBlock, bool game)
+        public LinuxStart(string exe, string args, string dir, string outFile, string errFile, string envBlock, bool game, string load)
         {
             var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = dir };
             // (a tool ends by itself when nobody reads it any more; a game plays on when the Lab is closed)
             if (!game) Sys.EndsWithItsReader(psi);
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
+            psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
@@ -42,9 +42,9 @@ namespace Ltl
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
-        public static Process Play(ProcessStartInfo psi)
+        public static Process Play(ProcessStartInfo psi, string load)
         {
-            var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName);
+            var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName, load);
             var p = Process.Start(psi); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)
@@ -72,9 +72,11 @@ namespace Ltl
     // What the Lab adds to a game's environment on Linux.
     static class GameSettings
     {
-        public static void Add(IDictionary<string, string> env, string exe)
+        // load: a library that goes into the game with it: the Lab's card timer, the only one there is here (a Vulkan layer, as the frame timer).
+        public static void Add(IDictionary<string, string> env, string exe, string load)
         {
-            var card = Os.Cards.Main(); OnCard(env, card); FrameLayer.Add(env);
+            if (load != null && load != FrameLayer.UnpackedCardTimer()) throw LinuxPlatform.Not("putting " + load + " into a game");
+            var card = Os.Cards.Main(); OnCard(env, card); FrameLayer.Add(env, cardTimer: load != null);
             // NVIDIA's driver opens no Wayland window on a desktop that another card draws (its Vulkan then says "out of date" to
             // every picture asked for): the game is given X11 alone, which works there.
             if (card?.Vendor == "nvidia" && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }

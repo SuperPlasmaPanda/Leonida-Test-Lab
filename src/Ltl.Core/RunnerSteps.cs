@@ -331,6 +331,7 @@ namespace Ltl
             bool routeMode = routeFile != null;
             StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
+            if (Os.Processes.Lacks(exe) is string lacks) { r.Done($"not run: {Path.GetFileName(exe)} cannot start on this PC: {lacks}"); return null; }
             var detour = Os.Cards.Detour(); if (detour != null) Event($"{r.Label}: {detour}");
             if (Os.Windows.Locked()) Event($"{r.Label}: {LockedNote}");
             if (Os.Cards.PreferFast(exe)) Event($"{r.Label}: Windows is told to run {Path.GetFileName(exe)} on the fast graphics card (its Settings, Display, Graphics)");
@@ -1074,7 +1075,7 @@ namespace Ltl
             {
                 // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
                 // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
-                string timer = r.Has("TIMER=0") ? null : CardTimer.Dll();
+                string timer = r.Has("TIMER=0") ? null : Os.Processes.CardTimer();
                 if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
                 try { pid = Os.Processes.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), EnvBlock.With(env), own: true, load: timer); }
                 catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }

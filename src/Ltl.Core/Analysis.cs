@@ -687,7 +687,9 @@ namespace Ltl
                         lines.Add($"| Ray tracing | {(v("ray tracing", "b") > 0 ? $"on: {v("ray tracing", "b"):0.#} ray passes and {v("ray tracing", "a"):0.#} scene structure builds a frame" : v("ray tracing", "a") > 0 ? $"on: {v("ray tracing", "a"):0.#} scene structure builds a frame (its rays are traced inside other shaders)" : "off (no ray tracing structures built)")} |");
                         // Frame generation: frames shown (PresentMon) against the frames the game hands over (the timer's present count).
                         double shownFps = Json.N(fr ?? new Dictionary<string, object>(), "fps_average") ?? 0, handed = Json.N(hk, "frames_shown_per_s") ?? 0;
-                        if (shownFps > 0 && handed > 0) lines.Add($"| Frame generation | {(shownFps > handed * 1.6 ? $"on: {shownFps:0} frames shown a second from {handed:0} the game made" : "off: every frame shown was one the game made")} |");
+                        bool blind = Os.Name == "Linux" && tr.Keys.Any(k => k.StartsWith("loaded: ") && Regex.IsMatch(k, "(?i)dlssg|framegen|libxess_fg"));   // (both counts are taken at the same place there: generated frames would be in both)
+                        if (blind) lines.Add("| Frame generation | not told: the game loaded its files, and on Linux the Lab cannot tell a generated frame from the game's own |");
+                        else if (shownFps > 0 && handed > 0) lines.Add($"| Frame generation | {(shownFps > handed * 1.6 ? $"on: {shownFps:0} frames shown a second from {handed:0} the game made" : "off: every frame shown was one the game made")} |");
                         var loaded = tr.Keys.Where(k => k.StartsWith("loaded: ")).Select(k => k.Substring(8)).ToList();
                         if (loaded.Count > 0) lines.Add($"| Upscaler and frame generation files the game loaded (loaded is not the same as switched on) | {string.Join(", ", loaded)} |");
                         lines.Add($"| The frame's own thread waiting for the card | {v("waits", "a"):0.00} ms a frame |");
@@ -711,7 +713,7 @@ namespace Ltl
             try
             {
                 var crash = Lab.R((Json.S(run, "label") ?? "") + "-gpu-crash.txt");
-                if (File.Exists(crash)) add("The graphics card crashed", "Windows' own breadcrumbs, turned on by the Lab's card timer before the game made its device.", null, File.ReadAllLines(crash).Where(l => l.Trim() != "").Select(l => "    " + l).ToList(), "gpu_crash");
+                if (File.Exists(crash)) add("The graphics card crashed", Os.Name == "Windows" ? "Windows' own breadcrumbs, turned on by the Lab's card timer before the game made its device." : "What the card had finished and what it was on, noted on the card itself by the Lab's card timer, and what the graphics driver says of it.", null, File.ReadAllLines(crash).Where(l => l.Trim() != "").Select(l => "    " + l).ToList(), "gpu_crash");
             }
             catch { }
             if (logTable != null)

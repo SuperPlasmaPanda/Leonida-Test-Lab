@@ -15,11 +15,12 @@ namespace Ltl
     static class FrameLayer
     {
         const string Layer = "VK_LAYER_LTL_timer", Library = "libltl-timer.so", Manifest = "VkLayer_LTL_timer.json";
+        const string CardLayer = "VK_LAYER_LTL_cardtimer", CardLibrary = "libltl-cardtimer.so", CardManifest = "VkLayer_LTL_cardtimer.json";   // (the card timer, timer/linux/ltl-cardtimer.cpp)
         const string DefaultDataDirs = "/usr/local/share:/usr/share";   // (what an empty XDG_DATA_DIRS means)
         static string Home => Path.Combine(Lab.AppDir, "linux");
         static readonly object one = new object(); static string unpacked; static Recording now;
 
-        // The layer's file in Data/App, written from the Lab's own program when it is missing or another version's. A new
+        // The layers' files in Data/App, written from the Lab's own program when they are missing or another version's. A new
         // file takes the old one's name (and is not written over it), so a game that still runs keeps the one it has.
         public static string Unpacked()
         {
@@ -27,7 +28,7 @@ namespace Ltl
             {
                 if (unpacked != null && unpacked.StartsWith(Home) && File.Exists(unpacked)) return unpacked;
                 var dir = Path.Combine(Home, "vulkan", "explicit_layer.d"); Directory.CreateDirectory(dir);
-                foreach (var name in new[] { Library, Manifest })
+                foreach (var name in new[] { Library, Manifest, CardLibrary, CardManifest })
                 {
                     byte[] bytes; using (var s = typeof(FrameLayer).Assembly.GetManifestResourceStream("Ltl." + name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
                     var file = Path.Combine(dir, name); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) continue;
@@ -36,11 +37,12 @@ namespace Ltl
                 return unpacked = Path.Combine(dir, Library);
             }
         }
+        public static string UnpackedCardTimer() => Path.Combine(Path.GetDirectoryName(Unpacked()), CardLibrary);
         // (XDG_DATA_DIRS: every Vulkan loader looks there for layers; the newer VK_ADD_LAYER_PATH is not known to older ones)
-        public static void Add(IDictionary<string, string> env)
+        public static void Add(IDictionary<string, string> env, bool cardTimer = false)
         {
             Unpacked(); string With(string name, string mine, string otherwise) => (env.TryGetValue(name, out var v) && v != "" ? v : otherwise) is string had && had != "" ? had + ":" + mine : mine;
-            env["XDG_DATA_DIRS"] = With("XDG_DATA_DIRS", Home, DefaultDataDirs); env["VK_INSTANCE_LAYERS"] = With("VK_INSTANCE_LAYERS", Layer, "");
+            env["XDG_DATA_DIRS"] = With("XDG_DATA_DIRS", Home, DefaultDataDirs); env["VK_INSTANCE_LAYERS"] = With("VK_INSTANCE_LAYERS", cardTimer ? CardLayer + ":" + Layer : Layer, "");   // (the card timer nearer the game: it must not time the frame timer's own stamps)
         }
 
         sealed class Recording { public string Label; public Thread Watch; public volatile bool Stop; }

@@ -35,9 +35,31 @@ namespace Ltl
             h["display_gpu"] = cards.Drives(screen?.Name)?.Name;
             h["ram_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("MemTotal") / 1048576.0);
             var sticks = Memory("SIZE"); if (sticks.Count > 0) { h["ram_gb"] = Math.Round(sticks.Sum() / (1L << 30)); h["ram_sticks"] = sticks.Count; h["ram_mts"] = Memory("CONFIGURED_SPEED_MTS").DefaultIfEmpty(0).Max(); }
+            h["system_last_update"] = LastUpdate(); if (DriverDate(main?.Vendor) is string made) h["gpu_driver_date"] = made;
             h["power_plan"] = Power(); h["game_drive"] = Drive(Lab.GameDir);
             h["motherboard"] = $"{Sys.Text("/sys/devices/virtual/dmi/id/board_vendor")} {Sys.Text("/sys/devices/virtual/dmi/id/board_name")}".Trim();
             known = h; knownAt = DateTime.Now; return h;
+        }
+
+        // The newest thing the system's packages changed: a result that moved can be traced to it. Debian's family writes every change
+        // down; of the others the day is told, by the file that every change writes to.
+        static string LastUpdate()
+        {
+            try
+            {
+                var last = File.Exists("/var/log/dpkg.log") ? U.Tail("/var/log/dpkg.log", 400).Select(l => Regex.Match(l, @"^(\d{4}-\d\d-\d\d) \S+ status installed ([^\s:]+)\S* (\S+)")).LastOrDefault(m => m.Success) : null;
+                if (last != null) return $"{last.Groups[2].Value} {last.Groups[3].Value} on {last.Groups[1].Value}";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            var file = new[] { "/var/lib/dpkg/status", "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/Packages.db", "/var/log/pacman.log" }.FirstOrDefault(File.Exists);
+            return file == null ? null : $"packages changed on {File.GetLastWriteTime(file):yyyy-MM-dd}";
+        }
+        // The day the card's driver was made: NVIDIA's says it itself, of Mesa's the file's own day is told.
+        static string DriverDate(string vendor)
+        {
+            if (vendor == "nvidia") { var m = Regex.Match(Sys.Text("/proc/driver/nvidia/version") ?? "", @"\) +\w{3} (\w{3}) +(\d+) [\d:]+ \w+ (\d{4})"); return m.Success && DateTime.TryParseExact($"{m.Groups[2].Value} {m.Groups[1].Value} {m.Groups[3].Value}", "d MMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("yyyy-MM-dd") : null; }
+            var name = vendor == "amd" ? "libvulkan_radeon.so" : vendor == "intel" ? "libvulkan_intel.so" : null; if (name == null) return null;
+            var file = new[] { "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib" }.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists); return file == null ? null : File.GetLastWriteTime(file).ToString("yyyy-MM-dd");
         }
 
         // What of this system changes how a game runs (read only).

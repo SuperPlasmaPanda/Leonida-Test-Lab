@@ -1,0 +1,12 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_LTL_cardtimer",
+    "type": "GLOBAL",
+    "library_path": "./libltl-cardtimer.so",
+    "api_version": "1.4.0",
+    "implementation_version": "1",
+    "description": "The Leonida Test Lab's card timer: times the card's work by kind, draws nothing",
+    "functions": { "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion" }
+  }
+}

@@ -53,7 +53,7 @@ namespace Ltl
                 var p = path.Text.Trim('"', ' ');
                 if (name.Text == "" && p != "") name.Text = Data.NameFrom(p);
                 var n = Data.Clean(name.Text);
-                bool isUrl = Regex.IsMatch(p, @"^https?://\S+$");
+                bool isUrl = Regex.IsMatch(p, @"^https?://\S+$") || (File.Exists(p) && BuildFile.Packed(p));   // (a packed file on this PC is unpacked as a downloaded one is)
                 bool isExe = !isUrl && File.Exists(p) && Os.Processes.IsProgram(p);
                 if (!isExe && Os.Name == "Linux" && File.Exists(p) && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { err.Text = "That is a Windows program. On Linux the Test Lab runs builds made for Linux: pick the build's Linux download."; return; }
                 // (a launcher picked instead of the game, vodka-launcher.exe: its folder is added, and the game found in it)

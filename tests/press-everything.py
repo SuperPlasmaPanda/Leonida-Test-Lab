@@ -37,6 +37,15 @@ class App:
             if self.up() and "Leonida Test Lab" in subprocess.run(["xwininfo", "-root", "-tree"], env=x, capture_output=True, text=True).stdout: break
         time.sleep(3)
     def up(self): return self.p.poll() is None
+    def settings(self):
+        """the Lab's Settings.txt as the program in the box sees it (its layer over the folder cannot be read from outside)"""
+        pid = str(self.p.pid)
+        for _ in range(3):
+            kids = subprocess.run(["pgrep", "-P", pid], capture_output=True, text=True).stdout.split()
+            if not kids: break
+            pid = kids[-1]
+        try: return set(open(f"/proc/{pid}/root{lab}/Settings.txt", errors="replace").read().split("\n"))
+        except OSError: return set()
     def ask(self, action, data=None, wait=10):
         self.n += 1; name = f"{int(time.time() * 1000)}{self.n}.json"; tmp = box / "requests" / (name + ".tmp"); tmp.write_text(json.dumps({"action": action, "data": data or {}})); tmp.rename(box / "requests" / name)
         for _ in range(int(wait / .05)):
@@ -103,14 +112,15 @@ try:
         path, key = todo.pop(0)
         if key is None: go(path); found(path); continue
         if not go(path): continue
-        before = look(); n = len(errors()); o = (box / "opened.txt").read_text(); count += 1
+        before = look(); kept = app.settings(); n = len(errors()); o = (box / "opened.txt").read_text(); count += 1
         if not press(key):
             if key[0] != RIGHT: say(f"?     {way(path)} > {told(key)}: not found again")   # (a card without a menu is nothing to tell)
             continue
         time.sleep(.25); after = look(); name = f"{count:04}.jpg"; (out / name).write_bytes(after); new = errors()[n:].strip(); went = (box / "opened.txt").read_text()[len(o):].strip()
+        kept2 = app.settings(); changed = [x.strip() for x in sorted(kept2 - kept) if x.strip()] + ["no longer: " + x.split("=")[0] for x in sorted(kept - kept2) if x.split("=")[0] not in {y.split("=")[0] for y in kept2}]
         verdict = "WRONG" if new or not app.up() else "ok" if before != after or went else "same"
         if verdict == "WRONG": wrong += 1
-        say(f"{verdict:5} {name} {way(path)} > {told(key)}" + (f"\n        opened outside: {went}" if went else "") + ("\n        THE PROGRAM ENDED" if not app.up() else "") + ("\n        " + new.replace("\n", "\n        ")[:1500] if new else ""))
+        say(f"{verdict:5} {name} {way(path)} > {told(key)}" + (f"\n        opened outside: {went}" if went else "") + (f"\n        Settings.txt: {', '.join(changed)}" if changed else "") + ("\n        THE PROGRAM ENDED" if not app.up() else "") + ("\n        " + new.replace("\n", "\n        ")[:1500] if new else ""))
         if app.up() and len(path) < 4: found(path + [key])
 finally:
     say(f"{count} pressed, {wrong} wrong, {len(todo)} left"); app.p.kill(); server.kill()

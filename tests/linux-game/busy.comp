@@ -1,0 +1,13 @@
+// The test game's compute work (build.sh turns it into busy.h): counts for a while, then writes one number to the address it is given.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430) buffer Out { uint n[]; };
+layout(push_constant) uniform Push { uint64_t at; uint turns; } p;
+layout(constant_id = 0) const uint salt = 1;   // (another number makes another pipeline: "a shader being built")
+void main()
+{
+    uint x = gl_GlobalInvocationID.x * salt + 1; for (uint i = 0; i < p.turns; i++) x = x * 1664525u + 1013904223u;
+    Out(p.at).n[gl_GlobalInvocationID.x & 1023u] = x;
+}

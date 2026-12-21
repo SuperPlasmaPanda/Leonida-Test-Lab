@@ -92,18 +92,7 @@ namespace Ltl
             {
                 var assets = Json.L(rel, "assets").Select(a => new { N = Json.S(a, "name") ?? "", U = Json.S(a, "browser_download_url") }).ToList();
                 string vendor = ""; try { vendor = Os.Cards.Main()?.Vendor ?? ""; } catch { } if (vendor != "nvidia" && vendor != "amd" && vendor != "intel") vendor = "";
-                int score(string n)
-                {
-                    n = n.ToLowerInvariant(); int s = 0;
-                    if (Regex.IsMatch(n, @"source|\bsrc\b|symbol|pdb|debug")) s -= 100;
-                    if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
-                    foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])"))) s += v == vendor ? 20 : -20;
-                    if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
-                    return s;
-                }
-                var asset = assets.Where(a => Regex.IsMatch(a.N, @"\.(zip|exe)$", RegexOptions.IgnoreCase)).OrderByDescending(a => score(a.N)).FirstOrDefault();
-                if (asset == null && assets.Any(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)))
-                    throw new Exception($"this release has its build as {assets.First(a => Regex.IsMatch(a.N, @"\.(7z|rar)$", RegexOptions.IgnoreCase)).N}, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder");
+                var name = BuildFile.Pick(assets.Select(a => a.N), vendor); var asset = assets.FirstOrDefault(a => a.N == name && name != null);
                 if (asset != null) r.Progress("Downloading " + asset.N, 1);
                 return asset != null ? asset.U : Json.S(rel, "zipball_url");
             }
@@ -147,13 +136,13 @@ namespace Ltl
             var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
             var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
             Check();
-            byte[] head = new byte[2]; using (var fs = File.OpenRead(file)) fs.ReadAtLeast(head, 2, false);
-            bool isExe = head[0] == 0x4D && head[1] == 0x5A, isZip = head[0] == 0x50 && head[1] == 0x4B;
-            if ((head[0] == 0x37 && head[1] == 0x7A) || (head[0] == 0x52 && head[1] == 0x61)) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a .7z or .rar file, and the Test Lab can only unpack .zip. Unpack it yourself, then add its folder"); }
+            BuildFile.Kind kind; try { kind = BuildFile.Of(file); } catch { try { Directory.Delete(tmp, true); } catch { } throw; }
+            if (kind == BuildFile.Kind.CannotUnpack) { try { Directory.Delete(tmp, true); } catch { } throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder"); }
             // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
-            if (!isExe && !isZip) { try { Directory.Delete(tmp, true); } catch { } throw new Exception("the link gave a web page, not a build (.zip or .exe). Use the GitHub page of the release, or the link of its .zip"); }
+            if (kind == BuildFile.Kind.Other) { try { Directory.Delete(tmp, true); } catch { } throw new Exception($"the link gave a web page, not a build ({(Os.Name == "Linux" ? BuildFile.Opens + ", or a program" : ".zip or .exe")}). Use the GitHub page of the release, or the link of its .zip"); }
+            bool isExe = kind == BuildFile.Kind.Program;
             // (unpacked first, beside it: a cut-off or broken zip fails here, while the build that was there is still whole)
-            string x = null; if (isZip) { r.Progress("Unpacking the build", 2); x = Path.Combine(tmp, "x"); try { ZipFile.ExtractToDirectory(file, x); } catch { try { Directory.Delete(tmp, true); } catch { } throw; } }
+            string x = null; if (!isExe) { r.Progress("Unpacking the build", 2); x = Path.Combine(tmp, "x"); try { BuildFile.Unpack(file, kind, x); } catch { try { Directory.Delete(tmp, true); } catch { } throw; } }
             string keep = null;
             if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
             try
@@ -164,8 +153,9 @@ namespace Ltl
                 {
                     // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
                     string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
-                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
-                    File.Move(file, Path.Combine(dest, name));
+                    if (Os.Name == "Linux") { if (name == "") name = "victory"; }
+                    else if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
+                    File.Move(file, Path.Combine(dest, name)); BuildFile.Startable(Path.Combine(dest, name));
                 }
                 else
                 {

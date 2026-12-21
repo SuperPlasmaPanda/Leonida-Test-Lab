@@ -1,6 +1,6 @@
 # The Lab's frame timer on Linux
 
-`ltl-timer.c` is a small Vulkan layer. The Lab puts it into every game it starts (`VK_ADD_LAYER_PATH`, `VK_INSTANCE_LAYERS`), so nobody
+`ltl-timer.c` is a small Vulkan layer. The Lab puts it into every game it starts (`XDG_DATA_DIRS`, `VK_INSTANCE_LAYERS`), so nobody
 has to install a frame timer. It draws nothing and writes no files: it notes when each frame was handed over and, while the Lab asks for it,
 when the graphics card began and ended the work of each frame. The numbers go into a ring in shared memory, `/dev/shm/LTL-frames-<pid>`,
 which the Lab reads (`src/Ltl.Platform.Linux/FrameLayer.cs`) and writes out under PresentMon's column names where the meaning is the same:
@@ -54,3 +54,27 @@ All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it tw
 Frame, 96 bytes: `start i64, end i64` (the present call), `waited i64, gpu_first i64, gpu_last i64, gpu_busy i64, shown i64`, `submits u32`,
 `flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown; `flags >> 4 & 7` how the game handed it over: 1 immediate, 2 mailbox, 3 fifo, 4 fifo relaxed, 5 fifo latest ready; `flags >> 7 & 7` how the X server showed the picture before: 1 copied, 2 flipped, 4 copied though a flip was possible; 0 not told), `result i32, chain u32`, `reserved u64[2]`, `n u64`
 (the frame's number plus 1, written last: another number there means the frame was written over).
+
+# The Lab's card timer on Linux
+
+`ltl-cardtimer.cpp` is a second Vulkan layer, the counterpart of `timer/cardtimer.cpp` on Windows. It is in every game the Lab starts (`TIMER=0`
+leaves it out), nearer to the game than the frame timer, so that it never times the frame timer's own stamps. What it tells goes to
+`/dev/shm/LTL-timer-<pid>`, laid out as `hook/SPEC.md` says under "Card timer readings", with the names the Windows card timer uses:
+
+| Reading | How it is told here | On Windows |
+|---|---|---|
+| draws WxH, N targets and depth | a time stamp in the game's command buffer where what is drawn into changes (render passes and dynamic rendering); only while the Lab reads in detail, on one frame in four | the same, in D3D12 command lists |
+| compute, copies, ray tracing | the same stamps where the kind of work changes; compute is named after the draws it follows | the same |
+| shaders built, memory made, waits, submit, present, stutters | counted and timed at the Vulkan calls | at the D3D12 and DXGI calls |
+| video memory by kind | what is bound to the game's memory: textures, render targets, ray tracing structures, buffers | committed and placed resources |
+| upscaler files loaded | the program's own list of libraries (`libnvidia-ngx-*`, `libsl.*`, FidelityFX, XeSS) | loaded DLLs |
+
+Not told apart here: "driver programs (upscaler)" are seen only when the upscaler starts them through NVIDIA's own call (vkCmdCuLaunchKernelNVX, as
+DLSS does); others are compute. Command buffers made of other command buffers are timed as a whole.
+
+**When the card is lost** (`<run>-gpu-crash.txt`): every command buffer writes on the card itself which step it began and which it finished
+(VK_AMD_buffer_marker, which NVIDIA's and Mesa's drivers have), into memory that outlives the card; the driver is asked what failed and at which
+address (VK_EXT_device_fault). `DRED=0` leaves both out. `GPUCRASHTEST=<seconds>` tells the game that its card is lost, without harming anything;
+`TESTGAME_FAULT_S` in the test game (`tests/linux-game/passes.h`) is a real one: its compute work writes to memory that does not exist.
+
+It asks for no newer C library than 2.34 and carries its own C++ library; only the call the Vulkan loader needs is seen from outside.

@@ -17,8 +17,8 @@ namespace Ltl
             bool locked = Os.Windows.Locked(); void InFront(bool ok, string what) { if (locked) { open++; Console.WriteLine("OPEN  not checked, the PC is locked: " + what); } else Say(ok, what); }
             Os.Windows.KeepAwake(); IntPtr before = Os.Windows.Front(); Console.WriteLine($"desktop drawn by card {GameSettings.DesktopCard() ?? "(not told)"}, lacking: {string.Join(", ", WaylandWindows.Desktop()?.Missing() ?? new System.Collections.Generic.List<string>())}; in front: '{Os.Windows.Caption(before)}'");
             var o = Path.Combine(pictures, "out.txt"); string Out() { using (var f = new StreamReader(new FileStream(o, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return f.ReadToEnd(); }
-            var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(x => (string)x.Key, x => (string)x.Value); FrameLayer.Add(env); WaylandWindows.Desktop();
-            LinuxStart Begin(string name) => new LinuxStart(exe, args, pictures, Path.Combine(pictures, name + ".txt"), Path.Combine(pictures, name + "-err.txt"), string.Join("\0", env.Select(e => e.Key + "=" + e.Value)) + "\0", false);
+            var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(x => (string)x.Key, x => (string)x.Value); FrameLayer.Add(env, cardTimer: true); WaylandWindows.Desktop();
+            LinuxStart Begin(string name) => new LinuxStart(exe, args, pictures, Path.Combine(pictures, name + ".txt"), Path.Combine(pictures, name + "-err.txt"), string.Join("\0", env.Select(e => e.Key + "=" + e.Value)) + "\0", false, null);
             IntPtr Find(LinuxStart p) { var w = IntPtr.Zero; for (int i = 0; i < 100 && w == IntPtr.Zero && !p.HasExited; i++) { System.Threading.Thread.Sleep(100); w = Os.Windows.Largest((uint)p.Id); } return w; }
             // (a second one stands for the program a person was using)
             using (var other = Begin("other"))
@@ -86,6 +86,48 @@ namespace Ltl
                     row = PresentMonRows.Shown(a, new FrameRing.Frame { NeverShown = true }, 0, 0, by); Must(row == never, $"never shown: {row}"); row = PresentMonRows.Shown(a, default, 0, 0, by); Must(row == untold, $"not told: {row}");
                 }
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
+            });
+            step("linux: what a program lacks, told from the loader's list", () =>
+            {
+                void Says(string ldd, string part) { var got = LinuxProcesses.Lacks(ldd, "2.35"); Must(part == null ? got == null : got != null && got.Contains(part), $"{got ?? "nothing"} (expected {part ?? "nothing"})"); }
+                Says("\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", null); Says("\tlibSDL3.so.0 => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x7f)\n", "libSDL3.so.0"); Says("./game: /lib/libc.so.6: version `GLIBC_2.38' not found (required by ./game)\n./game: /lib/libc.so.6: version `GLIBC_2.9' not found (required by ./game)\n", "C library 2.38, and this one is 2.35");
+                Must(Os.Processes.Lacks(Environment.ProcessPath) == null, "this program is said to lack something: " + Os.Processes.Lacks(Environment.ProcessPath));
+            });
+            step("linux: no path of this PC in a report", () =>
+            {
+                foreach (var (from, to) in new[] { ("opened /mnt/Games/Max's games/GTA 6/Leonida Test Lab/Data/a.log at 3 s", "opened <path>/a.log at 3 s"), ("in /home/max/ltl/x.sav", "in <path>"), ("/run/media/max/disk 2/game/victory (x)", "<path> (x)"), ("libfoo in /usr/lib/x86_64-linux-gnu/libvulkan_radeon.so", "libfoo in <path>/libvulkan_radeon.so"), ("https://github.com/a/b and 3/4 and MB/s", "https://github.com/a/b and 3/4 and MB/s") })
+                    Must(BugReport.Scrub(from, "max", "pc-of-x") == to, $"'{from}' became '{BugReport.Scrub(from, "max", "pc-of-x")}' (expected '{to}')");
+            });
+            step("linux: a card crash told by the card timer, and its cause", () =>
+            {
+                string label = "selftest-card-crash", file = Lab.R(label + "-gpu-crash.txt"), record = Lab.R(label + "-crash.txt");
+                try
+                {
+                    File.WriteAllText(file, "The graphics card crashed at 11.2 s: the driver told the game that its card is lost, while waiting for a frame (a card).\n\nA list the card had not finished: 2 of its 6 steps done. The step it was on: compute.\nSteps before it: draws 64x64, depth only.\n\nThe card failed in a program here: 0xDEFFD943D0 (exact to 16 bytes).\nThe card wrote memory it should not have: 0x7FF000000000 (exact to 4096 bytes).\n");
+                    Crash.Collect(record, label, Environment.ProcessPath, null, DateTime.Now.AddMinutes(-1), new string[0], null, 0, 3); var cause = File.ReadAllLines(record)[1]; Must(cause.Contains("dropped the game") && cause.Contains("The card was on: compute"), cause);
+                }
+                finally { File.Delete(file); File.Delete(record); }
+            });
+            step("linux: the right file of a release, and every kind of packed build opened", () =>
+            {
+                if (!OperatingSystem.IsLinux()) return;   // (said for the compiler: the rights of files are asked below)
+                void Picks(string want, params string[] names) { string got; try { got = BuildFile.Pick(names, "nvidia"); } catch (Exception e) { got = "refused: " + e.Message; } Must(want == "refused" ? got != null && got.StartsWith("refused") : got == want, $"{string.Join(" ", names)}: {got ?? "nothing"} (expected {want ?? "nothing"})"); }
+                Picks("game-1.2-linux-x64.tar.gz", "game-1.2-win-x64.zip", "game-1.2-linux-x64.tar.gz", "game-1.2-linux-arm64.tar.gz", "game-1.2-macos.tar.gz"); Picks("Game-x86_64.AppImage", "Game-Setup.exe", "Game-x86_64.AppImage", "source.tar.gz");
+                Picks("game-linux-nvidia.tar.zst", "game-linux-amd.tar.zst", "game-linux-nvidia.tar.zst"); Picks("game-1.2.zip", "game-1.2.zip", "game-1.2-symbols.zip"); Picks("refused", "game-win64.zip"); Picks("refused", "victory.exe"); Picks("refused", "game-linux.7z"); Picks(null, "notes.txt");
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-build-file-" + Guid.NewGuid().ToString("N")); var from = Path.Combine(dir, "from", "game"); Directory.CreateDirectory(from);
+                try
+                {
+                    File.Copy("/proc/self/exe", Path.Combine(from, "victory")); File.SetUnixFileMode(Path.Combine(from, "victory"), UnixFileMode.UserRead | UnixFileMode.UserWrite); File.WriteAllText(Path.Combine(from, "read me.txt"), "x");   // (a program that nobody may start: what a .zip made on Windows gives)
+                    System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(dir, "from"), Path.Combine(dir, "a.zip"));
+                    foreach (var (end, flag) in new[] { (".tar", ""), (".tar.gz", "--gzip"), (".tar.xz", "--xz"), (".tar.zst", "--zstd") }) using (var p = Process.Start(new ProcessStartInfo("tar", $"--create {flag} --file \"{dir}/a{end}\" --directory \"{dir}/from\" game") { UseShellExecute = false, RedirectStandardError = true })) { p.WaitForExit(); if (p.ExitCode != 0) File.Delete(dir + "/a" + end); }   // (a PC without that packer cannot make one here either)
+                    foreach (var f in Directory.GetFiles(dir, "a.*"))
+                    {
+                        var to = Path.Combine(dir, "to-" + Path.GetFileName(f)); BuildFile.Unpack(f, BuildFile.Of(f), to); var exe = Path.Combine(to, "game", "victory");
+                        Must(File.Exists(exe) && (File.GetUnixFileMode(exe) & UnixFileMode.UserExecute) != 0 && (File.GetUnixFileMode(Path.Combine(to, "game", "read me.txt")) & UnixFileMode.UserExecute) == 0, Path.GetFileName(f) + ": its program cannot be started");
+                    }
+                    Must(BuildFile.Of(Path.Combine(from, "victory")) == BuildFile.Kind.Program && BuildFile.Of(Path.Combine(from, "read me.txt")) == BuildFile.Kind.Other, "a program and a text are not told apart");
+                }
+                finally { Directory.Delete(dir, true); }
             });
             step("linux: a build's own timings read over shared memory", () =>
             {

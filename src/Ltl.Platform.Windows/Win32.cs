@@ -101,7 +101,7 @@ namespace Ltl
             public void Dispose() => handle.Dispose();
         }
 
-        public static bool LoadQueued { get; private set; }
+        public static bool LoadQueued { get; internal set; }
         internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
         {
             IntPtr o = Open(outFile, true), e = Open(errFile, true), i = Open("NUL", false);

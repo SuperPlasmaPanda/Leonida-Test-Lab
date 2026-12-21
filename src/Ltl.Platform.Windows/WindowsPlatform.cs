@@ -28,11 +28,23 @@ namespace Ltl
     {
         public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.Start(exe, args, dir, outFile, errFile, env, own, load);
         public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.StartTracked(exe, args, dir, outFile, errFile, env, own, load);
-        public Process StartPlay(ProcessStartInfo game) => Process.Start(game);
+        public Process StartPlay(ProcessStartInfo game, string load = null)
+        {
+            var p = Process.Start(game); if (load != null) { LabProc.LoadQueued = false; try { LabProc.LoadQueued = LabProc.LoadInto(p.Id, load); } catch { } } return p;
+        }
         public bool LoadQueued => LabProc.LoadQueued;
-        public bool LoadInto(int pid, string library) => LabProc.LoadInto(pid, library);
+        // The DLL (timer\cardtimer.cpp) in Data\App, shipped with the Lab (the repo's app\ltl-cardtimer.dll), or beside the Lab.
+        public string CardTimer()
+        {
+            foreach (var dir in new[] { Lab.AppDir, System.AppDomain.CurrentDomain.BaseDirectory })
+            {
+                if (string.IsNullOrEmpty(dir)) continue; var f = System.IO.Path.Combine(dir, "ltl-cardtimer.dll"); if (System.IO.File.Exists(f)) return f;
+            }
+            return null;
+        }
         public bool Alive(int pid) => LabProc.Alive(pid);
         public long StartTicks(int pid) => Ltl.OwnGames.StartTicks(pid);
+        public string Lacks(string program) => null;
         public bool IsProgram(string file) => (file ?? "").EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase);
         public Process[] Named(string name) => Process.GetProcessesByName(name);
         public string ProgramOf(Process p) => p.MainModule.FileName;

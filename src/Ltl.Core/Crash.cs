@@ -30,19 +30,28 @@ namespace Ltl
                 if (commitPct > 0) o.Add($"{Os.Name.ToLowerInvariant()} memory at the end: {commitPct:0}% of the commit limit");
                 string name = Path.GetFileName(exe ?? "");
                 try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
+                // (a Vulkan game whose card is lost ends in its own way, with no exit code that says so: the Lab's card timer was told)
+                if (Os.Name == "Linux" && CardCrash(label, since) is string card) o.Add(card);
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
-                foreach (var dir in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, Path.GetDirectoryName(exe ?? "") }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase))
-                    foreach (var d in new DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1))
-                    {
-                        if (d.Length < 300L << 20 && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, ".dmp"); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
-                        else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
-                    }
+                foreach (var d in Os.Crashes.Dumps(since, exe, tree))
+                {
+                    if (d.Length < 300L << 20 && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); File.Copy(d.FullName, to, true); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
+                    else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
+                }
                 o.Add("last lines of the game's own output:");
                 foreach (var lf in logs.Where(File.Exists)) foreach (var l in Tail(lf, 20)) o.Add("  " + (l.Length > 300 ? l.Substring(0, 300) + " …" : l));
             }
             catch (Exception ex) { o.Add("the record is incomplete: " + ex.Message); }
             o.Insert(1, "likely cause: " + (Cause(string.Join("\n", o)) ?? NoSign));
             try { File.WriteAllLines(outFile, o); } catch { }
+        }
+
+        // What the Lab's card timer wrote when the card was lost (<run>-gpu-crash.txt), as one line; null: it was not lost.
+        static string CardCrash(string label, DateTime since)
+        {
+            var file = new[] { Lab.R(label + "-gpu-crash.txt"), Lab.R(Path.Combine("play", label + "-gpu-crash.txt")) }.FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTime(f) >= since); if (file == null) return null;
+            var l = U.Lines(file); var step = l.Select(x => Regex.Match(x, @"The step it was on: (.+)\.$")).FirstOrDefault(m => m.Success); var address = l.FirstOrDefault(x => x.StartsWith("The card ") && x.Contains("memory it should not have"));
+            return "graphics card lost: " + l.FirstOrDefault() + (step != null ? " It was on: " + step.Groups[1].Value + "." : "") + (address != null ? " " + address : "");
         }
 
         // What the record says when nothing in it points anywhere (no exit code, no error from Windows, no dump, no line of
@@ -65,12 +74,18 @@ namespace Ltl
             //  hung 0x887a0006, reset 0x887a0007 are read the same as when Windows reports them)
             var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)"); string exitHex = exit.Success ? exit.Groups[1].Value : "";
             if (code == "" && Regex.IsMatch(exitHex, "^0x887a000[5-7]$")) code = exitHex;
+            var lost = Regex.Match(head, @"(?m)^graphics card lost: .+$");
+            if (lost.Success)
+            {
+                var on = Regex.Match(lost.Value, @"It was on: ([^.]+)\."); var did = Regex.Match(lost.Value, @"(wrote|read) memory it should not have");
+                return (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 ? "video memory ran out and the card dropped the game" : "the graphics card dropped the game: the build sent the card something it could not do" + (did.Success ? $" (it {did.Groups[1].Value} memory it should not have)" : "") + ", or the driver was reset") + (on.Success ? ". The card was on: " + on.Groups[1].Value : "");
+            }
             var xid = Regex.Match(head, @"display driver \(NVIDIA Xid (\d+)");
             if (xid.Success || Regex.IsMatch(head, @"display driver \(kernel"))
                 return "the graphics driver reported a fault of the card" + (xid.Success ? $" (NVIDIA error Xid {xid.Groups[1].Value}" + (xid.Groups[1].Value == "79" ? ": the card dropped off the bus, often power, heat or an unstable overclock" : "") + ")" : "") + ": the build sent the card something it could not do, or the driver was reset";
             if (Regex.IsMatch(head, @"(?i)display driver .*(stopped responding|has stopped|reset|TDR|recovered)") || code == "0x887a0006" || code == "0x887a0007")
                 return "the graphics driver stopped answering and Windows reset it (a driver reset). Often an unstable overclock, heat, or a driver bug the build triggers";
-            if (code == "0x887a0005" || Regex.IsMatch(tail, "DEVICE_REMOVED|DEVICE_HUNG|(?i)device removed"))
+            if (code == "0x887a0005" || Regex.IsMatch(tail, "DEVICE_REMOVED|DEVICE_HUNG|DEVICE_LOST|DeviceLost|(?i)device removed|device lost"))
                 return (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 ? "video memory ran out and the card dropped the game (device removed with the card's memory full)" : "the graphics card dropped the game (device removed): the build sent the card something it refused, or the driver was reset");
             if (head.Contains("out of resources") || (commit.Success && int.Parse(commit.Groups[1].Value) >= 95) || code == "0xc0000017" || code == "0xc000012d")
                 return Regex.IsMatch(head, @"out of resources \((kernel|systemd)") ? "Linux ran out of memory and ended a program: more swap space gives more room" : "Windows ran out of memory (its commit limit was reached): a bigger page file gives more room";

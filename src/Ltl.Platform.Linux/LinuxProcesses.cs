@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -16,11 +17,11 @@ namespace Ltl
         public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
         {
             if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException($"{U.Leaf(exe)} is a Windows program: on Linux the Lab runs native Linux builds only");
-            var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own); if (own) Os.OwnGames.Add(s.Id); return s;
+            var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own, load); LoadQueued = own && load != null; if (own) Os.OwnGames.Add(s.Id); return s;
         }
-        public bool LoadInto(int pid, string library) => throw LinuxPlatform.Not("putting a library into a game that runs already");
-        public Process StartPlay(ProcessStartInfo game) => LinuxStart.Play(game);
-        public bool LoadQueued => false;   // (the Lab's card timer is a Windows library: nothing is put into a game here)
+        public Process StartPlay(ProcessStartInfo game, string load = null) { var p = LinuxStart.Play(game, load); LoadQueued = load != null; return p; }
+        public bool LoadQueued { get; private set; }
+        public string CardTimer() => FrameLayer.UnpackedCardTimer();
 
         // Gone, or ended with its parent not told yet (state Z): not alive.
         public bool Alive(int pid) { var s = Stat(pid); return s != null && s[0] != "Z" && s[0] != "X"; }
@@ -45,6 +46,23 @@ namespace Ltl
         internal static string[] Variables(int pid) => Zeros($"/proc/{pid}/environ");
         internal static string NameOf(int pid) => Args(pid) is { Length: > 0 } a ? U.Leaf(a[0]) : "game";
         static string[] Args(int pid) => Zeros($"/proc/{pid}/cmdline");
+
+        // Asked of the system's own loader, which lists every library a program and its libraries want, without running it (ldd).
+        // (a script is no program of that kind: nothing is said of it)
+        public string Lacks(string program)
+        {
+            if (!IsProgram(program)) return null;
+            return Lacks(Sys.Ask("ldd", U.Quote(program)) ?? "", Marshal.PtrToStringAnsi(gnu_get_libc_version()));
+        }
+        [DllImport("libc")] static extern IntPtr gnu_get_libc_version();
+        internal static string Lacks(string ldd, string mine)
+        {
+            var files = Regex.Matches(ldd, @"(?m)^\s*(\S+) => not found").Select(m => m.Groups[1].Value).Distinct().ToList();
+            var newest = Regex.Matches(ldd, @"version `(GLIBC(?:XX)?)_([\d.]+)' not found").Select(m => (Of: m.Groups[1].Value, Is: Version.TryParse(m.Groups[2].Value, out var v) ? v : new Version(0, 0))).ToList(); var c = newest.Where(x => x.Of == "GLIBC").Select(x => x.Is).DefaultIfEmpty().Max(); var cpp = newest.Any(x => x.Of == "GLIBCXX");
+            if (c != null) return $"it was made for a newer Linux: it needs the system's C library {c}, and this one is {mine}. A newer version of the system has it, or a build made for older systems";
+            if (cpp) return "it was made for a newer Linux: it needs a newer C++ library (libstdc++) than this system has";
+            return files.Count > 0 ? "it needs files that are not on this PC: " + string.Join(", ", files) + ". The system's own packages have them" : null;
+        }
 
         // Told by its first bytes (ELF, and a program rather than a library), not its name: a Linux program has no ending of its own.
         public bool IsProgram(string file)

@@ -66,7 +66,7 @@ namespace Ltl
             Func<DragEventArgs, string> what = e =>
             {
                 if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length == 1)
-                    return Directory.Exists(f[0]) || Regex.IsMatch(f[0], @"\.(zip|exe)$", RegexOptions.IgnoreCase) ? f[0] : null;
+                    return Directory.Exists(f[0]) || BuildFile.Named(f[0]) ? f[0] : null;
                 var tx = e.Data.GetDataPresent(DataFormats.UnicodeText) ? (e.Data.GetData(DataFormats.UnicodeText) as string ?? "").Trim() : "";
                 return Regex.IsMatch(tx, @"^https?://\S+$") ? tx : null;
             };

@@ -18,6 +18,17 @@ namespace Ltl
             return o;
         }
 
+        // Where a program's memory is kept is the system's own choice (/proc/sys/kernel/core_pattern): systemd's folder, Ubuntu's, or a file
+        // named core beside the program. Many systems keep none for programs that are not from their own packages.
+        public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree)
+        {
+            string name = System.IO.Path.GetFileName(program ?? ""), shortName = name.Length > 15 ? name.Substring(0, 15) : name; if (name == "") return new System.IO.FileInfo[0];
+            var found = new List<System.IO.FileInfo>();
+            void Look(string dir, string pattern) { try { if (!string.IsNullOrEmpty(dir) && System.IO.Directory.Exists(dir)) found.AddRange(new System.IO.DirectoryInfo(dir).GetFiles(pattern).Where(f => f.LastWriteTime >= since && f.Length > 0)); } catch (UnauthorizedAccessException) { } catch (System.IO.IOException) { } }
+            Look("/var/lib/systemd/coredump", $"core.{shortName}.*"); Look("/var/lib/apport/coredump", $"core.*{name}.*"); foreach (var dir in new[] { tree, System.IO.Path.GetDirectoryName(program) }.Distinct()) Look(dir, "core*");
+            return found.Where(f => Regex.IsMatch(f.Name, @"^core(\.|$)")).OrderByDescending(f => f.LastWriteTime).Take(1);
+        }
+
         // The kernel's lines ("2026-12-21T07:12:09-0500 pc kernel: text") as signs. No side effects: tested by the self test.
         internal static List<string> Read(IEnumerable<string> lines, string program)
         {

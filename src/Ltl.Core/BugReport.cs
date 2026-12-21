@@ -34,20 +34,23 @@ namespace Ltl
 
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
         static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*", RegexOptions.Compiled);
+        // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/Max's games/a.log).
+        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
+        static readonly Regex linuxPath = new Regex(@"(?<![\w/:.<>~-])/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*", RegexOptions.Compiled);
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
         static readonly Regex ipv6 = new Regex(@"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])|(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4})?(?![\w:])", RegexOptions.Compiled);
         static readonly Regex mac = new Regex(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", RegexOptions.Compiled);
         static readonly Regex sid = new Regex(@"\bS-1-\d+(-\d+){2,}\b", RegexOptions.Compiled);
-        static readonly Regex keepName = new Regex(@"^[\w.+-]{1,60}\.(dll|exe|ini|log|txt|json|cmd|bat|ps1|pdb|sys|toml|cfg|csv)$", RegexOptions.IgnoreCase);
+        static readonly Regex keepName = new Regex(@"^[\w.+-]{1,60}\.(dll|exe|ini|log|txt|json|cmd|bat|ps1|pdb|sys|toml|cfg|csv|so(?:\.\d+)*)$", RegexOptions.IgnoreCase);
         // A path keeps only its file name when that is a plain file name (_nvngx.dll); a folder, a save or a picture is <path>.
         static string PathOut(string p) { var n = Regex.Split(p.TrimEnd('\\', '/', '.'), @"[\\/]").Last(); return keepName.IsMatch(n) && !Regex.IsMatch(n, @"\.(sav|jpg|png)$", RegexOptions.IgnoreCase) ? "<path>\\" + n : "<path>"; }
         public static string Scrub(string s, string user = null, string pc = null)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
             user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
-            s = winPath.Replace(s, m => PathOut(m.Value)); s = unixHome.Replace(s, "<path>");
+            s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); s = ipv6.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
             foreach (var w in new[] { user, pc }.Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
                 s = Regex.Replace(s, Regex.Escape(w), w == user ? "<user>" : "<pc>", RegexOptions.IgnoreCase);

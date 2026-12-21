@@ -7,6 +7,7 @@
 // Once a second it logs how many frames it presented (the Lab's own count is checked against that).
 //   TESTGAME_DATA_DIR, TESTGAME_CACHE_DIR (else $XDG_CACHE_HOME/testgame), TESTGAME_COMPILE_S (20), TESTGAME_LOAD_MB (card work a frame)
 //   TESTGAME_AUTOSTART=1: it does not wait for Enter, for checks without the Lab.
+//   TESTGAME_PASSES=1: its world is drawn as a real game's frame is, in passes (passes.h, with settings of its own).
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
 #include <fcntl.h>
@@ -91,6 +92,7 @@ static void hook_frame(bool making, bool world, double cpuMs)
 }
 
 // ---- the picture: blocks of colour, still on the start screen, moving in the world ----
+#include "passes.h"
 static uint32_t mix(uint32_t x) { x ^= x >> 16; x *= 0x45d9f3bu; x ^= x >> 16; x *= 0x45d9f3bu; return x ^ (x >> 16); }
 #define SHADES 24
 static void draw(VkCommandBuffer c, int w, int h, uint32_t step)
@@ -127,9 +129,12 @@ int main(int argc, char **argv)
     VkPhysicalDevice gpus[8]; n = 8; VK(vkEnumeratePhysicalDevices(inst, &n, gpus)); if (!n) { fprintf(stderr, "no Vulkan card\n"); return 3; }
     VkPhysicalDevice gpu = gpus[0]; VkPhysicalDeviceProperties props; vkGetPhysicalDeviceProperties(gpu, &props); printf("card: %s (%u offered)\n", props.deviceName, n);
     VkQueueFamilyProperties fams[16]; n = 16; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, fams); uint32_t fam = 0; while (fam < n && !(fams[fam].queueFlags & VK_QUEUE_GRAPHICS_BIT)) fam++;
-    float one = 1; const char *dev_ext = "VK_KHR_swapchain"; VkDevice dev; VkQueue q;
-    VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = 1, .synchronization2 = 1 };
-    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &(VkDeviceQueueCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, .enabledExtensionCount = 1, .ppEnabledExtensionNames = &dev_ext }, 0, &dev));
+    float one = 1; VkDevice dev; VkQueue q; bool passes = setting("TESTGAME_PASSES", 0), rays = false;
+    if (passes) { static VkExtensionProperties has[1024]; uint32_t k = 1024; vkEnumerateDeviceExtensionProperties(gpu, 0, &k, has); for (uint32_t i = 0; i < k; i++) if (!strcmp(has[i].extensionName, "VK_KHR_acceleration_structure")) rays = true; }
+    const char *dev_ext[] = { "VK_KHR_swapchain", "VK_KHR_acceleration_structure", "VK_KHR_deferred_host_operations" };
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .accelerationStructure = 1 }; VkPhysicalDeviceVulkan12Features f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, rays ? &fas : 0, .bufferDeviceAddress = 1 };
+    VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, passes ? &f12 : 0, .dynamicRendering = 1, .synchronization2 = 1 };
+    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &(VkDeviceQueueCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, .enabledExtensionCount = rays ? 3 : 1, .ppEnabledExtensionNames = dev_ext, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){ .shaderInt64 = passes } }, 0, &dev));
     vkGetDeviceQueue(dev, fam, 0, &q);
     VkCommandPool pool; VK(vkCreateCommandPool(dev, &(VkCommandPoolCreateInfo){ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = fam }, 0, &pool));
     enum { FLIGHT = 2 }; VkCommandBuffer cmd[FLIGHT]; VkFence fence[FLIGHT]; VkSemaphore got[FLIGHT], drawn[16]; VkSemaphoreCreateInfo si = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
@@ -158,6 +163,7 @@ int main(int argc, char **argv)
             VK(vkCreateBuffer(dev, &(VkBufferCreateInfo){ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT }, 0, &big)); vkGetBufferMemoryRequirements(dev, big, &need);
             uint32_t t = 0; while (!((need.memoryTypeBits >> t & 1) && (mem.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))) t++;
             VkDeviceMemory m; VK(vkAllocateMemory(dev, &(VkMemoryAllocateInfo){ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = need.size, .memoryTypeIndex = t }, 0, &m)); VK(vkBindBufferMemory(dev, big, m, 0));
+            if (passes) pass_make(gpu, dev, rays);
             printf("in the world at %.1f s\n", now() - began);
         }
         VK(vkWaitForFences(dev, 1, &fence[f], 1, UINT64_MAX));
@@ -178,6 +184,7 @@ int main(int argc, char **argv)
         if (r == VK_ERROR_OUT_OF_DATE_KHR) { rebuild = true; continue; } VK(r);
         double work0 = now(); VK(vkResetFences(dev, 1, &fence[f])); VK(vkBeginCommandBuffer(cmd[f], &(VkCommandBufferBeginInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }));
         if (world) for (VkDeviceSize left = load; left; ) { VkDeviceSize part = left < 3 * GB ? left : 3 * GB; vkCmdFillBuffer(cmd[f], big, 0, part & ~3ull, (uint32_t)total); left -= part; }
+        if (P.on) pass_frame(cmd[f], now() - began);
         VkImageMemoryBarrier2 b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .image = images[at], .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
         VkDependencyInfo d = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b }; vkCmdPipelineBarrier2(cmd[f], &d);
         vkCmdBeginRendering(cmd[f], &(VkRenderingInfo){ VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = { { 0, 0 }, { w, h } }, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &(VkRenderingAttachmentInfo){ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = views[at], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE } });
@@ -191,5 +198,6 @@ int main(int argc, char **argv)
         double t = now();
         if (t - second >= 1) { struct timespec utc; clock_gettime(CLOCK_REALTIME, &utc); printf("frames %d in %.4f s, utc %ld.%03ld\n", frames, t - second, utc.tv_sec, utc.tv_nsec / 1000000); second = t; frames = 0; }
     }
-    vkDeviceWaitIdle(dev); printf("closed after %.1f s, %ld frames\n", now() - began, total); SDL_Quit(); return 0;
+    vkDeviceWaitIdle(dev); vkDestroyDevice(dev, 0);   // (the driver's own threads end here, not while the program goes away)
+    printf("closed after %.1f s, %ld frames\n", now() - began, total); SDL_Quit(); return 0;
 }

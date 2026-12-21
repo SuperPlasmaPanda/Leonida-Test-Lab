@@ -76,11 +76,12 @@ namespace Ltl
         int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         // A game started for playing: what the caller set up, and what this system adds for its games.
-        Process StartPlay(ProcessStartInfo game);
+        Process StartPlay(ProcessStartInfo game, string load = null);
         bool LoadQueued { get; }             // whether the last start's library went in
-        bool LoadInto(int pid, string library);   // a library put into a game that runs already
+        string CardTimer();                  // the Lab's card timer, for load: it times the card's work in any build and writes it where the Lab hook would (LTL-timer-<pid>, read by HookReader); null: not there
         bool Alive(int pid);
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
+        string Lacks(string program);        // what this system does not have that the program cannot start without, in words; null: nothing (always so on Windows, where the Lab puts the runtime beside it)
         bool IsProgram(string file);         // a program this system starts itself: an .exe on Windows, a runnable ELF file (an AppImage too) on Linux
         Process[] Named(string name);        // the running programs of this name (without .exe)
         string ProgramOf(Process p);         // the program file it runs; throws when it cannot be read
@@ -197,7 +198,11 @@ namespace Ltl
     }
 
     // What the system itself wrote down about a crashed program, as lines for the crash record.
-    public interface ICrashSigns { List<string> Since(DateTime since, string program, string tree); }
+    public interface ICrashSigns
+    {
+        List<string> Since(DateTime since, string program, string tree);
+        IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree);   // the memory dumps written since, newest first
+    }
 
     public interface ISignatures
     {
