@@ -75,6 +75,8 @@ namespace Ltl
             d["swap_gb"] = Math.Round(Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapTotal") / 1048576.0, 1);
             d["swap_used_gb"] = Math.Round((Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapTotal") - Sys.Numbers("/proc/meminfo").GetValueOrDefault("SwapFree")) / 1048576.0, 1);
             d["cpu_governor"] = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+            // (the CPU's guards against Spectre and its kin: Linux' nearest to Windows' virtualization security, a few percent of CPU)
+            d["cpu_mitigations"] = System.Text.RegularExpressions.Regex.IsMatch(" " + (Sys.Text("/proc/cmdline") ?? "") + " ", @"\smitigations=off\s") ? "off" : "on";
             d["game_mode"] = Sys.Ask("gamemoded", "--status") is { } gm ? (gm.Contains("inactive") ? "installed, not in use now" : "in use now") : "not installed";
             return d;
         }

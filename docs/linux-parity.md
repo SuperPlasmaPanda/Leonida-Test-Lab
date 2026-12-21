@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 316 done, 17 in progress, 4 not started. 29 cannot be exactly the same.**
+**337 rows: 318 done, 15 in progress, 4 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -213,9 +213,9 @@ same code on both systems.
 | Page file use, standby and modified pages | counters | swap, page cache, dirty pages | Linux or driver | done | same idea, Linux names |
 | Committed memory against the limit | commit charge | used memory and swap, plus memory pressure (PSI) | Linux or driver | done · not 1:1 | **not 1:1**: Linux hands out more than it has and ends a program when it runs out, so the limit is RAM plus swap and "in use" is what cannot simply be dropped. Since 21 Dec 2026 each memory row also keeps Linux' own pressure figure (how much of 10 s programs waited for memory); 10% or more is pointed out in the analysis as a RAM shortage. Self-checked, and the analysis tried with a made-up shortage |
 | Threads waiting for a CPU | processor queue length | /proc/loadavg running count, PSI | Linux or driver | done |  |
-| What each thread waits for | wait reasons, five times a second | /proc state and wchan, plus the kernel's switch events (perf_event_open) | Linux or driver | in progress · not 1:1 | **names differ**: Linux says which kernel call a thread sleeps in, not Windows' reason list |
+| What each thread waits for | wait reasons, five times a second | /proc state and wchan, plus the kernel's switch events (perf_event_open) | Linux or driver | done · not 1:1 | **names differ**: Linux says which kernel call a thread sleeps in, not Windows' reason list; the Lab sorts them into the same columns (running, wanting a CPU, lock held by another thread, other). Checked 21 Dec 2026 in nativ64 runs: every thread checked about 800 times while timed, shown in the analysis and its chart |
 | Hardware list (CPU, card, RAM, board, display, drive) | WMI | /proc, DMI, sysfs, EDID | Linux or driver | done |  |
-| HAGS, Game Mode, power plan, virtualization security | registry | power profile and governor; kernel, compositor, CPU mitigations, huge pages | Linux or driver | in progress · not 1:1 | HAGS, Game Mode and VBS **do not exist** on Linux; what can change fps here is recorded instead |
+| HAGS, Game Mode, power plan, virtualization security | registry | power profile and governor; kernel, compositor, CPU mitigations, huge pages | Linux or driver | done · not 1:1 | HAGS, Windows' Game Mode and VBS **do not exist** on Linux. What can change fps here is recorded and shown on This PC instead: power profile, CPU governor and its energy choice, Feral's GameMode, huge pages, swap, the desktop, and (21 Dec 2026) the kernel's CPU guards against Spectre, Linux' nearest to VBS. Checked on This PC with this PC's values |
 | Last system update, driver date | registry | the package log, NVIDIA's own version file; Mesa: its file's day | Linux or driver | done | self-test and this PC, 2026-12-21; other distributions than Debian's family tell only the day |
 
 ## Recordings and captures

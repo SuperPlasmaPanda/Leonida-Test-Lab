@@ -317,7 +317,8 @@ namespace Ltl
                     string power = W("power_plan"), pref = W("cpu_energy_preference");
                     return card("Linux", "\uE7F8", new List<string[]> { new[] { W("system") }, new[] { "Kernel", W("kernel") }, new[] { "Desktop", W("desktop") }, new[] { "GameMode", W("game_mode"), TxtC, "Feral's GameMode: gives a game the CPU's full clock while it runs" },
                         new[] { "Power profile", power, power.StartsWith("Performance", StringComparison.OrdinalIgnoreCase) ? TxtC : WarnC, "Balanced or a battery profile can hold the CPU clock back" },
-                        new[] { "CPU governor", W("cpu_governor") + (pref != "" ? ", " + pref.Replace('_', ' ') : ""), TxtC, "How fast the CPU raises its clock, and what the system asks it to favour" }, new[] { "Huge pages", W("huge_pages"), TxtC, "Bigger pieces of memory for programs with much of it: madvise = only those that ask" } });
+                        new[] { "CPU governor", W("cpu_governor") + (pref != "" ? ", " + pref.Replace('_', ' ') : ""), TxtC, "How fast the CPU raises its clock, and what the system asks it to favour" }, new[] { "Huge pages", W("huge_pages"), TxtC, "Bigger pieces of memory for programs with much of it: madvise = only those that ask" },
+                        new[] { "CPU guards", W("cpu_mitigations"), TxtC, "The kernel's guards against Spectre and its kin (Linux' nearest to Windows' virtualization security): on costs a few percent of CPU, and is the safe choice" } });
                 }
                 string hags = W("hardware_accelerated_gpu_scheduling"), plan = W("power_plan"), vbs = W("virtualization_based_security"), gm = W("game_mode");
                 return card("Windows", "\uE7F8", new List<string[]> { new[] { H("windows") }, new[] { "Build", W("windows_build") }, new[] { "Game Mode", gm, gm.StartsWith("off") ? WarnC : TxtC, "Off lets background work take CPU time during a run" },
