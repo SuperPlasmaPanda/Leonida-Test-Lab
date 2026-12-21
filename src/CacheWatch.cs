@@ -22,7 +22,11 @@ namespace Ltl
         readonly object gate = new object(); readonly HashSet<string> changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, long> size = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         readonly DateTime begun = DateTime.UtcNow; readonly List<string> own = new List<string>(); long bytes, ownBytes; bool known;
-        const long KnownAt = 20L << 20;
+        const long KnownAt = 20L << 20, PackAt = 1L << 20;
+        // Files looked at each time, with when they last grew: Windows tells nothing about a file that is kept open and
+        // written to (LMB 0.8.0 keeps all its shaders in one blobs.data and one shaders.data: 0.9 MB/s, no event). So the
+        // big ones there at the start, and every changed one for a minute after it last grew (a big one: always).
+        readonly Dictionary<string, DateTime> look = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Folders = new List<string>();
 
         // driver: the graphics driver's own cache folders (watched too, but they say nothing about where the build keeps its shaders).
@@ -43,8 +47,18 @@ namespace Ltl
             }
             // Is this where the build keeps its shaders? Only when a real cache of them (20 MB) is there, now or once made.
             long have = 0;
-            foreach (var f in own)
-                try { foreach (var fi in new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories)) if (!NotShaders(fi.FullName) && (have += fi.Length) >= KnownAt) { known = true; break; } } catch { }
+            foreach (var f in Folders)
+                try
+                {
+                    bool o = own.Contains(f.TrimEnd('\\') + "\\");
+                    foreach (var fi in new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories))
+                    {
+                        if (NotShaders(fi.FullName)) continue; if (o) have += fi.Length;
+                        if (fi.Length >= PackAt) lock (gate) { size[fi.FullName] = new FileInfo(fi.FullName).Length; look[fi.FullName] = begun; }
+                    }
+                }
+                catch { }
+            known = have >= KnownAt;
         }
         // Bytes of shaders written to the caches since the watch began, or -1 when it is not known where this build keeps
         // them (then the game's whole disk writes are all there is to go by). A new file counts whole, an older one by what it grew.
@@ -54,12 +68,14 @@ namespace Ltl
             {
                 lock (gate)
                 {
-                    foreach (var p in changed)
+                    var at = DateTime.UtcNow; foreach (var p in changed) look[p] = at;
+                    foreach (var p in look.Keys.ToList())
                         try
                         {
-                            var fi = new FileInfo(p); if (!fi.Exists) continue; long now = fi.Length;
+                            var fi = new FileInfo(p); if (!fi.Exists) { look.Remove(p); continue; } long now = fi.Length;
                             if (!size.TryGetValue(p, out var was)) was = fi.CreationTimeUtc >= begun ? 0 : now;
-                            size[p] = now; if (now <= was) continue;
+                            size[p] = now; if (now <= was) { if (now < PackAt && (at - look[p]).TotalSeconds > 60) look.Remove(p); continue; }
+                            look[p] = at; if (!changed.Contains(p)) Grew();   // (grown without a word from Windows)
                             bytes += now - was; if (own.Any(o => p.StartsWith(o, StringComparison.OrdinalIgnoreCase))) ownBytes += now - was;
                         }
                         catch { }
