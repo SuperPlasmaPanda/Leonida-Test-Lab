@@ -296,7 +296,7 @@ namespace Ltl
             var m = Regex.Match(p, @"^https?://github\.com/[^/]+/([^/#?]+)(?:/(?:tree|releases/tag|releases/download)/([^/#?]+))?");
             if (m.Success) n = m.Groups[1].Value + (m.Groups[2].Success && m.Groups[2].Value != "" ? "-" + m.Groups[2].Value : "");
             else if (Regex.IsMatch(p, "^https?://")) { try { n = Path.GetFileNameWithoutExtension(new Uri(p).AbsolutePath); } catch { n = "build"; } }
-            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = U.BuildName(Path.GetDirectoryName(p));
+            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(p)) n = U.BuildName(Path.GetDirectoryName(p));
             else n = U.BuildName(p);
             return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
         }
@@ -317,7 +317,6 @@ namespace Ltl
         // the same name is never replaced: this one gets _02, _03, ... before .txt (so it runs right after the first).
         public static string Enqueue(string fileName, IEnumerable<string> lines)
         {
-            Os.OnlyWindows("running tests (nothing was queued)");
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
             var f = FreePath(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
             var dest = FreePath(Lab.Queue, fileName);

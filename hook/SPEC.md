@@ -51,6 +51,8 @@ Measured cost: see the end of this file.
 
 - Turned on by the environment variable `LTL_HOOK=1` (the same name in every fork; the Lab sets it on every start).
 - The build makes a paging-file mapping named `Local\LTL-hook-<pid>` of 131072 bytes and keeps it until it exits.
+- On Linux the block is POSIX shared memory, `shm_open("/LTL-hook-<pid>")` with mode 0600, removed with `shm_unlink` when the
+  build exits; wherever this page says `GetTickCount64()`, it is `CLOCK_MONOTONIC` in milliseconds. All else is the same.
 - The reader writes the level (`level`, 1 or 2; anything else counts as 1) and then `GetTickCount64()` into
   `reader_tick` at least once a second. The build gathers only while that time is under 1000 ms old, and starts from
   nothing each time reading begins or the level changes.

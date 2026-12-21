@@ -50,6 +50,8 @@ namespace Ltl
                     result.Errors.Add("The build folder or executable is missing.");
                 if (r.Has("PREBUILT=1") && exe != "" && !File.Exists(exe))
                     result.Errors.Add("The configured game executable is missing.");
+                if (Os.Name != "Windows" && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    result.Errors.Add($"{U.Leaf(exe)} is a Windows program. On {Os.Name} the Test Lab runs native {Os.Name} builds.");
                 if (!string.IsNullOrEmpty(route))
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
@@ -61,13 +63,16 @@ namespace Ltl
                     result.Errors.Add("The benchmark save folder is missing or empty.");
                 else
                 {
+                    if (Os.Name == "Windows")   // (its path limit)
+                    {
                     int prefix = Path.Combine(Lab.Cache, "Save copy", "00000000").Length;
                     if (Directory.EnumerateDirectories(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 248) ||
                         Directory.EnumerateFiles(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 260))
                         result.Errors.Add("The temporary save path exceeds the Windows path limit. Move this Lab to a shorter folder.");
+                    }
                 }
                 if (string.IsNullOrEmpty(route) && Os.Helper.PresentMon() == null)
-                    result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing.");
+                    { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("MangoHud, which times the frames, is not on this PC: sudo apt install mangohud"); }
                 var plan = PlanTools(r, report: false);
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
                 if (r.Has("PIXGPU=1") && Tools.PixTool() == null)

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Ltl
 {
@@ -41,6 +42,21 @@ namespace Ltl
         internal static string NameOf(int pid) => Args(pid) is { Length: > 0 } a ? U.Leaf(a[0]) : "game";
         static string[] Args(int pid) => Zeros($"/proc/{pid}/cmdline");
 
+        // Told by its first bytes (ELF, and a program rather than a library), not its name: a Linux program has no ending of its own.
+        public bool IsProgram(string file)
+        {
+            try
+            {
+                if (Regex.IsMatch(Path.GetFileName(file ?? ""), @"\.(so(\.[0-9.]+)?|o|a|ko|debug|exe|dll)$", RegexOptions.IgnoreCase)) return false;
+                using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var b = new byte[18]; if (f.Read(b, 0, 18) < 18 || b[0] != 0x7F || b[1] != 'E' || b[2] != 'L' || b[3] != 'F') return false;
+                    int type = b[16] | b[17] << 8; return type == 2 || type == 3;   // (a program at a fixed place, or anywhere)
+                }
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
         public Process[] Named(string name)
         {
             var found = new List<Process>();

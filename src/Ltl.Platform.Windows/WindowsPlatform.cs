@@ -30,6 +30,7 @@ namespace Ltl
         public bool LoadQueued => LabProc.LoadQueued;
         public bool Alive(int pid) => LabProc.Alive(pid);
         public long StartTicks(int pid) => Ltl.OwnGames.StartTicks(pid);
+        public bool IsProgram(string file) => (file ?? "").EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase);
         public Process[] Named(string name) => Process.GetProcessesByName(name);
         public string ProgramOf(Process p) => p.MainModule.FileName;
         public string[] EnvironmentOf(int pid) => LabProcEnv.Get(pid);

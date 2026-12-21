@@ -230,6 +230,7 @@ namespace Ltl
         // copy (Tools\Microsoft C++ runtime) is put beside the game for the run only (listed in stubs).
         public static void PlaceVcRuntime(string exePath, string stubList)
         {
+            if (!exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;   // (a Linux program has no use for it)
             Os.OnlyWindows("putting the Visual C++ runtime beside a game");
             var win = Environment.GetEnvironmentVariable("windir");
             if (File.Exists(Path.Combine(win, "System32", "vcruntime140.dll"))) return;

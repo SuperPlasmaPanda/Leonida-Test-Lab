@@ -76,7 +76,7 @@ namespace Ltl
                     Result = row.Get("result") ?? "", Tools = RunTools.Of(label),
                     Fps = route != null ? Math.Round(1000 / route.Median, 2) : pm != null ? pm[0] : fps,
                     Low = route?.Low ?? (pm != null ? (double?)pm[1] : null),
-                    Method = route != null ? "RouteBench" : pm != null ? "PresentMon" : "Window title",
+                    Method = route != null ? "RouteBench" : pm != null ? FrameTimer.Of(label) : "Window title",
                     Counted = true
                 };
             }

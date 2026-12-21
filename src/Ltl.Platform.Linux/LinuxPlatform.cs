@@ -2,6 +2,7 @@
 //   LinuxStarts.cs   starting a build and ending all it started; the card, frame timer and shader folder it is given
 //   LinuxProcesses.cs, LinuxFiles.cs   programs and readings from /proc and /sys
 //   MangoHud.cs      frame times          LinuxCards.cs, LinuxCounters.cs   the cards; what the game and the PC do
+//   LinuxCrashSigns.cs   what the kernel wrote down about a crash
 //   LinuxWindows.cs  the game's window     LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
 // A job still missing says so (NotOnThisSystem).
 using System;
@@ -21,16 +22,14 @@ namespace Ltl
         public IGameCounters Counters { get; }
         public IPcFacts Pc { get; }
         public IPictures Pictures { get; } = new LinuxPictures();
-        public ICrashSigns Crashes { get; } = new NoCrashSigns();
+        public ICrashSigns Crashes { get; } = new LinuxCrashSigns();
         public ISignatures Signatures { get; } = new NoSignatures();
         public IAdminHelper Helper { get; } = new LinuxHelper();
-        public ISharedBlocks Blocks { get; } = new NoSharedBlocks();
+        public ISharedBlocks Blocks { get; } = new LinuxSharedBlocks();
 
         public LinuxPlatform() { Cards = new LinuxCards(); Counters = new LinuxGameCounters(Cards); Pc = new LinuxPcFacts(Cards); }
         internal static NotOnThisSystem Not(string job) => new NotOnThisSystem("Linux", job);
     }
-
-    sealed class NoCrashSigns : ICrashSigns { public List<string> Since(DateTime since, string program, string tree) => throw LinuxPlatform.Not("reading the system's record of a crash"); }
 
     sealed class NoSignatures : ISignatures
     {
@@ -38,5 +37,28 @@ namespace Ltl
         public bool NamesSigner(string file, string signer) => throw LinuxPlatform.Not("checking who signed a Windows program");
     }
 
-    sealed class NoSharedBlocks : ISharedBlocks { public ISharedBlock Open(string name, int size) => throw LinuxPlatform.Not("reading a build's own timings (the Lab hook)"); }
+    // Memory a game shares with the Lab by name: POSIX shared memory (shm_open("/LTL-hook-<pid>"), a file in /dev/shm). Its clock
+    // is CLOCK_MONOTONIC in milliseconds, where Windows' is GetTickCount64 (hook/SPEC.md).
+    sealed class LinuxSharedBlocks : ISharedBlocks
+    {
+        public ISharedBlock Open(string name, int size)
+        {
+            var file = new System.IO.FileInfo("/dev/shm/" + name);
+            if (!file.Exists || file.Length < size) return null;   // (shorter: the game is still making it)
+            var map = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateFromFile(file.FullName, System.IO.FileMode.Open, null, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.ReadWrite);
+            try { return new Block(map, map.CreateViewAccessor(0, size)); } catch { map.Dispose(); throw; }
+        }
+        sealed class Block : ISharedBlock
+        {
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct Time { public long Seconds, Nanoseconds; }
+            [System.Runtime.InteropServices.DllImport("libc")] static extern int clock_gettime(int clock, out Time time);
+            readonly System.IO.MemoryMappedFiles.MemoryMappedFile map; readonly System.IO.MemoryMappedFiles.MemoryMappedViewAccessor view;
+            internal Block(System.IO.MemoryMappedFiles.MemoryMappedFile map, System.IO.MemoryMappedFiles.MemoryMappedViewAccessor view) { this.map = map; this.view = view; }
+            public long ReadInt64(int at) => view.ReadInt64(at);
+            public void Read(int at, byte[] into, int count) => view.ReadArray(at, into, 0, count);
+            public void Write(int at, int value) => view.Write(at, value);
+            public void WriteTick(int at) { clock_gettime(1, out var t); view.Write(at, t.Seconds * 1000 + t.Nanoseconds / 1000000); }
+            public void Dispose() { view.Dispose(); map.Dispose(); }
+        }
+    }
 }

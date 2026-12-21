@@ -197,7 +197,7 @@ namespace Ltl
         }
 
         static readonly Dictionary<string, string> Meaning = new Dictionary<string, string> {
-            { "MsBetweenPresents", "time between two frames handed to Windows (the usual 'frame time')" },
+            { "MsBetweenPresents", ("time between two frames handed to " + Os.Name + " (the usual 'frame time')") },
             { "MsBetweenDisplayChange", "how long the previous frame stayed on screen (frame time as seen on the display)" },
             { "MsCPUBusy", "CPU work on the frame before it was handed over" },
             { "MsCPUWait", "CPU waiting before starting the next frame" },
@@ -206,7 +206,7 @@ namespace Ltl
             { "MsGPUBusy", "time the graphics card was actually working on the frame" },
             { "MsGPUWait", "graphics card idle during the frame (waiting for the CPU)" },
             { "VideoBusy", "graphics card video encode/decode time" },
-            { "MsInPresentAPI", "time inside Present() (handing the frame to Windows)" },
+            { "MsInPresentAPI", ("time inside Present() (handing the frame to " + Os.Name + ")") },
             { "MsUntilDisplayed", "from handing the frame over until it was on screen" },
             { "MsRenderPresentLatency", "from handing the frame over until the graphics card finished it" },
             { "DisplayLatency", "from the start of the frame until it was on screen" },
@@ -227,8 +227,8 @@ namespace Ltl
             var ft = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents")).ToArray();
             var sortedFt = ft.Where(v => v > 0).Select(v => v.Value).OrderBy(v => v).ToArray(); double med = Pct(sortedFt, 0.5) ?? 1;
             var md = new List<string> { "# Frame times in detail", "",
-                $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by PresentMon. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
-                "## Every PresentMon number (ms unless said)", "",
+                $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by {(t.Has("PresentMode") ? FrameTimer.Windows : FrameTimer.Linux)}. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
+                t.Has("PresentMode") ? "## Every PresentMon number (ms unless said)" : "## Every number MangoHud gives (ms unless said)", "",
                 "| Number | median | 95% of frames under | 99% under | worst | frames without it | What it is |", "|---|---|---|---|---|---|---|" };
             foreach (var c in t.Names)
             {

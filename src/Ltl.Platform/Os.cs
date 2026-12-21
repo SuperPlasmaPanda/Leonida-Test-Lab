@@ -76,6 +76,7 @@ namespace Ltl
         bool LoadQueued { get; }             // whether the last start's library went in
         bool Alive(int pid);
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
+        bool IsProgram(string file);         // a program this system starts itself: an .exe on Windows, a runnable ELF file (an AppImage too) on Linux
         Process[] Named(string name);        // the running programs of this name (without .exe)
         string ProgramOf(Process p);         // the program file it runs; throws when it cannot be read
         string[] EnvironmentOf(int pid);     // [0] its current folder, then NAME=value lines; null when it cannot be read

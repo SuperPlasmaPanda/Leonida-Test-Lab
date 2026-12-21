@@ -143,12 +143,12 @@ namespace Ltl
             var result = route == "" ? null : RouteResult.Parse(status);
             var stats = x.Method != null ? x.FrameStats : route == "" ? Frames.Stats(In("-presentmon.csv")) : result?.Stats();
             bool title = status.Contains("timed from the game's window title");
-            string method = x.Method ?? (route != "" ? "RouteBench" : title ? "Window title" : "PresentMon");
+            string method = x.Method ?? (route != "" ? "RouteBench" : title ? "Window title" : FrameTimer.Of(label));
             string start = status.Contains("from the deck") ? "on the deck starting at " : "starting at ";
             // (a flight timed by PresentMon too: its frames are the capture cut to the route's zones, FlightTrim)
             bool flightPm = route != "" && File.Exists(In("-presentmon.csv")) && new FileInfo(In("-presentmon.csv")).Length > 0;
             string measured = route != ""
-                ? result == null ? "RouteBench, no complete result" : flightPm ? $"PresentMon over the camera flight {route}, {U.F(result.Seconds, "0.#")} s (the route benchmark's own count: {result.Frames} script ticks)" : $"RouteBench, {route}, {U.F(result.Seconds, "0.#")} s ({result.Frames} script ticks)"
+                ? result == null ? "RouteBench, no complete result" : flightPm ? $"{FrameTimer.Of(label)} over the camera flight {route}, {U.F(result.Seconds, "0.#")} s (the route benchmark's own count: {result.Frames} script ticks)" : $"RouteBench, {route}, {U.F(result.Seconds, "0.#")} s ({result.Frames} script ticks)"
                 : stats == null && !title ? "No complete timing"
                 : $"{method}, {TimedSeconds(U.Key(x.Lines, "TIMED"))} s {start}{x.ExternalAt} s after the game started";
             var settings = x.Lines.Skip(1).Where(QueueCheck.GameSetting).ToArray();   // (a fork's own prefix too)
@@ -263,7 +263,7 @@ namespace Ltl
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }
             if (routeZones.Count > 0) { md.AddRange(new[] { "", "## Route benchmark zones", "", "```" }); md.AddRange(routeZones.Take(40)); md.Add("```"); }
             md.AddRange(new[] { "", "## How it was started", "", "- Launcher: " + run["launcher"], "- Arguments: " + run["launcher_arguments"], "- Settings: " + string.Join(" ", x.LaunchLines.Concat(settings)) });
-            if (route == "" || flightPm) md.AddRange(new[] { "", "Frame times in detail (every PresentMon number, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
+            if (route == "" || flightPm) md.AddRange(new[] { "", "Frame times in detail (every number of the frame timer, second by second, every stutter, what the PC was doing): frames.md, with the charts frametimes.png and pc-activity.png. The PC once a second (CPU overall and each logical CPU, clock, the game's CPU, memory, handles, disk reads and writes; graphics card use and memory; interrupts, context switches, page faults, disk load): pc-activity.csv." });
             try
             {
                 var th = U.Csv(In("-threads.csv")).Take(10).ToList();
@@ -360,11 +360,11 @@ namespace Ltl
             md.AddRange(new[] { "", "## How runs are measured", "",
                 "RouteBench measures script ticks during the camera flight. Its 1% low uses the mean of the slowest 1% of tick times. Routes appear in individual results only.",
                 "The default deck test starts the build the way its own launcher does (same settings, arguments and folder), from the same benchmark save,",
-                "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with Intel PresentMon from",
-                "outside the game, starting when the game is recognised to be on the benchmark's spot (the deck, close view; pictures are checked against reference pictures of it). The first run of a build is a warm-up (its shaders and pipelines get made) and is not counted. No controller",
+                "skips the intro and presses Enter through the start screens itself, then times 30 seconds of frames with " + (Os.Name == "Linux" ? "MangoHud from" : "Intel PresentMon from"),
+                (Os.Name == "Linux" ? "inside the game (it draws nothing)" : "outside the game") + ", starting when the game is recognised to be on the benchmark's spot (the deck, close view; pictures are checked against reference pictures of it). The first run of a build is a warm-up (its shaders and pipelines get made) and is not counted. No controller",
                 "reaches the game; a run is done again if a person's keyboard or mouse reached the game's window while it was timed (the pictures are not used for this: the camera turns). fps = median;",
                 "1% low = fps at the 99th percentile frame time; stutters = frames over twice the median frame time.",
-                "Alongside PresentMon, Windows' own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
+                "Alongside " + FrameTimer.Name + ", " + (Os.Name == "Linux" ? "the kernel's" : "Windows'") + " own counters record once a second what the PC does (CPU use, busiest CPU thread, CPU clock,",
                 "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; AMD's display library or Intel's graphics control library, and Windows, on others)",
                 "where available.", "",
                 "## What the numbers mean", "",
@@ -374,7 +374,7 @@ namespace Ltl
                 "- CPU busy: CPU time on each frame. GPU busy: graphics card time on each frame. Whichever is larger is what holds the fps back ('Limited by').",
                 "- GPU wait: the graphics card idle during a frame, waiting for the CPU (large = CPU-bound).",
                 "- Display latency: from the start of a frame until it is on screen. Animation error: how uneven motion looks (0 = perfectly even).",
-                "- Each run's frames.md has every PresentMon number with what it means, a second-by-second table, every stutter and the PC's activity.", "",
+                "- Each run's frames.md has every number " + FrameTimer.Name + " gives with what it means, a second-by-second table, every stutter and the PC's activity.", "",
                 "## Builds", "", "One table per set of capture tools the runs used (each has its own leaderboard: captures cost frames, so only like is compared with like)." });
             var comparable = runs.Where(r => Json.B(r, "counted") && !SetOf(r).Contains(RunTools.GenFrames) && Json.At(r, "frames") != null && Json.S(r, "method") != "RouteBench").ToList();
             foreach (var group in comparable.GroupBy(r => new { Tools = SetOf(r), Key = Json.S(Json.At(r, "measurement"), "key") ??

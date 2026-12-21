@@ -27,9 +27,9 @@ namespace Ltl
                 if (exitCode != null) o.Add(ExitLine(exitCode.Value));
                 // (Vram -1: Windows gave no reading of the game's video memory, which is not 0 MB)
                 if (last != null) o.Add($"card at the end: {last.Gpu:0}% busy, " + (last.Vram < 0 ? "the game's video memory not known" : $"the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : "")));
-                if (commitPct > 0) o.Add($"windows memory at the end: {commitPct:0}% of the commit limit");
+                if (commitPct > 0) o.Add($"{Os.Name.ToLowerInvariant()} memory at the end: {commitPct:0}% of the commit limit");
                 string name = Path.GetFileName(exe ?? "");
-                try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (NotOnThisSystem e) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
+                try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
                 foreach (var dir in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, Path.GetDirectoryName(exe ?? "") }.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase))
                     foreach (var d in new DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1))
@@ -47,35 +47,40 @@ namespace Ltl
 
         // What the record says when nothing in it points anywhere (no exit code, no error from Windows, no dump, no line of
         // the game's own): said plainly, never left blank.
-        public const string NoSign = "not known: the game left no sign (no exit code, no error from Windows, no crash dump, nothing in its own output)";
-        public static string ExitLine(int code) => $"exit code: 0x{code:x8} ({code})";
+        public static string NoSign => "not known: the game left no sign (no exit code, no error from " + Os.Name + ", no crash dump, nothing in its own output)";
+        public static string ExitLine(int code) => $"exit code: 0x{code:x8} ({code})" + (Os.Name == "Linux" && Signal(code) is string s ? ", ended by " + s : "");
+        // Linux: a program ended by a signal has 128 + its number as exit code. null: it ended by itself.
+        internal static string Signal(int code) => code == 134 ? "SIGABRT" : code == 139 ? "SIGSEGV" : code == 135 ? "SIGBUS" : code == 132 ? "SIGILL" : code == 136 ? "SIGFPE" : code == 133 ? "SIGTRAP" : code == 137 ? "SIGKILL" : code == 143 ? "SIGTERM" : null;
         // What a program's exit code or exception code means, in plain words.
-        static string CodeWords(string code) => code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
+        static string CodeWords(string code) => code == "SIGSEGV" || code == "SIGBUS" ? "read or wrote memory it must not (" + code + ")" : code == "SIGILL" ? "ran a CPU instruction this processor does not have" : code == "SIGFPE" ? "divided by zero" : code == "SIGABRT" ? "stopped itself (SIGABRT)" : code == "SIGTRAP" ? "stopped itself on a check of its own (SIGTRAP)" : code == "SIGKILL" ? "was ended from outside (SIGKILL: by a person, or by Linux when memory runs out)" : code == "SIGTERM" ? "was asked to end from outside (SIGTERM)" : code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
 
         // The likely cause, most certain sign first. null when the record holds no sign at all.
         public static string Cause(string record)
         {
             record = record ?? "";
-            var vram = Regex.Match(record, @"\((\d+)% of the card's"); var commit = Regex.Match(record, @"windows memory at the end: (\d+)%");
-            var exc = Regex.Match(record, @"exception: (0x[0-9a-f]+) in ([^\r\n(]+)"); string code = exc.Groups[1].Value, mod = exc.Groups[2].Value.Trim();
+            var vram = Regex.Match(record, @"\((\d+)% of the card's"); var commit = Regex.Match(record, @"(?:windows|linux) memory at the end: (\d+)%");
+            var exc = Regex.Match(record, @"exception: (0x[0-9a-f]+|SIG[A-Z]+) in ([^\r\n(]+)"); string code = exc.Groups[1].Value, mod = exc.Groups[2].Value.Trim();
             string head = record.Split(new[] { "last lines of the game's own output:" }, StringSplitOptions.None)[0], tail = record.Substring(head.Length);
             // (a game that ends on a DirectX error returns that error as its exit code: DXGI's device removed 0x887a0005,
             //  hung 0x887a0006, reset 0x887a0007 are read the same as when Windows reports them)
             var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)"); string exitHex = exit.Success ? exit.Groups[1].Value : "";
             if (code == "" && Regex.IsMatch(exitHex, "^0x887a000[5-7]$")) code = exitHex;
+            var xid = Regex.Match(head, @"display driver \(NVIDIA Xid (\d+)");
+            if (xid.Success || Regex.IsMatch(head, @"display driver \(kernel"))
+                return "the graphics driver reported a fault of the card" + (xid.Success ? $" (NVIDIA error Xid {xid.Groups[1].Value}" + (xid.Groups[1].Value == "79" ? ": the card dropped off the bus, often power, heat or an unstable overclock" : "") + ")" : "") + ": the build sent the card something it could not do, or the driver was reset";
             if (Regex.IsMatch(head, @"(?i)display driver .*(stopped responding|has stopped|reset|TDR|recovered)") || code == "0x887a0006" || code == "0x887a0007")
                 return "the graphics driver stopped answering and Windows reset it (a driver reset). Often an unstable overclock, heat, or a driver bug the build triggers";
             if (code == "0x887a0005" || Regex.IsMatch(tail, "DEVICE_REMOVED|DEVICE_HUNG|(?i)device removed"))
                 return (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 ? "video memory ran out and the card dropped the game (device removed with the card's memory full)" : "the graphics card dropped the game (device removed): the build sent the card something it refused, or the driver was reset");
             if (head.Contains("out of resources") || (commit.Success && int.Parse(commit.Groups[1].Value) >= 95) || code == "0xc0000017" || code == "0xc000012d")
-                return "Windows ran out of memory (its commit limit was reached): a bigger page file gives more room";
+                return Regex.IsMatch(head, @"out of resources \((kernel|systemd)") ? "Linux ran out of memory and ended a program: more swap space gives more room" : "Windows ran out of memory (its commit limit was reached): a bigger page file gives more room";
             if (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 && Regex.IsMatch(tail, "(?i)out of memory|OUTOFMEMORY|allocation failed"))
                 return "video memory ran out";
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";
             if (exc.Success)
             {
                 string what = CodeWords(code);
-                string where = Regex.IsMatch(mod, @"(?i)^(nv|amd|ati|ig)\w*\.(dll|sys)$") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(d3d12|dxgi|d3d12core|dxil|dxcompiler)") ? "DirectX (" + mod + ")" : Regex.IsMatch(mod, @"(?i)nvngx|dlss|sl\.|ffx|fsr") ? "the upscaler (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(ntdll|kernelbase|ucrtbase|vcruntime)") ? "the build's own code (seen in " + mod + ")" : "the build's own code (" + mod + ")";
+                string where = Regex.IsMatch(mod, @"^lib(nvidia|GLX_nvidia|EGL_nvidia|vulkan_(radeon|intel)|drm_)|^radeonsi") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"^lib(c|stdc\+\+|gcc_s|pthread|m)\.so") ? "the build's own code (seen in " + mod + ")" : Regex.IsMatch(mod, @"(?i)^(nv|amd|ati|ig)\w*\.(dll|sys)$") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(d3d12|dxgi|d3d12core|dxil|dxcompiler)") ? "DirectX (" + mod + ")" : Regex.IsMatch(mod, @"(?i)nvngx|dlss|sl\.|ffx|fsr") ? "the upscaler (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(ntdll|kernelbase|ucrtbase|vcruntime)") ? "the build's own code (seen in " + mod + ")" : "the build's own code (" + mod + ")";
                 return where + " " + what;
             }
             if (Regex.IsMatch(tail, @"(?i)shader.*(failed|error|invalid)|(failed|error).*(shader|pipeline|PSO)|DXIL.*(error|invalid)")) return "a shader or pipeline could not be built (see the last lines)";
@@ -85,11 +90,12 @@ namespace Ltl
             // program that ended itself as if asked to quit; any other is the build's own code for why it stopped.
             if (exit.Success)
             {
+                if (Regex.Match(head, @"ended by (SIG[A-Z]+)") is Match sig && sig.Success) return "the game " + CodeWords(sig.Groups[1].Value) + ", with nothing in the kernel's log";
                 string hex = exit.Groups[1].Value; long n = Convert.ToInt64(hex, 16);
-                if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + ", with no error report from Windows";
+                if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + $", with no error report from {Os.Name}";
                 if (n >= 0x80000000L) return $"the game stopped on the error code {hex}, a Windows or DirectX error, with no error report from Windows";
-                if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from Windows and nothing in its own output";
-                return $"the game stopped with its own exit code {exit.Groups[2].Value} ({hex}) and no error from Windows";
+                if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from " + Os.Name + " and nothing in its own output";
+                return $"the game stopped with its own exit code {exit.Groups[2].Value} ({hex}) and no error from {Os.Name}";
             }
             return null;
         }

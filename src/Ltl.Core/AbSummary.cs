@@ -205,11 +205,11 @@ namespace Ltl
             if (frames != null) { r.Fps = Num(Json.At(frames, "fps_average")); r.FpsMedian = Num(Json.At(frames, "fps_median")); r.Low1 = Num(Json.At(frames, "fps_1pct_low")); r.Low01 = Num(Json.At(frames, "fps_01pct_low")); r.Stutters = Num(Json.At(frames, "stutters")); }
 
             // Timing.
-            var st = r.Status; bool deckTimed = Regex.IsMatch(st, @"timed by PresentMon for \d+ s from the deck"); r.DeckSeen = st.Contains("from the deck");
+            var st = r.Status; bool deckTimed = Regex.IsMatch(st, "timed by " + FrameTimer.Either + @" for \d+ s from the deck"); r.DeckSeen = st.Contains("from the deck");
             if (r.Fps != null && !deckTimed)
                 r.Flags.Add(st.Contains("window title") ? "timing: from the window title (PresentMon saw no frames: PC locked?); lows not comparable"
                     : st.Contains("deck was not recognised") ? "timing: PresentMon, but the deck was not recognised (timed from a fixed time)"
-                    : st.Contains("timed by PresentMon") ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
+                    : Regex.IsMatch(st, "timed by " + FrameTimer.Either) ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
             // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
             // set that mixes them is flagged ("set: ... different capture tools").
             var saved = SavedResult.ReadReport(label);
@@ -217,12 +217,12 @@ namespace Ltl
             // (a run with a saved result says itself whether it counts: that wins over the words of its status)
             bool savedSays = Json.S(saved, "result_schema") == "1", savedCounted = savedSays && Json.B(saved, "counted");
             // (the timer its saved result names wins over the words of its status too)
-            bool savedPm = !savedSays || Json.S(saved, "method") == "PresentMon";
+            bool savedPm = !savedSays || FrameTimer.Is(Json.S(saved, "method"));
             r.Usable = r.Fps != null && deckTimed && savedPm && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)
             if (r.Fps != null && savedSays && !savedCounted) r.Flags.Add("counted: its saved result says it is not counted: left out of the means");
             if (r.Fps != null && deckTimed && !savedPm) r.Flags.Add($"timing: its saved result says it was timed by {Json.S(saved, "method") ?? "an unknown timer"}, not PresentMon: left out of the means");
             // What it measured, on which console, with which timer and tools (RunKind), from the result already read.
-            r.Kind = RunKind.Of(label, saved, "PresentMon", r.ToolSet);
+            r.Kind = RunKind.Of(label, saved, FrameTimer.Of(label), r.ToolSet);
             if (r.Fps == null) return r;
 
             // PC activity (the timed seconds), commit.
@@ -259,7 +259,7 @@ namespace Ltl
                     var ev = reads.Events; int s0 = Array.FindLastIndex(ev, x => x.EndsWith("] started: " + label));
                     for (int i = Math.Max(0, s0); i < ev.Length; i++)
                     {
-                        var em = Regex.Match(ev[i], Regex.Escape(label) + @": Windows is nearly out of memory at (\d+) s"); if (!em.Success) continue;
+                        var em = Regex.Match(ev[i], Regex.Escape(label) + @": (?:Windows|Linux) is nearly out of memory at (\d+) s"); if (!em.Success) continue;
                         int at = int.Parse(em.Groups[1].Value); if (at >= from && at <= from + secs) r.Flags.Add($"memory: the runner's warning, Windows nearly out of memory at {at} s (while timed)");
                     }
                 }

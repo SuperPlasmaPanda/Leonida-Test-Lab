@@ -67,7 +67,7 @@ namespace Ltl
         {
             try
             {
-                var fi = new FileInfo(exe ?? ""); if (!fi.Exists || !fi.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || fi.Length < (1 << 20) || fi.Length > (500L << 20)) return null;
+                var fi = new FileInfo(exe ?? ""); if (!fi.Exists || !Os.Processes.IsProgram(fi.FullName) || fi.Length < (1 << 20) || fi.Length > (500L << 20)) return null;
                 string size = fi.Length.ToString(), date = fi.LastWriteTimeUtc.Ticks.ToString();
                 var row = Probed().FirstOrDefault(p => string.Equals(p[0], fi.FullName, StringComparison.OrdinalIgnoreCase) && p[1] == size && p[2] == date);
                 var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
@@ -122,7 +122,7 @@ namespace Ltl
             // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first)
             try { return exes.FirstOrDefault(p => Probe(p) != null); } catch { return null; }
         }
-        // Every .exe in a folder, the shortest path first. Folders that hold only compiler leftovers or source control are not
+        // Every program of this system in a folder, the shortest path first. Folders that hold only compiler leftovers or source control are not
         // walked (deps, incremental, .fingerprint, build\CMakeFiles, .git): they are most of a source tree's files and never the game.
         static readonly HashSet<string> notWalked = new HashSet<string>(new[] { "deps", "incremental", ".fingerprint", "CMakeFiles", ".git", "node_modules" }, StringComparer.OrdinalIgnoreCase);
         static List<string> ExesIn(string tree)
@@ -131,7 +131,7 @@ namespace Ltl
             while (todo.Count > 0)
             {
                 var d = todo.Pop();
-                try { l.AddRange(Directory.GetFiles(d, "*.exe")); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
+                try { l.AddRange(Directory.GetFiles(d).Where(Os.Processes.IsProgram)); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
             }
             return l.OrderBy(p => p.Length).ToList();
         }

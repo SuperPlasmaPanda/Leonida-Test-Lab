@@ -160,7 +160,7 @@ namespace Ltl
             {
                 if (progsIn.TryGetValue(dir, out var s)) return s;
                 s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try { if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.exe")) s.Add(Path.GetFileNameWithoutExtension(f)); } catch { }
+                try { if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(f))) s.Add(Path.GetFileNameWithoutExtension(f)); } catch { }
                 return progsIn[dir] = s;
             }
         }

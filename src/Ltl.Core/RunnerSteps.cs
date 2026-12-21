@@ -126,6 +126,7 @@ namespace Ltl
                 }
                 else
                 {
+                    Os.OnlyWindows("flying the camera in a build that has no script host of its own (the Lab's is a Windows library)");
                     var dllSrc = RouteBench.Host() ?? throw new FileNotFoundException("The camera-flight benchmark (ltl-route-bench.dll) is not in this Test Lab: " + Path.Combine(RouteBench.Shipped, "ltl-route-bench.dll"));
                     if (!RouteBench.HasProfiles()) throw new FileNotFoundException("VISE's game profiles are missing: " + Path.Combine(RouteBench.Shipped, "script-host", "profiles"));
                     if (File.Exists(existingXinput)) throw new IOException("Cannot stage RouteBench over an existing " + existingXinput);
@@ -515,7 +516,7 @@ namespace Ltl
                             memGamePeak = Math.Max(memGamePeak, gc); memSysPeak = Math.Max(memSysPeak, sysUsed); memLimit = sysLimit;
                             // (the highest of the last half minute: the sample after a game has died is already low again)
                             memRecent.Enqueue(sysLimit > 0 ? 100 * sysUsed / sysLimit : 0); while (memRecent.Count > 6) memRecent.Dequeue(); memLastPct = memRecent.Max();
-                            if (!memWarned && memLastPct >= 90) { memWarned = true; Event($"{r.Label}: Windows is nearly out of memory at {(int)secs} s: {sysUsed / 1024:0.0} of {sysLimit / 1024:0.0} GB committed (the game holds {gc / 1024:0.0} GB). A bigger page file gives more room"); }
+                            if (!memWarned && memLastPct >= 90) { memWarned = true; Event($"{r.Label}: {Os.Name} is nearly out of memory at {(int)secs} s: {sysUsed / 1024:0.0} of {sysLimit / 1024:0.0} GB committed (the game holds {gc / 1024:0.0} GB). A bigger {Words.PageFile} gives more room"); }
                         }
                     }
                     catch { }
@@ -523,7 +524,7 @@ namespace Ltl
                 {
                     var cap0 = Os.Windows.Caption(gw); var dm = Regex.Match(cap0, @"(\d+)\s*draws/frame"); double dv = 0;
                     if (dm.Success && double.TryParse(dm.Groups[1].Value, out dv)) { drawsMax = Math.Max(drawsMax, dv); if (timedFrom >= 0 && secs <= timingStart + timedSecs) draws.Add(dv); }
-                    int st = gw == IntPtr.Zero ? 0 : 1; if (dm.Success && dv > 0 || Regex.IsMatch(cap0, @"\d\s*fps")) st = 2; if (drawsMax >= 1000) st = 3; if (deckSeen != null) st = 4; if (timedFrom >= 0 && deckSeen != null) st = 5;
+                    int st = gw == IntPtr.Zero ? 0 : 1; if (dm.Success && dv > 0 || Regex.IsMatch(cap0, @"\d\s*fps")) st = 2; if (drawsMax >= 1000 || worldSeen != null) st = 3; if (deckSeen != null) st = 4; if (timedFrom >= 0 && deckSeen != null) st = 5;
                     for (int si = stage + 1; si <= st; si++) stageAt[si] = secs;
                     stage = Math.Max(stage, st);
                 }
@@ -588,7 +589,7 @@ namespace Ltl
                 facts.Background = Background(cpuA, timedSecs);
                 WatchInput(timingStart + timedSecs);   // (the last second of the timing)
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
-                why = byDeck ? (deckSeen != null ? $"external: timed by PresentMon for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by PresentMon from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by PresentMon from {timedFrom} s (the deck was not recognised)") : $"external: timed by PresentMon from {timedFrom} s";
+                why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
                 var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? "WPR" : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
                 if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
@@ -599,8 +600,8 @@ namespace Ltl
                 {
                     // (a flight: PresentMon's capture is cut to the zones' own frames; the flight's own length is what was timed)
                     var cutWhy = FlightTrim.CutFile(Lab.R(r.Label + "-presentmon.csv"), routeResultsFile != null && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err"), out var flown);
-                    if (cutWhy != null) { Event($"{r.Label}: PresentMon's capture could not be cut to the flight: {cutWhy}"); facts.Rejection = facts.Rejection ?? "PresentMon's capture could not be cut to the flight: " + cutWhy; try { File.Delete(Lab.R(r.Label + "-presentmon.csv")); } catch { } }
-                    else { Event($"{r.Label}: PresentMon's capture cut to the flight's own {flown:0.0} s"); timedSecs = (int)Math.Round(flown); facts.Measurement.Seconds = timedSecs; }
+                    if (cutWhy != null) { Event($"{r.Label}: {FrameTimer.Name}'s capture could not be cut to the flight: {cutWhy}"); facts.Rejection = facts.Rejection ?? FrameTimer.Name + "'s capture could not be cut to the flight: " + cutWhy; try { File.Delete(Lab.R(r.Label + "-presentmon.csv")); } catch { } }
+                    else { Event($"{r.Label}: {FrameTimer.Name}'s capture cut to the flight's own {flown:0.0} s"); timedSecs = (int)Math.Round(flown); facts.Measurement.Seconds = timedSecs; }
                 }
                 var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                 ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
@@ -614,11 +615,11 @@ namespace Ltl
                 {
                     ms = captionMs.OrderBy(v => v).ToArray();
                     try { File.WriteAllLines(Lab.R(r.Label + "-caption.csv"), new[] { "ms_per_frame_from_window_title" }.Concat(captionMs.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))); } catch { }
-                    why = $"external: timed from the game's window title for {timedSecs} s" + (deckSeen != null ? $" from the deck ({timedFrom} s)" : $" from {timedFrom} s") + " (PresentMon saw no frames: the PC is locked or its screen is off; one value a second, so lows are not comparable)";
-                    Event($"{r.Label}: PresentMon saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
+                    why = $"external: timed from the game's window title for {timedSecs} s" + (deckSeen != null ? $" from the deck ({timedFrom} s)" : $" from {timedFrom} s") + " (" + FrameTimer.Name + " saw no frames: the PC is locked or its screen is off; one value a second, so lows are not comparable)";
+                    Event($"{r.Label}: {FrameTimer.Name} saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
                     PauseForNoFrames(r.Label);
                 }
-                else if (ms.Length == 0) { why = "not timed: PresentMon recorded no frames (see " + r.Label + "-presentmon.err)"; PauseForNoFrames(r.Label); }
+                else if (ms.Length == 0) { why = "not timed: " + FrameTimer.Name + " recorded no frames (see " + r.Label + "-presentmon.err)"; PauseForNoFrames(r.Label); }
                 // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                 // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
                 if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null && !routeMode)   // (a run the watch saw in the world is the game, whatever its frame rate; a flight's own route says it was in the world)
@@ -744,14 +745,14 @@ namespace Ltl
                             {
                                 // (the timing ends with the route: PresentMon's session is stopped, so its file ends now, and the
                                 //  PC's, card's, threads' and hook readings stop with it; the game is not left on the route's last view)
-                                r.Progress("Flight done: PresentMon finishing", 96);
+                                r.Progress("Flight done: " + FrameTimer.Name + " finishing", 96);
                                 Volatile.Write(ref cardStop, true);
                                 // (PresentMon tells a frame once it has been shown, a few frames after it started: the session is
                                 //  stopped once a frame that started after the flight's end is in its file, so none of the flight's own is lost)
                                 var flightEnd = FlightTrim.Clocks(File.Exists(routeResultsFile) ? File.ReadAllLines(routeResultsFile) : null).Select(z => z.Item2).DefaultIfEmpty(0).Max();
                                 for (int w = 0; w < 40 && flightEnd > 0 && FlightTrim.LastQpc(Lab.R(r.Label + "-presentmon.csv")) <= flightEnd && Os.Processes.Alive(pid); w++) Sleep(250);
                                 var ended = Os.Helper.Request("time_end", new string[0], 20000);
-                                if (!ended.StartsWith("ok")) Event($"{r.Label}: PresentMon could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
+                                if (!ended.StartsWith("ok")) Event($"{r.Label}: {FrameTimer.Name} could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
                                 while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && Os.Processes.Alive(pid)) Sleep(250);
                                 ReadTiming();
                                 why = routeFinishedLine;
@@ -913,7 +914,7 @@ namespace Ltl
             facts.StageTimes = string.Join(", ", new[] { "", "window", "first picture", "in the world", "on the deck", "timing" }.Select((nm, i) => i > 0 && i <= stage ? $"{nm} at {stageAt[i]:0} s" : null).Where(x => x != null));
             try { string cd = env.TryGetValue("VICTORY_CACHE_DIR", out var cdx) && Directory.Exists(cdx) ? cdx : cacheDir; if (Directory.Exists(cd)) { var fi = new DirectoryInfo(cd).GetFiles("*", SearchOption.AllDirectories); long c1 = fi.Sum(x => x.Length); facts.Cache = $"{c1 / 1048576.0:0} MB in {fi.Length} files at the end" + (cd == cacheDir ? $"; this run added {(c1 - cache0) / 1048576.0:0.#} MB and {fi.Length - cacheN0} files" : "") + $" ({cd})"; } } catch { }
             try { var dcd = Os.Cards.DriverCacheDirs(dcCard); if (dcd.Length > 0) { long dc1 = Os.Cards.DriverCacheBytes(dcCard); facts.Cache = (facts.Cache ?? "") + (string.IsNullOrEmpty(facts.Cache) ? "" : "; ") + $"{CardFacts.MakerName(dcCard)} driver's own shader cache: {dc1 / 1048576.0:0} MB, this run added {(dc1 - dc0) / 1048576.0:0.#} MB ({string.Join(", ", dcd)})"; } } catch { }
-            if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; Windows {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
+            if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; {Os.Name} {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             // The game closed by itself before it was timed (often a crash while loading that does not come back on the
             // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
             bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck on a menu") || (why.StartsWith("stopped after") && byWorld && worldSeen == null));
@@ -968,7 +969,9 @@ namespace Ltl
             if (!hasSource && !(prebuilt && (File.Exists(eng.Built(r.Tree)) || File.Exists(exeLine))))
             {
                 bool cmake = File.Exists(Path.Combine(r.Tree, "CMakeLists.txt"));
-                r.Done(cmake ? $"not run: {CurrentBuild} is C++ source code (CMake), which the Test Lab does not compile. Build it as its own guide says, then add the folder with its exe"
+                var other = Os.Name == "Windows" || !Directory.Exists(r.Tree) ? null : Directory.EnumerateFiles(r.Tree, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
+                r.Done(other != null ? $"not run: this is the build's Windows version ({Path.GetFileName(other)}). On {Os.Name} the Test Lab runs native {Os.Name} builds: add the build's {Os.Name} download instead"
+                             : cmake ? $"not run: {CurrentBuild} is C++ source code (CMake), which the Test Lab does not compile. Build it as its own guide says, then add the folder with its exe"
                              : $"not run: no source (Cargo.toml) or game exe ({string.Join(", ", Engine.All.SelectMany(e => e.Exes))}) found in {r.Tree}"); return null;
             }
             if (!prepare && !eng.GameOk) { r.Done("not run: " + eng.Missing); return null; }
@@ -1143,7 +1146,7 @@ namespace Ltl
                 if (Directory.Exists(Lab.Queue)) foreach (var f in Directory.GetFiles(Lab.Queue, "*.txt")) { try { File.Move(f, Data.FreePath(Lab.Paused, Path.GetFileName(f))); n++; } catch (IOException) { } }
             }
             catch (Exception e) { Diagnostics.Log("pause the queue", e); }
-            if (n > 0) Event($"{label}: the queue is paused ({n} tests) because PresentMon saw no frames: the next runs would not be timed either. Resume it once frames are seen again.");
+            if (n > 0) Event($"{label}: the queue is paused ({n} tests) because {FrameTimer.Name} saw no frames: the next runs would not be timed either. Resume it once frames are seen again.");
         }
 
         static void FinishCaptures(Run r, int pid, bool pixOn, bool pixGpu, int pixGpuTool, bool wprOn, bool routeMode)
@@ -1228,7 +1231,7 @@ namespace Ltl
         {
             bool caption = why.Contains("window title");
             bool route = !string.IsNullOrWhiteSpace(r.Key("ROUTE"));
-            facts.Method = route ? "RouteBench" : caption ? "Window title" : "PresentMon";
+            facts.Method = route ? "RouteBench" : caption ? "Window title" : FrameTimer.Name;
             facts.Eligible = false;
             // (a flight with PresentMon's capture cut to it is measured as a deck spin is; RouteBench's own numbers are kept
             //  beside them in run.json as route_bench. Without the capture, RouteBench's numbers as before)

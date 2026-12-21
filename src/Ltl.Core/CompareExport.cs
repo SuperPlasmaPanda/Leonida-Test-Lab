@@ -132,7 +132,7 @@ namespace Ltl
             md.AddRange(new[] { "", "## What changed on the PC between them", "" });
             var pcDiff = a.Pc.Keys.Union(b.Pc.Keys).Where(k => (a.Pc.TryGetValue(k, out var x) ? x : "") != (b.Pc.TryGetValue(k, out var y) ? y : "")).ToList();
             if (a.Pc.Count == 0 || b.Pc.Count == 0) md.Add("Not known: one of them has no record of the PC.");
-            else if (pcDiff.Count == 0) md.Add("Nothing: same graphics driver, Windows, power plan and hardware. A difference in the numbers comes from the game or its settings (or heat and memory: see the rows for temperature, clock and free memory above).");
+            else if (pcDiff.Count == 0) md.Add(("Nothing: same graphics driver, " + Os.Name + ", power plan and hardware. A difference in the numbers comes from the game or its settings (or heat and memory: see the rows for temperature, clock and free memory above)."));
             else { md.Add("| | A | B |"); md.Add("|---|---|---|"); foreach (var k in pcDiff) md.Add($"| {k.Replace('_', ' ')} | {(a.Pc.TryGetValue(k, out var x) ? x : "")} | {(b.Pc.TryGetValue(k, out var y) ? y : "")} |"); md.Add(""); md.Add("These changed on the PC, not in the game: a difference in the numbers may come from them."); }
             md.AddRange(new[] { "", "## Game warnings and errors that only one of them shows (newest run of each)", "" });
             foreach (var pair in new[] { Tuple.Create("A", a, b), Tuple.Create("B", b, a) })

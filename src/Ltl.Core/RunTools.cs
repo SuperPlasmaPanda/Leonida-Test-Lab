@@ -15,10 +15,24 @@ using System.Text.RegularExpressions;
 
 namespace Ltl
 {
+    // The program that times every frame of a run: PresentMon on Windows, MangoHud on Linux. A run's method says which.
+    public static class FrameTimer
+    {
+        public const string Windows = "PresentMon", Linux = "MangoHud", Either = "(?:PresentMon|MangoHud)";   // (Either: for reading a run's status line)
+        public static string Name => Os.Name == "Linux" ? Linux : Windows;
+        public static string Of(string label) => RunTools.OnLinux(RunTools.Of(label)) ? Linux : Windows;
+        public static bool Is(string method) => method == Windows || method == Linux;
+    }
+
+    // This system's words in the pages the Lab writes about a run made on it (with Os.Name).
+    public static class Words { public static string PageFile => Os.Name == "Linux" ? "swap space" : "page file"; }
+
     public static class RunTools
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
-        public static readonly string[] Usable = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" };
+        public static string[] Usable => Os.Name == "Linux" ? OnLinuxPc : OnWindowsPc;
+        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "mangohud", "nvidia-smi" };
+        public static bool IsTimer(string id) => id == "presentmon" || id == "mangohud";   // (always on)
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
         public static readonly string[] Captures = { "wpr", "pix", "rgp" };
         // Shown only where it can work: AMD's profiler only when the card games draw on is AMD's.
@@ -32,9 +46,9 @@ namespace Ltl
         // Test Lab's own reader (Gpu.cs: AMD's display library, Intel's graphics control library and Windows), which every PC has.
         public static bool ReadsItself(string id) { if (id != "nvidia-smi") return false; try { var v = Os.Cards.Main()?.Vendor; return v != null && v != "nvidia"; } catch { return false; } }
         public static bool IsCapture(string id) => Captures.Contains(id);
-        public static bool Default(string id) => id == "presentmon" || id == "nvidia-smi";
-        public static bool On(string id) => id == "presentmon" || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
-        public static void Set(string id, bool on) { if (IsUsable(id) && id != "presentmon") Lab.Set("ToolOn." + id, on ? "1" : "0"); }
+        public static bool Default(string id) => IsTimer(id) || id == "nvidia-smi";
+        public static bool On(string id) => IsTimer(id) || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
+        public static void Set(string id, bool on) { if (IsUsable(id) && !IsTimer(id)) Lab.Set("ToolOn." + id, on ? "1" : "0"); }
         public static string WprProfiles { get { var v = Lab.Get("WprProfiles", DefaultWpr).Trim(); return v == "" ? DefaultWpr : v; } }
 
         // What each usable tool does in a run, in a few words (the Tools window, list_tools).
@@ -42,7 +56,7 @@ namespace Ltl
         {
             switch (id)
             {
-                case "presentmon": return "times every run (always on: the leaderboards are its numbers)";
+                case "presentmon": case "mangohud": return "times every run (always on: the leaderboards are its numbers)";
                 case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from the card maker's own library (AMD's or Intel's) and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
                 case "wpr": return "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";

@@ -60,7 +60,7 @@ namespace Ltl
                     var dir = string.IsNullOrEmpty(Lab.Builds) ? null : Path.Combine(Lab.Builds, build);
                     if (dir != null && Directory.Exists(dir))
                     {
-                        var exes = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).Where(f => !Paths.Has(f, @"\target\debug\")).Take(200).ToList();
+                        var exes = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => !Paths.Has(f, @"\target\debug\") && Os.Processes.IsProgram(f)).Take(200).ToList();
                         if (exes.Count > 0) d = exes.Max(f => File.GetLastWriteTimeUtc(f));
                     }
                 }

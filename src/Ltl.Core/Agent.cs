@@ -234,11 +234,11 @@ namespace Ltl
                     var d = x.Item2.Split('\n').Except(g[0].Item2.Split('\n')).Concat(g[0].Item2.Split('\n').Except(x.Item2.Split('\n'))).Take(4);
                     bad.Add($"{x.Item1} and {g[0].Item1} are the same build with different game settings ({string.Join(", ", d)}): their numbers will not be like for like");
                 }
-                try { var free = new DriveInfo(Lab.Results).AvailableFreeSpace / 1073741824.0; if (free < 15) bad.Add($"only {free:0} GB free on {Path.GetPathRoot(Lab.Results)}: a batch can fill it (15 GB or more is safe)"); else notes.Add($"{free:0} GB free on {Path.GetPathRoot(Lab.Results)}"); } catch { }
-                if (!WindowOpen()) bad.Add("the Test Lab's window is not open: tests only run while it is");
+                try { var drive = Os.Name == "Linux" ? "the disk with " + Lab.Results : Path.GetPathRoot(Lab.Results); var free = new DriveInfo(Lab.Results).AvailableFreeSpace / 1073741824.0; if (free < 15) bad.Add($"only {free:0} GB free on {drive}: a batch can fill it (15 GB or more is safe)"); else notes.Add($"{free:0} GB free on {drive}"); } catch { }
+                if (!WindowOpen()) bad.Add(Os.Name == "Linux" ? "nothing runs the tests now: start `ltl run`, or open the Test Lab's window" : "the Test Lab's window is not open: tests only run while it is");
                 if (PausedFiles().Length > 0) bad.Add("the queue is paused: nothing will start until it is resumed");
                 if (U.GameRunning()) notes.Add("a game is running now: the queue waits until it is closed");
-                var pmon = Ltl.Tools.Get("presentmon"); if (pmon == null || pmon.Path == null) bad.Add("PresentMon is not on this PC: runs cannot be timed");
+                if (Os.Helper.PresentMon() == null) bad.Add(FrameTimer.Name + " is not on this PC: runs cannot be timed");
                 if (files.Length == 0) notes.Add("nothing is queued");
                 return new D { ["ok"] = bad.Count == 0, ["tests_checked"] = files.Length, ["builds"] = groups.Count, ["problems"] = bad, ["notes"] = notes };
             });
@@ -467,7 +467,7 @@ namespace Ltl
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
-                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). Tests run only while the Test Lab window is open. Follow with wait_for_runs, then get_run / compare / get_analysis.", ["waits"] = WaitNote() };
+                    ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). " + (Os.Name == "Linux" ? "Tests run while `ltl run` runs or the Test Lab window is open." : "Tests run only while the Test Lab window is open.") + " Follow with wait_for_runs, then get_run / compare / get_analysis.", ["waits"] = WaitNote() };
             });
 
             Add("add_build", "Adds a build, as the window's + does: gets it (link) or uses it where it is (folder, exe), builds it if it is source code, and reads how its launcher starts the game; it then shows in the BUILD menu and list_builds. Needs no Windows permission.",
@@ -1070,7 +1070,7 @@ namespace Ltl
                 var id = (S(a, "id") ?? "").Trim().ToLowerInvariant(); var t = global::Ltl.Tools.Get(id);
                 if (t == null) return "Unknown tool: use an id from list_tools.";
                 if (!RunTools.IsUsable(id)) return $"{t.Name} is not used in runs ({(id == "wpa" ? "it opens WPR traces: the Analysis window's button does" : "compiling uses it; it is not a tool of its own in a run")}).";
-                if (id == "presentmon") return new D { ["id"] = id, ["on"] = true, ["note"] = "PresentMon is always on: the leaderboards are its numbers." };
+                if (RunTools.IsTimer(id)) return new D { ["id"] = id, ["on"] = true, ["note"] = FrameTimer.Name + " is always on: the leaderboards are its numbers." };
                 if (B(a, "on") && !RunTools.Offered(id)) return $"{t.Name} works only with an AMD card, and the card games draw on here is not AMD's: not turned on.";
                 var wp = S(a, "wpr_profiles");
                 if (id == "wpr" && !string.IsNullOrWhiteSpace(wp))

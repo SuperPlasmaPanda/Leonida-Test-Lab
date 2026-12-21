@@ -16,6 +16,7 @@ namespace Ltl
     public class ToolInfo
     {
         public string Id, Name, Maker, License, What, HowGot, Page;
+        public string System;             // the only system it is for; null: both
         public bool Auto;                 // the Test Lab downloads it itself (with advanced mode's files)
         // Got straight from its maker: LinkPage is the maker's own download page, read each time for the newest installer
         // (LinkPattern, the first match); or Winget, a Microsoft Store id installed with Windows' own winget. Signer: the
@@ -44,30 +45,36 @@ namespace Ltl
         static string Pf86 => Env("ProgramFiles(x86)");
         static string Sys => System.IO.Path.Combine(Env("SystemRoot"), "System32");
 
-        public static readonly List<ToolInfo> All = new List<ToolInfo>
+        // The tools of the system the Lab runs on.
+        public static List<ToolInfo> All => Every.Where(t => (t.System ?? Os.Name) == Os.Name).ToList();
+        internal static readonly List<ToolInfo> Every = new List<ToolInfo>
         {
-            new ToolInfo { Id = "presentmon", Name = "Intel PresentMon", Maker = "Intel", License = "open source (MIT)",
+            new ToolInfo { Id = "presentmon", System = "Windows", Name = "Intel PresentMon", Maker = "Intel", License = "open source (MIT)",
                 What = "frame timer: times every frame from outside the game for the leaderboards' fps", HowGot = "comes with the Test Lab",
                 Page = "https://github.com/GameTechDev/PresentMon",
                 Find = () => FirstFile(System.IO.Path.Combine(Lab.AppDir, "PresentMon"), "PresentMon*.exe") },
+            new ToolInfo { Id = "mangohud", System = "Linux", Name = "MangoHud", Maker = "flightlessmango and others", License = "open source (MIT)",
+                What = "frame timer: times every frame inside the game, as a Vulkan layer that shows nothing, for the leaderboards' fps", HowGot = "from the system's own programs: sudo apt install mangohud",
+                Page = "https://github.com/flightlessmango/MangoHud",
+                Find = () => Os.Helper.PresentMon() },
 
-            new ToolInfo { Id = "msvc", Name = "Microsoft C++ compiler and Windows SDK", Maker = "Microsoft", License = "free, not open source",
+            new ToolInfo { Id = "msvc", System = "Windows", Name = "Microsoft C++ compiler and Windows SDK", Maker = "Microsoft", License = "free, not open source",
                 What = "compiler files: needed only to compile builds from source code", HowGot = "downloaded from Microsoft's own servers into Data\\Tools the first time a build is compiled (nothing installed)",
                 Page = "https://visualstudio.microsoft.com/visual-cpp-build-tools/",
                 Find = () => Toolchain.HasCpp() ? Lab.Tools : null },
-            new ToolInfo { Id = "wpr", Name = "Windows Performance Recorder", Maker = "Microsoft", License = "part of Windows",
+            new ToolInfo { Id = "wpr", System = "Windows", Name = "Windows Performance Recorder", Maker = "Microsoft", License = "part of Windows",
                 What = "Windows' own recorder: whole-PC traces of a run (memory, disk, CPU)", HowGot = "comes with Windows, nothing to download",
                 Page = "https://learn.microsoft.com/windows-hardware/test/wpt/windows-performance-recorder",
                 Find = () => Exists(System.IO.Path.Combine(Sys, "wpr.exe")) },
             new ToolInfo { Id = "nvidia-smi", Name = "nvidia-smi", Maker = "NVIDIA", License = "part of NVIDIA's driver",
                 What = "NVIDIA's card monitor: the graphics card's clocks, power and memory through a run", HowGot = "comes with NVIDIA's driver, nothing to download",
                 Page = "https://developer.nvidia.com/system-management-interface",
-                Find = () => Exists(System.IO.Path.Combine(Sys, "nvidia-smi.exe"), System.IO.Path.Combine(Pf, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")) },
-            new ToolInfo { Id = "wpa", Name = "Windows Performance Analyzer", Maker = "Microsoft", License = "free, not open source",
+                Find = () => Os.Name == "Linux" ? Os.Cards.NvidiaSmi : Exists(System.IO.Path.Combine(Sys, "nvidia-smi.exe"), System.IO.Path.Combine(Pf, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")) },
+            new ToolInfo { Id = "wpa", System = "Windows", Name = "Windows Performance Analyzer", Maker = "Microsoft", License = "free, not open source",
                 What = "viewer: opens the Windows Performance Recorder traces as graphs and tables", HowGot = "installed from the Microsoft Store by Windows' own winget (no account needed)",
                 Page = "https://apps.microsoft.com/detail/9n0w1b2bxgnz", Winget = "9N0W1B2BXGNZ",
                 Find = () => Exists(System.IO.Path.Combine(Env("LOCALAPPDATA"), "Microsoft", "WindowsApps", "wpa.exe"), System.IO.Path.Combine(Pf86, "Windows Kits", "10", "Windows Performance Toolkit", "wpa.exe"), System.IO.Path.Combine(Pf, "Windows Kits", "10", "Windows Performance Toolkit", "wpa.exe")) },
-            new ToolInfo { Id = "pix", Name = "PIX on Windows", Maker = "Microsoft", License = "free, not open source",
+            new ToolInfo { Id = "pix", System = "Windows", Name = "PIX on Windows", Maker = "Microsoft", License = "free, not open source",
                 What = "Microsoft's profiler and graphics debugger: timing captures of the CPU and the card, and captures of one frame step by step", HowGot = "the newest installer downloaded from Microsoft's servers, its signature checked, then installed (Windows asks for administrator rights)",
                 Page = "https://devblogs.microsoft.com/pix/download/", LinkPage = "https://devblogs.microsoft.com/pix/download/",
                 LinkPattern = @"https://download\.microsoft\.com/download/[^""'<> ]+/PIX-[0-9.]+-Installer-x64\.exe", Signer = "Microsoft Corporation",
@@ -75,7 +82,7 @@ namespace Ltl
                 Find = () => FirstFile(System.IO.Path.Combine(Pf, "Microsoft PIX"), "WinPix.exe") },
             // AMD: the Radeon Developer Tool Suite (Radeon Developer Panel CLI and Radeon GPU Profiler), a .zip on AMD's own
             // server, linked from the tools' own release page; nothing installed, unpacked into Data\Tools.
-            new ToolInfo { Id = "rgp", Name = "Radeon GPU Profiler", Maker = "AMD", License = "free, open source (MIT)",
+            new ToolInfo { Id = "rgp", System = "Windows", Name = "Radeon GPU Profiler", Maker = "AMD", License = "free, open source (MIT)",
                 What = "AMD's profiler: one frame of the game's work on an AMD card (RX 5000 and newer), every draw with the card's time for it", HowGot = "AMD's Radeon Developer Tool Suite .zip from AMD's own server, its programs' signatures checked, unpacked into Data\\Tools (nothing installed)",
                 Page = "https://gpuopen.com/rgp/", LinkPage = "https://github.com/GPUOpen-Tools/radeon_developer_panel/releases/latest",
                 LinkPattern = @"https://gpuopen\.com/download/RadeonDeveloperToolSuite-[0-9-]+\.zip", Signer = "Advanced Micro Devices",
@@ -85,9 +92,9 @@ namespace Ltl
 
         // The programs inside the tools that runs and the Analysis window use (null: not on this PC).
         // PIX: pixtool.exe beside WinPix.exe (C:\Program Files\Microsoft PIX\<version>\), the newest version.
-        public static string WinPix() => Get("pix").Path;
+        public static string WinPix() => Get("pix")?.Path;
         public static string PixTool() { var w = WinPix(); var t = w == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(w), "pixtool.exe"); return t != null && File.Exists(t) ? t : null; }
-        public static string Wpa() => Get("wpa").Path;
+        public static string Wpa() => Get("wpa")?.Path;
         // xperf.exe comes with the Windows Performance Toolkit, beside the recorder. null: not on this PC.
         public static string Xperf()
         {

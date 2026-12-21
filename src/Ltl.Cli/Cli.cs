@@ -2,6 +2,8 @@
 //   ltl                       the commands and what each takes
 //   ltl <command> [json]      one command, its arguments as one JSON object: ltl get_results '{"label":"my-run"}'
 //   ltl mcp                   all of them for an AI agent, over standard input and output
+//   ltl run                   runs the queued tests, as the window does while it is open, and stops when none is left
+//                             (ltl run stay: waits for more). Ctrl+C stops: the test going on is done again next time
 //   ltl selftest              the checks that need neither a window nor Windows, in a folder of their own
 //   --lab <folder>, in front  the Lab folder to use (Settings.txt, Results, Builds); without it, the one ltl is in
 using System;
@@ -27,7 +29,49 @@ namespace Ltl
             if (args.Length > 0 && args[0] == "selftest") return SelfTest(folder);
             try { Lab.Init(folder); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
+            if (args.Length > 0 && args[0] == "run") return RunQueue(args.Contains("stay"));
             return Agent.Main(args);
+        }
+
+        // The runner without a window. The heartbeat tells the agent commands that tests run, as the window's does; the events
+        // are shown as they come. One runner per Lab folder: a second one would take the same tests.
+        static int RunQueue(bool stay)
+        {
+            Directory.CreateDirectory(Lab.Results);
+            FileStream one;
+            try { one = new FileStream(Lab.R("runner.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) { Console.Error.WriteLine("Tests are already being run in this Lab folder."); return 1; }
+            using (one)
+            {
+                if (!Lab.GameOk(Lab.GameDir) && !Lab.Ps5Ok(Lab.Ps5Dir)) { Console.Error.WriteLine("The game folder is not set: ltl set_game_folder '{\"folder\":\"<the folder with game_scarlett_master.exe>\"}'"); return 1; }
+                var events = Lab.R("runner-events.txt"); long seen = File.Exists(events) ? new FileInfo(events).Length : 0; bool asked = false; int idle = 0;
+                Console.CancelKeyPress += (s, e) => { e.Cancel = true; asked = true; };
+                using (AppDomainExit(() => asked = true))
+                {
+                    Runner.Start();
+                    while (!asked && Runner.Running)
+                    {
+                        U.Write(Lab.R("window-heartbeat.txt"), DateTime.Now.ToString("s"));
+                        System.Threading.Thread.Sleep(500); seen = Show(events, seen);
+                        idle = Runner.Current == null && Lab.QueueFiles(Lab.Queue).Length == 0 && !File.Exists(Lab.R("current-run.txt")) ? idle + 1 : 0;
+                        if (!stay && idle >= 6) break;   // (3 s with nothing left: a redo is queued before its run ends)
+                    }
+                    Runner.Stop(); for (int i = 0; i < 100 && Runner.Running; i++) System.Threading.Thread.Sleep(100);
+                    Show(events, seen); File.Delete(Lab.R("window-heartbeat.txt"));
+                }
+            }
+            return 0;
+        }
+        // (a kill or a logout asks the same as Ctrl+C: the game is closed before this program ends)
+        static IDisposable AppDomainExit(Action stop) => System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop(); });
+        static long Show(string file, long from)
+        {
+            if (!File.Exists(file)) return 0;
+            using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (f.Length < from) from = 0; f.Position = from;
+                using (var r = new StreamReader(f)) { Console.Write(r.ReadToEnd()); return f.Position; }
+            }
         }
 
         // In a new, empty Lab folder unless one was given, so that no real result is near the checks.
@@ -39,14 +83,15 @@ namespace Ltl
                 Lab.Init(folder ?? own); int bad = 0, good = 0;
                 Console.WriteLine($"Leonida Test Lab {Report.Version} self-check on {Os.Name}, {DateTime.Now:s}");
                 var notes = new List<string>();
-                CoreChecks.Run((name, check) =>
+                Action<string, Action> step = (name, check) =>
                 {
                     var time = Stopwatch.StartNew();
                     try { check(); good++; Console.WriteLine($"ok    {name} ({time.ElapsedMilliseconds} ms)"); }
                     catch (Exception e) { bad++; Console.WriteLine($"FAIL  {name}: {e}"); }
                     foreach (var n in notes) Console.WriteLine(n);
                     notes.Clear();
-                }, notes);
+                };
+                CoreChecks.Run(step, notes); if (Os.Name == "Linux") LinuxChecks.Run(step);
                 Console.WriteLine(bad == 0 ? $"ALL OK ({good} checks)" : $"{bad} FAILED, {good} ok");
                 return bad == 0 ? 0 : 1;
             }
