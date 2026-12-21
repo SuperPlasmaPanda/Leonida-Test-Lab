@@ -25,6 +25,7 @@ namespace Ltl
         ISignatures Signatures { get; }
         IAdminHelper Helper { get; }
         ISharedBlocks Blocks { get; }
+        IDesktop Desktop { get; }
     }
 
     public static class Os
@@ -47,6 +48,7 @@ namespace Ltl
         public static ISignatures Signatures => P.Signatures;
         public static IAdminHelper Helper => P.Helper;
         public static ISharedBlocks Blocks => P.Blocks;
+        public static IDesktop Desktop => P.Desktop;
     }
 
     // A job this system does not have yet. Much of the Lab catches errors so that a run goes on; so that this one is seen
@@ -74,6 +76,7 @@ namespace Ltl
         int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         bool LoadQueued { get; }             // whether the last start's library went in
+        bool LoadInto(int pid, string library);   // a library put into a game that runs already
         bool Alive(int pid);
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
         bool IsProgram(string file);         // a program this system starts itself: an .exe on Windows, a runnable ELF file (an AppImage too) on Linux
@@ -201,6 +204,18 @@ namespace Ltl
         bool Ensure();
         string Request(string kind, IEnumerable<string> lines, int timeoutMs);
         string PresentMon();
+    }
+
+    // The person's desktop, for the Lab's window: folders opened, the main screen's sizes, shortcuts.
+    public interface IDesktop
+    {
+        void OpenFolder(string dir);
+        (int Width, int Height) ScreenSize();                       // the main screen, in pixels, now; 0 x 0: not told
+        HashSet<(int Width, int Height)> ScreenSizes();             // every size it can be set to
+        List<string> CardNames();                                   // the real graphics cards, as the system names them
+        double? CardMemoryGb(string name);                          // that card's own memory; null: not told
+        void Shortcut(string name, string program, string arguments, string about);   // an icon on the desktop
+        void DoneSound();                                           // the system's own short "done" sound
     }
 
     // Memory a game shares with the Lab (its hook, the card timer). Open: null when there is none.

@@ -4,6 +4,7 @@
 //   FrameLayer.cs    frame times          LinuxCards.cs, LinuxCounters.cs   the cards; what the game and the PC do
 //   LinuxCrashSigns.cs   what the kernel wrote down about a crash
 //   LinuxWindows.cs  the game's window, by X11Windows.cs or WaylandWindows.cs (with WaylandWire.cs)
+//   LinuxDesktop.cs   folders opened, screen sizes, shortcuts
 //   LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
 // A job still missing says so (NotOnThisSystem).
 using System;
@@ -27,8 +28,9 @@ namespace Ltl
         public ISignatures Signatures { get; } = new NoSignatures();
         public IAdminHelper Helper { get; } = new LinuxHelper();
         public ISharedBlocks Blocks { get; } = new LinuxSharedBlocks();
+        public IDesktop Desktop { get; }
 
-        public LinuxPlatform() { Cards = new LinuxCards(); Counters = new LinuxGameCounters(Cards); Pc = new LinuxPcFacts(Cards); }
+        public LinuxPlatform() { Cards = new LinuxCards(); Counters = new LinuxGameCounters(Cards); Pc = new LinuxPcFacts(Cards); Desktop = new LinuxDesktop(Cards); }
         internal static NotOnThisSystem Not(string job) => new NotOnThisSystem("Linux", job);
     }
 

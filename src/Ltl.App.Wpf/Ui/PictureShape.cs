@@ -41,11 +41,8 @@ namespace Ltl
             string native = null;
             try
             {
-                var dm = new Screens.DEVMODE { dmSize = (short)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Screens.DEVMODE)) };
-                Screens.EnumDisplaySettings(null, -1, ref dm); native = $"{dm.dmPelsWidth}x{dm.dmPelsHeight}";
-                var sizes = new HashSet<(int, int)>();
-                for (int i = 0; Screens.EnumDisplaySettings(null, i, ref dm); i++) if (dm.dmPelsWidth >= 1024 && dm.dmPelsHeight >= 720) sizes.Add((dm.dmPelsWidth, dm.dmPelsHeight));
-                foreach (var s in sizes.OrderByDescending(x => x.Item1 * x.Item2))
+                var now = Os.Desktop.ScreenSize(); native = $"{now.Width}x{now.Height}";
+                foreach (var s in Os.Desktop.ScreenSizes().Where(z => z.Width >= 1024 && z.Height >= 720).OrderByDescending(x => x.Item1 * x.Item2))
                 {
                     var key = $"{s.Item1}x{s.Item2}"; if (ShapeOf(key) != shape || !seen.Add(key)) continue;
                     l.Add(new KeyValuePair<string, string>(key, $"{s.Item1} × {s.Item2}"));   // (the monitor's own is first, marked Default)

@@ -106,13 +106,13 @@ namespace Ltl
                 if (sig == playMoreSig) return; playMoreSig = sig;
                 // last played · total · health
                 playMeta.Inlines.Clear(); playMeta.Visibility = Visibility.Visible;
-                if (mine.Count == 0) playMeta.Inlines.Add(new System.Windows.Documents.Run("Not played from here yet") { Foreground = Brush("#B5ACC4") });
+                if (mine.Count == 0) playMeta.Inlines.Add(new Run("Not played from here yet") { Foreground = Brush("#B5ACC4") });
                 else
                 {
                     var last = mine[0];
-                    playMeta.Inlines.Add(new System.Windows.Documents.Run($"Last played {Ago(last.Start)}  ·  {Dur(mine.Sum(s => s.Secs))} in all  ·  "));
-                    if (!last.Ok) playMeta.Inlines.Add(new System.Windows.Documents.Run($"crashed after {last.Secs / 60}:{last.Secs % 60:00} last time") { Foreground = Brush(BadC), FontWeight = FontWeights.SemiBold });
-                    else { int run = mine.TakeWhile(s => s.Ok).Count(); playMeta.Inlines.Add(new System.Windows.Documents.Run(run == 1 ? "closed normally last time" : $"stable, {run} sessions") { Foreground = Brush(GoodC) }); }
+                    playMeta.Inlines.Add(new Run($"Last played {Ago(last.Start)}  ·  {Dur(mine.Sum(s => s.Secs))} in all  ·  "));
+                    if (!last.Ok) playMeta.Inlines.Add(new Run($"crashed after {last.Secs / 60}:{last.Secs % 60:00} last time") { Foreground = Brush(BadC), FontWeight = FontWeights.SemiBold });
+                    else { int run = mine.TakeWhile(s => s.Ok).Count(); playMeta.Inlines.Add(new Run(run == 1 ? "closed normally last time" : $"stable, {run} sessions") { Foreground = Brush(GoodC) }); }
                     playMeta.ToolTip = "Sessions started with Play:\n" + string.Join("\n", mine.Take(8).Select(s => $"{s.Start:d MMM HH:mm}   {Dur(s.Secs)}   {(s.Ok ? "closed normally" : s.End)}"));
                 }
                 // the check before Play (never blocks it)
@@ -140,11 +140,11 @@ namespace Ltl
                 ((StackPanel)more.Content).Children.RemoveAt(1);   // (just the … icon)
                 more.Click += (s, e) =>
                 {
-                    var m = new ContextMenu { PlacementTarget = more, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    var m = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
                     var pi = new MenuItem { Header = pinned ? "Pinned first in the library" : "Pin first in the library", IsCheckable = true, IsChecked = pinned }; pi.Click += (s2, e2) => { TogglePin(build); playMoreSig = null; FillPlayMore(k, build); }; m.Items.Add(pi);
                     var sc = new MenuItem { Header = "Desktop shortcut", ToolTip = "A shortcut on the desktop that starts this build through the Test Lab (same settings and save as Play)" }; sc.Click += (s2, e2) => DesktopShortcut(build); m.Items.Add(sc);
-                    if (k != null && Directory.Exists(k.Dir ?? "")) { var of = new MenuItem { Header = "Open its folder" }; of.Click += (s2, e2) => U.Open("explorer.exe", U.Quote(k.Dir)); m.Items.Add(of); }
-                    m.IsOpen = true;
+                    if (k != null && Directory.Exists(k.Dir ?? "")) { var of = new MenuItem { Header = "Open its folder" }; of.Click += (s2, e2) => Os.Desktop.OpenFolder(k.Dir); m.Items.Add(of); }
+                    Shell.OpenMenu(m);
                 };
                 playTools.Children.Add(more);
                 // the controller Play will hand to the game: a quiet status at the end of the row
@@ -199,9 +199,9 @@ namespace Ltl
                 var tb = new TextBlock { FontSize = 13.5, Foreground = Brush("#D9D2E2"), TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
                 // **bold** and `code` kept simple: bold as semibold, code as a quieter colour
                 foreach (Match m in Regex.Matches(s, @"\*\*(.+?)\*\*|`([^`]+)`|[^*`]+|[*`]"))
-                    tb.Inlines.Add(m.Groups[1].Success ? new System.Windows.Documents.Run(m.Groups[1].Value) { FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }
-                        : m.Groups[2].Success ? new System.Windows.Documents.Run(m.Groups[2].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Foreground = Brush(ColC) }
-                        : new System.Windows.Documents.Run(m.Value));
+                    tb.Inlines.Add(m.Groups[1].Success ? new Run(m.Groups[1].Value) { FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }
+                        : m.Groups[2].Success ? new Run(m.Groups[2].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Foreground = Brush(ColC) }
+                        : new Run(m.Value));
                 return tb;
             };
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
@@ -251,7 +251,7 @@ namespace Ltl
             {
                 if (k != null && !File.Exists(k.Exe)) w.Add(Tuple.Create("its program is missing", "Not found: " + k.Exe));
                 if (!Directory.Exists(Lab.GameDir) || !Directory.EnumerateFileSystemEntries(Lab.GameDir).Any()) w.Add(Tuple.Create("game folder missing", "The game folder isn't there or is empty: " + Lab.GameDir));
-                if (ZWin.Memory(out var cm, out var lim, out var free) && free < 4096) w.Add(Tuple.Create($"{free / 1024:0.0} GB RAM free", $"Only {free / 1024:0.0} GB of RAM is free (committed {cm / 1024:0.0} of {lim / 1024:0.0} GB). Close something big for smoother play"));
+                if (Os.Pc.Memory(out var cm, out var lim, out var free) && free < 4096) w.Add(Tuple.Create($"{free / 1024:0.0} GB RAM free", $"Only {free / 1024:0.0} GB of RAM is free (committed {cm / 1024:0.0} of {lim / 1024:0.0} GB). Close something big for smoother play"));
                 if (lim > 0 && cm / lim > 0.85) w.Add(Tuple.Create("page file nearly full", $"Windows has committed {cm / 1024:0.0} of its {lim / 1024:0.0} GB (RAM + page file): the game may fail to get memory"));
                 var drive = k != null ? Path.GetPathRoot(k.Dir ?? k.Exe) : null;
                 if (!string.IsNullOrEmpty(drive)) { var di = new DriveInfo(drive); if (di.IsReady && di.AvailableFreeSpace < 5L << 30) w.Add(Tuple.Create($"{Bytes(di.AvailableFreeSpace)} free on {drive.TrimEnd('\\')}", $"Low disk space on {drive}: shader caches and saves need room")); }
@@ -274,7 +274,7 @@ namespace Ltl
             if ((driverNow == null || (DateTime.UtcNow - driverAt).TotalMinutes >= 10) && System.Threading.Interlocked.Exchange(ref driverAsking, 1) == 0)
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    Card c = null; try { c = Gpu.Main(); } catch { }
+                    Card c = null; try { c = Os.Cards.Main(); } catch { }
                     driverWin = c?.Driver ?? ""; driverMaker = c?.Vendor ?? ""; driverNow = c?.DriverShown ?? ""; driverAt = DateTime.UtcNow; driverAsking = 0;
                 });
             return string.IsNullOrEmpty(driverNow) ? null : driverNow;
@@ -310,7 +310,7 @@ namespace Ltl
         }
         void ShaderMenu(KnownBuild k, Button at)
         {
-            var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var m = new ContextMenu { PlacementTarget = at, Placement = PlacementMode.Bottom };
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
             bool canWarm = WarmCmd(k.Exe, () => { }) != null && warming == null;   // (not known yet: asked on a worker, never on the window's thread)
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited) || warming != null;
@@ -333,8 +333,8 @@ namespace Ltl
                     }));
                 });
             }, !busy, "Deletes it after asking. Never done on its own");
-            add("Open its folder", () => { var d = CacheOf(k); Directory.CreateDirectory(d); U.Open("explorer.exe", U.Quote(d)); }, true, null);
-            m.IsOpen = true;
+            add("Open its folder", () => { var d = CacheOf(k); Directory.CreateDirectory(d); Os.Desktop.OpenFolder(d); }, true, null);
+            Shell.OpenMenu(m);
         }
         // How far a warm-up is, from the last lines its program wrote: "N / M" or "N of M" (any build), or a larp fork's
         // "unique shaders: M, processed: N" (and "files scanned" while it still finds them). Gives the step it is on, its
@@ -375,7 +375,7 @@ namespace Ltl
                     try
                     {
                         if (!Engine.ProcNames.Contains(p.ProcessName) || !U.GameProc(p)) continue;
-                        if (Regex.IsMatch(LabProcEnv.CommandLine(p.Id), @"\s(prepare-shaders|preload|precompile)\b")) p.Kill();
+                        if (Regex.IsMatch(Os.Processes.CommandLine(p.Id), @"\s(prepare-shaders|preload|precompile)\b")) p.Kill();
                     }
                     catch { }
                 }
@@ -446,15 +446,15 @@ namespace Ltl
                     foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !env.ContainsKey(dv[0])) env[dv[0]] = dv[1]; }
                     if (Runtimes.Missing(k.Exe))
                     {
-                        win.Dispatcher.BeginInvoke(new Action(() => { warmPhase = "Downloading runtimes"; warmNums = Runtimes.ComponentsFor(Gpu.Main()); playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }));
+                        win.Dispatcher.BeginInvoke(new Action(() => { warmPhase = "Downloading runtimes"; warmNums = Runtimes.ComponentsFor(Os.Cards.Main()); playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }));
                         var rtErr = Runtimes.Ensure(k.Exe, Lab.R("play\\" + k.Name + "-runtimes.log"));
                         if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); throw new Exception(rtErr); }
                     }
                     var how = WarmCmd(k.Exe);
-                    int id = LabProc.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", EnvBlock.With(env), own: true); warmPid = id;
+                    int id = Os.Processes.Start(k.Exe, how, Path.GetDirectoryName(k.Exe), log, log + ".err", EnvBlock.With(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
                     if (warmStopped) try { wp?.Kill(); } catch { }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
-                    while (LabProc.Alive(id))
+                    while (Os.Processes.Alive(id))
                     {
                         System.Threading.Thread.Sleep(2000);
                         // the newest "N / M" or "processed: N" the build wrote, shown on the Shaders button
@@ -500,7 +500,7 @@ namespace Ltl
         {
             if (warming != null || Runner.Current != null || (playProc != null && !playProc.HasExited)) return;
             var log = Lab.R("play\\" + k.Name + "-runtimes.log");
-            Toast("Downloading runtimes…", Runtimes.ComponentsFor(Gpu.Main()), Txt2C, null);
+            Toast("Downloading runtimes…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 var err = Runtimes.Ensure(k.Exe, log, null, force: true);
@@ -518,15 +518,7 @@ namespace Ltl
             try
             {
                 var exe = Process.GetCurrentProcess().MainModule.FileName; var name = Regex.Replace(U.Pretty(build)[0] + (U.Pretty(build)[1] != "" ? " " + U.Pretty(build)[1] : ""), @"[\\/:*?""<>|]", "");
-                var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name + ".lnk");
-                var shellType = Type.GetTypeFromProgID("WScript.Shell"); var shell = Activator.CreateInstance(shellType);
-                var sc = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
-                var st = sc.GetType();
-                st.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { exe });
-                st.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { "--play " + U.Quote(build) });
-                st.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(exe) });
-                st.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { "Play " + build + " through Leonida Test Lab" });
-                st.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, sc, null);
+                Os.Desktop.Shortcut(name, exe, "--play " + U.Quote(build), "Play " + build + " through Leonida Test Lab");
                 Toast("Shortcut on the desktop", name, GoodC, null);
             }
             catch (Exception e) { Msg("Could not make the shortcut: " + e.Message, "Desktop shortcut"); }
@@ -630,12 +622,12 @@ namespace Ltl
             var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
             // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
-            bool nv = GpuIsNvidia() && NvKind(exe) != NvHeap.Kind.None;
+            bool nv = GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
             var keys = Controls(exe, fam);
             var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
             {
-                var m = new ContextMenu { PlacementTarget = hb, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                var m = new ContextMenu { PlacementTarget = hb, Placement = PlacementMode.Bottom };
                 Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s2, e2) => a(); m.Items.Add(i); };
                 if (nv)
                 {
@@ -673,7 +665,7 @@ namespace Ltl
                     m.Items.Add(new MenuItem { Header = kp, IsHitTestVisible = false, Cursor = Cursors.Arrow, Padding = new Thickness(0) });
                 }
                 if (m.Items.Count == 0) m.Items.Add(new MenuItem { Header = "Nothing extra found in this build's program", IsEnabled = false });
-                m.IsOpen = true;
+                Shell.OpenMenu(m);
             };
             playTools.Children.Add(hb);
         }
@@ -686,18 +678,18 @@ namespace Ltl
             else if (fam == "larp") { l.Add("F10  settings"); l.Add("F9  performance panel"); if (ExeWords.Has(exe, "first_person") || ExeWords.Has(exe, "LARP_FIRST_PERSON")) l.Add("F7  first person"); if (ExeWords.Has(exe, "LARP_VEHICLE_CAMERA")) l.Add("F8  vehicle camera"); }
             return string.Join("\n", l);
         }
-        static NvHeap.Kind NvKind(string exe) { try { return NvHeap.KindOf(File.ReadAllBytes(exe)); } catch { return NvHeap.Kind.None; } }
+        static NvHeapSetting.Kind NvKind(string exe) { try { return NvHeapSetting.KindOf(File.ReadAllBytes(exe)); } catch { return NvHeapSetting.Kind.None; } }
         void NvFix(KnownBuild k, bool undo)
         {
             var name = U.Pretty(k.Name)[0]; var file = Path.GetFileName(k.Exe);
-            var size = NvKind(k.Exe) == NvHeap.Kind.Bit ? "the larger size this build asks for" : "2048 MB";
+            var size = NvKind(k.Exe) == NvHeapSetting.Kind.Bit ? "the larger size this build asks for" : "2048 MB";
             if (!Box(undo ? $"Put the NVIDIA driver's shader heap for {name} back to its default?\n\nThe Test Lab takes {file} out of the driver profile a build made for it. The driver goes by the program's name, so this is for every build whose program is {file}."
                 : $"Raise the NVIDIA driver's shader heap for {name} to {size}?\n\nThis is the build's own fix for the \"device lost\" crash (0x887A0005 / -2005270523). It changes one setting in the NVIDIA driver's profile for the game (setting 0x001ABC0F), nothing else. The Test Lab writes it itself; the build's program is not run. The driver goes by the program's name, so it is for every build whose program is {file}.\nA driver update can reset it: apply it again after one.", "NVIDIA fix", undo ? "Undo" : "Apply")) return;
             var exe = k.Exe;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 string res;
-                try { res = Helper.Ensure() ? Helper.Request(undo ? "nvprofile-remove" : "nvprofile", new[] { exe }, 20000) : "error: the Test Lab's helper did not start"; }
+                try { res = Os.Helper.Ensure() ? Os.Helper.Request(undo ? "nvprofile-remove" : "nvprofile", new[] { exe }, 20000) : "error: the Test Lab's helper did not start"; }
                 catch (Exception e) { res = "error: " + e.Message; }
                 bool ok = res.StartsWith("ok", StringComparison.OrdinalIgnoreCase);
                 win.Dispatcher.BeginInvoke(new Action(() =>
@@ -712,10 +704,10 @@ namespace Ltl
             var log = Lab.R("play\\" + k.Name + "-zip-logs.log"); Directory.CreateDirectory(Path.GetDirectoryName(log));
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                int id; try { id = LabProc.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); }
+                int id; try { id = Os.Processes.Start(k.Exe, "zip-logs", Path.GetDirectoryName(k.Exe), log, log + ".err", null, own: true); }
                 catch (Exception e) { win.Dispatcher.BeginInvoke(new Action(() => Toast("Logs not zipped", e.Message, WarnC, null))); return; }   // (a worker's error would close the Test Lab)
                 var t0 = DateTime.Now;
-                while (LabProc.Alive(id) && (DateTime.Now - t0).TotalSeconds < 120) System.Threading.Thread.Sleep(500);
+                while (Os.Processes.Alive(id) && (DateTime.Now - t0).TotalSeconds < 120) System.Threading.Thread.Sleep(500);
                 win.Dispatcher.BeginInvoke(new Action(() => Toast("Logs zipped: " + U.Pretty(k.Name)[0], "Click to see where", GoodC, () => ShowLabText("zip-logs", () => U.Read(log) + "\r\n" + U.Read(log + ".err")))));
             });
         }

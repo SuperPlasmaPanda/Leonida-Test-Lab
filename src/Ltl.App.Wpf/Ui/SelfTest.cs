@@ -34,7 +34,7 @@ namespace Ltl
                 catch (Exception ex) { failed++; report.Add($"FAIL {name}: {ex}"); }
             };
             CoreChecks.Run(step, new List<string>());
-            WindowsChecks.Regression(step);
+            Shell.Regression(step);
             report.Add(failed == 0 ? "ALL OK" : $"{failed} FAILED");
             File.WriteAllLines(Lab.R("regression.txt"), report);
             return failed;
@@ -86,10 +86,10 @@ namespace Ltl
             });
             step("this PC", () => { foreach (var kv in Os.Pc.Hardware()) log.Add($"      {kv.Key}: {kv.Value}"); });
             step("deck pictures", () => log.Add($"      recognition ready: {Data.DeckOk()} ({LabDeck.References} references)"));
-            step("tools", () => { log.Add($"      PresentMon: {Helper.PresentMon()}; signed by Intel: {(Helper.PresentMon() != null && Signed.By(Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
+            step("tools", () => { log.Add($"      PresentMon: {Os.Helper.PresentMon()}; signed by Intel: {(Os.Helper.PresentMon() != null && Os.Signatures.By(Os.Helper.PresentMon(), "Intel"))}"); log.Add($"      capture tool: {File.Exists(Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"))}; pad stand-in: {File.Exists(Path.Combine(Lab.AppDir, "xinput1_4.dll"))}; cargo: {File.Exists(Toolchain.Cargo)}"); });
             step("agent", () => log.Add("      " + Agent.SelfTest()));
             CoreChecks.Run(step, log);
-            WindowsChecks.Run(step, log);
+            Shell.Checks(step, log);
             // the graphics cards (any maker): listed, and a reading's row has every column of the card file, with the right units
             // AMD's profiler: the CLI's arguments as AMD's manual has them, its own leaderboard, its queue key, offered only with an AMD card
             log.Add(bad == 0 ? "ALL OK" : bad + " FAILED");

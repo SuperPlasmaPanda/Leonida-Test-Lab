@@ -68,7 +68,7 @@ namespace Ltl
         void AskReportsLater()
         {
             if (!NeedReportsAsk && !NeedStatsAsk) return;
-            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             t.Tick += (s, e) =>
             {
                 if (!NeedReportsAsk && !NeedStatsAsk) { t.Stop(); return; }

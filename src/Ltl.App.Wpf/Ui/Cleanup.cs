@@ -28,7 +28,7 @@ namespace Ltl
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Yes")).Click += (s, e) => { ok = true; d.Close(); };
             if (d.FindName("No") is Button no) no.Click += (s, e) => d.Close();
-            d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); };
+            d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); };
             d.ShowDialog(); return ok;
         }
 
@@ -89,8 +89,8 @@ namespace Ltl
             foreach (var j in items)
             {
                 var tb = new TextBlock { TextWrapping = TextWrapping.Wrap };
-                tb.Inlines.Add(new System.Windows.Documents.Run(j.Name) { FontWeight = FontWeights.SemiBold }); tb.Inlines.Add(new System.Windows.Documents.Run("  counting...") { Foreground = Brush("#FFB36B") });
-                tb.Inlines.Add(new System.Windows.Documents.LineBreak()); tb.Inlines.Add(new System.Windows.Documents.Run(j.Note) { Foreground = Brush("#A39AB3"), FontSize = 11 });
+                tb.Inlines.Add(new Run(j.Name) { FontWeight = FontWeights.SemiBold }); tb.Inlines.Add(new Run("  counting...") { Foreground = Brush("#FFB36B") });
+                tb.Inlines.Add(new LineBreak()); tb.Inlines.Add(new Run(j.Note) { Foreground = Brush("#A39AB3"), FontSize = 11 });
                 j.Box = new CheckBox { Content = tb, Foreground = Brush("#EEE8F2"), Margin = new Thickness(0, 0, 0, 10), IsEnabled = false }; list.Children.Add(j.Box);
                 var jj = j;
                 Task.Run(() =>
@@ -114,7 +114,7 @@ namespace Ltl
                     catch (Exception) { skipped++; n = 0; jj.Plans.Clear(); }
                     jj.Targets = jj.Plans.Keys.ToArray();
 
-                    try { d.Dispatcher.BeginInvoke(new Action(() => { ((System.Windows.Documents.Run)tb.Inlines.ElementAt(1)).Text = "  " + Size(n) + (skipped > 0 ? $" ({skipped} skipped)" : ""); jj.Box.IsEnabled = n > 0; })); } catch { }
+                    try { d.Dispatcher.BeginInvoke(new Action(() => { ((Run)tb.Inlines.ElementAt(1)).Text = "  " + Size(n) + (skipped > 0 ? $" ({skipped} skipped)" : ""); jj.Box.IsEnabled = n > 0; })); } catch { }
                 });
             }
             ((Button)d.FindName("Yes")).Click += (s, e) =>

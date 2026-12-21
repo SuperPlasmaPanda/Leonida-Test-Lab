@@ -21,7 +21,7 @@ namespace Ltl
             try { d.W.Icon = win.Icon; } catch { }
             foreach (var n in names.Concat(new[] { "DlgClose", "DlgTitle" })) d.F[n] = d.W.FindName(n) as FrameworkElement;
             ((Button)d.F["DlgClose"]).Click += (s, e) => d.W.Close();
-            d.W.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.W.Close(); };
+            d.W.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.W.Close(); };
             return d;
         }
 
@@ -44,8 +44,8 @@ namespace Ltl
             };
             d.Get<Button>("BrowseExe").Click += (s, e) =>
             {
-                var o = new Microsoft.Win32.OpenFileDialog { Filter = "Game exe (victory, xcl, kyty, app)|*.exe", Title = "Pick a build's exe" };
-                if (o.ShowDialog(d.W) == true) { path.Text = o.FileName; if (name.Text == "") name.Text = Data.NameFrom(o.FileName); }
+                var o = Shell.OpenFile(d.W, "Pick a build's exe", "Game exe (victory, xcl, kyty, app)", "*.exe");
+                if (o != null) { path.Text = o; if (name.Text == "") name.Text = Data.NameFrom(o); }
             };
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
             d.Get<Button>("Ok").Click += (s, e) =>
@@ -224,7 +224,7 @@ namespace Ltl
             };
 
             // Said up front: Windows asks once when the first test starts.
-            if (!Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
+            if (!Os.Helper.Running()) { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
             d.Get<Button>("How").Click += (s, e) => Box(HowBenchmark, "How a benchmark runs", owner: d.W);
             d.Get<Button>("Ok").Click += (s, e) =>

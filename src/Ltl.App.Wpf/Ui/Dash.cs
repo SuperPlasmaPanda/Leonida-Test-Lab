@@ -228,7 +228,7 @@ namespace Ltl
                     var bb = p.Best; e.MouseLeftButtonUp += (s, ev) => { ToggleRow(bb); benchSig = null; ShowBench(); };
                     Canvas.SetLeft(e, X(p.Fps) - size / 2); Canvas.SetTop(e, Y(p.Low) - size / 2); cv.Children.Add(e);
                     var nm = Tx(U.Pretty(p.Build)[0], 11, a ? ColA : b ? ColB : Txt2C); nm.IsHitTestVisible = false; nm.Measure(new Size(300, 30));
-                    var rr = new Rect(X(p.Fps) + size / 2 + 3, Y(p.Low) - 8, nm.DesiredSize.Width, 14); for (int k = 0; k < 6 && used.Any(u => u.IntersectsWith(rr)); k++) rr.Y += 13; used.Add(rr);
+                    var rr = new Rect(X(p.Fps) + size / 2 + 3, Y(p.Low) - 8, nm.DesiredSize.Width, 14); for (int k = 0; k < 6 && used.Any(u => u.IntersectsWith(rr)); k++) rr = new Rect(rr.X, rr.Y + 13, rr.Width, rr.Height); used.Add(rr);
                     Canvas.SetLeft(nm, rr.X); Canvas.SetTop(nm, rr.Y); cv.Children.Add(nm);
                 }
             };
@@ -298,7 +298,7 @@ namespace Ltl
             var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx("No GPU busy time for this run (PresentMon's GPU columns are missing).", 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
-            line.Inlines.Add(new System.Windows.Documents.Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
+            line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
             sp.Children.Add(line);
             var ft = StatOf(f, "frametime_median_ms") ?? 0;
             var bar = new Grid { Height = 14, Margin = new Thickness(0, 10, 0, 4) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, pct), GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 1 - pct), GridUnitType.Star) });
@@ -386,7 +386,7 @@ namespace Ltl
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             if (files.Count > 0)
             {
-                var pb = Flat(isPaused ? "Resume" : "Pause", isPaused ? "" : "", () => { E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); benchSig = null; }, isPaused ? "Start the tests that are waiting" : "The run going on finishes; the next waits");
+                var pb = Flat(isPaused ? "Resume" : "Pause", isPaused ? "" : "", () => { E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); benchSig = null; }, isPaused ? "Start the tests that are waiting" : "The run going on finishes; the next waits");
                 pb.Height = 26; pb.Margin = new Thickness(0); DockPanel.SetDock(pb, Dock.Right); head.Children.Add(pb);
             }
             head.Children.Add(Tx("Queue", 13, TxtC, FontWeights.SemiBold));

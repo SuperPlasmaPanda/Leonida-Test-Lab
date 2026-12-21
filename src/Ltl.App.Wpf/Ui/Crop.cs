@@ -14,17 +14,13 @@ namespace Ltl
         // the game's part of a picture, as fractions of its width and height (so any decode size can use it)
         static readonly Dictionary<string, Rect> found = new Dictionary<string, Rect>(StringComparer.OrdinalIgnoreCase);
 
-        static BitmapImage Load(string path, int width)
-        {
-            var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; if (width > 0) bi.DecodePixelWidth = width; bi.UriSource = new Uri(path); bi.EndInit(); bi.Freeze(); return bi;
-        }
         public static Rect Area(string path, BitmapSource have = null)
         {
             lock (found) if (found.TryGetValue(path, out var r)) return r;
             var full = new Rect(0, 0, 1, 1);
             try
             {
-                var src = have != null && have.PixelWidth >= 400 ? have : Load(path, 640);
+                var src = have != null && have.PixelWidth >= 400 ? have : Paint.Picture(path, 640);
                 full = Find(src);
             }
             catch { }
@@ -33,8 +29,7 @@ namespace Ltl
         }
         static Rect Find(BitmapSource src)
         {
-            var b = new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0); int w = b.PixelWidth, h = b.PixelHeight;
-            var px = new int[w * h]; b.CopyPixels(px, w * 4, 0);
+            int w = src.PixelWidth, h = src.PixelHeight; var px = Paint.Pixels(src);
             Func<int, int, int> lum = (x, y) => { int p = px[y * w + x]; return (((p >> 16) & 255) * 3 + ((p >> 8) & 255) * 6 + (p & 255)) / 10; };
             Func<int, int[]> row = y => { var v = new int[Math.Min(w, 160)]; for (int i = 0; i < v.Length; i++) v[i] = lum(i * w / v.Length, y); Array.Sort(v); return v; };
             // a title bar: the top row is one flat colour, and the rows under it keep that colour (text aside) for a few %
@@ -59,13 +54,11 @@ namespace Ltl
         // The picture decoded at this width, cut to the game.
         public static BitmapSource Pic(string path, int width)
         {
-            var bi = Load(path, width);
+            var bi = Paint.Picture(path, width);
             var a = Area(path, bi.PixelWidth >= 400 ? bi : null);
             if (a.Width >= 0.999 && a.Height >= 0.999) return bi;
-            var rc = new Int32Rect((int)Math.Round(a.X * bi.PixelWidth), (int)Math.Round(a.Y * bi.PixelHeight), 0, 0);
-            rc.Width = Math.Max(1, Math.Min(bi.PixelWidth - rc.X, (int)Math.Round(a.Width * bi.PixelWidth)));
-            rc.Height = Math.Max(1, Math.Min(bi.PixelHeight - rc.Y, (int)Math.Round(a.Height * bi.PixelHeight)));
-            var cb = new CroppedBitmap(bi, rc); cb.Freeze(); return cb;
+            int x = (int)Math.Round(a.X * bi.PixelWidth), y = (int)Math.Round(a.Y * bi.PixelHeight);
+            return Paint.Cut(bi, x, y, Math.Max(1, Math.Min(bi.PixelWidth - x, (int)Math.Round(a.Width * bi.PixelWidth))), Math.Max(1, Math.Min(bi.PixelHeight - y, (int)Math.Round(a.Height * bi.PixelHeight))));
         }
     }
 }

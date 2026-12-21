@@ -281,7 +281,7 @@ namespace Ltl
             };
             minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
             box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "" || U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
-            box.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { System.Windows.Input.Keyboard.ClearFocus(); win.Focus(); } };
+            box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             var mid = new Grid(); mid.Children.Add(box); mid.Children.Add(ph);
             dp.Children.Add(minus); dp.Children.Add(plus); dp.Children.Add(mid);
@@ -295,7 +295,7 @@ namespace Ltl
             var ph = new TextBlock { Text = DefaultText(row), Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(9, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             box.LostFocus += (s, e) => SetValue(row, box.Text);
-            box.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { System.Windows.Input.Keyboard.ClearFocus(); win.Focus(); } };
+            box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             grid.Children.Add(box); grid.Children.Add(ph); return grid;
         }
         // The right control for what the setting is.
@@ -373,7 +373,7 @@ namespace Ltl
                 var names = new[] { "dlss-rr", "dlss", "dlaa", "fsr", "xess", "dittosr", "off" };
                 var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
                 var labels = up.Info.Choices.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
-                string mk = ""; try { mk = Gpu.Main()?.Vendor ?? ""; } catch { } bool nvidia = mk == "" || mk == "nvidia";   // (the card games draw on, by its PCI id)
+                string mk = ""; try { mk = Os.Cards.Main()?.Vendor ?? ""; } catch { } bool nvidia = mk == "" || mk == "nvidia";   // (the card games draw on, by its PCI id)
                 var opts = names.Where(n => have.Contains(n) || n == "off" || ExeWords.Has(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
                 rrInUpscaler = opts.Any(o => o.Key == "dlss-rr") && opts.Any(o => o.Key == "dlss");
@@ -438,7 +438,7 @@ namespace Ltl
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
             if (items.Any(i => i.Changed && i.Reset != null))
             {
-                var reset = new TextBlock { Text = "Reset", FontSize = 11, Foreground = Brush("#FFA45C"), Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Back to the build's own for everything in " + title };
+                var reset = new TextBlock { Text = "Reset", FontSize = 11, Foreground = Brush("#FFA45C"), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Back to the build's own for everything in " + title };
                 reset.MouseLeftButtonUp += (s, e) => { e.Handled = true; foreach (var i in items.Where(i => i.Changed && i.Reset != null)) i.Reset(); win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
                 DockPanel.SetDock(reset, Dock.Right); head.Children.Add(reset);
             }
@@ -447,9 +447,9 @@ namespace Ltl
             var chev = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
             head.Children.Add(chev);
             var tt = new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center };
-            if (!open) { var ch = items.Count(i => i.Changed); tt.Inlines.Add(new System.Windows.Documents.Run("   " + items.Count + " setting" + (items.Count == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
+            if (!open) { var ch = items.Count(i => i.Changed); tt.Inlines.Add(new Run("   " + items.Count + " setting" + (items.Count == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
             head.Children.Add(tt);
-            var bar = new Border { Child = head, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = open ? "Click to fold " + title : "Click to open " + title };
+            var bar = new Border { Child = head, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = open ? "Click to fold " + title : "Click to open " + title };
             bar.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is TextBlock t0 && t0.Text == "Reset") return; Lab.Set("PlayCard." + title, open ? "0" : "1"); setsFor = null; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
             sp.Children.Add(bar);
             if (!open) return new Border { Child = sp, Background = Brush("#17141E"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(0, 0, 0, 8) };
@@ -583,7 +583,7 @@ namespace Ltl
             Action<string> pick = key =>
             {
                 if (!addedKeys.TryGetValue(k.Name, out var set)) addedKeys[k.Name] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                set.Add(key); ((System.Windows.Controls.Primitives.Popup)ui["PlayAddPop"]).IsOpen = false; E<TextBox>("PlayAddSearch").Text = "";
+                set.Add(key); ((Popup)ui["PlayAddPop"]).IsOpen = false; E<TextBox>("PlayAddSearch").Text = "";
                 E<TextBox>("PlayAdvSearch").Text = ""; setsFor = null; SafeRefresh();
             };
             string lastGroup = null;
@@ -608,7 +608,7 @@ namespace Ltl
         static ControlTemplate AddItemTemplate()
         {
             if (addItemTpl != null) return addItemTpl;
-            addItemTpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border x:Name=\"b\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" Background=\"Transparent\" CornerRadius=\"6\" Padding=\"{TemplateBinding Padding}\" Cursor=\"Hand\"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#2A2533\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+            addItemTpl = (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border x:Name=\"b\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" Background=\"Transparent\" CornerRadius=\"6\" Padding=\"{TemplateBinding Padding}\" Cursor=\"Hand\"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#2A2533\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
             return addItemTpl;
         }
 
@@ -620,10 +620,8 @@ namespace Ltl
             var l = new List<KeyValuePair<string, string>>();
             try
             {
-                var dm = new Screens.DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(Screens.DEVMODE)) };
-                Screens.EnumDisplaySettings(null, -1, ref dm); int nw = dm.dmPelsWidth, nh = dm.dmPelsHeight; double aspect = nh > 0 ? nw / (double)nh : 16 / 9.0;
-                var sizes = new HashSet<(int, int)>();
-                for (int i = 0; Screens.EnumDisplaySettings(null, i, ref dm); i++) if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720 && Math.Abs(dm.dmPelsWidth / (double)dm.dmPelsHeight - aspect) < 0.03) sizes.Add((dm.dmPelsWidth, dm.dmPelsHeight));
+                var (nw, nh) = Os.Desktop.ScreenSize(); double aspect = nh > 0 ? nw / (double)nh : 16 / 9.0;
+                var sizes = Os.Desktop.ScreenSizes().Where(z => z.Width >= 1280 && z.Height >= 720 && Math.Abs(z.Width / (double)z.Height - aspect) < 0.03).ToHashSet();
                 sizes.Add((nw, nh));
                 foreach (var s in sizes.OrderByDescending(x => x.Item1)) l.Add(new KeyValuePair<string, string>($"{s.Item1}x{s.Item2}", $"{s.Item1} × {s.Item2}" + (s.Item1 == nw && s.Item2 == nh ? " (native)" : "")));
             }
@@ -634,25 +632,9 @@ namespace Ltl
         static readonly Regex adapterRx = new Regex(@"(D3D12_|DXGI_|VK_|VULKAN_)?ADAPTER$|(^|_)GPU(_NAME|_INDEX|_PICK)?$", RegexOptions.IgnoreCase);
         static List<string> gpus;
         // the PC's real graphics cards (not Microsoft's basic or remote ones)
-        static List<string> Gpus()
-        {
-            if (gpus != null) return gpus;
-            var o = new List<string>();
-            try { using (var s = new System.Management.ManagementObjectSearcher("SELECT Name FROM Win32_VideoController")) foreach (System.Management.ManagementObject m in s.Get()) { var n = Convert.ToString(m["Name"]); if (n != "" && !Regex.IsMatch(n, "Basic|Virtual|Parsec|Remote|Meta|Software", RegexOptions.IgnoreCase)) o.Add(n); } }
-            catch { }
-            return gpus = o.Distinct().ToList();
-        }
-        // a card's own memory, GB (the display driver's registry entry), or null
-        static double? GpuMemGb(string name)
-        {
-            try
-            {
-                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { if (s?.GetValue("DriverDesc") as string != name) continue; var m = CardFacts.Bytes(s.GetValue("HardwareInformation.qwMemorySize")) ?? CardFacts.Bytes(s.GetValue("HardwareInformation.MemorySize")); if (m > 0) return m.Value / (1L << 30); } } catch { } }
-            }
-            catch { }
-            return null;
-        }
+        static List<string> Gpus() => gpus = gpus ?? Os.Desktop.CardNames();
+        // a card's own memory, GB, or null
+        static double? GpuMemGb(string name) => Os.Desktop.CardMemoryGb(name);
         // a short part of a card's name that no other card has ("RTX 5070 Ti", "R5 430")
         static string ShortGpu(string name, List<string> all)
         {
@@ -674,11 +656,11 @@ namespace Ltl
         }
         void WirePlaySettings()
         {
-            var pop = (System.Windows.Controls.Primitives.Popup)ui["PlayAddPop"];
-            E<Button>("PlayAddBtn").Click += (s, e) => { FillAddList(); pop.IsOpen = true; win.Dispatcher.BeginInvoke(new Action(() => E<TextBox>("PlayAddSearch").Focus()), System.Windows.Threading.DispatcherPriority.Input); };
+            var pop = (Popup)ui["PlayAddPop"];
+            E<Button>("PlayAddBtn").Click += (s, e) => { FillAddList(); pop.IsOpen = true; win.Dispatcher.BeginInvoke(new Action(() => E<TextBox>("PlayAddSearch").Focus()), DispatcherPriority.Input); };
             E<TextBox>("PlayAddSearch").TextChanged += (s, e) => { ui["PlayAddHint"].Visibility = E<TextBox>("PlayAddSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAddList(); };
             E<TextBox>("PlayAdvSearch").TextChanged += (s, e) => { ui["PlayAdvHint"].Visibility = E<TextBox>("PlayAdvSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAdvanced(); };
-            E<TextBox>("PlayAdvSearch").KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) E<TextBox>("PlayAdvSearch").Text = ""; };
+            E<TextBox>("PlayAdvSearch").KeyDown += (s, e) => { if (e.Key == Key.Escape) E<TextBox>("PlayAdvSearch").Text = ""; };
             E<Button>("PlaySetsReset").Click += (s, e) =>
             {
                 var k = FindBuild(playPick); if (k == null) return;

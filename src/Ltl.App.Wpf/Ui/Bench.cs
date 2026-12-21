@@ -130,7 +130,7 @@ namespace Ltl
                 finally
                 {
                     if (System.Threading.Interlocked.Decrement(ref readPending) == 0 && !win.Dispatcher.HasShutdownStarted)
-                        win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), System.Windows.Threading.DispatcherPriority.Background);
+                        win.Dispatcher.BeginInvoke(new Action(() => { benchReady++; benchSig = null; cardsSig = null; if (playMode) ShowBest(); else ShowBench(); }), DispatcherPriority.Background);
                 }
             });
             return true;
@@ -150,7 +150,7 @@ namespace Ltl
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(h2h ? Math.Max(340, Math.Min(460, win.ActualWidth * 0.3)) : railShut ? 26 : 250) });
             // the leaderboard, and the tools under it, scroll together
             dashBeside = !h2h && win.ActualWidth >= 1900;
-            System.Windows.Controls.Panel left;
+            Panel left;
             if (dashBeside)
             {
                 var lg = new Grid(); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -167,7 +167,7 @@ namespace Ltl
         Border Card(UIElement child) => new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Child = child };
         static TextBlock Tx(string text, double size = 13, string color = TxtC, FontWeight? w = null) => new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         static TextBlock Caps(string text) { var t = Tx(text.ToUpperInvariant(), 11, Txt3C, FontWeights.SemiBold); return t; }
-        static TextBlock Num(string text, double size = 13, string color = TxtC, FontWeight? w = null) { var t = Tx(text, size, color, w); t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular); return t; }
+        static TextBlock Num(string text, double size = 13, string color = TxtC, FontWeight? w = null) { var t = Tx(text, size, color, w); t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular); return t; }
         // An empty state: one short line and one clear action.
         UIElement Empty(string line, string action, Action click)
         {
@@ -221,7 +221,7 @@ namespace Ltl
                     item.Click += (sender, args) => { benchSig = null; ShowBoard(set); };
                     menu.Items.Add(item);
                 }
-                menu.IsOpen = true;
+                Shell.OpenMenu(menu);
             };
             DockPanel.SetDock(picker, Dock.Right);
             head.Children.Add(picker);
@@ -301,8 +301,8 @@ namespace Ltl
             Put(g, pic, "pic");
             var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             var p = U.Pretty(ln.Build); var nt = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), TextTrimming = TextTrimming.CharacterEllipsis };
-            if (mark != null) nt.Inlines.Add(new System.Windows.Documents.Run((isA ? "A" : isB ? "B" : "C") + "  ") { Foreground = Brush(mark), FontWeight = FontWeights.Bold });
-            nt.Inlines.Add(new System.Windows.Documents.Run(p[0]) { FontWeight = FontWeights.SemiBold }); if (p[1] != "") nt.Inlines.Add(new System.Windows.Documents.Run("  " + p[1]) { Foreground = Brush(Txt3C), FontSize = 11 });
+            if (mark != null) nt.Inlines.Add(new Run((isA ? "A" : isB ? "B" : "C") + "  ") { Foreground = Brush(mark), FontWeight = FontWeights.Bold });
+            nt.Inlines.Add(new Run(p[0]) { FontWeight = FontWeights.SemiBold }); if (p[1] != "") nt.Inlines.Add(new Run("  " + p[1]) { Foreground = Brush(Txt3C), FontSize = 11 });
             name.Children.Add(nt);
             // (one line: a chip that does not fit whole is left off, never cut)
             var chips = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0), Height = 19, ClipToBounds = true };
@@ -388,7 +388,7 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(k.Exe) && WarmCmd(k.Exe) != null) add(warming == k.Name ? "Stop the warm-up" : "Warm up shaders", () => { if (warming == null) WarmShaders(k); else if (warming == k.Name) StopWarm(); }, warming == null || warming == k.Name);
                 var log = Changelog(k); add("What's new", () => { if (log != null) ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)); }, log != null);
             }
-            add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); }, !string.IsNullOrEmpty(k?.Dir));
+            add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) Os.Desktop.OpenFolder(d); }, !string.IsNullOrEmpty(k?.Dir));
             add(Pins().Contains(build) ? "Unpin" : "Pin to the top", () => TogglePin(build), true);
             add("Desktop shortcut", () => DesktopShortcut(build), k != null);
             add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
@@ -432,7 +432,7 @@ namespace Ltl
             {
                 var g = ColGrid(); g.Margin = new Thickness(-96, 0, -28, 0); g.Height = 30; runInfo.TryGetValue(x.l, out var ri); var fr = Data.FramesOf(x.l); bool warm = x.l.EndsWith("-warm");
                 var nm = new TextBlock { FontSize = 13, Foreground = Brush(warm ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-                nm.Inlines.Add(new System.Windows.Documents.Run(Shown(x.l))); nm.Inlines.Add(new System.Windows.Documents.Run("   " + When(x.l) + (warm ? " · warm-up, not counted" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
+                nm.Inlines.Add(new Run(Shown(x.l))); nm.Inlines.Add(new Run("   " + When(x.l) + (warm ? " · warm-up, not counted" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
                 Put(g, nm, "build");
                 Func<string, TextBlock> c = s => { var t = Num(s, 13, warm ? Txt3C : Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
                 Put(g, c(ri != null ? U.F(ri.Fps, "0.0") : "–"), "fps"); Put(g, c(ri?.Low != null ? U.F(ri.Low.Value, "0.0") : "–"), "low");
@@ -525,10 +525,10 @@ namespace Ltl
                 else
                 {
                     var p = U.Pretty(x.Item1.Build); var n = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), TextTrimming = TextTrimming.CharacterEllipsis };
-                    n.Inlines.Add(new System.Windows.Documents.Run(x.Item2 + "  ") { Foreground = Brush(x.Item3), FontWeight = FontWeights.Bold }); n.Inlines.Add(new System.Windows.Documents.Run(p[0]) { FontWeight = FontWeights.SemiBold }); st.Children.Add(n);
+                    n.Inlines.Add(new Run(x.Item2 + "  ") { Foreground = Brush(x.Item3), FontWeight = FontWeights.Bold }); n.Inlines.Add(new Run(p[0]) { FontWeight = FontWeights.SemiBold }); st.Children.Add(n);
                     st.Children.Add(Tx(Shown(x.Item1.Key) + " · " + x.Item1.Runs + (x.Item1.Runs == 1 ? " run" : " runs"), 11, Txt3C));
-                    var f = new TextBlock { Margin = new Thickness(0, 4, 0, 0) }; System.Windows.Documents.Typography.SetNumeralAlignment(f, FontNumeralAlignment.Tabular);
-                    f.Inlines.Add(new System.Windows.Documents.Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);
+                    var f = new TextBlock { Margin = new Thickness(0, 4, 0, 0) }; Typography.SetNumeralAlignment(f, FontNumeralAlignment.Tabular);
+                    f.Inlines.Add(new Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);
                 }
                 Grid.SetColumn(box, col); sides.Children.Add(box); col += 2;
             }
@@ -538,8 +538,8 @@ namespace Ltl
                 bool real; var verdict = Verdict(a, b, out real); double d = (b.Med - a.Med) / Math.Max(a.Med, 0.1) * 100;
                 var v = new Border { Background = Brush(!real ? RaisedC : d >= 0 ? "#14302A" : "#3A2326"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 0) };
                 var vt = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brush(Txt2C) };
-                vt.Inlines.Add(new System.Windows.Documents.Run("B " + d.ToString("+0.0;-0.0;0.0", U.Inv) + "%  ") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(!real ? TxtC : d >= 0 ? GoodC : BadC) });
-                vt.Inlines.Add(new System.Windows.Documents.Run(verdict));
+                vt.Inlines.Add(new Run("B " + d.ToString("+0.0;-0.0;0.0", U.Inv) + "%  ") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(!real ? TxtC : d >= 0 ? GoodC : BadC) });
+                vt.Inlines.Add(new Run(verdict));
                 v.Child = vt; sp.Children.Add(v);
                 if (!real && Setups.ComparisonMismatch(a, b) == null && a.Method != "RouteBench")
                 {
@@ -696,14 +696,14 @@ namespace Ltl
             var back = Flat("Back", "\uE72B", () => { benchDetail = null; benchSig = null; ShowBench(); }); DockPanel.SetDock(back, Dock.Left); bar.Children.Add(back);
             var acts = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(acts, Dock.Right);
             var dir = Report.RunDir(label);
-            var of = Flat("Open folder", "\uE838", () => { if (dir != null) U.Open("explorer.exe", U.Quote(dir)); }); of.IsEnabled = dir != null; acts.Children.Add(of);
+            var of = Flat("Open folder", "\uE838", () => { if (dir != null) Os.Desktop.OpenFolder(dir); }); of.IsEnabled = dir != null; acts.Children.Add(of);
             var logF = dir == null ? null : Path.Combine(dir, "game-log.txt");
             var ol = Flat("Open log", "\uE7C3", () => { if (logF != null && File.Exists(logF)) U.Open("notepad.exe", U.Quote(logF)); }); ol.IsEnabled = logF != null && File.Exists(logF); acts.Children.Add(ol);
             acts.Children.Add(Flat("Diagnostic bundle", "\uE8B7", () => DiagnosticDialog(label)));
             acts.Children.Add(Flat("Analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(label), Report.RunName(label)), null, true));
             bar.Children.Add(acts);
             var p = U.Pretty(ri?.Build ?? Report.BuildName(label)); var title = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
-            var tt = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }; tt.Inlines.Add(new System.Windows.Documents.Run(Shown(label))); tt.Inlines.Add(new System.Windows.Documents.Run("   " + p[0] + (p[1] != "" ? " " + p[1] : "")) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Brush(Txt2C) });
+            var tt = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }; tt.Inlines.Add(new Run(Shown(label))); tt.Inlines.Add(new Run("   " + p[0] + (p[1] != "" ? " " + p[1] : "")) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Brush(Txt2C) });
             title.Children.Add(tt); title.Children.Add(Tx("Series " + (ri?.Mode ?? "?") + " · " + When(label) + (ri != null ? " · " + ri.Method : "") + (string.IsNullOrEmpty(ri?.Why) ? "" : " · " + ri.Why), 13, Txt3C));
             bar.Children.Add(title); outer.Children.Add(bar);
             var body = new StackPanel();
@@ -717,8 +717,8 @@ namespace Ltl
             Action<string, string, string, string> stat = (cap, val, unit, col) =>
             {
                 var s = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; s.Children.Add(Caps(cap));
-                var v = new TextBlock { Margin = new Thickness(0, 2, 0, 0) }; System.Windows.Documents.Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular);
-                v.Inlines.Add(new System.Windows.Documents.Run(val) { FontSize = cap == "fps" ? 32 : 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(col ?? TxtC) }); if (unit != "") v.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 13, Foreground = Brush(Txt2C) });
+                var v = new TextBlock { Margin = new Thickness(0, 2, 0, 0) }; Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular);
+                v.Inlines.Add(new Run(val) { FontSize = cap == "fps" ? 32 : 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(col ?? TxtC) }); if (unit != "") v.Inlines.Add(new Run(" " + unit) { FontSize = 13, Foreground = Brush(Txt2C) });
                 s.Children.Add(v); stats.Children.Add(s);
             };
             Func<string, string, string> fmt = (k, fm) => StatOf(f, k) is double d ? d.ToString(fm, U.Inv) : "–";
@@ -791,10 +791,9 @@ namespace Ltl
             filter.Unchecked += (s, e) => Preview();
             save.Click += (s, e) =>
             {
-                var picker = new Microsoft.Win32.SaveFileDialog { Filter = "ZIP archive (*.zip)|*.zip",
-                    FileName = label + "-diagnostics.zip", InitialDirectory = Lab.Export };
-                if (picker.ShowDialog(dialog) != true) return;
-                try { DiagnosticBundle.Write(picker.FileName, entries); dialog.Close(); }
+                var file = Shell.SaveFile(dialog, Lab.Export, label + "-diagnostics.zip", "ZIP archive (*.zip)", "*.zip");
+                if (file == null) return;
+                try { DiagnosticBundle.Write(file, entries); dialog.Close(); }
                 catch (Exception ex) { status.Text = ex.Message; }
             };
             body.Children.Add(filter);
@@ -836,7 +835,7 @@ namespace Ltl
                 var m = new ContextMenu { PlacementTarget = lab, Placement = PlacementMode.Bottom };
                 var ev = new MenuItem { Header = "Events", ToolTip = "The test runner's log: what it did and why" }; ev.Click += (s2, e2) => EventsWindow(); m.Items.Add(ev);
                 var pc = new MenuItem { Header = "This PC", ToolTip = "The hardware and Windows settings the numbers come from" }; pc.Click += (s2, e2) => ThisPcWindow(); m.Items.Add(pc);
-                m.IsOpen = true;
+                Shell.OpenMenu(m);
             };
             // More (⋯), in both modes: what used to be Analysis, Results and Lab in Benchmark's bar, and the updates
             var more = (Button)win.FindName("BtnMore");
@@ -849,7 +848,7 @@ namespace Ltl
                 if (!playMode)
                 {
                     item("Analysis", (string)E<Button>("BtnAnalysis").ToolTip, () => E<Button>("BtnAnalysis").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
-                    item("Results…", (string)E<Button>("BtnFolder").ToolTip, () => { var rm = E<Button>("BtnFolder").ContextMenu; rm.PlacementTarget = more; rm.Placement = PlacementMode.Bottom; rm.IsOpen = true; });
+                    item("Results…", (string)E<Button>("BtnFolder").ToolTip, () => { var rm = E<Button>("BtnFolder").ContextMenu; rm.PlacementTarget = more; rm.Placement = PlacementMode.Bottom; Shell.OpenMenu(rm); });
                     m.Items.Add(new Separator());
                 }
                 item("Events", "The test runner's log: what it did and why", () => EventsWindow());
@@ -857,7 +856,7 @@ namespace Ltl
                 m.Items.Add(new Separator());
                 item("Check for updates", "Look for a newer Test Lab (this is " + Report.Version + ")", () => UpdateLab());
                 item("What's new in this version", "This version's patch notes", () => LabNotes());
-                m.IsOpen = true;
+                Shell.OpenMenu(m);
             };
             win.SizeChanged += (s, e) => { if (!playMode) ShowBench(); };
             win.KeyDown += (s, e) => { if (e.Key == Key.Escape && benchDetail != null && !playMode) { benchDetail = null; benchSig = null; ShowBench(); } };

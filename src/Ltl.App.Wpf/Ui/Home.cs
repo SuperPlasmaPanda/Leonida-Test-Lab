@@ -54,9 +54,9 @@ namespace Ltl
             // the box as wide as its longest choice: the text, its 10 px sides, and the arrow with its gap
             sort.Loaded += (s, e) =>
             {
-                double dip = VisualTreeHelper.GetDpi(sort).PixelsPerDip, text = 0;
-                foreach (var o in opts) text = Math.Max(text, new FormattedText(o.ToString(), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(sort.FontFamily, sort.FontStyle, sort.FontWeight, sort.FontStretch), sort.FontSize, Brushes.White, dip).WidthIncludingTrailingWhitespace);
-                var arrow = new FormattedText("\uE70D", System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Segoe MDL2 Assets"), 8, Brushes.White, dip).Width;
+                double text = 0;
+                foreach (var o in opts) text = Math.Max(text, Paint.TextWidth(o.ToString(), new Typeface(sort.FontFamily, sort.FontStyle, sort.FontWeight, sort.FontStretch), sort.FontSize, sort));
+                var arrow = Paint.TextWidth("\uE70D", new Typeface("Segoe MDL2 Assets"), 8, sort);
                 sort.Width = Math.Ceiling(10 + text + 8 + arrow + 10 + 2);   // (+2: the border)
             };
             libSort = Lab.Get("LibSort", "fps"); sort.SelectedIndex = Math.Max(0, Array.FindIndex(opts, o => o.Key == libSort));
@@ -94,7 +94,7 @@ namespace Ltl
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
             WirePlaySettings(); WireBench(); WireCardLift(); WireLibraryView(); WireSwitcher(); WirePad();
             // the hero's rounded corners clip its picture
-            var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = new RectangleGeometry(new Rect(0, 0, hero.ActualWidth, hero.ActualHeight), 12, 12);
+            var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = Paint.Rounded(hero.ActualWidth, hero.ActualHeight, 12);
             // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
             ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) =>
             {
@@ -109,7 +109,7 @@ namespace Ltl
             ui["BuildCards"].PreviewMouseRightButtonUp += (s, e) =>
             {
                 var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
-                e.Handled = true; var m = BuildMenu((string)card.Tag, null); m.PlacementTarget = card; m.Placement = PlacementMode.MousePoint; m.IsOpen = true;
+                e.Handled = true; var m = BuildMenu((string)card.Tag, null); m.PlacementTarget = card; m.Placement = PlacementMode.MousePoint; Shell.OpenMenu(m);
             };
             ui["BuildCards"].AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => { if ((e.OriginalSource as FrameworkElement)?.Tag as string == "add-build") AddBuildDialog(); }));
             // Advanced: every setting raw, and the newest test's check (closed until opened)
@@ -131,7 +131,7 @@ namespace Ltl
         }
         static T Up<T>(DependencyObject d, Func<T, bool> ok = null) where T : DependencyObject
         {
-            while (d != null && !(d is T t && (ok == null || ok(t)))) d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            while (d != null && !(d is T t && (ok == null || ok(t)))) d = Shell.Above(d);
             return d as T;
         }
         List<BoardRow> BoardRows() => (E<ItemsControl>("Board" + Series).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
@@ -199,15 +199,15 @@ namespace Ltl
             TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.Shown()} in the game shows live readings";
             TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
-            if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new System.Windows.Documents.Run(pretty[0])); nm.Inlines.Add(new System.Windows.Documents.Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#B5ACC4") }); }
+            if (pretty[1] != "") { var nm = TB("PlayName"); nm.Inlines.Clear(); nm.Inlines.Add(new Run(pretty[0])); nm.Inlines.Add(new Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#B5ACC4") }); }
             // one line: its fps big, its 1% low, its place among the builds
             var stat = TB("PlayStat"); stat.Inlines.Clear();
             if (mine != null)
             {
-                var fr = new System.Windows.Documents.Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") }; stat.Inlines.Add(fr);
+                var fr = new Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") }; stat.Inlines.Add(fr);
                 if (countedPick != playPick + mine.Fps && U.TryD(mine.Fps, out var fv)) { countedPick = playPick + mine.Fps; CountUp(fr, fv, "0.0"); }
-                stat.Inlines.Add(new System.Windows.Documents.Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
-                stat.Inlines.Add(new System.Windows.Documents.Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
+                stat.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
+                stat.Inlines.Add(new Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
             var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or an exe.") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
             if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
@@ -440,7 +440,7 @@ namespace Ltl
                     string l; lock (deckAsked) { if (deckLine.Count == 0) { deckWorking = false; deckNow = null; break; } l = deckNow = deckLine.Dequeue(); }
                     try { Data.Picture(l); } catch { }
                 }
-                Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), System.Windows.Threading.DispatcherPriority.Background);
+                Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
             });
             return true;
         }
@@ -482,7 +482,7 @@ namespace Ltl
             {
                 ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch { }
                 bool last; lock (bigPics) { bigPics[path] = img; picsLoading.Remove(path); last = picsLoading.Count == 0; }
-                if (last) Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), System.Windows.Threading.DispatcherPriority.Background);
+                if (last) Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
             });
             return null;
         }
@@ -494,9 +494,7 @@ namespace Ltl
             if (placeholders.TryGetValue(key, out var b)) return b;
             uint hash = 2166136261; foreach (var c in key.ToLowerInvariant()) hash = (hash ^ c) * 16777619;
             double hue = hash % 360;
-            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
-            g.GradientStops.Add(new GradientStop(Hsl(hue, 0.55, 0.34), 0)); g.GradientStops.Add(new GradientStop(Hsl(hue + 35, 0.6, 0.16), 0.7)); g.GradientStops.Add(new GradientStop(Hsl(hue + 50, 0.6, 0.11), 1));
-            g.Freeze(); return placeholders[key] = g;
+            return placeholders[key] = Paint.Gradient(1, 1, (Hsl(hue, 0.55, 0.34), 0), (Hsl(hue + 35, 0.6, 0.16), 0.7), (Hsl(hue + 50, 0.6, 0.11), 1));
         }
         static Color Hsl(double h, double s, double l)
         {

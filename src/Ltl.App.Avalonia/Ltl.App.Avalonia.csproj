@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <RootNamespace>Ltl</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the screens: one set of files for both apps -->
+    <Compile Include="..\Ltl.App.Wpf\Ui\*.cs" LinkBase="Ui" Exclude="..\Ltl.App.Wpf\Ui\Overlay.cs;..\Ltl.App.Wpf\Ui\Pad.cs;..\Ltl.App.Wpf\Ui\FolderPick.cs;..\Ltl.App.Wpf\Ui\FrameApi.cs" />
+    <Compile Include="..\Ltl.App.Wpf\WindowScreen.cs" LinkBase="Ui" />
+    <EmbeddedResource Include="..\Ltl.App.Wpf\Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Ltl.App.Wpf\ltl.ico" LogicalName="Ltl.ltl.ico" />
+    <ProjectReference Include="..\Ltl.Platform.Linux\Ltl.Platform.Linux.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.2" />
+  </ItemGroup>
+</Project>

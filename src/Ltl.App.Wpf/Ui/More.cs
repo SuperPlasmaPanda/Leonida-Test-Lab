@@ -35,7 +35,7 @@ namespace Ltl
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("No")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Yes")).Click += (s, e) => { result = box.Text; d.Close(); };
-            d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); else if (e.Key == System.Windows.Input.Key.Enter) { result = box.Text; d.Close(); } };
+            d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); else if (e.Key == Key.Enter) { result = box.Text; d.Close(); } };
             d.ContentRendered += (s, e) => { box.Focus(); box.SelectAll(); };
             d.ShowDialog(); return result;
         }
@@ -67,7 +67,7 @@ namespace Ltl
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
             int rounds = Lab.GetInt("AbRounds", 3, 2, 5);
             var unlike = RunTools.Mismatch(a.Tools, b.Tools);
-            if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
+            if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Os.Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
             BusyThen(() => { if (Setups.QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; } SafeRefresh(); EnsureRunner(false); });
         }
 
@@ -212,7 +212,7 @@ namespace Ltl
                 };
                 if (use != null)
                 {
-                    System.Windows.Controls.ToolTipService.SetShowOnDisabled(use, true); showUse();
+                    ToolTipService.SetShowOnDisabled(use, true); showUse();
                     use.Click += (s, e) => { RunTools.Set(t.Id, use.IsChecked == true); if (RunTools.IsCapture(t.Id)) ShowBoard(RunTools.GlobalSet()); };
                 }
                 b.Content = !here && t.Installable ? "Get it" : "Source";
@@ -239,7 +239,7 @@ namespace Ltl
             }
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();
-            d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); };
+            d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); };
             d.ShowDialog();
         }
 
@@ -299,7 +299,7 @@ namespace Ltl
             var benchOverlaySeg = (Panel)d.FindName("BenchOverlaySeg"); SegSet(benchOverlaySeg, Array.IndexOf(new[] { "off", "small", "detailed" }, BenchOverlayMode));
             var overlayKey = (TextBox)d.FindName("OverlayKeyBox"); overlayKey.Text = OverlayKey.Shown();
             var overlayParts = (WrapPanel)d.FindName("OverlayParts"); var hidden = ("," + Lab.Get("OverlayHide", "") + ",");
-            foreach (var p in Overlay.OverlaySections) overlayParts.Children.Add(new CheckBox { Content = p[1], Tag = p[0], IsChecked = !hidden.Contains("," + p[0] + ","), Margin = new Thickness(0, 0, 16, 6) });
+            foreach (var p in OverlayParts.All) overlayParts.Children.Add(new CheckBox { Content = p[1], Tag = p[0], IsChecked = !hidden.Contains("," + p[0] + ","), Margin = new Thickness(0, 0, 16, 6) });
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
@@ -338,7 +338,7 @@ namespace Ltl
                     var t = Tools.Get(id); bool h = t.Here || RunTools.ReadsItself(id);
                     var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? "WPR" : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = id != "presentmon" && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || id == "presentmon" ? "" : " Not on this PC: All tools > Get it.") };
-                    System.Windows.Controls.ToolTipService.SetShowOnDisabled(cb, true);
+                    ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
                     useTools.Children.Add(cb);
                 }
@@ -385,7 +385,7 @@ namespace Ltl
                 if (!Lab.Ps5Ok(p)) { Box("There is no eboot.bin in that folder. Pick the folder of your PS5 copy that has it (an unpacked dump, not a .pkg file).", "PS5 game folder"); return; }
                 Lab.SetPs5Dir(p); gamePs5.Text = Lab.Ps5Dir;
             };
-            ((Button)d.FindName("Folder")).Click += (s, e) => U.Open("explorer.exe", U.Quote(Lab.Root));
+            ((Button)d.FindName("Folder")).Click += (s, e) => Os.Desktop.OpenFolder(Lab.Root);
             ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };
             Action save = () =>
             {
@@ -410,7 +410,7 @@ namespace Ltl
             };
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Done")).Click += (s, e) => d.Close();
-            d.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) d.Close(); };
+            d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); };
             d.Closing += (s, e) => save();
             if (shareQuiet) { d.Show(); d.Close(); return; }
             d.ShowDialog();
@@ -433,7 +433,7 @@ namespace Ltl
             TB("SetHeadA").Text = a != null ? "A · " + Shown(a.Key) : ""; TB("SetHeadB").Text = b != null ? "B · " + Shown(b.Key) : "";
             if (a != null && b != null)
             {
-                win.Cursor = System.Windows.Input.Cursors.Wait;
+                win.Cursor = Cursors.Wait;
                 try { rows = BuildDiffs(a, b, out note); }
                 catch (Exception ex) { note = "Could not read everything: " + ex.Message; }
                 finally { win.Cursor = null; }

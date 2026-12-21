@@ -39,7 +39,7 @@ namespace Ltl
                 item("Compare as A", r => SetSlot(0, r)); item("Compare as B", r => SetSlot(1, r));
                 item("Share picture", r => { var keep = cmp; cmp = new[] { r, null }; try { ShareCard(); } finally { cmp = keep; } });
                 item("Analysis…", r => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } ShowAnalysis(Report.BuildName(r.Labels.Split('|')[0])); });
-                item("Open its results folder", r => { var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(r.Labels.Split('|')[0])); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This setup has no results folder (it was measured before the Test Lab kept one).", "Results"); });
+                item("Open its results folder", r => { var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(r.Labels.Split('|')[0])); if (Directory.Exists(d)) Os.Desktop.OpenFolder(d); else Msg("This setup has no results folder (it was measured before the Test Lab kept one).", "Results"); });
                 { var an = items["Analysis…"]; menu.Items.Remove(an); menu.Items.Insert(0, an); menu.Items.Insert(1, new Separator()); }
                 board.ContextMenu = menu;
                 board.PreviewMouseRightButtonDown += (s2, e2) => { menuRow = RowAt(e2); };
@@ -52,11 +52,11 @@ namespace Ltl
                     items["Archive / bring back"].Header = menuRow.Archived ? "Bring back from the archive" : "Archive (hide from the leaderboard)";
                     items["Add a note…"].Header = string.IsNullOrEmpty(menuRow.Note) ? "Add a note…" : "Change the note…";
                 };
-                board.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler((s, e) =>
+                board.PreviewMouseLeftButtonUp += (s, e) =>
                 {
                     if (dragged) { dragged = false; return; }
                     var row = RowAt(e); if (row != null) { lastPicked = row.Labels; lastPickedRun = false; ToggleRow(row); }
-                }), true);
+                };
                 board.PreviewMouseLeftButtonDown += (s, e) => { dragRow = RowAt(e); dragFrom = e.GetPosition(null); dragged = false; };
                 board.PreviewMouseMove += (s, e) =>
                 {
@@ -78,7 +78,7 @@ namespace Ltl
                 };
                 Action<string, Action<RecentRow>> ritem = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s2, e2) => { if (recRow != null) act(recRow); }; rmenu.Items.Add(mi); ritems[text] = mi; };
                 ritem("Analysis…", rr => { if (!AdvancedMode) { Msg("The Analysis window is part of advanced mode: turn it on in Settings (the cog) > Mode.", "Analysis"); return; } var last = (rr.Labels ?? "").Split('|').Last(); ShowAnalysis(Report.BuildName(last), Report.RunName(last)); });
-                ritem("Open its results folder", rr => { var last = (rr.Labels ?? "").Split('|').Last(); var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(last)); if (Directory.Exists(d)) U.Open("explorer.exe", U.Quote(d)); else Msg("This test has no results folder.", "Results"); });
+                ritem("Open its results folder", rr => { var last = (rr.Labels ?? "").Split('|').Last(); var d = System.IO.Path.Combine(Lab.Export, Report.BuildName(last)); if (Directory.Exists(d)) Os.Desktop.OpenFolder(d); else Msg("This test has no results folder.", "Results"); });
                 rmenu.Items.Add(new Separator());
                 ritem("Benchmark again", rr => { var b = boardOf(rr); if (b != null) BenchAgain(b); });
                 ritem("Compare as A", rr => { var b = boardOf(rr); if (b != null) SetSlot(0, b); }); ritem("Compare as B", rr => { var b = boardOf(rr); if (b != null) SetSlot(1, b); });
@@ -99,7 +99,7 @@ namespace Ltl
                     if (recRow == null) { e2.Handled = true; return; }
                     var b = boardOf(recRow); bool again = b != null && CanAgain(b);
                     ritems["Benchmark again"].IsEnabled = again; ritems["Compare as A"].IsEnabled = ritems["Compare as B"].IsEnabled = b != null;
-                    foreach (var k in new[] { "Benchmark again", "Compare as A", "Compare as B" }) { ritems[k].ToolTip = ritems[k].IsEnabled ? null : "Only for tests whose setup is on a leaderboard."; System.Windows.Controls.ToolTipService.SetShowOnDisabled(ritems[k], true); }
+                    foreach (var k in new[] { "Benchmark again", "Compare as A", "Compare as B" }) { ritems[k].ToolTip = ritems[k].IsEnabled ? null : "Only for tests whose setup is on a leaderboard."; ToolTipService.SetShowOnDisabled(ritems[k], true); }
                 };
             }
             foreach (var t in new[] { Tuple.Create("CmpASlot", "CmpAFrame", 0, ColA), Tuple.Create("CmpBSlot", "CmpBFrame", 1, ColB) })
@@ -242,23 +242,23 @@ namespace Ltl
                     if (sum > tot + 1) { double over = sum - tot; for (int i = 0; i < 3 && over > 0; i++) { double room = share[i] - cols[i].MinWidth; double take = Math.Min(room, over); share[i] -= take; over -= take; } sum = share.Sum(); }
                     for (int i = 0; i < 3; i++) cols[i].Width = new GridLength(share[i] / sum * 3, GridUnitType.Star);
                 };
-                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(tidy, System.Windows.Threading.DispatcherPriority.Background);
+                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(tidy, DispatcherPriority.Background);
                 Action saveCols = () => { double tot = cols.Sum(c => c.ActualWidth); if (tot > 0) Lab.Set("ColumnWidths", string.Join(";", cols.Select(c => (c.ActualWidth / tot * 3).ToString("0.###", U.Inv)))); };
                 foreach (var n in new[] { "SplitSX", "SplitXR" })
                 {
                     var sp = win.FindName(n) as GridSplitter; if (sp == null) continue;
-                    sp.DragCompleted += (s, e) => { tidy(); win.Dispatcher.BeginInvoke(saveCols, System.Windows.Threading.DispatcherPriority.Background); };
+                    sp.DragCompleted += (s, e) => { tidy(); win.Dispatcher.BeginInvoke(saveCols, DispatcherPriority.Background); };
                     sp.MouseDoubleClick += (s, e) => { foreach (var c in cols) c.Width = new GridLength(1, GridUnitType.Star); Lab.Set("ColumnWidths", ""); };
                 }
                 var sc = win.FindName("SplitCmp") as GridSplitter;
                 // The bottom panel can never take the leaderboards' room: they always keep 220 pixels of height.
                 Action cap = () =>
                 {
-                    var g = row.Parent as Grid ?? (sc != null ? sc.Parent as Grid : null); if (g == null || g.ActualHeight < 200) return;
+                    var g = sc?.Parent as Grid; if (g == null || g.ActualHeight < 200) return;
                     double above = g.RowDefinitions.Take(2).Sum(r0 => r0.ActualHeight); double max = Math.Max(row.MinHeight, g.ActualHeight - above - 220);
                     if (Math.Abs(row.MaxHeight - max) > 0.5) row.MaxHeight = max; if (row.Height.Value > max) row.Height = new GridLength(max);
                 };
-                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(cap, System.Windows.Threading.DispatcherPriority.Background);
+                win.SizeChanged += (s, e) => win.Dispatcher.BeginInvoke(cap, DispatcherPriority.Background);
                 win.Loaded += (s, e) => cap(); win.LayoutUpdated += (s, e) => { if (double.IsInfinity(row.MaxHeight)) cap(); };
                 if (sc != null)
                 {
@@ -297,7 +297,7 @@ namespace Ltl
             ui["CmpFull"].IsEnabled = ui["CmpPics"].IsEnabled = ui["CmpText"].IsEnabled = a != null && b != null;
             bool canAb = a != null && b != null && CanAgain(a) && CanAgain(b); ui["CmpAb"].IsEnabled = canAb;
             ui["CmpAb"].ToolTip = canAb || a == null || b == null ? "The fair way to test a change: A and B are run again in turns (A, B, A, B, ...), so heat and background work hit both the same. Compare then says if the gap is real or noise." : $"Not possible for these two: {(CanAgain(a) ? b.Key : a.Key)} can't be run again (its settings were not kept, or its build is not on this PC any more).";
-            System.Windows.Controls.ToolTipService.SetShowOnDisabled(ui["CmpAb"], true); ui["CmpShare"].IsEnabled = a != null || b != null;
+            ToolTipService.SetShowOnDisabled(ui["CmpAb"], true); ui["CmpShare"].IsEnabled = a != null || b != null;
             FitCompare();
             ui["CmpHint"].Visibility = a != null || b != null ? Visibility.Collapsed : Visibility.Visible; ui["CmpCurveT"].Visibility = ui["CmpSecsT"].Visibility = a != null || b != null ? Visibility.Visible : Visibility.Hidden;
             if (a != null && b != null)
@@ -427,7 +427,7 @@ namespace Ltl
                 if (dir != null && File.Exists(System.IO.Path.Combine(dir, "Compare.md")))
                 {
                     Clipboard.SetText(U.Read(System.IO.Path.Combine(dir, "Compare.md")));
-                    U.Open("explorer.exe", U.Quote(dir));
+                    Os.Desktop.OpenFolder(dir);
                     Msg($"Exported to {dir} (Compare.md and the charts as compare.png), and copied: paste it into a chat or an AI.", "Export comparison");
                 }
                 else Msg("The comparison could not be exported.", "Export comparison");

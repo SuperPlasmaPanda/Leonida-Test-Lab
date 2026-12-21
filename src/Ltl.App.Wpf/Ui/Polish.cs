@@ -37,7 +37,7 @@ namespace Ltl
 
         // A number counting up to its value when it first shows (the hero's fps).
         DispatcherTimer countTimer;
-        void CountUp(System.Windows.Documents.Run run, double to, string fmt)
+        void CountUp(Run run, double to, string fmt)
         {
             countTimer?.Stop(); run.Text = to.ToString(fmt, U.Inv);
             if (!Motion || to <= 0) return;

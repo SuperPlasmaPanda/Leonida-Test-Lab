@@ -261,7 +261,7 @@ namespace Ltl
         {
             try
             {
-                var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache; bi.DecodePixelWidth = 1200; bi.UriSource = new Uri(file); bi.EndInit(); bi.Freeze();
+                var bi = Paint.Picture(file, 1200);
                 var img = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left };
                 return new Border { CornerRadius = new CornerRadius(radius), ClipToBounds = true, Child = img };
             }

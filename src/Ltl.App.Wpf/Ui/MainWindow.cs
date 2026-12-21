@@ -56,7 +56,7 @@ namespace Ltl
         T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) ? e as T : null;
         TextBlock TB(string n) => E<TextBlock>(n);
         internal static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
-        static Brush Grad(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 0.0); g.Freeze(); return g; }
+        static Brush Grad(string a, string b) => Paint.Gradient(1, 0, ((Color)ColorConverter.ConvertFromString(a), 0), ((Color)ColorConverter.ConvertFromString(b), 1));
         static string Res(string name)
         {
             using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd();
@@ -70,13 +70,13 @@ namespace Ltl
             // due 24.8 days ahead, past the int tick counter: next to any timer already due, the window's timer list then takes
             // it for the soonest and sets the Windows timer 24 days out, so every DispatcherTimer (refresh, requests, toasts,
             // controller) stops until some other message comes. Seen 13 Dec 2026 with the pointer resting on a build card.
-            if (!tipTimeSet) { tipTimeSet = true; foreach (var t in new[] { typeof(FrameworkElement), typeof(FrameworkContentElement) }) ToolTipService.ShowDurationProperty.OverrideMetadata(t, new FrameworkPropertyMetadata(60000)); }
-            Native.SetAppId();
+            if (!tipTimeSet) { tipTimeSet = true; Shell.TipsCloseAfter(60000); }
+            Shell.AppId();
             // every window of the Lab (the main one and each dialog the taskbar shows) carries the app's name and icon
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, e) =>
             {
                 if (!(s is Window w) || !ReferenceEquals(e.OriginalSource, w)) return;
-                try { Native.TagWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " app identity: " + ex.Message); }
+                try { Shell.Tag(w); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " app identity: " + ex.Message); }
             }));
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
@@ -106,7 +106,7 @@ namespace Ltl
             refChanged = true; var sw = System.Diagnostics.Stopwatch.StartNew(); SafeRefresh();
             long refreshMs = sw.ElapsedMilliseconds;
             // (and once the window has laid out and drawn it)
-            win.Dispatcher.BeginInvoke(new Action(() => { try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} board switch to {BoardShown(set)}: refresh {refreshMs} ms, shown {sw.ElapsedMilliseconds} ms\r\n"); } catch { } }), System.Windows.Threading.DispatcherPriority.ContextIdle);
+            win.Dispatcher.BeginInvoke(new Action(() => { try { File.AppendAllText(Lab.R("startup-timing.txt"), $"{DateTime.Now:HH:mm:ss.fff} board switch to {BoardShown(set)}: refresh {refreshMs} ms, shown {sw.ElapsedMilliseconds} ms\r\n"); } catch { } }), DispatcherPriority.ContextIdle);
         }
 
         // The two kinds of test have leaderboards of their own: a deck spin's (one per set of capture tools) and a camera
@@ -201,7 +201,7 @@ namespace Ltl
         {
             if (playProc == null || playProc.HasExited || DateTime.Now - playMemCheck < TimeSpan.FromSeconds(10)) return;
             playMemCheck = DateTime.Now;
-            if (!ZWin.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
+            if (!Os.Pc.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
             bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
             if (!lowRam && !lowCommit) return;
             playMemWarned = DateTime.Now;
@@ -338,8 +338,8 @@ namespace Ltl
                 wasTesting = false;
                 try
                 {
-                    if (Lab.Get("DoneFlash", "1") != "0" && !win.IsActive) Native.Flash(new System.Windows.Interop.WindowInteropHelper(win).Handle);
-                    if (Lab.Get("DoneSound", "0") == "1") System.Media.SystemSounds.Asterisk.Play();
+                    if (Lab.Get("DoneFlash", "1") != "0" && !win.IsActive) Shell.Flash(win);
+                    if (Lab.Get("DoneSound", "0") == "1") Os.Desktop.DoneSound();
                 }
                 catch { }
             }
@@ -445,7 +445,7 @@ namespace Ltl
                     i++;
                     var labs = b.Labels.Where(idx.ContainsKey).Reverse().ToList(); var note = noteOf(m, b.Key); bool isRef = b.Key == Regex.Replace(refKey, "-r$", ""); bool archived = arch.Contains(m + "|" + b.Key);
                     string plain = $"{b.Build} · {b.N} run{(b.N != 1 ? "s" : "")}{(b.Method != "PresentMon" ? " · " + b.Method : "")}";
-                    var dots = new GeometryGroup { FillRule = FillRule.Nonzero }; foreach (var v in b.Fpss) dots.Children.Add(new EllipseGeometry(new Point(ax(v), 9), 3, 3)); dots.Freeze();
+                    var dots = Paint.Dots(b.Fpss.Select(v => new Point(ax(v), 9)), 3);
                     double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
                     items.Add(new BoardRow
                     {
@@ -592,8 +592,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 if (Runner.Current == null) { Box(playProc != null ? "No test is running. The game started with Play is closed from the game itself." : "Nothing is running.", "Skip run"); return; }
                 if (Box("Close the game of the current run? It is recorded as skipped and the next test starts.", "Skip run", "Skip it")) Skip();
             };
-            E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
-            menuOpen.Click += (s, e) => { Directory.CreateDirectory(Lab.Export); U.Open("explorer.exe", U.Quote(Lab.Export)); };
+            E<Button>("BtnFolder").Click += (s, e) => { var m = E<Button>("BtnFolder").ContextMenu; m.PlacementTarget = ui["BtnFolder"]; m.Placement = PlacementMode.Bottom; Shell.OpenMenu(m); };
+            menuOpen.Click += (s, e) => { Directory.CreateDirectory(Lab.Export); Os.Desktop.OpenFolder(Lab.Export); };
             menuReport.Click += (s, e) => { var rep = System.IO.Path.Combine(Lab.Export, "Report.md"); if (File.Exists(rep)) U.Open("notepad.exe", U.Quote(rep)); else Msg("No report yet: it is written after the first run.", "Report"); };
             menuCopy.Click += (s, e) => CopyReport();
             E<Button>("WinMin").Click += (s, e) => win.WindowState = WindowState.Minimized;
@@ -601,25 +601,13 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("WinClose").Click += (s, e) => win.Close();
             // (no title bar of Windows' own: kept off the taskbar when maximized)
             win.MaxHeight = SystemParameters.MaximizedPrimaryScreenHeight; win.MaxWidth = SystemParameters.MaximizedPrimaryScreenWidth;
-            // HiddenFrame: how far past the screen's work area Windows put the maximized window, in the window's own units (measured, not assumed)
-            Func<double> HiddenFrame = () =>
-            {
-                try
-                {
-                    var hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle; if (hwnd == IntPtr.Zero || !FrameApi.GetWindowRect(hwnd, out var r)) return 7;
-                    var mi = new FrameApi.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(FrameApi.MONITORINFO)) };
-                    if (!FrameApi.GetMonitorInfo(FrameApi.MonitorFromWindow(hwnd, 2), ref mi)) return 7;
-                    double scale = VisualTreeHelper.GetDpi(win).DpiScaleX; return Math.Max(0, (mi.rcWork.Left - r.Left) / scale);
-                }
-                catch { return 7; }
-            };
             win.StateChanged += (s, e) =>
             {
-                ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 10 + HiddenFrame() : 10);
+                ((FrameworkElement)win.Content).Margin = new Thickness(win.WindowState == WindowState.Maximized ? 10 + Shell.PastScreen(win) : 10);
                 E<Button>("WinMax").Content = win.WindowState == WindowState.Maximized ? "" : "";
             };
             // (a window that opens maximized gets no StateChanged: the same step-in at start)
-            win.Loaded += (s, e) => { if (win.WindowState == WindowState.Maximized) ((FrameworkElement)win.Content).Margin = new Thickness(10 + HiddenFrame()); };
+            win.Loaded += (s, e) => { if (win.WindowState == WindowState.Maximized) ((FrameworkElement)win.Content).Margin = new Thickness(10 + Shell.PastScreen(win)); };
             RoutedEventHandler openPic = (s, e) =>
             {
                 DependencyObject d = e.OriginalSource as DependencyObject;
@@ -650,7 +638,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             E<Button>("BtnSettings").Click += (s, e) => SettingsDialog(); UpdateLater();
             E<Button>("BtnAdd").Click += (s, e) => BenchmarkDialog();
             // the header's search filters the leaderboard (the board's own box shows the same text)
-            var headTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };   // (filtered once typing pauses)
+            var headTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };   // (filtered once typing pauses)
             headTimer.Tick += (s, e) => { headTimer.Stop(); var q = E<TextBox>("HeadSearch").Text; if (playMode) { cardsSig = null; SafeRefresh(); return; }   /* (in Play the search filters only the cards: the boards, which the big panel reads, stay whole) */ foreach (var m in new[] { "S", "X" }) if (E<TextBox>("Search" + m).Text != q) E<TextBox>("Search" + m).Text = q; };
             E<TextBox>("HeadSearch").TextChanged += (s, e) => { ui["HeadSearchHint"].Visibility = E<TextBox>("HeadSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; headTimer.Stop(); headTimer.Start(); };
             E<TextBox>("HeadSearch").KeyDown += (s, e) => { if (e.Key == Key.Escape) E<TextBox>("HeadSearch").Text = ""; };
@@ -692,7 +680,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         var mi = new MenuItem { Header = BoardShown(ts), IsCheckable = true, IsChecked = ts == BoardSet };
                         mi.Click += (s2, e2) => ShowBoard(ts); menu.Items.Add(mi);
                     }
-                    menu.IsOpen = true;
+                    Shell.OpenMenu(menu);
                 };
             }
         }
@@ -792,7 +780,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (Runtimes.Missing(k.Exe))
             {
                 var rtLog = Lab.R("play\\" + k.Name + "-runtimes.log");
-                Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Gpu.Main()), Txt2C, null);
+                Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
                     var err = Runtimes.Ensure(k.Exe, rtLog);
@@ -904,7 +892,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             Os.Cards.PreferFast(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
-            if (timerDll != null) { bool put = false; try { put = LabProc.LoadInto(playProc.Id, timerDll); } catch { } lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
+            if (timerDll != null) { bool put = false; try { put = Os.Processes.LoadInto(playProc.Id, timerDll); } catch { } lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
             playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
@@ -919,7 +907,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     try
                     {
                         System.Threading.Thread.Sleep(300); int secs = (int)(DateTime.Now - started).TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
-                        double cm, lim, free; string mem = ZWin.Memory(out cm, out lim, out free) ? $"Windows had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
+                        double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"Windows had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code}" + (code == 0 ? " (closed normally)" : unchecked((uint)code) == 0xC0000005 ? " (the game crashed: access violation)" : code == -1 || code == 1 ? " (closed from outside, or by an error)" : " (not a normal close)") + ". " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
@@ -968,7 +956,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                             updateWith = Json.S(data, "with");
                             if (!string.IsNullOrEmpty(updateWith))
                             {
-                                if (LabExe.VersionOf(updateWith) == null) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
+                                if (Shell.VersionOf(updateWith) == null) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
                             }
                             restarting = true; note = string.IsNullOrEmpty(updateWith) ? "restarting the window" : "updating to " + updateWith + " and restarting"; break;
                         case "warm":
@@ -1043,7 +1031,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 var what = Json.S(data, "what") ?? ""; Action act = null;
                                 switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "update-offer": act = () => { var n = NotesSince("2.0.9"); OfferUpdate(System.Text.RegularExpressions.Regex.Match(n, @"Version (\S+)").Groups[1].Value, n); }; break;   /* (a preview: the start box with the notes since 2.0.9) */ case "bug-form": act = BugForm; break; case "bug-reports-ask": act = AskReports; break; case "report-example": act = () => ReportView("An example bug report", "One report, exactly as it is sent.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) }); break; case "reports": act = ReportsWindow; break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
                                 if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc, first-run, how-benchmark, bug-form, bug-reports-ask, report-example or reports"; break; }
-                                win.Dispatcher.BeginInvoke(act, System.Windows.Threading.DispatcherPriority.Background); note = "opening " + what; break;
+                                win.Dispatcher.BeginInvoke(act, DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }
                         case "close": { int n = 0; foreach (Window w in Application.Current.Windows.Cast<Window>().ToList()) if (w != win && w.IsVisible) { try { w.Close(); n++; } catch { } } note = $"closed {n} windows"; break; }
@@ -1054,13 +1042,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                             {
                                 var title = Json.S(data, "window") ?? win.Title; double? cx = Json.N(data, "x"), cy = Json.N(data, "y");
                                 var root = Application.Current.Windows.Cast<Window>().FirstOrDefault(x => x.IsVisible && x.Title == title)?.Content as FrameworkElement;
-                                var hit = root == null || cx == null || cy == null ? null : root.InputHitTest(new Point(cx.Value / 1.5, cy.Value / 1.5));
-                                if (hit == null) { note = "click: window (its title), x and y (numbers, as in its picture): nothing there"; break; }
-                                // (a button is pressed as a button: its own Click, the way a person's click ends)
-                            DependencyObject up = hit as DependencyObject; while (up != null && !(up is System.Windows.Controls.Primitives.ButtonBase)) up = up is Visual || up is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(up) : LogicalTreeHelper.GetParent(up);
-                            if (up is System.Windows.Controls.Primitives.ButtonBase bb) { typeof(System.Windows.Controls.Primitives.ButtonBase).GetMethod("OnClick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(bb, null); note = $"pressed {(bb as FrameworkElement)?.Name ?? bb.GetType().Name} in {title}"; break; }
-                            foreach (var ev in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent }) hit.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev });
-                                note = $"clicked {hit.GetType().Name} in {title}"; break;
+                                var hit = root == null || cx == null || cy == null ? null : Shell.Click(root, new Point(cx.Value / 1.5, cy.Value / 1.5));
+                                note = hit == null ? "click: window (its title), x and y (numbers, as in its picture): nothing there" : hit + " in " + title; break;
                             }
                         case "picture":
                             {
@@ -1069,10 +1052,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                                 {
                                     if (!w.IsVisible || w.ActualWidth < 50) continue;
                                     var root = w.Content as FrameworkElement; if (root == null) continue;
-                                    double sc = 1.5; var bmp = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * sc), (int)Math.Ceiling(root.ActualHeight * sc), 96 * sc, 96 * sc, PixelFormats.Pbgra32);
-                                    var dv = new DrawingVisual(); using (var dc = dv.RenderOpen()) { dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x10, 0x12, 0x16)), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight)); dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight)); }
-                                    bmp.Render(dv);
-                                    var p = System.IO.Path.Combine(dir, name + (w == win ? "-main" : "-" + (++n)) + ".png"); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp)); using (var fs = File.Create(p)) enc.Save(fs); made.Add(System.IO.Path.GetFileName(p) + " (" + w.Title + ")");
+                                    var bmp = Paint.Snapshot(root, 1.5, Color.FromRgb(0x10, 0x12, 0x16));
+                                    var p = System.IO.Path.Combine(dir, name + (w == win ? "-main" : "-" + (++n)) + ".png"); Paint.SavePng(bmp, p); made.Add(System.IO.Path.GetFileName(p) + " (" + w.Title + ")");
                                 }
                                 note = "pictures: " + string.Join(", ", made); break;
                             }
@@ -1130,7 +1111,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 foreach (var o in Directory.GetFiles(folder, stem + ".old-*.exe")) try { File.Delete(o); } catch { }
                 File.Copy(newExe, next, true);
-                if (LabExe.VersionOf(next) == null || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
+                if (Shell.VersionOf(next) == null || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
                 var kept = Path.Combine(folder, stem + $".old-{DateTime.Now:HHmmss}.exe");
                 File.Move(exe, kept);
                 try { File.Move(next, exe); } catch { File.Move(kept, exe); throw; }

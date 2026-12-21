@@ -17,14 +17,14 @@ namespace Ltl
             step("NVIDIA shader-heap profile", () =>
             {
                 byte[] B(string s) => System.Text.Encoding.ASCII.GetBytes("MZ..." + s + "...");
-                if (NvHeap.KindOf(B("Larp (shader heap)..nv-profile")) != NvHeap.Kind.Size) throw new Exception("Popstar-style program not told.");
-                if (NvHeap.KindOf(B(@"nv-profile..crates\larp-gpu\src\nvprofile.rs")) != NvHeap.Kind.Bit) throw new Exception("VODKA-style program not told.");
-                if (NvHeap.KindOf(B("victory.exe")) != NvHeap.Kind.None) throw new Exception("A program without the setting was given one.");
-                if (NvHeap.Wanted(NvHeap.Kind.Size, null) || NvHeap.Wanted(NvHeap.Kind.Size, 0x40000000) || !NvHeap.Wanted(NvHeap.Kind.Size, 0x80000000))
+                if (NvHeapSetting.KindOf(B("Larp (shader heap)..nv-profile")) != NvHeapSetting.Kind.Size) throw new Exception("Popstar-style program not told.");
+                if (NvHeapSetting.KindOf(B(@"nv-profile..crates\larp-gpu\src\nvprofile.rs")) != NvHeapSetting.Kind.Bit) throw new Exception("VODKA-style program not told.");
+                if (NvHeapSetting.KindOf(B("victory.exe")) != NvHeapSetting.Kind.None) throw new Exception("A program without the setting was given one.");
+                if (NvHeapSetting.Wanted(NvHeapSetting.Kind.Size, null) || NvHeapSetting.Wanted(NvHeapSetting.Kind.Size, 0x40000000) || !NvHeapSetting.Wanted(NvHeapSetting.Kind.Size, 0x80000000))
                     throw new Exception("Heap size check wrong.");
-                if (NvHeap.Wanted(NvHeap.Kind.Bit, 0x80000000) || !NvHeap.Wanted(NvHeap.Kind.Bit, 0x40000000))
+                if (NvHeapSetting.Wanted(NvHeapSetting.Kind.Bit, 0x80000000) || !NvHeapSetting.Wanted(NvHeapSetting.Kind.Bit, 0x40000000))
                     throw new Exception("Heap bit check wrong.");
-                if (NvHeap.Target(NvHeap.Kind.Bit, 0x12) != 0x40000012 || NvHeap.Target(NvHeap.Kind.Size, 0x40000000) != 0x80000000)
+                if (NvHeapSetting.Target(NvHeapSetting.Kind.Bit, 0x12) != 0x40000012 || NvHeapSetting.Target(NvHeapSetting.Kind.Size, 0x40000000) != 0x80000000)
                     throw new Exception("Value written wrong.");
             });
             step("tracked capture exit code", () =>

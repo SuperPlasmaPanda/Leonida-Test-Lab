@@ -43,7 +43,7 @@ namespace Ltl
         }
         static FrameworkElement StatGrid(List<string[]> stats, int cols, double valSize)
         {
-            var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = cols };
+            var g = new UniformGrid { Columns = cols };
             foreach (var s in stats) { var sp = new StackPanel { Margin = new Thickness(0, 0, 10, 14) }; sp.Children.Add(T(s[1], valSize, "#EEE8F2", FontWeights.SemiBold)); sp.Children.Add(T(s[0], 13, "#A39AB3")); g.Children.Add(sp); }
             return g;
         }
@@ -92,14 +92,14 @@ namespace Ltl
         void ShareCard()
         {
             var a = cmp[0] ?? cmp[1]; var b = cmp[0] != null ? cmp[1] : null; if (a == null) return;
-            win.Cursor = System.Windows.Input.Cursors.Wait;
+            win.Cursor = Cursors.Wait;
             try
             {
                 const int W = 1280, H = 800;
                 var sa = CompareExport.Load(CompareExport.Spec(a.Key, a.Mode, a.Labels)); var sb = b != null ? CompareExport.Load(CompareExport.Spec(b.Key, b.Mode, b.Labels)) : null;
                 var root = new Grid { Width = W, Height = H, Background = Brush("#120F18") };
                 // Behind everything: the build's picture on the deck, darkened towards the text.
-                Func<Color, Color, bool, Brush> fade = (c0, c1, horiz) => new LinearGradientBrush(c0, c1, horiz ? 0.0 : 90.0);
+                Func<Color, Color, bool, Brush> fade = (c0, c1, horiz) => Paint.Gradient(horiz ? 1 : 0, horiz ? 0 : 1, (c0, 0), (c1, 1));
                 Func<byte, Color> ink = al => Color.FromArgb(al, 0x12, 0x0F, 0x18);
                 var picA = PicOf(a); var picB = b != null ? PicOf(b) : null;
                 if (b == null) { if (picA != null) root.Children.Add(new Image { Source = picA, Stretch = Stretch.UniformToFill, Width = W, Height = H }); }
@@ -108,8 +108,8 @@ namespace Ltl
                     if (picA != null) root.Children.Add(new Image { Source = picA, Stretch = Stretch.UniformToFill, Width = W / 2, Height = H, HorizontalAlignment = HorizontalAlignment.Left });
                     if (picB != null) root.Children.Add(new Image { Source = picB, Stretch = Stretch.UniformToFill, Width = W / 2, Height = H, HorizontalAlignment = HorizontalAlignment.Right });
                 }
-                root.Children.Add(new System.Windows.Shapes.Rectangle { Fill = b == null ? fade(ink(0xE8), ink(0x38), true) : (Brush)new SolidColorBrush(ink(0x50)) });
-                root.Children.Add(new System.Windows.Shapes.Rectangle { Fill = fade(ink(0x30), ink(0xD0), false) });
+                root.Children.Add(new Rectangle { Fill = b == null ? fade(ink(0xE8), ink(0x38), true) : (Brush)new SolidColorBrush(ink(0x50)) });
+                root.Children.Add(new Rectangle { Fill = fade(ink(0x30), ink(0xD0), false) });
                 var body = new DockPanel { Margin = new Thickness(48, 36, 48, 30) };
                 // header
                 var head = new DockPanel(); DockPanel.SetDock(head, Dock.Top);
@@ -117,7 +117,7 @@ namespace Ltl
                 var hl = new StackPanel { Orientation = Orientation.Horizontal };
                 hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Brush("#FFA45C"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
-                title.Inlines.Add(new System.Windows.Documents.Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new System.Windows.Documents.Run(" Test Lab") { Foreground = Brush("#FFA45C") });
+                title.Inlines.Add(new Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new Run(" Test Lab") { Foreground = Brush("#FFA45C") });
                 hl.Children.Add(title); var sub = T("GTA VI on PC · timed on the deck with Intel PresentMon", 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
                 head.Children.Add(hl); body.Children.Add(head);
 
@@ -165,7 +165,7 @@ namespace Ltl
                     // Every number of both in one card: A in its colour, B in its; the better one bright.
                     var la = StatList(sa, a, true); var lb = StatList(sb, b, true);
                     var better = new Dictionary<string, bool> { ["1% low"] = true, ["0.1% low"] = true, ["average fps"] = true, ["frame time"] = false, ["99% of frames under"] = false, ["stutters per run"] = false, ["CPU per frame"] = false, ["GPU per frame"] = false };
-                    var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6 };
+                    var tiles = new UniformGrid { Columns = 6 };
                     for (int q = 0; q < la.Count; q++)
                     {
                         string va = la[q][1], vb = lb[q][1]; if (va.StartsWith("-") && vb.StartsWith("-")) continue;
@@ -200,13 +200,13 @@ namespace Ltl
                 }
                 body.Children.Add(grid); root.Children.Add(body);
                 root.Measure(new Size(W, H)); root.Arrange(new Rect(0, 0, W, H)); root.UpdateLayout();
-                var rtb = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32); rtb.Render(root);
+                var picture = Paint.Snapshot(root, 1, null);
                 var dir = System.IO.Path.Combine(Lab.Export, "Shared"); Directory.CreateDirectory(dir);
                 var file = System.IO.Path.Combine(dir, Regex.Replace(b == null ? a.Key : $"{a.Key} vs {b.Key}", "[^A-Za-z0-9._() -]", "-") + ".png");
-                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb)); using (var fs = File.Create(file)) enc.Save(fs);
+                Paint.SavePng(picture, file);
                 lastShare = file;
                 if (shareQuiet) return;
-                Clipboard.SetImage(rtb);
+                Clipboard.SetImage(picture);
                 Msg($"Copied: paste it into Discord, a chat or a post.\n\nAlso saved as {file}", "Share result");
             }
             catch (Exception ex) { if (shareQuiet) throw; Msg("The picture could not be made:\n" + ex.Message, "Share result"); }

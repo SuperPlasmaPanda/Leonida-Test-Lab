@@ -131,7 +131,7 @@ namespace Ltl
             var name = grid.Children.OfType<TextBlock>().Last(); grid.Children.Remove(name);
             var star = Tx(" *", 12.5, AccC, FontWeights.Bold); star.Cursor = Cursors.Hand; star.ToolTip = "Changed from the build's defaults: click to see what"; star.Focusable = true;
             var list = new TextBlock { Text = text.Replace(": ", ":\n").Replace("; ", "\n"), FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, MaxWidth = 360 };
-            var pop = new System.Windows.Controls.Primitives.Popup { PlacementTarget = star, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
+            var pop = new Popup { PlacementTarget = star, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
                 Child = new Border { Background = Brush(RaisedC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Child = list } };
             star.MouseLeftButtonUp += (s, e) => pop.IsOpen = !pop.IsOpen;
             star.KeyUp += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Space) pop.IsOpen = !pop.IsOpen; };

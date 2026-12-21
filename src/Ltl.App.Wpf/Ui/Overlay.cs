@@ -20,60 +20,6 @@ using System.Windows.Threading;
 
 namespace Ltl
 {
-    public partial class MainUi
-    {
-        Overlay overlay;
-        public static string OverlayMode => Lab.Get("Overlay", "off");
-        // Over benchmark runs: on (detailed) unless turned off; it reads only what the run records anyway.
-        public static string BenchOverlayMode => Lab.Get("BenchOverlay", "detailed");
-
-        // Play started: the overlay's (hidden) window and its key, for as long as the game runs.
-        void OverlayStart(Process game, string bench = null) { try { overlay?.Close(); overlay = new Overlay(game, bench); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
-        void OverlayStop() { try { overlay?.Close(); } catch { } overlay = null; }
-
-        // Over a benchmark run's game, from the runner (BenchOverlay: detailed unless set off), and gone when it ends. The run is
-        // marked in its tools file, so its results say the overlay was on.
-        internal static void BenchOverlayOn(int pid, string label)
-        {
-            var ui = Current; if (ui == null || ui.win == null || BenchOverlayMode == "off") return;
-            try
-            {
-                var p = Process.GetProcessById(pid);
-                ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
-                U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the hook read in detail for the card's heaviest work, about 1% fps; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
-            }
-            catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
-        }
-        // A picture of the screen (the last way the runner has of the game's own) is taken without the overlay on it.
-        internal static void WithoutOverlay(Action take)
-        {
-            var ui = Current; Overlay o = ui?.overlay; bool hid = false;
-            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
-            if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
-            try { take(); } finally { if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } }
-        }
-        internal static void BenchOverlayOff() { var ui = Current; if (ui?.win == null) return; try { ui.win.Dispatcher.BeginInvoke(new Action(() => { if (ui.overlay != null && Runner.PlayPid == 0) ui.OverlayStop(); })); } catch { } }
-    }
-
-    // The overlay's key in Play: "~", "F8", "Ctrl+Shift+O"... (setting OverlayKey).
-    static class OverlayKey
-    {
-        public static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
-        public static bool Parse(string text, out uint mods, out uint vk)
-        {
-            mods = 0; vk = 0; if (string.IsNullOrWhiteSpace(text)) return false;
-            var parts = text.Trim() == "+" ? new[] { "+" } : text.Split('+').Select(x => x.Trim()).ToArray();
-            for (int i = 0; i < parts.Length - 1; i++)
-                switch (parts[i].ToLowerInvariant()) { case "ctrl": case "control": mods |= 2; break; case "shift": mods |= 4; break; case "alt": mods |= 1; break; case "win": mods |= 8; break; default: return false; }
-            var k = parts[parts.Length - 1];
-            if (k == "~" || k == "`" || k.Equals("tilde", StringComparison.OrdinalIgnoreCase)) { vk = 0xC0; return true; }
-            if (k.Length == 1 && char.IsLetterOrDigit(k[0])) { vk = char.ToUpperInvariant(k[0]); return true; }
-            var fm = System.Text.RegularExpressions.Regex.Match(k, @"^[Ff](\d{1,2})$"); if (fm.Success && int.TryParse(fm.Groups[1].Value, out var fn) && fn >= 1 && fn <= 24) { vk = (uint)(0x6F + fn); return true; }
-            if (Enum.TryParse<System.Windows.Input.Key>(k, true, out var key)) { vk = (uint)System.Windows.Input.KeyInterop.VirtualKeyFromKey(key); return vk != 0; }
-            return false;
-        }
-    }
-
     public sealed class Overlay : Window
     {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
@@ -97,11 +43,6 @@ namespace Ltl
         // (Settings read at most twice a second: every row asks, and a timed run's disk should stay quiet)
         string Mode { get { var n = DateTime.UtcNow; if (n > modeAt) { modeNow = bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode; modeAt = n.AddMilliseconds(500); } return modeNow; } }
         volatile string modeNow = "off"; DateTime modeAt = DateTime.MinValue;
-        // The sections a person switched off in Settings (OverlayHide, a comma list of their ids: OverlaySections).
-        public static readonly string[][] OverlaySections = {
-            new[] { "graph", "Frame-time graph" }, new[] { "limits", "What limits the frame" }, new[] { "screen", "On the screen" }, new[] { "card", "Graphics card" },
-            new[] { "given", "What the game asks of the card" }, new[] { "cpu", "CPU and memory" }, new[] { "cores", "Each CPU thread" }, new[] { "build", "The build's own counts" },
-            new[] { "cardtime", "Card time per frame" }, new[] { "stutters", "Stutters" } };
         // (read from Settings once a second, not per row: the overlay must not keep the disk busy while a run is timed)
         static volatile string hide = "," + Lab.Get("OverlayHide", "") + ",";
         static bool Show(string id) => !hide.Contains("," + id + ",");
@@ -199,7 +140,7 @@ namespace Ltl
         TextBlock Tx(string s, double size, Brush b, FontWeight? w = null)
         {
             var x = new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
-            System.Windows.Documents.Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); return x;
+            Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); return x;
         }
         UIElement Pair(UIElement l, UIElement r, double top)
         {
@@ -265,7 +206,7 @@ namespace Ltl
                             // One thin bar per CPU thread, filled from the bottom by its load; amber at 95% and over.
                             var vals = R(2).Split(',').Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0).ToArray();
                             lines.Children.Add(Pair(Tx(c[1], 12.5, Soft), Tx($"{vals.Count(x => x >= 95)} near full", 11, Muted), 4));
-                            var g = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Height = 18, Margin = new Thickness(0, 4, 0, 1) };
+                            var g = new UniformGrid { Rows = 1, Height = 18, Margin = new Thickness(0, 4, 0, 1) };
                             foreach (var x in vals)
                             {
                                 var cell = new Grid { Margin = new Thickness(1, 0, 1, 0) };
@@ -295,7 +236,7 @@ namespace Ltl
         {
             const double W = 44, H = 12; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(10, 0, 0, 3), VerticalAlignment = VerticalAlignment.Bottom };
             double lo = v.Min(), hi = v.Max(); if (hi - lo < Math.Max(1e-6, minSpan)) { double mid = (hi + lo) / 2, half = Math.Max(1e-6, minSpan) / 2; lo = mid - half; hi = mid + half; }   // (a steady reading stays a flat line: the noise is not blown up)
-            var pl = new System.Windows.Shapes.Polyline { Stroke = b, StrokeThickness = 1.2, Opacity = 0.85, StrokeLineJoin = PenLineJoin.Round };
+            var pl = new Polyline { Stroke = b, StrokeThickness = 1.2, Opacity = 0.85, StrokeLineJoin = PenLineJoin.Round };
             for (int i = 0; i < v.Length; i++) pl.Points.Add(new Point(W * i / (v.Length - 1), H - 1 - (H - 2) * (v[i] - lo) / (hi - lo)));
             cv.Children.Add(pl); return cv;
         }
@@ -311,26 +252,26 @@ namespace Ltl
             double Y(double v) => H - (H - Top) * Math.Min(v, max) / max;
             double X(int i) => W * i / (ms.Length - 1);
             double y2 = Y(2 * med);
-            cv.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = y2, Y2 = y2, Stroke = Rule, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 3 } });
+            cv.Children.Add(new Line { X1 = 0, X2 = W, Y1 = y2, Y2 = y2, Stroke = Rule, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 3 } });
             var lbl = Tx($"{2 * med:0} ms", 10, Muted); lbl.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Canvas.SetLeft(lbl, W - lbl.DesiredSize.Width); Canvas.SetTop(lbl, Math.Max(0, y2 - lbl.DesiredSize.Height - 1)); cv.Children.Add(lbl);
-            var area = new System.Windows.Shapes.Polygon { Fill = CardFill }; var pl = new System.Windows.Shapes.Polyline { Stroke = Card, StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round };
+            var area = new Polygon { Fill = CardFill }; var pl = new Polyline { Stroke = Card, StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round };
             area.Points.Add(new Point(0, H));
             for (int i = 0; i < ms.Length; i++) { var p = new Point(X(i), Y(ms[i])); pl.Points.Add(p); area.Points.Add(p); }
             area.Points.Add(new Point(W, H));
             cv.Children.Add(area);
             if (cpu.Length == ms.Length)
             {
-                var cl = new System.Windows.Shapes.Polyline { Stroke = CpuLine, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round };
+                var cl = new Polyline { Stroke = CpuLine, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round };
                 for (int i = 0; i < cpu.Length; i++) if (!double.IsNaN(cpu[i])) cl.Points.Add(new Point(X(i), Y(cpu[i])));
                 cv.Children.Add(cl);
             }
             cv.Children.Add(pl);
             foreach (var m in marks.Where(m => m.Key < ms.Length))
-                cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = 3, Height = 5, RadiusX = 1, RadiusY = 1, Fill = KindBrush(m.Value), Margin = new Thickness(Math.Max(0, Math.Min(W - 3, X(m.Key) - 1.5)), Math.Max(0, Y(ms[m.Key]) - 8), 0, 0) });
+                cv.Children.Add(new Rectangle { Width = 3, Height = 5, RadiusX = 1, RadiusY = 1, Fill = KindBrush(m.Value), Margin = new Thickness(Math.Max(0, Math.Min(W - 3, X(m.Key) - 1.5)), Math.Max(0, Y(ms[m.Key]) - 8), 0, 0) });
             // the key: the two lines, then each cause marked
             var key = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-            void K(Brush b, string n) { key.Children.Add(new System.Windows.Shapes.Rectangle { Width = 8, Height = 3, Fill = b, Margin = new Thickness(0, 0, 4, 4), VerticalAlignment = VerticalAlignment.Center }); var t = Tx(n, 10.5, Muted); t.Margin = new Thickness(0, 0, 10, 0); key.Children.Add(t); }
+            void K(Brush b, string n) { key.Children.Add(new Rectangle { Width = 8, Height = 3, Fill = b, Margin = new Thickness(0, 0, 4, 4), VerticalAlignment = VerticalAlignment.Center }); var t = Tx(n, 10.5, Muted); t.Margin = new Thickness(0, 0, 10, 0); key.Children.Add(t); }
             K(Card, "frame time"); K(CpuLine, "CPU time");
             foreach (var k in KindNames.Where(k => marks.Any(m => m.Value == k))) K(KindBrush(k), k == "cpu" ? "CPU stall" : k == "card" ? "card spike" : k);
             box.Children.Add(key); return box;

@@ -1,0 +1,100 @@
+// What the Lab's windows ask of the desktop itself. (The WPF app has the same calls, answered by Windows, in its own Shell.cs.)
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using Pointer = Avalonia.Input.Pointer;
+
+namespace Ltl
+{
+    static class Shell
+    {
+        // (the taskbar groups and names a Linux window by its class, which Program.cs gives every window)
+        public static void AppId() { }
+        public static void Tag(Window w) { }
+        public static void Flash(Window w) => X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        public static Version VersionOf(string exe) => throw new NotOnThisSystem(Os.Name, "telling which version a downloaded Test Lab is");
+        public static void TipsCloseAfter(int ms) { }   // (WPF's tooltip timer has a fault this works round; Avalonia has no such timer)
+        public static double PastScreen(Window w) => 0;   // (Windows puts a maximized window a little past the screen's edges; here it fits)
+
+        // ---------------- files and folders, picked in the desktop's own window ----------------
+        static IStorageProvider Picker(Visual owner) => (TopLevel.GetTopLevel(owner) ?? Application.Current.Windows.FirstOrDefault(w => w.IsActive) ?? Application.Current.Windows.FirstOrDefault() ?? Application.Hidden).StorageProvider;
+        static async Task<IStorageFolder> Folder(IStorageProvider p, string dir) => dir == null ? null : await p.TryGetFolderFromPathAsync(dir);
+        static FilePickerFileType[] Kinds(string kind, string pattern) => new[] { new FilePickerFileType(kind) { Patterns = new[] { pattern } } };
+        public static string OpenFile(Window owner, string title, string kind, string pattern)
+        {
+            var p = Picker(owner); return Waiting.For(p.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, FileTypeFilter = Kinds(kind, pattern) })).FirstOrDefault()?.TryGetLocalPath();
+        }
+        public static string SaveFile(Window owner, string dir, string name, string kind, string pattern)
+        {
+            var p = Picker(owner); var from = Waiting.For(Folder(p, dir));
+            return Waiting.For(p.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedStartLocation = from, SuggestedFileName = name, FileTypeChoices = Kinds(kind, pattern), DefaultExtension = Path.GetExtension(name).TrimStart('.') }))?.TryGetLocalPath();
+        }
+        internal static string PickFolder(Window owner, string title, string from)
+        {
+            var p = Picker(owner); var at = Waiting.For(Folder(p, from));
+            return Waiting.For(p.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, SuggestedStartLocation = at })).FirstOrDefault()?.TryGetLocalPath();
+        }
+
+        // Avalonia opens a menu that belongs to a control only for that control, and a free one for the control it is put at.
+        public static void OpenMenu(ContextMenu m)
+        {
+            var owner = TopLevel.GetTopLevel(m.PlacementTarget) is { } root ? root.GetSelfAndVisualDescendants().OfType<UIElement>().FirstOrDefault(c => ReferenceEquals(c.ContextMenu, m)) : null;
+            m.Open(owner ?? m.PlacementTarget);
+        }
+
+        // ---------------- a click made inside the app ----------------
+        public static string Click(FrameworkElement root, Point at)
+        {
+            if (root.InputHitTest(at) is not Visual hit) return null;
+            if (hit.FindAncestorOfType<Button>(true) is { } b)
+            {
+                typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
+                return "pressed " + (b.Name ?? b.GetType().Name);
+            }
+            var on = hit.FindAncestorOfType<UIElement>(true); var top = TopLevel.GetTopLevel(on); var where = root.TranslatePoint(at, top) ?? at;
+            var finger = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true); ulong now = (ulong)Environment.TickCount64;
+            on.RaiseEvent(new PointerPressedEventArgs(on, finger, top, where, now, new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            on.RaiseEvent(new PointerReleasedEventArgs(on, finger, top, where, now, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, Avalonia.Input.MouseButton.Left));
+            return "clicked " + hit.GetType().Name;
+        }
+        // What an element is in: drawn things and the pieces of a text alike.
+        public static DependencyObject Above(DependencyObject d) => d is Visual v ? v.GetVisualParent() ?? (d as StyledElement)?.Parent : (d as StyledElement)?.Parent;
+
+        // The self-checks of this system's own parts.
+        public static void Regression(Action<string, Action> step) => LinuxChecks.Run(step);
+        public static void Checks(Action<string, Action> step, List<string> log) => LinuxChecks.Run(step);
+    }
+
+    static class FolderPick { public static string Ask(Window owner, string title, string from = null) => Shell.PickFolder(owner, title, from); }
+
+    // The window asks to be looked at: X11's own "urgent" mark, which the desktop shows in its dock or taskbar until it is.
+    static class X11Attention
+    {
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern IntPtr XOpenDisplay(IntPtr name);
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern int XCloseDisplay(IntPtr d);
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern IntPtr XGetWMHints(IntPtr d, IntPtr w);
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern IntPtr XAllocWMHints();
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern int XSetWMHints(IntPtr d, IntPtr w, IntPtr hints);
+        [System.Runtime.InteropServices.DllImport("libX11.so.6")] static extern int XFree(IntPtr p);
+        const long Urgent = 1 << 8;
+        public static void Ask(IntPtr window)
+        {
+            var d = window == IntPtr.Zero ? IntPtr.Zero : XOpenDisplay(IntPtr.Zero); if (d == IntPtr.Zero) return;
+            try
+            {
+                var h = XGetWMHints(d, window); if (h == IntPtr.Zero) h = XAllocWMHints();
+                System.Runtime.InteropServices.Marshal.WriteInt64(h, System.Runtime.InteropServices.Marshal.ReadInt64(h) | Urgent); XSetWMHints(d, window, h); XFree(h);   // (its first field: the flags)
+            }
+            finally { XCloseDisplay(d); }
+        }
+    }
+}

@@ -9,6 +9,7 @@
     <InternalsVisibleTo Include="Ltl.Platform.Linux" />
     <InternalsVisibleTo Include="Leonida Test Lab" />
     <InternalsVisibleTo Include="ltl" />
+    <InternalsVisibleTo Include="Ltl.App.Avalonia" />
     <!-- real runs recorded on 12 Dec 2026 (their <run>-state.csv): the self test plays them back through GameWatch -->
     <EmbeddedResource Include="..\..\tests\recordings\*.csv" LogicalName="Ltl.rec.%(Filename)%(Extension)" />
     <!-- saved bug reports with what the settings check must say about them (tests\reports\README.md) -->

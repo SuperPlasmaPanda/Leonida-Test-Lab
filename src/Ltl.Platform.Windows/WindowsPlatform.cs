@@ -21,6 +21,7 @@ namespace Ltl
         public ISignatures Signatures { get; } = new WindowsSignatures();
         public IAdminHelper Helper { get; } = new WindowsAdminHelper();
         public ISharedBlocks Blocks { get; } = new WindowsSharedBlocks();
+        public IDesktop Desktop { get; } = new WindowsDesktop();
     }
 
     sealed class WindowsProcesses : IProcesses
@@ -28,6 +29,7 @@ namespace Ltl
         public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.Start(exe, args, dir, outFile, errFile, env, own, load);
         public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.StartTracked(exe, args, dir, outFile, errFile, env, own, load);
         public bool LoadQueued => LabProc.LoadQueued;
+        public bool LoadInto(int pid, string library) => LabProc.LoadInto(pid, library);
         public bool Alive(int pid) => LabProc.Alive(pid);
         public long StartTicks(int pid) => Ltl.OwnGames.StartTicks(pid);
         public bool IsProgram(string file) => (file ?? "").EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase);

@@ -69,7 +69,7 @@ namespace Ltl
         {
             var bar = (Panel)win.FindName("HeadRight"); var more = (UIElement)win.FindName("BtnMore");
             var b = new Button { Style = (Style)win.FindResource("Tool"), Padding = new Thickness(9, 0, 9, 0), Content = Glyph("\uEBE8", 16, "#D9CFE3"), ToolTip = "Report a bug or ask for something" };
-            System.Windows.Automation.AutomationProperties.SetName(b, "Report a bug");
+            AutomationProperties.SetName(b, "Report a bug");
             b.Click += (s, e) => BugForm();
             bar.Children.Insert(bar.Children.IndexOf(more), b);
         }
@@ -229,7 +229,7 @@ namespace Ltl
             var holder = new Border { Margin = new Thickness(0, 12, 0, 0), Child = body, Visibility = open ? Visibility.Visible : Visibility.Collapsed };
             head.MouseUp += (s, e) => { if (e.ChangedButton != MouseButton.Left) return; bool o = holder.Visibility != Visibility.Visible; holder.Visibility = o ? Visibility.Visible : Visibility.Collapsed; chev.Text = o ? "\uE70D" : "\uE76C";
                 // (opened: as much of it as the window holds comes into view, its top first)
-                if (o) holder.Dispatcher.BeginInvoke(new Action(() => { var c0 = (FrameworkElement)holder.Parent; while (c0 != null && !(c0 is Border)) c0 = c0.Parent as FrameworkElement; (c0 ?? holder).BringIntoView(); }), System.Windows.Threading.DispatcherPriority.Loaded); };
+                if (o) holder.Dispatcher.BeginInvoke(new Action(() => { var c0 = (FrameworkElement)holder.Parent; while (c0 != null && !(c0 is Border)) c0 = c0.Parent as FrameworkElement; (c0 ?? holder).BringIntoView(); }), DispatcherPriority.Loaded); };
             var c = Card(Stack(head, holder), 16); c.Margin = new Thickness(0, 0, 0, 8); return c;
         }
         static TextBox Mono(string text) => new TextBox { Text = text, IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(12, 10, 12, 10), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };   // (no box of its own to scroll: the window scrolls, and the wheel works anywhere)

@@ -64,7 +64,7 @@ namespace Ltl
             catch { }
             if (path == null) { done[labels] = null; return null; }
             waiting[labels] = new List<Action<ImageSource>> { ready };
-            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            var disp = Dispatcher.CurrentDispatcher;
             System.Threading.Tasks.Task.Run(() =>
             {
                 ImageSource img = null;

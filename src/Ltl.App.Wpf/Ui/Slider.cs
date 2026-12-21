@@ -15,7 +15,7 @@ namespace Ltl
         // A run's picture, in a window of the Test Lab's own (Esc or a click on it closes it).
         void ShowPicture(string path, string title)
         {
-            System.Windows.Media.Imaging.BitmapSource src;
+            BitmapSource src;
             try
             {
                 src = GameCrop.Pic(path, 0);   // the game alone: no title bar or black bars
@@ -33,7 +33,7 @@ namespace Ltl
             Action apply = () =>
             {
                 zoom = Math.Max(1, Math.Min(12, zoom)); ox = Math.Min(0, Math.Max(w - w * zoom, ox)); oy = Math.Min(0, Math.Max(h - h * zoom, oy));
-                img.RenderTransform = new MatrixTransform(zoom, 0, 0, zoom, ox, oy);
+                img.RenderTransform = Paint.Zoomed(zoom, ox, oy);
             };
             host.MouseWheel += (s, e) =>
             {
@@ -53,7 +53,7 @@ namespace Ltl
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
             var pa = PicOf(a); var pb = PicOf(b);
             if (pa == null || pb == null) { Msg("One of the two has no picture on the deck (older runs kept none).", "Compare pictures"); return; }
-            var wa = SystemParameters.WorkArea; double ar = ((System.Windows.Media.Imaging.BitmapSource)pa).PixelWidth / (double)((System.Windows.Media.Imaging.BitmapSource)pa).PixelHeight;   // the pictures' own shape
+            var wa = SystemParameters.WorkArea; double ar = ((BitmapSource)pa).PixelWidth / (double)((BitmapSource)pa).PixelHeight;   // the pictures' own shape
             double w = Math.Min(1280, wa.Width - 80), h = Math.Min(w / ar, wa.Height - 150); w = h * ar;
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", System.Security.SecurityElement.Escape($"{a.Key}  against  {b.Key}")).Replace("Width=\"640\"", $"Width=\"{(int)w + 42}\"")
                 .Replace("{BODY}", $"<Grid x:Name=\"Host\" Width=\"{(int)w}\" Height=\"{(int)h}\" ClipToBounds=\"True\" Cursor=\"SizeWE\" Background=\"#120F18\"/><TextBlock Text=\"Drag across the picture: left of the line is A, right of it is B.\" Foreground=\"#A39AB3\" Margin=\"0,10,0,0\"/>");

@@ -84,7 +84,7 @@ namespace Ltl
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
                 bodyP.Children.Add(RunHeader(run, dir));
-                if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle); return; }
+                if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle); return; }
                 var catStrip = CategoryStrip(dir, cat); if (catStrip != null) bodyP.Children.Add(catStrip);
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
@@ -97,7 +97,7 @@ namespace Ltl
                     {
                         try
                         {
-                            var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache; bi.UriSource = new Uri(Path.Combine(dir, p.Chart)); bi.EndInit(); bi.Freeze();
+                            var bi = Paint.Picture(Path.Combine(dir, p.Chart));
                             chartEl = new Border { CornerRadius = new CornerRadius(8), Background = Brush("#120F18"), Padding = new Thickness(4), Margin = new Thickness(0, 2, 0, 8), Child = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left } }; sp.Children.Add(chartEl);
                         }
                         catch { }
@@ -133,7 +133,7 @@ namespace Ltl
                         else sp.Children.Add(g);
                         if (hidden.Count > 0)
                         {
-                            var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#FFA45C"), FontSize = 13, Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
+                            var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#FFA45C"), FontSize = 13, Cursor = Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
                             more.MouseLeftButtonUp += (s3, e3) => { foreach (var h in hidden) h.Visibility = Visibility.Visible; more.Visibility = Visibility.Collapsed; };
                             sp.Children.Add(more);
                         }
@@ -142,7 +142,7 @@ namespace Ltl
                     if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#C4BBD1"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
                 }
                 if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#ADA4BC"), Margin = new Thickness(0, 12, 0, 0) });
-                scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), System.Windows.Threading.DispatcherPriority.ContextIdle);
+                scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle);
             };
             // (made in the background: every file of the run is read and its charts drawn; the window stays free meanwhile,
             //  and only the newest pick is shown when the person picks again before the first is done)
@@ -178,7 +178,7 @@ namespace Ltl
                 show();
             };
             pick.SelectionChanged += (s, e) => fill();
-            bFolder.Click += (s, e) => U.Open("explorer.exe", U.Quote(dirNow()));
+            bFolder.Click += (s, e) => Os.Desktop.OpenFolder(dirNow());
             ((Button)w.FindName("BLog")).Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "game-log.txt")));
             bText.Click += (s, e) => U.Open("notepad.exe", U.Quote(Path.Combine(dirNow(), "analysis.md")));
             foreach (var bc in new[] { bPix, bRgp, bWpa })

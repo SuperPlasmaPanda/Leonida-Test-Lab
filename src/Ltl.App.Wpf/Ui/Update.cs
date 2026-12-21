@@ -25,7 +25,7 @@ namespace Ltl
             // the first start of a new version (after an update): its own patch notes, once
             var seen = Lab.Get("LabVersionSeen", ""); Lab.Set("LabVersionSeen", Report.Version);
             if (seen != "" && seen != Report.Version) U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} now running {Report.Version} (was {seen}): ok");
-            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), DispatcherPriority.ApplicationIdle);
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
@@ -74,18 +74,18 @@ namespace Ltl
                 FontFamily = new FontFamily("Segoe UI"), WindowStyle = WindowStyle.None, ResizeMode = resize ? ResizeMode.CanResize : ResizeMode.NoResize, BorderBrush = Brush("#3A3048"), BorderThickness = new Thickness(1), UseLayoutRounding = true };
             try { w.Icon = win.Icon; } catch { }   // (the Lab's own icon, as its other dialogs have)
             if (height > 0) w.Height = height; else w.SizeToContent = SizeToContent.Height;
-            System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome { CaptionHeight = 44, ResizeBorderThickness = new Thickness(resize ? 6 : 0), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
+            WindowChrome.SetWindowChrome(w, new WindowChrome { CaptionHeight = 44, ResizeBorderThickness = new Thickness(resize ? 6 : 0), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
             var dock = new DockPanel();
             var bar = new Grid { Height = 44, Background = Brush("#17131F") }; DockPanel.SetDock(bar, Dock.Top);
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
             left.Children.Add(new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = Brush(AccC), Child = new TextBlock { Text = "LTL", FontSize = 9.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
             left.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             bar.Children.Add(left);
-            var x = new Button { HorizontalAlignment = HorizontalAlignment.Right, Width = 44, Cursor = System.Windows.Input.Cursors.Hand, Foreground = Brush("#C4BBD1"), ToolTip = "Close",
-                Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"Transparent\"><TextBlock Text=\"&#xE8BB;\" FontFamily=\"Segoe MDL2 Assets\" FontSize=\"10\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Foreground=\"{TemplateBinding Foreground}\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#C42B1C\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>") };
-            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(x, true); x.Click += (s, e) => w.Close(); bar.Children.Add(x);
+            var x = new Button { HorizontalAlignment = HorizontalAlignment.Right, Width = 44, Cursor = Cursors.Hand, Foreground = Brush("#C4BBD1"), ToolTip = "Close",
+                Template = (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"Transparent\"><TextBlock Text=\"&#xE8BB;\" FontFamily=\"Segoe MDL2 Assets\" FontSize=\"10\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Foreground=\"{TemplateBinding Foreground}\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#C42B1C\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>") };
+            WindowChrome.SetIsHitTestVisibleInChrome(x, true); x.Click += (s, e) => w.Close(); bar.Children.Add(x);
             dock.Children.Add(bar); w.Content = dock;
-            w.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
+            w.KeyDown += (s, e) => { if (e.Key == Key.Escape) w.Close(); };
             return w;
         }
         internal static void SetFrame(Window w, UIElement content) => ((DockPanel)w.Content).Children.Add(content);
@@ -215,7 +215,7 @@ namespace Ltl
                     var unz = Path.Combine(dir, "files"); if (Directory.Exists(unz)) Directory.Delete(unz, true);
                     ZipFile.ExtractToDirectory(zip, unz);
                     var newExe = Directory.GetFiles(unz, "Leonida Test Lab.exe", SearchOption.AllDirectories).FirstOrDefault();
-                    var inside = LabExe.VersionOf(newExe);   // (null: not a Test Lab program)
+                    var inside = Shell.VersionOf(newExe);   // (null: not a Test Lab program)
                     if (inside == null) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
                     // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)
                     if (theirs == null || inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {tm.Value}'s download says it is {inside.ToString(3)}. Nothing was changed.", false); return; }

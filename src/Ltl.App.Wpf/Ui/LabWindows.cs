@@ -57,7 +57,7 @@ namespace Ltl
         static StackPanel Stat(string value, string label, double size = 15, string color = TxtC, string tip = null)
         {
             var sp = new StackPanel { Margin = new Thickness(0, 0, 22, 0), ToolTip = tip };
-            var v = Tx(value, size, color, FontWeights.SemiBold); v.FontFamily = DisplayF; System.Windows.Documents.Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular); sp.Children.Add(v);
+            var v = Tx(value, size, color, FontWeights.SemiBold); v.FontFamily = DisplayF; Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular); sp.Children.Add(v);
             sp.Children.Add(Tx(label, 11.5, Txt3C)); return sp;
         }
 
@@ -255,7 +255,7 @@ namespace Ltl
             if (isOpen)
             {
                 var steps = new WrapPanel { Margin = new Thickness(0, 10, 0, 6) };
-                foreach (var st in r.Steps) { var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 2) }; sp.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = Brush(st.Item2 == "Done" ? r.Color : AccC), Margin = new Thickness(0, 0, 6, 0) }); sp.Children.Add(Tx(st.Item2, 12, TxtC)); var tm = Tx(" " + st.Item1, 12, Txt3C); System.Windows.Documents.Typography.SetNumeralAlignment(tm, FontNumeralAlignment.Tabular); sp.Children.Add(tm); steps.Children.Add(sp); }
+                foreach (var st in r.Steps) { var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 2) }; sp.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = Brush(st.Item2 == "Done" ? r.Color : AccC), Margin = new Thickness(0, 0, 6, 0) }); sp.Children.Add(Tx(st.Item2, 12, TxtC)); var tm = Tx(" " + st.Item1, 12, Txt3C); Typography.SetNumeralAlignment(tm, FontNumeralAlignment.Tabular); sp.Children.Add(tm); steps.Children.Add(sp); }
                 below.Children.Add(steps);
                 below.Children.Add(new Border { Background = Brush(BgC), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Child = new TextBox { Text = string.Join("\n", r.Lines), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
                 if (r.Dir != null) { var ab = Flat("Open its analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(r.Label), Report.RunName(r.Label))); ab.HorizontalAlignment = HorizontalAlignment.Left; ab.Margin = new Thickness(0, 8, 0, 0); below.Children.Add(ab); }
@@ -357,7 +357,7 @@ namespace Ltl
                 var g = new Grid { Margin = new Thickness(0, 2, 0, 2) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.Children.Add(Tx(f.Item1, 13, TxtC)); var p = Tx(f.Item2, 12, Txt2C); p.FontFamily = MonoF; p.ToolTip = f.Item2; Grid.SetColumn(p, 1); g.Children.Add(p);
                 var bs = new StackPanel { Orientation = Orientation.Horizontal }; var path = f.Item2;
-                bs.Children.Add(Flat("Open", "\uE838", () => U.Open("explorer.exe", U.Quote(path)), "Open in File Explorer")); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch { } }, "Copy the path"));
+                bs.Children.Add(Flat("Open", "\uE838", () => Os.Desktop.OpenFolder(path), "Open in File Explorer")); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch { } }, "Copy the path"));
                 Grid.SetColumn(bs, 2); g.Children.Add(bs); fl.Children.Add(g); text.AppendLine($"  {f.Item1}: {f.Item2}");
             }
             list.Children.Add(new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 12), Margin = new Thickness(0, 0, 10, 0), Child = fl });

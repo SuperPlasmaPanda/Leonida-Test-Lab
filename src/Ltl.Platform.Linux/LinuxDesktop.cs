@@ -1,0 +1,53 @@
+// The person's desktop on Linux (IDesktop): the freedesktop.org ways that COSMIC, GNOME and KDE share.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    sealed class LinuxDesktop(ICards cards) : IDesktop
+    {
+        public void OpenFolder(string dir) => U.Open(dir);   // (xdg-open: the desktop's own file manager)
+
+        public (int Width, int Height) ScreenSize() { var s = XScreens.Main(); return s == null ? (0, 0) : (s.Width, s.Height); }
+        public HashSet<(int Width, int Height)> ScreenSizes()
+        {
+            var main = XScreens.Main(); var sizes = new HashSet<(int, int)>(); if (main == null) return sizes;
+            bool mine = false;
+            foreach (var line in (Sys.Ask("xrandr", "--current") ?? "").Split('\n'))
+            {
+                if (Regex.IsMatch(line, @"^\S")) { mine = line.StartsWith(main.Name + " "); continue; }
+                var m = Regex.Match(line, @"^\s+(\d+)x(\d+)\s"); if (mine && m.Success) sizes.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));
+            }
+            return sizes;
+        }
+
+        public List<string> CardNames() => cards.All().Select(c => c.Name).Distinct().ToList();
+        public double? CardMemoryGb(string name) { var mb = cards.All().Where(c => c.Name == name).Select(c => c.VramMb).DefaultIfEmpty(0).Max(); return mb > 0 ? mb / 1024 : null; }
+
+        // The desktop's folder has the person's own language in its name: xdg-user-dirs keeps where it is.
+        static string DesktopDir()
+        {
+            var home = Environment.GetEnvironmentVariable("HOME"); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            var line = Sys.Lines(Path.Combine(config, "user-dirs.dirs")).Select(l => Regex.Match(l, "^XDG_DESKTOP_DIR=\"(.*)\"")).FirstOrDefault(m => m.Success);
+            var dir = line?.Groups[1].Value.Replace("$HOME", home); return string.IsNullOrEmpty(dir) ? Path.Combine(home, "Desktop") : dir;
+        }
+        public void Shortcut(string name, string program, string arguments, string about)
+        {
+            var file = Path.Combine(DesktopDir(), name + ".desktop"); Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string plain(string s) => s.Replace("\\", "\\\\").Replace("\n", " ");
+            File.WriteAllText(file, "[Desktop Entry]\nType=Application\nName=" + plain(name) + "\nComment=" + plain(about) + "\nExec=" + plain("\"" + program + "\" " + arguments) + "\nPath=" + plain(Path.GetDirectoryName(program)) + "\nIcon=leonida-test-lab\nTerminal=false\n");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead);   // (desktops only start one that may be run)
+        }
+        // (the sound theme's own "done": libcanberra's player where it is there, else PipeWire's with the same file)
+        public void DoneSound()
+        {
+            var ogg = "/usr/share/sounds/freedesktop/stereo/complete.oga";
+            foreach (var (tool, args) in new[] { ("canberra-gtk-play", "-i complete"), ("pw-play", ogg), ("paplay", ogg) })
+                if (Sys.Program(tool) != null) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, args) { UseShellExecute = false })?.Dispose(); return; }
+            throw LinuxPlatform.Not("a sound when a test is done (no player found)");
+        }
+    }
+}
