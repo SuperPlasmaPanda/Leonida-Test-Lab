@@ -77,7 +77,6 @@ namespace Ltl
         public void KeepOnTop(IntPtr window, IntPtr under) => ZWin.KeepOnTop(window, under);
         public void PressEnter(IntPtr window) => ZWin.PressEnter(window);
         public void PressKey(IntPtr window, int key, int scan) => ZWin.PressKey(window, key, scan);
-        public void TapKey(int key) => ZWin.TapKey(key);
         public uint LastInputTick() => ZWin.LastInputTick();
         public bool Locked() => false;   // (Windows is not asked: its runs are as they were)
         public void KeepAwake() => ZWin.SetThreadExecutionState(3);   // (system and display required)

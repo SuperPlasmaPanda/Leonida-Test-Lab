@@ -17,7 +17,23 @@ namespace Ltl
         public const int Keep = 5;
         // The folder of a session's record: its log's path without .log.
         public static string DirOf(string logFile) => Path.Combine(Path.GetDirectoryName(logFile), Path.GetFileNameWithoutExtension(logFile));
-        public static bool NormalEnd(int code) => code == 0 || code == 1 || code == -1;
+        // How a game ended, from its exit code: 1 and -1 are a close from outside (Task Manager, the Lab's stop) or the game's
+        // own error exit. Linux: a program ended by a signal exits with 128 + the signal; asked to stop (SIGHUP 129, SIGINT
+        // 130, SIGTERM 143) is a close from outside too; SIGKILL (137) can be Linux's out-of-memory killer, so it is not.
+        public static bool NormalEnd(int code) => NormalEnd(code, Os.Name);
+        internal static bool NormalEnd(int code, string system) => code == 0 || code == 1 || code == -1 || (system == "Linux" && (code == 129 || code == 130 || code == 143));
+        // The words after "with exit code N" in a session's ending.
+        public static string Why(int code) => Why(code, Os.Name);
+        internal static string Why(int code, string system)
+        {
+            if (code == 0) return "closed normally";
+            if (code == 1 || code == -1) return "closed from outside, or by an error";
+            if (NormalEnd(code, system)) return "closed from outside";
+            var sign = system == "Linux" ? Crash.Signal(code) : $"0x{code:x8}";
+            var words = sign == null ? null : Crash.CodeWords(sign);
+            if (words != null && !words.StartsWith("crashed (")) return "the game " + words;
+            return "not a normal close";
+        }
         public static long SizeOf(string dir) { try { return Directory.Exists(dir) ? new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0; } catch { return -1; } }
 
         public static SettingsCheck.Result Save(string build, string logFile, IList<string> settings, DateTime started, int secs, int code, string end, string exe, string tree, string cacheDir, long cacheBefore)

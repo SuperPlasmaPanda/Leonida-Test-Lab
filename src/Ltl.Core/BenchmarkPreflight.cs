@@ -82,14 +82,11 @@ namespace Ltl
                 if (Os.Windows.Locked()) result.Warnings.Add(LockedNote);
                 var plan = PlanTools(r, report: false);
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
-                if (r.Has("PIXGPU=1") && Tools.PixTool() == null)
-                    result.Warnings.Add("PIX GPU capture will be omitted because PIX is missing.");
                 if (plan.Wpr != "" && Os.Name == "Windows" && !File.Exists(Path.Combine(Environment.SystemDirectory, "wpr.exe")))
                     result.Warnings.Add("WPR capture will be omitted because WPR is missing.");
                 long free = new DriveInfo(Path.GetFullPath(Lab.Results)).AvailableFreeSpace;
                 long wprMb = plan.Wpr == "" ? 0 : Os.Name == "Windows" ? 45000 : Captures.TraceMbPerSecond * 300L;   // (Windows' recorder keeps every allocation and its own copy while it saves; the Lab's, on Linux, writes one file)
-                long reserve = wprMb + (plan.Pix ? 40L * (Report.TimedSeconds(r.Key("TIMED")) + 5) : 0)
-                    + (plan.Rgp ? 1024 : 0) + (r.Has("PIXGPU=1") ? PixGpuMb : 0);
+                long reserve = wprMb + (plan.Rgp ? 1024 : 0);
                 if (plan.Wpr != "" && r.Has("WPR_CSV=1"))
                     result.Warnings.Add("WPR CSV export can take many minutes and use tens of GB of extra space.");
                 if (plan.Wpr != "" && Captures.BudgetGb * 1024L < wprMb)

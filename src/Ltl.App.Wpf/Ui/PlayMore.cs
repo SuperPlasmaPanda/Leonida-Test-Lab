@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace Ltl
 {
-    public class PlaySession { public string Build; public DateTime Start; public int Secs, Code; public string End; public bool Ok => Code == 0 || Code == 1 || Code == -1; }
+    public class PlaySession { public string Build; public DateTime Start; public int Secs, Code; public string End; public bool Ok => PlayRecord.NormalEnd(Code); }
 
     public partial class MainUi
     {
@@ -59,7 +59,7 @@ namespace Ltl
             OverlayStop();
             SaveSession(build, start, secs, code, end); sessions = null;
             if (Lab.Get("RestorePlay", "1") == "1" && win.WindowState == WindowState.Minimized) { win.WindowState = WindowState.Normal; win.Activate(); }
-            bool ok = code == 0 || code == 1 || code == -1;
+            bool ok = PlayRecord.NormalEnd(code);
             Toast($"Played {U.Pretty(build)[0]} for {Dur(secs)}", ok ? "Closed normally" : Regex.Replace(end ?? "", @"^Ended after [0-9:]+ with ", "Ended with "), ok ? GoodC : BadC,
                 () => { if (logFile != null && File.Exists(logFile)) ShowLabText("Play log: " + U.Pretty(build)[0], () => string.Join("\r\n", U.Tail(logFile, 400))); });
             playMoreSig = null;

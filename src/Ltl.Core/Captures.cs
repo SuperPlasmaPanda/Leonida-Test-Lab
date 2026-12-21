@@ -1,5 +1,5 @@
-// The storage limit for raw recordings. Every kind of capture the Test Lab can make (Windows' recorder, PIX, Tracy,
-// crash dumps) is large, and a queue can be long: nobody may come home to a full drive. So before any capture starts,
+// The storage limit for raw recordings. Every kind of capture the Test Lab can make (Windows' recorder, Linux' recorder, AMD's
+// profiler, crash dumps; PIX and Tracy files of older runs) is large, and a queue can be long: nobody may come home to a full drive. So before any capture starts,
 // MakeRoom is asked. It deletes the oldest raw recordings first, and when the capture still would not fit under the
 // limit (the CaptureBudgetGB setting) or would leave the drive short, the capture is skipped and the run says so.
 // The written results of a run (numbers, readouts, analysis) are small and are never deleted here.
@@ -65,23 +65,24 @@ namespace Ltl
             catch (Exception e) { return "the room for it could not be checked (" + e.Message + ")"; }
         }
 
-        // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string Viewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.TraceViewer() : kind == "rgp" ? Rgp.Viewer() : null;
+        // The viewer of a capture kind (wpr: wpa.exe or Hotspot, rgp: Radeon GPU Profiler), or null when it is not on this PC.
+        public static string Viewer(string kind) => kind == "wpr" ? Tools.TraceViewer() : kind == "rgp" ? Rgp.Viewer() : null;
         // Opens a capture file in its viewer: "opened ..." or why not.
         public static string OpenFile(string kind, string file)
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = Viewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
-            // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
+            if (v == null) return (kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
+            // (WPA: -i <trace>, as Microsoft's answers show; the others take the file as their argument)
             U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
-        // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
+        // A run's capture (agents' show_to_user): wpr (-wpr.etl or .perf), rgp (.rgp).
         public static string Open(string kind, string label)
         {
             if (Report.CaptureInterrupted(label)) return "The run was interrupted. Its capture files may be incomplete.";
-            var f = kind == "wpr" ? Trace(label) ?? NewTrace(label) : Lab.R(label + (kind == "pix" ? ".wpix" : ".rgp"));
-            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : Os.Name == "Linux" ? "recording" : "WPR trace")} for {label}.";
+            if (kind != "wpr" && kind != "rgp") return $"No {kind} capture for {label}: the kinds are wpr and rgp (PIX was taken out in 3.0).";
+            var f = kind == "wpr" ? Trace(label) ?? NewTrace(label) : Lab.R(label + ".rgp");
+            if (!File.Exists(f)) return $"No {(kind == "rgp" ? "Radeon GPU Profiler capture" : Os.Name == "Linux" ? "recording" : "WPR trace")} for {label}.";
             return OpenFile(kind, f);
         }
 

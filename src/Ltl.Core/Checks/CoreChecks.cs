@@ -194,30 +194,24 @@ namespace Ltl
                 }
                 finally { File.Delete(own); File.Delete(shipped); }
             });
-            step("PIX capture completion", () =>
+            step("play endings: a close from outside is not a crash", () =>
             {
-                var label = "selftest-pix-" + Guid.NewGuid().ToString("N");
-                var file = Lab.R(label + ".wpix");
-                var done = Lab.R(label + "-pix.done");
-                try
-                {
-                    File.WriteAllText(file, "partial");
-                    if (Report.HasPixCapture(label) || !Report.HasPixCapture(label, legacy: true))
-                        throw new Exception("Legacy artifact handling changed.");
-                    U.Write(done, "started");
-                    if (Report.PixProcessFinished(label) || Report.Captures(label).ContainsKey("pix"))
-                        throw new Exception("In-progress PIX capture reported as saved.");
-                    U.Write(done, "Capture process exited with code 1");
-                    if (!Report.PixProcessFinished(label) || Report.Captures(label).ContainsKey("pix"))
-                        throw new Exception("Failed PIX capture reported as saved.");
-                    U.Write(done, "done");
-                    if (!Report.Captures(label).ContainsKey("pix"))
-                        throw new Exception("Successful PIX capture missing.");
-                    File.WriteAllText(file, "");
-                    if (Report.Captures(label).ContainsKey("pix"))
-                        throw new Exception("Empty PIX capture reported as saved.");
-                }
-                finally { File.Delete(file); File.Delete(done); }
+                if (!PlayRecord.NormalEnd(143, "Linux") || !PlayRecord.NormalEnd(130, "Linux") || !PlayRecord.NormalEnd(1, "Linux") ||
+                    PlayRecord.NormalEnd(137, "Linux") || PlayRecord.NormalEnd(139, "Linux"))
+                    throw new Exception("Linux: SIGTERM, SIGINT and exit 1 must be a close from outside; SIGKILL and SIGSEGV are not.");
+                if (!PlayRecord.NormalEnd(1, "Windows") || !PlayRecord.NormalEnd(-1, "Windows") || PlayRecord.NormalEnd(143, "Windows") ||
+                    PlayRecord.NormalEnd(unchecked((int)0xC0000005), "Windows"))
+                    throw new Exception("Windows endings changed.");
+                if (PlayRecord.Why(139, "Linux") != "the game read or wrote memory it must not (SIGSEGV)" || PlayRecord.Why(143, "Linux") != "closed from outside" ||
+                    PlayRecord.Why(unchecked((int)0xC0000005), "Windows") != "the game read or wrote memory it must not (access violation)")
+                    throw new Exception("Crash words changed.");
+            });
+            step("PIX is refused in new queue files", () =>
+            {
+                if (!QueueCheck.Problems(new[] { "test", "REPO=" + Lab.Root, "PIX=1" }).Any(x => x.StartsWith("PIX=1")) ||
+                    QueueCheck.Problems(new[] { "test", "REPO=" + Lab.Root, "PIX=0" }).Any(x => x.Contains("PIX")))
+                    throw new Exception("PIX=1 must be refused and PIX=0 (old runs' files) accepted.");
+                if (RunTools.KeysFor("WPR + PIX").Any(k => k.StartsWith("PIX"))) throw new Exception("An old PIX run queued again asks for PIX.");
             });
             step("launcher names: play as a word", () =>
             {
@@ -249,13 +243,13 @@ namespace Ltl
                     File.WriteAllText(script, "4s press a");
                     var saved = BenchmarkPreset.Save(name, "series-s", new[]
                     {
-                        "ROUTE=" + route, "INPUT_SCRIPT=" + script, "TIMED=44", "PIX=1", "WPR=CPU", "LARP_RESOLUTION=1920x1080"
+                        "ROUTE=" + route, "INPUT_SCRIPT=" + script, "TIMED=44", "PIX=1", "PIXGPU=1", "WPR=CPU", "LARP_RESOLUTION=1920x1080"
                     }, Lab.Root);
                     File.WriteAllText(route, "changed");
                     File.WriteAllText(script, "changed");
                     var parsed = BenchmarkPreset.Load(name);
                     if (parsed.Mode != "series-s" || !parsed.Settings.SequenceEqual(saved.Settings) ||
-                        !parsed.Settings.Contains("TIMED=44") || !parsed.Settings.Contains("PIX=1") ||
+                        !parsed.Settings.Contains("TIMED=44") || parsed.Settings.Any(x => x.StartsWith("PIX")) ||
                         !parsed.Settings.Contains("WPR=CPU") || U.Read(U.Key(parsed.Settings, "ROUTE")) != "route example" ||
                         U.Read(U.Key(parsed.Settings, "INPUT_SCRIPT")) != "4s press a")
                         throw new Exception("Preset changed after its source files changed.");

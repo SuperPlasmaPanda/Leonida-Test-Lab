@@ -1,10 +1,10 @@
 // Tools in runs: which tools a run uses, and the leaderboard each run goes on.
 //   Settings.txt ToolOn.<id>=1|0: a tool used in every run (Settings > Tools in every run, the Tools window, set_tool).
 //   presentmon is always on (the leaderboards are its numbers); nvidia-smi is on unless turned off; the capture tools
-//   (wpr, pix) are off unless turned on. WprProfiles=<profiles> is the WPR trace's profiles.
-//   A queue file's own key always wins (WPR=, PIX=, NVSMI=); TOOLS=0 in a queue file: Settings' choices
+//   (wpr, rgp) are off unless turned on. WprProfiles=<profiles> is the WPR trace's profiles.
+//   A queue file's own key always wins (WPR=, RGP=, NVSMI=); TOOLS=0 in a queue file: Settings' choices
 //   are not used for that run (only what the file says, with the defaults: nvidia-smi on, every capture off).
-// Captures cost frames, so a run's "tool set" (the capture tools it used: WPR, PIX; Tracy in runs before 2.0's release) decides its leaderboard: plain runs ("" = no capture tools) on today's boards, "Tracy + PIX" runs on their
+// Captures cost frames, so a run's "tool set" (the capture tools it used: WPR, RGP; Tracy in runs before 2.0's release, PIX in runs before 3.0) decides its leaderboard: plain runs ("" = no capture tools) on today's boards, "WPR + RGP" runs on their
 // own. Only like is compared with like. The runner writes Results\Internal\<run>-tools.txt (set=..., then each tool's
 // state and why); older runs' sets are read from their settings file and result.
 using System;
@@ -57,10 +57,10 @@ namespace Ltl
     {
         // The tools that can be used in runs (Tools.All ids), in the order they are shown.
         public static string[] Usable => Os.Name == "Linux" ? OnLinuxPc : OnWindowsPc;
-        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "pix", "rgp" }, OnLinuxPc = { "frametimer", "nvidia-smi", "wpr" };
+        static readonly string[] OnWindowsPc = { "presentmon", "nvidia-smi", "wpr", "rgp" }, OnLinuxPc = { "frametimer", "nvidia-smi", "wpr" };
         public static bool IsTimer(string id) => id == "presentmon" || id == "frametimer";   // (always on)
         // The ones that record so much that they cost frames: a run with any of them goes on a leaderboard of its own.
-        public static readonly string[] Captures = { "wpr", "pix", "rgp" };
+        public static readonly string[] Captures = { "wpr", "rgp" };
         // Shown only where it can work: AMD's profiler only when the card games draw on is AMD's.
         public static bool Offered(string id) => id != "rgp" || Rgp.CardIsAmd();
         // The system's own recorder: Windows' WPR, the Lab's recorder on Linux (one id and one queue key, WPR=). Its part of a tool set:
@@ -89,7 +89,6 @@ namespace Ltl
                 case "presentmon": case "frametimer": return "times every run (always on: the leaderboards are its numbers)";
                 case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from the card maker's own library (AMD's or Intel's) and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
                 case "wpr": return Os.Name == "Linux" ? "a recording of the whole run by the Test Lab's own recorder: which thread ran where and when, who woke it, the files read, the memory taken" : "a Windows Performance Recorder trace of the whole run";
-                case "pix": return "a PIX timing capture of the timed seconds";
                 case "rgp": return "an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (AMD cards, RX 5000 and newer)";
             }
             return "";
@@ -104,7 +103,7 @@ namespace Ltl
         public static string Plain => PlainOn(Os.Name);
         internal static string PlainOn(string system) => system == "Linux" ? LinuxRun : "";
         static string With(string set, string part) => SetName((set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Concat(new[] { part }));
-        static readonly string[] Order = { LinuxRun, "Tracy", "Deep", "WPR", "Recorder", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out)
+        static readonly string[] Order = { LinuxRun, "Tracy", "Deep", "WPR", "Recorder", "PIX", "RGP", "Card times", "Nsight Systems", Experiments, GenFrames };   // (Nsight Systems: test runs before 1.2 left it out; PIX: runs before 3.0, which took it out)
         // A set's name from its parts ("" = no capture tools). Parts in a fixed order, so the same tools give the same name.
         public static string SetName(IEnumerable<string> parts)
         {
@@ -142,7 +141,6 @@ namespace Ltl
         {
             var p = new List<string> { Plain };
             if (On("wpr")) p.Add(Recorder);
-            if (On("pix")) p.Add("PIX");
             if (On("rgp") && Offered("rgp")) p.Add("RGP");
             return SetName(p);
         }
@@ -194,10 +192,9 @@ namespace Ltl
             var l = new List<string> { "TOOLS=0" };
             foreach (var part in (set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries))
             {
-                // (Tracy parts of old runs: no key any more, Tracy was taken out)
+                // (Tracy and PIX parts of old runs: no key any more, both were taken out)
                 if (part == "Tracy (deep)" || part == "Deep") l.Add("DEEP=1");
                 else if (part == "WPR" || part == "Recorder") l.Add("WPR=" + (string.IsNullOrEmpty(wprProfiles) ? WprProfiles : wprProfiles));
-                else if (part == "PIX") l.Add("PIX=1");
                 else if (part == "RGP") l.Add("RGP=1");
             }
             if (l.Any(x => x == "DEEP=1")) l.Add("COMPILE=1");   // (a deep run builds its own diagnostics copy)
@@ -214,8 +211,8 @@ namespace Ltl
             foreach (var k in KeysFor(set, wp)) if (!lines.Any(l => l.StartsWith(k.Substring(0, k.IndexOf('=') + 1)))) lines.Add(k);
             if (tf.TryGetValue("nvidia-smi", out var smi) && smi.StartsWith("off")) lines.Add("NVSMI=0");
         }
-        // The queue keys that choose tools (left out when a run is queued again with KeysFor).
-        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|RGP|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
+        // The queue keys that choose tools (left out when a run is queued again with KeysFor; Tracy's and PIX's: old runs' lines).
+        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|PIXGPU|RGP|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
         // A line on two tool sets that are not the same, or null when they are.
         public static bool OnLinux(string set) => (set ?? "").Split(new[] { " + " }, StringSplitOptions.None).Contains(LinuxRun);
         public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : OnLinux(a) != OnLinux(b) ? $"not like for like: A ran on {(OnLinux(a) ? "Linux" : "Windows")}, B on {(OnLinux(b) ? "Linux" : "Windows")} (other drivers and another frame timer: compare runs of one system)" : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";

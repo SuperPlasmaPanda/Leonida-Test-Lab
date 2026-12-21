@@ -31,7 +31,6 @@ namespace Ltl
         [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool propagate, IntPtr mask, ref Key e); [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool propagate, IntPtr mask, ref Message e);
         [DllImport(X)] static extern bool XTranslateCoordinates(IntPtr d, IntPtr from, IntPtr to, int x, int y, out int toX, out int toY, out IntPtr child);
         [DllImport(X)] static extern IntPtr XGetImage(IntPtr d, IntPtr drawable, int x, int y, uint w, uint h, UIntPtr planes, int format); [DllImport(X)] static extern int XDestroyImage(IntPtr image);
-        [DllImport("libXtst.so.6")] static extern int XTestFakeKeyEvent(IntPtr d, uint key, bool down, UIntPtr delay);
         [DllImport(X)] static extern int XQueryPointer(IntPtr d, IntPtr w, out IntPtr root, out IntPtr child, out int rootX, out int rootY, out int x, out int y, out uint buttons); [DllImport(X)] static extern int XQueryKeymap(IntPtr d, byte[] keys);
         [DllImport(X)] static extern int XSelectInput(IntPtr d, IntPtr w, IntPtr mask); [DllImport(X)] static extern int XPending(IntPtr d); [DllImport(X)] static extern int XNextEvent(IntPtr d, out Message e);
 
@@ -148,7 +147,6 @@ namespace Ltl
                 System.Threading.Thread.Sleep(60);
             }
         }
-        public void TapKey(int key) { foreach (var down in new[] { true, false }) { Ask(() => { XTestFakeKeyEvent(display, XKeysymToKeycode(display, new UIntPtr(Sym(key))), down, UIntPtr.Zero); return XSync(display, false); }); System.Threading.Thread.Sleep(60); } }
 
         // When a person last used the keyboard or mouse. Xwayland has no clock for that, so it is told from what changed since
         // the last look (asked for twice a second in a run): where the pointer is and which keys and buttons are down. It sees

@@ -344,7 +344,7 @@ namespace Ltl
             if (Os.Helper.PresentMon() == null) GetPresentMon(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
             var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
-            WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"), plan.Rgp);
+            WriteTools(r, plan, deep, plan.Wpr != "", plan.Rgp);
             RemoveInputStubs();
             bool routeMode = routeFile != null;
             StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile, out var scriptFlight);
@@ -357,7 +357,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = Os.Windows.Front();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -427,7 +427,7 @@ namespace Ltl
             lifetime.Advance(RunLifetime.Phase.Launch);
             var game = LaunchGame(r, exe, gameArgs, workDir, env);
             if (!game.HasValue) return null;
-            if (wprOn && Os.Name == "Linux") { var g = Os.Helper.Request("wpr", new[] { "game", r.Label, game.Value.pid.ToString() }, 15000); if (!g.StartsWith("ok")) Event($"{r.Label}: the recorder was not told which program is the game: {g}"); }
+            if (wprOn && Os.Name == "Linux") { var g = Os.Helper.Request("wpr", new[] { "game", r.Label, game.Value.ToString() }, 15000); if (!g.StartsWith("ok")) Event($"{r.Label}: the recorder was not told which program is the game: {g}"); }
             var session = new BenchmarkSession
             {
                 Run = r, Facts = facts, Plan = plan, Rgp = rgpSession, Wpr = wprOn,
@@ -458,9 +458,8 @@ namespace Ltl
             return ef != null && int.TryParse(ef.Substring(10).Trim(), out var v) ? Math.Max(first, Math.Min(140, v)) : first;
         }
 
-        static RunFacts MeasureGame(BenchmarkSession session, (int pid, bool pixGpu, int pixGpuTool) game)
+        static RunFacts MeasureGame(BenchmarkSession session, int pid)
         {
-            var (pid, pixGpu, pixGpuTool) = game;
             var r = session.Run;
             var facts = session.Facts;
             var exe = facts.Exe;
@@ -496,7 +495,7 @@ namespace Ltl
             // A warm-up is there to make the shaders: no time limit ends it while they are still being made (nativ64 1.8.6 made them
             // for far longer than the 240 s after which a run is timed without its deck, behind a black screen, 21 Dec 2026).
             bool warmUp = IsWarmUp(r.Label), patient = agentRun || warmUp, warmWaits = false;
-            double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0; bool pixOn = false;
+            double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0;
             Thread tele = null, cardRec = null, hookT = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
@@ -578,14 +577,6 @@ namespace Ltl
                 if (byDeck) SaveShot(pid, Lab.R(r.Label + "-deck.jpg"));
                 File.Delete(doneFile);
                 inputTick = Os.Windows.LastInputTick();
-                // PIX's timing capture starts just before PresentMon (pixtool attaches to the game; a few seconds more
-                // than the timed seconds, as attaching takes a moment).
-                if (plan.Pix && Captures.MakeRoom(40L * (timedSecs + 5), r.Label, Event) is string noPix) { Event($"{r.Label}: no PIX capture: {noPix}"); plan.Pix = false; }
-                if (plan.Pix)
-                {
-                    var pa = Os.Helper.Request("pix", new[] { "start", r.Label, pid.ToString(), (timedSecs * 1000 + PixMarginMs).ToString() }, 15000);
-                    pixOn = pa.StartsWith("ok "); Event($"{r.Label}: PIX timing capture {(pixOn ? "of the timed seconds started" : "not started: " + pa)}");
-                }
                 // (a flight's capture has each frame's start on Windows' performance counter, to be cut to the zones: FlightTrim)
                 var a = Os.Helper.Request("time", routeMode ? new[] { pid.ToString(), timedSecs.ToString(), r.Label, "qpc" } : new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                 if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); return false; }
@@ -635,7 +626,7 @@ namespace Ltl
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                 why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? RunTools.Recorder : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, env.ContainsKey("VICTORY_CARD_TIMES") ? "Card times" : null });
+                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? RunTools.Recorder : null, rgpSession != null ? "RGP" : null, env.ContainsKey("VICTORY_CARD_TIMES") ? "Card times" : null });
                 if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                 if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
@@ -948,7 +939,7 @@ namespace Ltl
                 Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct);
             }
             if (interrupted && rgpSession != null) Rgp.Stop(rgpSession);
-            bool rgpOn = !interrupted && AfterTiming(r, exe, pid, timedFrom, pixGpu, rgpSession);
+            bool rgpOn = !interrupted && AfterTiming(r, exe, pid, timedFrom, rgpSession);
             if (smiPid != 0) StopTool(smiPid);
             Volatile.Write(ref cardStop, true);
             if (interrupted)
@@ -960,10 +951,10 @@ namespace Ltl
                 routeResult = null;
                 ms = null;
             }
-            else FinishCaptures(r, pid, pixOn, pixGpu, pixGpuTool, wprOn, routeMode);
+            else FinishCaptures(r, wprOn, routeMode);
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
-            WriteTools(r, plan, deep, wprOn, pixOn || pixGpu, rgpOn);
+            WriteTools(r, plan, deep, wprOn, rgpOn);
             if (Os.Crashes.DriverHurt(started) is string hurt) Event($"{r.Label}: {hurt}");
             lifetime.Advance(RunLifetime.Phase.Validate);
             RecordTiming(r, facts, routeResult, ms, timedSecs, ref why);
@@ -1113,52 +1104,29 @@ namespace Ltl
             return (eng, target, exeLine, deep, plan);
         }
 
-        static (int pid, bool pixGpu, int pixGpuTool)? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env)
+        static int? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env)
         {
-            int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1"); Os.Windows.KeepAwake();   // (a screen that is off comes on before the game opens its window)
+            Os.Windows.KeepAwake();   // (a screen that is off comes on before the game opens its window)
             foreach (var k in Engine.OwnPanelSwitches(exe)) env[k] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
-            if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
-            if (pixGpu && Captures.MakeRoom(PixGpuMb, r.Label, Event) is string noGpu) { pixGpu = false; Event($"{r.Label}: no PIX graphics capture: {noGpu}"); }
-            if (pixGpu)
+            // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
+            // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
+            string timer = r.Has("TIMER=0") ? null : Os.Processes.CardTimer();
+            if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
+            int pid; try { pid = Os.Processes.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), EnvBlock.With(env), own: true, load: timer); }
+            catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
+            if (timer != null)
             {
-                // PIXGPU=1: PIX takes a graphics capture only of a game it started itself (pixtool attach: "Process not launched
-                // for GPU Capture"), so pixtool starts the game and stays with it; the capture is asked for after the timed seconds.
-                try { pid = PixGpuStart(r, exe, gameArgs, workDir, env, out pixGpuTool); Event($"{r.Label}: started through PIX for a graphics capture (experimental: expect it not to work correctly; the game runs slower under it: this run's fps is not to be compared)"); }
-                catch (Exception e) { r.Done($"not run: PIX did not start the game ({e.Message})"); return null; }
-            }
-            else
-            {
-                // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
-                // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
-                string timer = r.Has("TIMER=0") ? null : Os.Processes.CardTimer();
-                if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
-                try { pid = Os.Processes.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), EnvBlock.With(env), own: true, load: timer); }
-                catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
-                if (timer != null)
-                {
-                    Event($"{r.Label}: card timer " + (Os.Processes.LoadQueued ? "put into the game" : "could not be put into the game"));
-                    if (Os.Processes.LoadQueued) U.Write(Lab.R(r.Label + "-timer.txt"), "card-timer=on (the Lab's timer in the game: the card's work timed on one frame in four while read in detail)");
-                }
+                Event($"{r.Label}: card timer " + (Os.Processes.LoadQueued ? "put into the game" : "could not be put into the game"));
+                if (Os.Processes.LoadQueued) U.Write(Lab.R(r.Label + "-timer.txt"), "card-timer=on (the Lab's timer in the game: the card's work timed on one frame in four while read in detail)");
             }
 
             Os.Processes.WatchExit(pid);   // (its exit code for a crash record: readable only through a handle opened while it runs)
-            return (pid, pixGpu, pixGpuTool);
+            return pid;
         }
 
-        static bool AfterTiming(Run r, string exe, int pid, int timedFrom, bool pixGpu, Rgp.Session rgpSession)
+        static bool AfterTiming(Run r, string exe, int pid, int timedFrom, Rgp.Session rgpSession)
         {
             bool rgpOn = false;
-            // PIXGPU=1: one frame of everything the game asked of the card (every draw, pass and resource), after the timed seconds.
-            // PIX's capture key (F11) is pressed with the game's window in front for a moment.
-            if (pixGpu && Os.Processes.Alive(pid))
-            {
-                r.Progress("Taking the PIX graphics capture", 98);
-                // (tried 12 Dec 2026: PIX does not see a key posted to the window, only a real press with the game in front)
-                var gh = Os.Windows.Largest((uint)pid); var wasFront = Os.Windows.Front(); if (wasFront != gh) { Os.Windows.GiveFocus(gh); Sleep(500); }
-                // (a real key press goes to whatever is in front: never to the person's own window)
-                if (Os.Windows.Front() != gh) Event($"{r.Label}: no PIX graphics capture: Windows did not bring the game to the front, so F11 was not pressed");
-                else { Os.Windows.TapKey(0x7A); Sleep(1000); if (wasFront != gh && wasFront != IntPtr.Zero) Os.Windows.GiveFocus(wasFront); for (int i = 0; i < 45 && Os.Processes.Alive(pid); i++) Sleep(1000); }
-            }
             // RGP=1: one frame, after the timed seconds (the timed numbers never pay for the capture itself).
             if (rgpSession != null)
             {
@@ -1171,21 +1139,18 @@ namespace Ltl
                 Rgp.Stop(rgpSession);
             }
             // AFTER=<seconds> (1 = 10 s): a diagnostic recording made after the timed seconds, while the game still runs, so
-            // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card) and PIX when it is
-            // on this PC: <run>-after-wpr.etl and <run>-after.wpix. Any step that fails is said and the run goes on.
+            // the timed numbers never pay for it. Windows' own recorder (CPU, card, disk: any card): <run>-after-wpr.etl. Any step that fails is said and the run goes on.
             if (int.TryParse(r.Key("AFTER"), out var afterSecs) && afterSecs > 0 && timedFrom >= 0 && Os.Processes.Alive(pid))
             {
                 afterSecs = afterSecs == 1 ? 10 : Math.Min(afterSecs, 60); r.Progress("Recording for diagnosis, after the timed seconds", 98);
                 try
                 {
-                    if (Captures.MakeRoom((Captures.TraceMbPerSecond + 35L) * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
+                    if (Captures.MakeRoom(Captures.TraceMbPerSecond * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder, as measured
                     var ws = Os.Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO", pid.ToString() }, 130000); bool wOn = ws.StartsWith("ok");
-                    bool pOn = false; if (Tools.PixTool() != null) pOn = Os.Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
                     for (int i = 0; i < afterSecs && Os.Processes.Alive(pid); i++) Sleep(1000);
                     string wsaved = "not started: " + ws; if (wOn) { var a = Os.Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{Path.GetFileName(Captures.NewTrace(r.Label + "-after"))} ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
-                    if (pOn) for (int i = 0; i < 120 && !Report.PixProcessFinished(r.Label + "-after") && Os.Processes.Alive(pid); i++) Sleep(1000);
                     AfterReadout(r.Label, exe, r.Tree);
-                    Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. {(Os.Name == "Linux" ? "Recorder" : "Windows recorder")}: {wsaved}. PIX: {(Tools.PixTool() == null ? "not on this PC" : Report.HasPixCapture(r.Label + "-after") ? r.Label + "-after.wpix" : "not saved (see " + r.Label + "-after-pix.log)")}");
+                    Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. {(Os.Name == "Linux" ? "Recorder" : "Windows recorder")}: {wsaved}.");
                 }
                 catch (StopRunner) { throw; }
                 catch (Exception e) { Event($"{r.Label}: the recording after the timed seconds failed ({e.Message}); the run's result is not affected"); }
@@ -1210,21 +1175,10 @@ namespace Ltl
             if (n > 0) Event($"{label}: the queue is paused ({n} tests) because {FrameTimer.Name} saw no frames: the next runs would not be timed either. Resume it once frames are seen again.");
         }
 
-        static void FinishCaptures(Run r, int pid, bool pixOn, bool pixGpu, int pixGpuTool, bool wprOn, bool routeMode)
+        static void FinishCaptures(Run r, bool wprOn, bool routeMode)
         {
-            // pixtool turns its recording into a .wpix after its seconds are over (waited for here up to 3 minutes while
-            // the game still runs, then after the game is closed).
-
-            if (pixOn) { r.Progress("Saving the PIX capture", 99); for (int i = 0; i < 180 && !Report.PixProcessFinished(r.Label) && Os.Processes.Alive(pid); i++) Sleep(1000); }
             U.KillGame();
             if (routeMode) RemoveInputStubs();
-            if (pixGpu) Event($"{r.Label}: PIX graphics capture {PixGpuSave(r.Label, pixGpuTool)}");
-            if (pixOn)
-            {
-                for (int i = 0; i < 600 && !Report.PixProcessFinished(r.Label); i++) Sleep(1000);
-                var wpix = Lab.R(r.Label + ".wpix");
-                Event($"{r.Label}: PIX timing capture {(Report.HasPixCapture(r.Label) ? $"saved: {r.Label}.wpix ({new FileInfo(wpix).Length / 1048576} MB)" : $"not saved (see {r.Label}-pix.log and -pix.err)")}");
-            }
             if (wprOn)
             {
                 r.Progress("Saving the recording", 99);

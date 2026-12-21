@@ -13,7 +13,7 @@ small parts. Read this before adding a feature: most new ideas are one more part
 3. **The title's first words** are listed in `Analysis.CategoryOf`, which puts the part in the window's left column.
 4. **When the input is missing the part is left out**, and `analysis.json` gets `<key>_note` saying why in plain
    words (for example "this build ships no symbol file"). A part never guesses.
-5. **Only signals every build gives** are used: Windows' own counters and recorder, PresentMon, PIX. A build's log is
+5. **Only signals every build gives** are used: Windows' own counters and recorder, PresentMon. A build's log is
    read by shape (repeated lines with numbers), never by a build's name.
 6. **A pure function gets a step in the self test** (`Ui\MainWindow.cs`, `--selftest`).
 7. **Comparisons between builds** are agent commands (`Agent.cs`) on top of the per-run numbers, and write a page
@@ -64,26 +64,13 @@ Function names: the build's symbol file is found anywhere in its folder (a sourc
 
 `CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since Max's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
 
-## Group C: PIX graphics capture (experimental: expect it not to work correctly; PIX often fails to save the capture)
+## Group C: PIX captures (taken out in 3.0)
 
-PIX refuses to attach a graphics capture to a game that is already running ("Process not launched for GPU Capture",
-tried 12 Dec on Popstar RR). So this is its own kind of run: `PIXGPU=1` in a queue file. The Lab starts the game
-through `pixtool launch`, and after the timed seconds presses PIX's capture key (F11, a real key press with the
-game in front for a moment: PIX does not see a key posted to the window). One frame is saved as
-`<run>-gpu.wpix` and its list of calls as `<run>-gpu-events.csv` (the helper runs pixtool for that, since PIX times
-calls only with administrator rights). `agent gpu_capture` reads it. The run goes with the PIX runs, never on the
-plain leaderboard: the game is slower under PIX.
-
-Known from the first tries (12 Dec, Popstar RR):
-- A larp fork keeps the pipelines it compiles under PIX apart from its normal ones (a folder ending in `-pix`), so
-  the first run under PIX builds them all again. The first 50,000 took five minutes, the other 23,000 hours
-  (50 to 350 a minute, the workers mostly waiting). It is a one-time cost per build, and it resumes where it stopped.
-- A frame of the start screen is 194 MB. A frame in the world: not measured yet.
-- The game's own log is not captured in such a run.
-
-Waiting on a reader of the list of calls: ray tracing breakdown, upscaler bill, most expensive draws, pass sizes,
-missing and extra passes (by PIX names), shader-by-shader comparison, wasted copies, biggest textures, the card
-doing two things at once, what fills the video memory by kind.
+PIX timing captures (`PIX=1`) and the experimental graphics capture of one frame (`PIXGPU=1`) were taken out on
+21 Dec 2026: under PIX a build compiles its shaders again into a cache of their own, which took hours, and the
+graphics capture often failed to save. Where the card's time goes comes from the build's own pass timer instead
+(`CARDTIMES=1`, above), and WPR records the rest. Queue files with `PIX=1` are refused with a note; old runs that
+had PIX keep their numbers and their leaderboard, and their `.wpix` files stay in their folders.
 ## Group D: between builds (agent commands; no new recording)
 
 | Feature | Command | Code |

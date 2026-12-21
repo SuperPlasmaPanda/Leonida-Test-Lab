@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 309 done, 19 in progress, 10 not started. 31 cannot be exactly the same.**
+**337 rows: 311 done, 19 in progress, 7 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -230,10 +230,10 @@ same code on both systems.
 | Files read while playing | disk events | the read calls and the pages that came from the disk, from the recorder | Linux or driver | done | checked: the test program's file, count and MB. Files the game maps are counted too, without a time (Linux does not tell it) |
 | VirtualAlloc / RAM traces | WPR profiles | the memory calls (mmap, munmap, mprotect, mremap, brk) with call stacks, from the recorder | Linux or driver | done | checked with a program whose use is known: every place and every MB agree. The analysis lists who holds the memory. Which pages were touched (ReferenceSet, ResidentSet, Pool; off by default on Windows too) is not recorded |
 | WPR CSV export | tracerpt | the recording as .csv, written by the Lab | Lab | done | checked: one line an event, 6.6 million for 67 s |
-| PIX timing capture (PIX=1) | pixtool | the Lab's recorder plus the layer's card timestamps, as a timeline file; NVIDIA Nsight Systems as an option | Lab, optional extra | not started · not 1:1 | **PIX is Windows only**. Same information, not a .wpix file |
-| PIX graphics capture (PIXGPU=1) | pixtool | optional: RenderDoc, or NVIDIA Nsight Graphics, one frame | optional | not started · not 1:1 | **PIX and D3D12 only**. Whether either can capture these ray-traced builds has to be tried |
+| PIX timing capture (PIX=1) | taken out | taken out on both systems | Lab, optional extra | done | **removed on both, 21 Dec 2026**: each capture made the build compile its shaders again (hours). `PIX=1` is refused on both; old runs keep their numbers |
+| PIX graphics capture (PIXGPU=1) | taken out | taken out on both systems | optional | done | **removed on both, 21 Dec 2026**, with the PIX timing capture; `PIXGPU=1` is refused on both |
 | Radeon GPU Profiler (RGP=1) | AMD's tool suite | AMD's tool suite for Linux | optional | not started | works with AMD cards RX 5000 and newer; none here to check with |
-| Open a capture in its program (WPA, PIX, RGP) | WPA, PIX, RGP | the Lab's own timeline page; optional: RenderDoc, Nsight, RGP | optional | not started · not 1:1 | WPA is **Windows only** |
+| Open a capture in its program (WPA, RGP) | WPA, RGP | the Lab's own timeline page; optional: Hotspot, RGP | optional | not started · not 1:1 | WPA is **Windows only** |
 | Storage limit for recordings | Captures.cs | same code | Lab | done | command works on Linux |
 | NVIDIA driver recording (Nsight Systems) | taken out | stays out | Lab | done | not in the Windows version either |
 
@@ -260,7 +260,7 @@ same code on both systems.
 |---|---|---|---|---|---|
 | One prompt per session for the helper | UAC | the system's own question (pkexec), asked before the run, and only when a recording is wanted | Linux or driver | done | timing, card readings and crash records need no rights on Linux. This PC gives the rights without asking, so the question itself has not been seen |
 | Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer) | Lab | done | all of them |
-| Recorder jobs: wpr, pix, pixlist, kill | helper | start, name the game, stop, cancel: jobs of the recorder's administrator part | Linux or driver | done | PIX does not exist on Linux; closing a game needs no such rights |
+| Recorder jobs: wpr, kill | helper | start, name the game, stop, cancel: jobs of the recorder's administrator part | Linux or driver | done | PIX was taken out of both (21 Dec 2026); closing a game needs no such rights |
 | Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | not started · not 1:1 |  |
 
 ## Updates, bug reports, analytics, community
@@ -313,7 +313,6 @@ same code on both systems.
 | `ram_breakdown` | agent command | `ltl ram_breakdown` | Lab | done | the card's data in PC RAM is not told by NVIDIA's driver: left empty |
 | `update_changes` | agent command | `ltl update_changes` | Lab | done | answer read, on real Linux runs |
 | `check_frame_generation` | agent command | `ltl check_frame_generation` | Lab | done |  |
-| `gpu_capture` | agent command | `ltl gpu_capture` | Lab | not started | see PIX graphics capture |
 | `guard` | agent command | `ltl guard` | Lab | done |  |
 | `why` | agent command | `ltl why` | Lab | done |  |
 | `read_recording` | agent command | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | answer and analysis read |

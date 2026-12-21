@@ -158,8 +158,6 @@ namespace Ltl
                 Hit(k.code); if (moved && before != null) BringForward(before);
             }
         }
-        // (to whatever is in front)
-        public void Tap(int key) { if (KeyOf.TryGetValue(key, out var k)) lock (keys) Hit(k.code); }
         void Hit(int code)
         {
             var id = Keyboard(); foreach (var down in new[] { 1u, 0u }) { w.Send(id, 1, unchecked((uint)Environment.TickCount64), (uint)code, down); w.Sync(); if (down == 1) Thread.Sleep(60); }

@@ -80,41 +80,24 @@ namespace Ltl
             foreach (var l in lines ?? new string[0]) { var i = l.IndexOf('='); if (i > 0 && !l.StartsWith("set=")) d[l.Substring(0, i)] = l.Substring(i + 1); }
             return d;
         }
-        // The capture files a run left in Results\Internal (kind -> path): wpr (.etl), pix (.wpix).
+        // The capture files a run left in Results\Internal (kind -> path): wpr (.etl or .perf), rgp (.rgp), after_wpr.
         internal static bool CaptureInterrupted(string label) =>
             File.Exists(Lab.R(label + "-captures-interrupted.txt")) ||
             U.First(Lab.R(label + "-status.txt")).StartsWith("done (skipped", StringComparison.OrdinalIgnoreCase);
-
-        internal static bool HasPixCapture(string label, bool legacy = false)
-        {
-            var file = new FileInfo(Lab.R(label + ".wpix"));
-            if (!file.Exists || file.Length == 0) return false;
-            var marker = Lab.R(label + "-pix.done");
-            return File.Exists(marker) ? U.First(marker) == "done" : legacy;
-        }
-
-        internal static bool PixProcessFinished(string label)
-        {
-            var state = U.First(Lab.R(label + "-pix.done"));
-            return state != "" && state != "started";
-        }
 
         public static Dictionary<string, object> Captures(string label)
         {
             var d = new Dictionary<string, object>();
             if (CaptureInterrupted(label)) return d;
-            foreach (var k in new[] { Tuple.Create("wpr", ""), Tuple.Create("pix", ".wpix"), Tuple.Create("rgp", ".rgp"), Tuple.Create("after_wpr", "-after"), Tuple.Create("after_pix", "-after.wpix") })
+            // (PIX captures of runs before 3.0 stay in the run's folder; PIX was taken out, so they are not offered to open)
+            foreach (var k in new[] { Tuple.Create("wpr", ""), Tuple.Create("rgp", ".rgp"), Tuple.Create("after_wpr", "-after") })
             {
                 string path = k.Item1.EndsWith("wpr") ? Ltl.Captures.Trace(label + k.Item2) : Lab.R(label + k.Item2);
-                if (k.Item1 == "pix" || k.Item1 == "after_pix")
-                {
-                    if (HasPixCapture(k.Item1 == "pix" ? label : label + "-after", legacy: true)) d[k.Item1] = path;
-                }
-                else if (File.Exists(path)) d[k.Item1] = path;
+                if (File.Exists(path)) d[k.Item1] = path;
             }
             return d;
         }
-        public static string CaptureName(string kind, string file) => file.EndsWith(".perf") ? (kind == "after_wpr" ? "Recording of the seconds after the timing" : "Recording of the whole run") + " (open in Hotspot, perf or Firefox' profiler)" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "rgp" ? "Radeon GPU Profiler capture of one frame (open in Radeon GPU Profiler)" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
+        public static string CaptureName(string kind, string file) => file.EndsWith(".perf") ? (kind == "after_wpr" ? "Recording of the seconds after the timing" : "Recording of the whole run") + " (open in Hotspot, perf or Firefox' profiler)" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "rgp" ? "Radeon GPU Profiler capture of one frame (open in Radeon GPU Profiler)" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind;
 
         internal static int TimedSeconds(string value) =>
             int.TryParse(value, out var seconds) ? Math.Max(10, Math.Min(180, seconds)) : 30;
@@ -250,7 +233,7 @@ namespace Ltl
                 foreach (var l in U.Lines(In("-route.txt")))
                     if (l.Contains("bench route:")) routeZones.Add(l.Trim());
             }
-            // Where its captures are, for the Analysis window's buttons (PIX, Windows Performance Analyzer).
+            // Where its captures are, for the Analysis window's buttons (Windows Performance Analyzer or Hotspot, Radeon GPU Profiler).
             var caps = Captures(label);
             if (caps.Count > 0) U.Write(Path.Combine(dir, "captures.txt"), string.Join("\r\n", caps.Select(k => k.Key + ": " + k.Value)) + "\r\n");
             var md = new List<string> { $"# {b}, {rn}", "", "- Result: " + status, "- Got as far as: " + (x.Stage ?? ""), "- Memory (whole run, memory.csv): " + (x.Memory ?? ""), $"- Counted: {((bool)run["counted"] ? "yes" : "no")} ({run["kind"]})", "- Console: " + mode,

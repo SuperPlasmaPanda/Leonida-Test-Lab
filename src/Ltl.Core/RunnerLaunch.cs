@@ -14,14 +14,12 @@ namespace Ltl
     public static partial class Runner
     {
         // ---------------- the tools of a run ----------------
-        class ToolPlan { public bool Pix, Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        class ToolPlan { public bool Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
         // A Radeon GPU Profiler capture of one frame: room kept for it (instruction tracing off; AMD's default trace buffers).
         const long RgpMb = 1024;
-        // PIX's capture runs this much longer than the timed seconds (pixtool attaches first, which takes a moment).
-        const int PixMarginMs = 5000;
         // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
-        // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off). PIX is checked for being on
-        // this PC before the game starts.
+        // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off).
+        // (PIX captures were taken out on 21 Dec 2026. A PIX= line in an old queue file is refused by QueueCheck.)
         // (NVIDIA Nsight Systems was tried for 1.2 and left out: on the test PC its report never finished saving.)
         static ToolPlan PlanTools(Run r, bool report = true)
         {
@@ -33,29 +31,28 @@ namespace Ltl
             // WPR
             if (val("WPR") != null) { p.Wpr = val("WPR") == "0" ? "" : val("WPR"); p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (queue file)"; }
             else { p.Wpr = global("wpr") ? RunTools.WprProfiles : ""; p.Why["wpr"] = (p.Wpr != "" ? "on" : "off") + " (" + from("wpr") + ")"; }
-            // PIX, nvidia-smi
+            // nvidia-smi, RGP
             Action<string, string, Action<bool>> one = (key, id, set) =>
             {
                 bool on; string why;
                 if (val(key) != null) { on = val(key) != "0" && val(key) != ""; why = "queue file"; } else { on = global(id); why = from(id); }
                 set(on); p.Why[id] = (on ? "on" : "off") + " (" + why + ")";
             };
-            one("PIX", "pix", v => p.Pix = v); one("NVSMI", "nvidia-smi", v => p.Smi = v); one("RGP", "rgp", v => p.Rgp = v);
+            one("NVSMI", "nvidia-smi", v => p.Smi = v); one("RGP", "rgp", v => p.Rgp = v);
             if (r.Has("DEEP=1") && !p.Smi) { p.Smi = true; p.Why["nvidia-smi"] = "on (DEEP=1: every field, 10 times a second)"; }
             // A capture that is not on this PC is left out here, before the game's exe is chosen: such a run is then what it
             // would be without it.
             if (p.Rgp && Rgp.Cli() == null) { p.Rgp = false; p.Why["rgp"] = "off (Radeon GPU Profiler is not on this PC)"; if (report) Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but AMD's tools are not on this PC (Settings > All tools > Get it): run without it"); }
             if (p.Rgp && !Rgp.CardIsAmd()) { p.Rgp = false; p.Why["rgp"] = "off (the game's card is not AMD's)"; if (report) Event($"{r.Label}: an AMD Radeon GPU Profiler capture was asked for, but the card games draw on here is not AMD's: run without it"); }
-            if (p.Pix && Tools.PixTool() == null) { p.Pix = false; p.Why["pix"] = "off (PIX is not on this PC)"; if (report) Event($"{r.Label}: a PIX capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             return p;
         }
         // Results\Internal\<run>-tools.txt: the run's set of capture tools (its leaderboard), each tool on or off and why.
-        static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool pix, bool rgp)
+        static void WriteTools(Run r, ToolPlan p, bool deep, bool wpr, bool rgp)
         {
-            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? RunTools.Recorder : null, pix ? "PIX" : null, rgp ? "RGP" : null });
+            var set = RunTools.SetName(new[] { deep ? "Deep" : null, wpr ? RunTools.Recorder : null, rgp ? "RGP" : null });
             Func<string, bool, string> line = (id, on) => { var w = p.Why.TryGetValue(id, out var x) ? x : ""; var why = Regex.Match(w, @"\((.*)\)$").Groups[1].Value; if (w.StartsWith("on") && !on) why += "; asked for, but it did not run: see the events"; return $"{id}={(on ? "on" : "off")}" + (why != "" ? $" ({why})" : ""); };
             var lines = new List<string> { "set=" + set, "os=" + Os.Name, (Os.Name == "Linux" ? "frametimer" : "presentmon") + "=on (always)", line("nvidia-smi", p.Smi) };
-            lines.Add(line("wpr", wpr)); if (Os.Name == "Windows") { lines.Add(line("pix", pix)); lines.Add(line("rgp", rgp)); }
+            lines.Add(line("wpr", wpr)); if (Os.Name == "Windows") lines.Add(line("rgp", rgp));
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }
             try { var ct = Lab.R(r.Label + "-cardtimes.txt"); if (File.Exists(ct)) lines.Add(File.ReadAllText(ct).Trim()); } catch { }   // (CARDTIMES=1 asked of a build without the timer)
@@ -229,38 +226,6 @@ namespace Ltl
         // The build's own launcher is started once for real; when it has started victory.exe, that
         // process's settings, exe, extra arguments and folder are read and the game is closed. Kept in
         // Results\Internal\launchers for the build's next runs. If that fails, its text is read instead.
-        // PIX graphics capture (PIXGPU=1). pixtool, https://learn.microsoft.com/windows/pix/gpu-captures/pixtool : "launch <exe>"
-        // starts the game for capture and "programmatic-capture --until-exit save-all-captures <dir>" keeps pixtool with it
-        // and saves what was captured when the game closes. One frame is about PixGpuMb on disk (the storage limit is asked).
-        const long PixGpuMb = 3000;
-        static int PixGpuStart(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env, out int tool)
-        {
-            var dir = Lab.R(r.Label + "-gpu"); try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } Directory.CreateDirectory(dir);
-            Func<string, string> q = s => "\"" + s.Replace("\"", "\\\"") + "\"";
-            var a = new StringBuilder($"set-gpu-capture-parameters --frames=1 --capture-key=F11 launch {q(exe)} --command-line={q(gameArgs)} --working-directory={q(workDir)}");
-            foreach (var kv in env) if (!string.IsNullOrEmpty(kv.Value)) a.Append(" --setenv=" + q(kv.Key + "=" + kv.Value));
-            a.Append($" programmatic-capture --until-exit save-all-captures {q(dir)}");
-            var t0 = DateTime.Now.AddSeconds(-2);
-            tool = Os.Processes.Start(Tools.PixTool(), a.ToString(), workDir, Lab.R(r.Label + "-gpu-pix.log"), Lab.R(r.Label + "-gpu-pix.err"));
-            for (int i = 0; i < 60; i++)
-            {
-                Sleep(500);
-                foreach (var p in Os.Processes.Named(Path.GetFileNameWithoutExtension(exe)))
-                    try { if (p.StartTime >= t0 && string.Equals(Os.Processes.ProgramOf(p), exe, StringComparison.OrdinalIgnoreCase)) { Os.OwnGames.Add(p.Id); return p.Id; } } catch { }
-            }
-            throw new Exception($"no {Path.GetFileName(exe)} after 30 s: see {r.Label}-gpu-pix.log");
-        }
-        // After the game is closed: pixtool saves its captures and ends; the largest becomes <run>-gpu.wpix.
-        static string PixGpuSave(string label, int tool)
-        {
-            for (int i = 0; i < 600 && Os.Processes.Alive(tool); i++) Sleep(1000);
-            var dir = Lab.R(label + "-gpu"); var got = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.wpix").OrderByDescending(f => f.Length).FirstOrDefault() : null;
-            if (got == null) return $"not saved (see {label}-gpu-pix.log)";
-            var to = Lab.R(label + "-gpu.wpix"); try { File.Delete(to); File.Move(got.FullName, to); Directory.Delete(dir, true); } catch (Exception e) { return "taken, but not moved: " + e.Message; }
-            // (the table of every call with the card's time for it: the helper runs pixtool, since PIX times calls only with administrator rights)
-            var list = Os.Helper.Request("pixlist", new[] { label }, 1260000);
-            return $"saved: {label}-gpu.wpix ({new FileInfo(to).Length / 1048576} MB); its event list: {(list.StartsWith("ok") ? label + "-gpu-events.csv" : list)}";
-        }
         static Launch LauncherSetup(Run r, bool fresh, string cacheDir)
         {
             var cache = LaunchFile(r.Tree);

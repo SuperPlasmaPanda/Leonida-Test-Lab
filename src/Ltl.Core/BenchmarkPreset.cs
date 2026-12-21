@@ -14,9 +14,11 @@ namespace Ltl
         static string Root => Path.Combine(Lab.Data, "Benchmark presets");
         static readonly HashSet<string> Options = new HashSet<string>(new[]
         {
-            "ROUTE", "EXTERNAL", "TIMED", "PRESS", "GUARD", "INPUT_SCRIPT", "WPR", "WPR_CSV", "PIX", "PIXGPU",
+            "ROUTE", "EXTERNAL", "TIMED", "PRESS", "GUARD", "INPUT_SCRIPT", "WPR", "WPR_CSV",
             "RGP", "CARDTIMES", "NVSMI", "AFTER", "DEEP", "INI", "FEATURES"
         }, StringComparer.Ordinal);
+        // Settings of tools taken out (PIX, in 3.0): presets saved before keep loading, without them.
+        static readonly HashSet<string> Retired = new HashSet<string>(new[] { "PIX", "PIXGPU" }, StringComparer.Ordinal);
 
         BenchmarkPreset(string name, string mode, string[] settings)
         {
@@ -35,6 +37,7 @@ namespace Ltl
                 var line = raw.Trim().TrimStart('\uFEFF');
                 if (line.Length == 0 || line.StartsWith("#")) continue;
                 var key = QueueCheck.Key(line);
+                if (key != null && Retired.Contains(key)) continue;
                 if (key == null || !(Options.Contains(key) || QueueCheck.GameSetting(key) || QueueCheck.PassedAsIs(key)))
                     throw new InvalidDataException("Unsupported benchmark setting " + line);
                 if (!seen.Add(key)) throw new InvalidDataException("Duplicate benchmark setting " + key);
@@ -56,7 +59,6 @@ namespace Ltl
             {
                 AddDefault("WPR", RunTools.On("wpr") ? RunTools.WprProfiles : "0");
                 AddDefault("WPR_CSV", "0");
-                AddDefault("PIX", RunTools.On("pix") ? "1" : "0");
                 AddDefault("RGP", RunTools.On("rgp") ? "1" : "0");
                 AddDefault("NVSMI", RunTools.On("nvidia-smi") ? "1" : "0");
             }

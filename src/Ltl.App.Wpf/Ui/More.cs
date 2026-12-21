@@ -153,7 +153,7 @@ namespace Ltl
 
         // Asked once, the first time the window opens (Settings.txt: FirstRunAsked=1 afterwards): turn on advanced mode.
         // It downloads nothing: PresentMon comes with the Test Lab; Windows' own recorder and nvidia-smi (with NVIDIA's
-        // driver) are already on the PC. Then the Tools window, where PIX and the like can be got from their makers.
+        // driver) are already on the PC. Then the Tools window, where Windows Performance Analyzer and the like can be got from their makers.
         // Not now: the cog has the same choice later.
         // preview: shown as it is on a first start, for a picture (window request open first-run); its answer changes nothing.
         void FirstRunOffer(bool preview = false)
@@ -168,7 +168,7 @@ namespace Ltl
                 }
                 var tools = Os.Name == "Linux" ? "Nothing is downloaded. The frame timer comes with the Test Lab, and nvidia-smi with NVIDIA's driver.\n\n"
                     : "Nothing is downloaded. PresentMon comes with the Test Lab; Windows Performance Recorder, and nvidia-smi with NVIDIA's driver, are already on Windows.\n\n"
-                    + "Next, a list of the other tools that open what it records (PIX, Windows Performance Analyzer). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n";
+                    + "Next, a list of the other tools that open what it records (Windows Performance Analyzer; Radeon GPU Profiler on an AMD card). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n";
                 var text = "Turn on advanced mode?\n\n"
                     + "Advanced mode adds the Analysis window: charts and breakdowns of every run (where each frame's time goes, the CPU, the graphics card, memory, stutters and their causes).\n\n"
                     + tools
@@ -292,7 +292,7 @@ namespace Ltl
                 + "<WrapPanel x:Name=\"UseTools\"/>"
                 + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
 
-                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside" + (Os.Name == "Linux" ? "" : " (PIX, Windows Performance Analyzer...)") + ": where each comes from and whether it is on this PC\"/></StackPanel>"
+                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside" + (Os.Name == "Linux" ? "" : " (Windows Performance Analyzer, Radeon GPU Profiler...)") + ": where each comes from and whether it is on this PC\"/></StackPanel>"
                 + "</StackPanel></Grid></ScrollViewer>"
                 + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#877D98\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
@@ -339,7 +339,7 @@ namespace Ltl
                 foreach (var id in RunTools.Usable.Where(x => RunTools.Offered(x) || RunTools.On(x)))
                 {
                     var t = Tools.Get(id); bool h = t.Here || RunTools.ReadsItself(id);
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? RunTools.Recorder : id == "pix" ? "PIX" : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
+                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? RunTools.Recorder : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
                         ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || RunTools.IsTimer(id) ? "" : " Not on this PC: All tools > Get it.") };
                     ToolTipService.SetShowOnDisabled(cb, true);
                     cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };

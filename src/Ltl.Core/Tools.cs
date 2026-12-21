@@ -1,8 +1,8 @@
 // The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC.
 // Open-source ones come with the Test Lab (PresentMon). The others are never shipped here: the Test Lab gets them straight from their maker. Microsoft's compiler
-// comes from Microsoft's servers; PIX: the newest installer is found on the maker's own download page,
-// downloaded from the maker's servers, its digital signature checked (valid, and signed by the maker), then run in its
-// own quiet-with-progress mode (Windows asks for administrator rights). Windows Performance Analyzer comes from the
+// comes from Microsoft's servers; AMD's Radeon GPU Profiler: the newest .zip is found on the maker's own download page,
+// downloaded from the maker's servers, unpacked, and its program's digital signature checked (valid, and signed by the
+// maker) before it is put in place. Windows Performance Analyzer comes from the
 // Microsoft Store through Windows' own winget. If a maker asks for a sign-in, its page opens instead. Windows Performance
 // Recorder comes with Windows, nvidia-smi with NVIDIA's driver. Test-only tools that change Windows' settings for a
 // program (GFlags, UMDH's heap tracing) are left out on purpose.
@@ -18,11 +18,10 @@ namespace Ltl
         public string Id, Name, Maker, License, What, HowGot, Page;
         public string System;             // the only system it is for; null: both
         public bool Auto;                 // the Test Lab downloads it itself (with advanced mode's files)
-        // Got straight from its maker: LinkPage is the maker's own download page, read each time for the newest installer
+        // Got straight from its maker: LinkPage is the maker's own download page, read each time for the newest .zip
         // (LinkPattern, the first match); or Winget, a Microsoft Store id installed with Windows' own winget. Signer: the
-        // installer's digital signature must be valid and name this company before it is run. InstallArgs: its own
-        // quiet-with-progress switches ({file} is the downloaded file).
-        public string LinkPage, LinkPattern, Signer, InstallExe, InstallArgs, Winget;
+        // company whose valid digital signature its program must carry.
+        public string LinkPage, LinkPattern, Signer, Winget;
         // A .zip instead of an installer: unpacked into Data\Tools\<Unzip>; SignedExe (a program inside it) must be signed by Signer.
         public string Unzip, SignedExe;
         public bool Installable => LinkPage != null || Winget != null;
@@ -82,12 +81,6 @@ namespace Ltl
                 What = "viewer: opens the recorder's files as graphs and lists (optional)", HowGot = "from your distribution's own app store or package list, as \"hotspot\"",
                 Page = "https://github.com/KDAB/hotspot",
                 Find = () => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(x => x != "").Select(x => System.IO.Path.Combine(x, "hotspot")).FirstOrDefault(File.Exists) },
-            new ToolInfo { Id = "pix", System = "Windows", Name = "PIX on Windows", Maker = "Microsoft", License = "free, not open source",
-                What = "Microsoft's profiler and graphics debugger: timing captures of the CPU and the card, and captures of one frame step by step", HowGot = "the newest installer downloaded from Microsoft's servers, its signature checked, then installed (Windows asks for administrator rights)",
-                Page = "https://devblogs.microsoft.com/pix/download/", LinkPage = "https://devblogs.microsoft.com/pix/download/",
-                LinkPattern = @"https://download\.microsoft\.com/download/[^""'<> ]+/PIX-[0-9.]+-Installer-x64\.exe", Signer = "Microsoft Corporation",
-                InstallArgs = "/passive /norestart",
-                Find = () => FirstFile(System.IO.Path.Combine(Pf, "Microsoft PIX"), "WinPix.exe") },
             // AMD: the Radeon Developer Tool Suite (Radeon Developer Panel CLI and Radeon GPU Profiler), a .zip on AMD's own
             // server, linked from the tools' own release page; nothing installed, unpacked into Data\Tools.
             new ToolInfo { Id = "rgp", System = "Windows", Name = "Radeon GPU Profiler", Maker = "AMD", License = "free, open source (MIT)",
@@ -99,9 +92,6 @@ namespace Ltl
         };
 
         // The programs inside the tools that runs and the Analysis window use (null: not on this PC).
-        // PIX: pixtool.exe beside WinPix.exe (C:\Program Files\Microsoft PIX\<version>\), the newest version.
-        public static string WinPix() => Get("pix")?.Path;
-        public static string PixTool() { var w = WinPix(); var t = w == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(w), "pixtool.exe"); return t != null && File.Exists(t) ? t : null; }
         // What opens the system's own recordings: Windows Performance Analyzer (.etl), Hotspot on Linux (perf.data).
         public static string TraceViewer() => Get(Os.Name == "Linux" ? "hotspot" : "wpa")?.Path;
         // xperf.exe comes with the Windows Performance Toolkit, beside the recorder. null: not on this PC.
@@ -137,40 +127,14 @@ namespace Ltl
                 }
             }
             if (t.LinkPage == null) { page = true; return "No direct download for this one: its page opens."; }
-            say("Finding the newest installer on " + new Uri(t.LinkPage).Host + "…");
+            say("Finding the newest download on " + new Uri(t.LinkPage).Host + "…");
             var html = Net.Get(t.LinkPage);
             var m = System.Text.RegularExpressions.Regex.Match(html, t.LinkPattern);
             if (!m.Success) { page = true; return "Its download link was not found on the maker's page: the page opens instead."; }
             var url = System.Net.WebUtility.HtmlDecode(m.Value);
             var dir = System.IO.Path.Combine(Lab.Tools, "Installers"); Directory.CreateDirectory(dir);
             var file = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(new Uri(url).AbsolutePath));
-            if (t.Unzip != null) return Unzip(t, url, file, say);
-            if (!File.Exists(file) || !Signed(file, t.Signer))
-            {
-                var tmp = file + ".part";
-                if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch { } page = true; return "The maker asks for a sign-in before this download: its page opens, sign in there and the download starts."; }
-                if (File.Exists(file)) File.Delete(file);
-                File.Move(tmp, file);
-            }
-            if (!Signed(file, t.Signer)) { try { File.Delete(file); } catch { } return $"Not installed: the download is not signed by {t.Signer}, so it was deleted."; }
-            say("Installing (Windows asks for administrator rights)…");
-            var exe = t.InstallExe ?? file; var args = (t.InstallArgs ?? "").Replace("{file}", file);
-            try
-            {
-                using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = true, Verb = "runas" }))
-                {
-                    p.WaitForExit();
-                    if (p.ExitCode != 0 && p.ExitCode != 3010) U.Log(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " installer exit " + p.ExitCode);
-                }
-                // An installer that did not take its quiet switches: run once more with its own windows.
-                if (!t.Here && t.InstallExe == null)
-                {
-                    say("Installing with its own windows…");
-                    using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true, Verb = "runas" })) p.WaitForExit();
-                }
-            }
-            catch (System.ComponentModel.Win32Exception) { return "Not installed: Windows' permission was declined."; }
-            return t.Here ? "Installed." : "The installer finished, but the tool was not found where it usually goes (see tools-install.txt).";
+            return Unzip(t, url, file, say);   // (every tool got from a maker's page comes as a .zip)
         }
 
         // A tool that comes as a .zip: downloaded, unpacked beside its final folder, its program's signature checked, then

@@ -301,9 +301,6 @@ namespace Ltl
         // Enter, sent to one window only (a message in its own queue: the keyboard and the window in front are left alone).
         [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
         // (a key down and up posted to one window: nothing is typed anywhere else)
-        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-        // (a real key press, which goes to whatever window is in front: only for a tool that reads the keyboard itself, as PIX's capture key)
-        public static void TapKey(int vk) { keybd_event((byte)vk, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); keybd_event((byte)vk, 0, 2, UIntPtr.Zero); }
         public static void PressKey(IntPtr h, int vk, int scan) { if (h == IntPtr.Zero) return; PostMessage(h, 0x0100, (IntPtr)vk, (IntPtr)(1 | (scan << 16))); PostMessage(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)(long)(0xC0000001 | ((uint)scan << 16)))); }
         public static void PressEnter(IntPtr h) { if (h == IntPtr.Zero) return; PostMessage(h, 0x0100, (IntPtr)0x0D, (IntPtr)0x001C0001); PostMessage(h, 0x0101, (IntPtr)0x0D, unchecked((IntPtr)(long)0xC01C0001)); }
         public delegate bool EnumProc(IntPtr h, IntPtr l);

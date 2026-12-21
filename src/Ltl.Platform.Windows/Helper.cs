@@ -9,8 +9,6 @@
 //   nvprofile-remove  takes a build's program out of that profile again (the Play menu's undo)
 //   wpr   starts or stops a Windows Performance Recorder trace (WPR=<profiles> on a test): wpr.exe comes with
 //         Windows and needs administrator rights; the trace is Results\Internal\<run>-wpr.etl
-//   pix   a PIX timing capture of the running game for the timed seconds (PIX=1): pixtool.exe (signed by Microsoft)
-//         attaches to the game; the capture is Results\Internal\<run>.wpix
 // It ends with the window (a window that restarts keeps it: see NextWindow).
 using System;
 using System.Collections.Generic;
@@ -185,7 +183,7 @@ namespace Ltl
                         if (l.Length != 1 || !SafeName.IsMatch(l[0])) return "error: bad request";
                         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                         {
-                            Lab.R(l[0] + "-presentmon.done"), Lab.R(l[0] + "-pix.done"), Lab.R(l[0] + "-after-pix.done")
+                            Lab.R(l[0] + "-presentmon.done")
                         };
                         foreach (var child in kids.Where(k => names.Contains(k.Item2)).ToArray())
                             if (!child.Item1.HasExited) child.Item1.Kill();
@@ -358,39 +356,8 @@ namespace Ltl
                         try { return NvHeap.Remove(exe); }
                         catch (Exception ex) { return "error: " + ex.Message; }
                     }
-                case "pix":
-                    {
-                        // start, run name, the game's process id, milliseconds
-                        if (l.Length < 4 || l[0] != "start" || !SafeName.IsMatch(l[1]) || !int.TryParse(l[2], out var gpid) || !int.TryParse(l[3], out var ms) || ms < 1000 || ms > 600000) return "error: bad request";
-                        try { var gp = Process.GetProcessById(gpid); if (!Engine.ProcNames.Contains(gp.ProcessName, StringComparer.OrdinalIgnoreCase)) return "error: that process is not a game"; } catch { return "error: the game is not running"; }
-                        var px = Tools.PixTool(); if (px == null) return "error: pixtool.exe was not found (PIX on Windows is not installed)";
-                        if (!Signed.By(px, "Microsoft")) return "error: pixtool.exe is not signed by Microsoft: not run";
-                        var wpix = Lab.R(l[1] + ".wpix"); var done = Lab.R(l[1] + "-pix.done");
-                        // Clear prior output before starting. A file created by PIX before exit is still incomplete.
-                        File.Delete(wpix);
-                        RunExport.WriteIndex(done, "started");
-                        var child = LabProc.StartTracked(px, string.Format(PixArgs, gpid, wpix, ms), Path.GetDirectoryName(px), Lab.R(l[1] + "-pix.log"), Lab.R(l[1] + "-pix.err"));
-                        kids.Add(Tuple.Create(child, done));
-                        return "ok " + child.Id;
-                    }
-            }
-            if (kind == "pixlist")
-            {
-                // run name: a graphics capture's event list as a table, with the card's time for every call (PIX needs administrator rights to time them)
-                if (l.Length < 1 || !SafeName.IsMatch(l[0])) return "error: bad request";
-                var px = Tools.PixTool(); if (px == null) return "error: pixtool.exe was not found (PIX on Windows is not installed)";
-                if (!Signed.By(px, "Microsoft")) return "error: pixtool.exe is not signed by Microsoft: not run";
-                var wpix = Lab.R(l[0] + "-gpu.wpix"); var csv = Lab.R(l[0] + "-gpu-events.csv"); if (!File.Exists(wpix)) return "error: no capture " + wpix;
-                try { File.Delete(csv); } catch { }
-                int id = LabProc.Start(px, $"open-capture \"{wpix}\" save-event-list \"{csv}\" --counters=*", Path.GetDirectoryName(px), Lab.R(l[0] + "-gpu-list.log"), Lab.R(l[0] + "-gpu-list.err"));
-                try { using (var p = Process.GetProcessById(id)) if (!p.WaitForExit(1200000)) { p.Kill(); return "error: the event list took over 20 minutes"; } } catch { }
-                return File.Exists(csv) ? "ok " + new FileInfo(csv).Length : "error: no event list (see " + l[0] + "-gpu-list.log)";
             }
             return "error: unknown request";
         }
-        // The command lines, from the makers' own documentation (see the note in research and AGENTS.md):
-        // PIX, https://learn.microsoft.com/windows/pix/gpu-captures/pixtool : "attach <targetProcessId>" then
-        //   "take-new-timing-capture <filename> --duration=<n>" (milliseconds; the folder must exist).
-        const string PixArgs = "attach {0} take-new-timing-capture \"{1}\" --duration={2}";
     }
 }

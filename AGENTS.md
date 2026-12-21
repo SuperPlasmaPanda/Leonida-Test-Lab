@@ -18,7 +18,7 @@ Neither needs administrator rights. The Test Lab window must be open for tests t
 runner is part of it); `lab_status` says whether it is. When the first benchmark of a session
 starts, Windows shows the person one permission prompt: it starts the Test Lab's helper, the only
 part with administrator rights, which runs Intel PresentMon (Windows lets only administrators read
-its frame events), and runs WPR and PIX's pixtool for runs that use them. If the person declines, tests wait
+its frame events), and runs WPR for runs that use it. If the person declines, tests wait
 (`start_tests` asks again). Adding a build needs no prompt.
 
 Everything the window offers has a tool: the leaderboards, the run going on, the queue (pause,
@@ -38,7 +38,7 @@ The same Test Lab, the same tools, as a native program (`leonida-test-lab`, one 
   have PresentMon's names where they mean the same. `MsUntilTaken` (X11) stands in place of `MsUntilDisplayed`: the desktop took the frame, its
   light comes up to one refresh later. A column that is not in the file was not told, and is never filled in. Linux and Windows results are
   never on one board.
-- WPR, PIX, ETW and DRED do not exist; a tool that has no Linux half says "not on Linux yet". `docs/linux-parity.md` has every feature's state.
+- WPR, ETW and DRED do not exist (PIX is out of the Test Lab on both systems); a tool that has no Linux half says "not on Linux yet". `docs/linux-parity.md` has every feature's state.
 - **Wayland**: a game on an NVIDIA card runs under X11 (XWayland) when another card draws the desktop (the driver opens no Wayland window there). The Lab can
   not always bring a window to the front, and the overlay's key is not heard over a native Wayland game on COSMIC.
 - **A locked PC** (`preflight` and the run's events say so): tests run and are timed, but no window gets the keyboard and nothing is shown.
@@ -76,7 +76,7 @@ Codex (`~/.codex/config.toml`):
 | `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders; `playing` and `tests_waiting` while the person plays |
 | `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, best results |
 | `build_settings` | the `VICTORY_*` settings a source build reads, with the comment where each is read |
-| `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names; one board per set of capture tools (`tools`: none by default, a set such as `WPR + PIX`, or `all`; `tool_sets` lists the sets that have runs) |
+| `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names; one board per set of capture tools (`tools`: none by default, a set such as `WPR` or `WPR + RGP`, or `all`; `tool_sets` lists the sets that have runs) |
 | `list_runs` | runs newest first; filter by build or name; also unfinished ones; each with its `tool_set` |
 | `get_run` | one run: status, frame statistics, settings, run.md, warnings, every file's path; `tool_set`, `tools` (each tool on or off and why), `captures` |
 | `get_frame_detail` | the run's full frame-time breakdown (frames.md) |
@@ -92,7 +92,6 @@ Codex (`~/.codex/config.toml`):
 | `best_of_builds` | which build is fastest at each part of a frame, against a reference build (page in `Results\Comparisons`) |
 | `update_changes` | what got faster or slower between an old and a new version, lined up with the release notes (`notes`, or `release-notes.txt` in the build's folder) |
 | `check_frame_generation` | finds runs whose frames were partly made up by a frame generator (PresentMon: the game started a new frame only every second or third frame shown, or the build's log says so when PresentMon cannot tell). Such a run goes on a list of its own, "Frame generation on (not real frames)"; new runs are checked when they end |
-| `gpu_capture` | (experimental, see `PIXGPU`) reads a PIX graphics capture of one frame (a run with `PIXGPU=1`): the card's time by pass and the most expensive calls |
 | `guard` | the guard on a build of our own: is its newest result worse than a reference's (fps, 1% low, stutters, frames off the beat, each part of the frame)? Answers ok, worse or better with the reasons |
 | `why` | why a run got its result, or why one of two is slower, in a few sentences with the numbers |
 | `unclaimed_hot_spots` | a build's busiest functions (a run with AFTER=1 and its symbol file) looked up in every other fork's source on this PC: different there (a lead), the same everywhere (unclaimed), or not there |
@@ -103,7 +102,7 @@ Codex (`~/.codex/config.toml`):
 | `recordings_storage` | the storage limit for raw recordings: limit, use, files; sets the limit |
 | `note_run` | a note on a run, shown at the top of its analysis |
 | `export_run` | one .zip to share a run (no game log unless `with_log`) |
-| `open_capture` | opens a run's PIX or Windows recorder capture in its own program |
+| `open_capture` | opens a run's recording (WPR trace, or a Linux recording in Hotspot) or AMD capture in its own program |
 | `queue_ab` | queue an A/B set in one call: a preset or base lines plus one change, N pairs `<stem>-a, ref-<stem>-a, <stem>-b, ...` (below) |
 | `ab_summary` | one table for an A/B set (a stem or labels): fps, lows, stutters, RAM, VRAM, shared, commit, copystat memory/windows, picture; means of test and reference and the difference; sanity flags (below) |
 | `wait_for_runs` | wait until runs finish (up to 15 min per call) and get their status and fps |
@@ -124,10 +123,10 @@ Codex (`~/.codex/config.toml`):
 | `prioritize` | move queued tests to the front |
 | `set_reference` | the reference shown in the window (median of the last runs with a name start) |
 | `get_settings`, `set_game_folder` | Settings.txt and the game folder |
-| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Microsoft's compiler files, WPR, nvidia-smi, Windows Performance Analyzer, PIX): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
+| `list_tools`, `open_tool_page` | every tool the Test Lab uses or works beside (PresentMon, Microsoft's compiler files, WPR, nvidia-smi, Windows Performance Analyzer, Radeon GPU Profiler): maker, licence, how it is got, on this PC or not, `usable_in_runs`, `on_in_runs`, `in_a_run`; open a tool's own download page |
 | `set_tool` | turn a tool on or off for every run (`{id, on}`; `wpr_profiles` for wpr): Settings.txt `ToolOn.<id>` (below). Answers the set of capture tools new runs get |
-| `get_tool` | get PIX or Windows Performance Analyzer straight from its maker and install it (signature checked; Windows asks the person for administrator rights) |
-| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a PIX capture in PIX (`pix`), a WPR trace in Windows Performance Analyzer (`wpr`); or copy the report |
+| `get_tool` | get Windows Performance Analyzer (Microsoft Store) or, with an AMD card, Radeon GPU Profiler (AMD's .zip, signature checked) straight from its maker |
+| `show_to_user` | open on the person's screen: results folder, report, a run's or comparison's or build's folder, a WPR trace in Windows Performance Analyzer (`wpr`), an AMD capture in Radeon GPU Profiler (`rgp`); or copy the report |
 
 ## How a benchmark is run and measured
 
@@ -332,11 +331,9 @@ The keys:
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed |
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` by default. Set `WPR_CSV=1` to also create `<run>-wpr.csv` with tracerpt. Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
-| `PIX=1` / `PIX=0` | a PIX timing capture of the timed seconds (below) / none, whatever Settings says |
 | `RGP=1` / `RGP=0` | an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (`<run>.rgp`; AMD cards, RX 5000 and newer; AMD's Radeon Developer Tool Suite, "Get it" in the Tools window) / none, whatever Settings says. Its own leaderboard (RGP) |
 | `CARDTIMES=1` | the build's own timer of each pass on the card (`<PREFIX>_CARD_TIMES`, every larp-family build has it, no shader rebuild): the analysis gets "Where the card's time goes, pass by pass" and `card-times.csv`; the passes join `best_of_builds`, `guard` and `update_changes` as "card: <pass>". Such a run goes on a list of its own ("Card times") |
-| `PIXGPU=1` | **Experimental: expect it not to work correctly** (PIX takes the capture but often fails to save it). A PIX graphics capture of one frame (every draw, pass and resource: where the card's time goes), asked for after the timed seconds: `<run>-gpu.wpix`. PIX only captures a game it started, so pixtool starts the game and stays with it (`<run>-gpu-pix.log`). Under PIX a build may build all its shaders again into a cache of its own (Popstar RR: about 89,000 pipelines, over half an hour, once); the run's fps is not to be compared with a plain run's |
-| `AFTER=1` (or seconds, up to 60) | a diagnostic recording made after the timed seconds while the game still runs, so the timed numbers never pay for it: Windows' recorder (CPU, card, disk; any card) to `<run>-after-wpr.etl`, and PIX when it is on this PC to `<run>-after.wpix`. On Linux the Lab's own recorder does it (`<run>-after-recording.perf`: perf, Hotspot and Firefox' profiler open it), and the system asks for administrator rights the first time in a session. The run stays on the plain leaderboard |
+| `AFTER=1` (or seconds, up to 60) | a diagnostic recording made after the timed seconds while the game still runs, so the timed numbers never pay for it: Windows' recorder (CPU, card, disk; any card) to `<run>-after-wpr.etl`. On Linux the Lab's own recorder does it (`<run>-after-recording.perf`: perf, Hotspot and Firefox' profiler open it), and the system asks for administrator rights the first time in a session. The run stays on the plain leaderboard |
 | `INI=<key> = <value>; ...` | options written into this run's own copy of the save's settings file (`7952987A\settings.ini`; an existing key is set in place, a new one added; the events list them). For builds that read options only from that file (CNF 1.0.9 dropped its LARP_ upscaler, frame-rate and frame-generation switches). The benchmark save itself is never changed |
 | `PRESS=0` | the Test Lab sends no key presses to the game's window (it presses Enter every 2 s until the world by default, and Space too after a quiet minute) |
 | any `NAME_SOMETHING=value` the Test Lab does not know | passed to the game as written, with one event line (a new build's new setting works without a change to the Test Lab) |
@@ -355,8 +352,8 @@ The keys:
 | `BOARD_WHY=<SETTING>: <reason>; ...` | why a setting was changed from the build's defaults, shown in the board's * list (the list itself is worked out: settings beyond the standard benchmark ones that differ from the build's launcher, or from `launcher-defaults.txt` beside its program) |
 | `REDO=<n>` | set by the runner when a run is redone |
 
-Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`, `NSYS`, `NSYS_METRICS`) are ignored or refused (`NSYS=1`:
-Nsight Systems is not in this version). `PIX`, `NVSMI` and `TOOLS`
+Old keys (`CLEAN`, `WORLDROWS`, `PROFILE`, `ENGINE`, `NSYSDELAY`, `NSYS`, `NSYS_METRICS`, `PIX`, `PIXGPU`) are ignored or refused
+(`NSYS=1`: Nsight Systems is not in this version; `PIX=1`, `PIXGPU=1`: PIX was taken out in 3.0, see below). `RGP`, `NVSMI` and `TOOLS`
 take `1` or `0` (anything else is refused).
 
 ## Tools in runs, and a leaderboard per set of tools
@@ -369,19 +366,18 @@ Settings.txt keeps it as `ToolOn.<id>=1|0`:
 | `presentmon` | always on | times every run (the leaderboards are its numbers) |
 | `nvidia-smi` | on | the card's readings once a second while timed (`gpu.csv`): nvidia-smi on NVIDIA cards, the Test Lab's own reader on others (shown as Card readings there) |
 | `wpr` | off | a WPR trace of the whole run, as `WPR=<profiles>`; the profiles are `WprProfiles=` (default `CPU,VirtualAllocation`; Settings has a choice, `set_tool` takes `wpr_profiles`) |
-| `pix` | off | a PIX timing capture of the timed seconds, as `PIX=1` |
 | `rgp` | off | an AMD Radeon GPU Profiler capture of one frame, as `RGP=1` (offered only when the game's card is AMD's) |
 
 Windows Performance Analyzer and Microsoft's compiler are not used in runs (WPA opens WPR traces: the Analysis
 window's "Open in Windows Performance Analyzer"; the compiler files are for compiling builds).
 
-Which wins: a queue file's own key always (`WPR=0`, `PIX=0`, `NVSMI=0` turn a tool off for that run;
-`PIX=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). A tool that is not on this PC is left out of the run with one event line. When the person installs a
+Which wins: a queue file's own key always (`WPR=0`, `RGP=0`, `NVSMI=0` turn a tool off for that run;
+`RGP=1`, ... on); without one, Settings; with `TOOLS=0`, not Settings (the defaults). A tool that is not on this PC is left out of the run with one event line. When the person installs a
 tool from the Tools window ("Get it"), a box asks "<name> is installed. Use it in every run?".
 
 **Captures cost frames, so each set of capture tools has its own leaderboard.** A run's tool set is the capture tools
-it really used: `Deep` for `DEEP=1`, `WPR`, `PIX`, joined with ` + ` (`WPR + PIX`); runs made before Tracy was
-taken out keep their Tracy sets (`Tracy`, `Tracy (heap)`, ...). PresentMon and nvidia-smi are always there and make no board of
+it really used: `Deep` for `DEEP=1`, `WPR`, `RGP`, joined with ` + ` (`WPR + RGP`); runs made before Tracy or PIX were
+taken out keep their sets (`Tracy`, `Tracy (heap)`, `WPR + PIX`, ...). PresentMon and nvidia-smi are always there and make no board of
 their own. Plain runs (no capture tools) are on the usual boards; the window's leaderboard header has a switcher
 (Settings.txt `BoardTools=`, empty for plain runs) that lists the sets with runs, and turning a capture on switches
 the boards to the set new runs go on. Only like is compared with like: Compare's verdict and `compare`/`what_differs`
@@ -395,15 +391,14 @@ What each run records about its tools: `Results\Internal\<run>-tools.txt` (`set=
 for each tool, `wpr_profiles=`), run.json `tool_set`, `leaderboard`, `tools` and `captures` (kind -> path), run.md's
 "Leaderboard", "Tools" and capture lines, and `captures.txt` in the run's folder (the Analysis window's buttons).
 
-**PIX** (`PIX=1`; PIX on Windows from Microsoft, "Get it" in the Tools window): when the timing starts, the helper runs
-PIX's own command line, `pixtool.exe attach <game's process id> take-new-timing-capture "<run>.wpix" --duration=<ms>`
-(the timed seconds plus 5 s, as attaching takes a moment; pixtool.exe beside WinPix.exe, its Microsoft signature
-checked). The game is started as usual (not by PIX). Saved as `Results\Internal\<run>.wpix` (its output in
-`<run>-pix.log` / `-pix.err`); the runner waits for pixtool to finish writing it (up to 3 min with the game still
-open, then up to 10 min more). The Analysis window's "Open in PIX" opens it.
+**PIX** was taken out on 21 Dec 2026: under PIX a build compiles its shaders again into a cache of
+their own, which took hours, and its graphics capture often failed to save. `PIX=1` and `PIXGPU=1` are refused,
+`PIX=0` in old files is ignored, and saved presets drop those lines when they load. Old runs keep their numbers and
+their `WPR + PIX`-style boards; their `.wpix` files stay in their folders and count toward the recordings limit.
+Where the card's time goes: `CARDTIMES=1` (the build's own pass timer, no shader rebuild).
 
 NVIDIA Nsight Systems is not in this version: it was tried, and on the test PC its report never finished saving.
-`NSYS=1` is refused (use `PIX=1`); `NSYS=0` and `NSYS_METRICS` in old files are ignored.
+`NSYS=1` is refused (use `WPR=` or `CARDTIMES=1`); `NSYS=0` and `NSYS_METRICS` in old files are ignored.
 
 ## Presets (play a build with settings of its own)
 

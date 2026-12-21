@@ -60,7 +60,6 @@ namespace Ltl
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero && OnWayland(w) == null) x11.KeepOnTop(w, under); }
         public void PressEnter(IntPtr w) => PressKey(w, 0x0D, 0x1C);
         public void PressKey(IntPtr w, int key, int scan) { var o = OnWayland(w); if (o != null) Desktop.Press(o, key); else x11.PressKey(w, key, scan); }
-        public void TapKey(int key) { if (X11Windows.Here && x11.Front() != IntPtr.Zero) x11.TapKey(key); else (Desktop ?? throw LinuxPlatform.Not("pressing a key without a desktop")).Tap(key); }
 
         // The desktop's own clock of it covers every window; without one, X11's (the game's windows only).
         uint lastInput;

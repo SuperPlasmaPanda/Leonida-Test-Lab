@@ -30,10 +30,11 @@ namespace Ltl
             // CAP=keep: the test's own frame cap, V-sync or pacing lines are kept (every other timed run is uncapped: Runner.Uncapped)
             "COMMUNITY", "BOARD_WHY", "CAP",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "PIX", "RGP", "PIXGPU", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
+            "RGP", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
-            // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below)
-            "NSYS", "NSYS_METRICS", "TRACY", "TRACY_ALLOC", "TRACY_GPU", "TRACY_PATCH", "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
+            // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below; PIX, PIXGPU: PIX
+            // captures, taken out in 3.0, PIX=1 is refused below)
+            "PIX", "PIXGPU", "NSYS", "NSYS_METRICS", "TRACY", "TRACY_ALLOC", "TRACY_GPU", "TRACY_PATCH", "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
         };
         // Settings passed to the game: VICTORY_ and the build packs' prefixes (packs\*.txt "env=").
         static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
@@ -101,8 +102,9 @@ namespace Ltl
             if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
             if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _) && !System.Text.RegularExpressions.Regex.IsMatch(g("EXTERNAL"), @"^world(:\d+)?$")) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
             foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
-            foreach (var k in new[] { "PIX", "RGP", "NVSMI", "TOOLS", "WPR_CSV" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
-            if (g("NSYS") != null && g("NSYS") != "0") bad.Add($"NSYS={g("NSYS")}: Nsight Systems captures are not in this version (its report did not finish saving on the test PC); PIX=1 records the timed seconds instead");
+            foreach (var k in new[] { "RGP", "NVSMI", "TOOLS", "WPR_CSV" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
+            if (g("NSYS") != null && g("NSYS") != "0") bad.Add($"NSYS={g("NSYS")}: Nsight Systems captures are not in this version (its report did not finish saving on the test PC); WPR= records the run instead");
+            foreach (var k in new[] { "PIX", "PIXGPU" }) if (g(k) != null && g(k) != "0" && g(k) != "") bad.Add($"{k}={g(k)}: PIX captures were taken out of the Test Lab in 3.0 (each one made the game rebuild its shaders); WPR= records the run instead");
             foreach (var k in new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU" }) if (g(k) != null && g(k) != "0" && g(k) != "") bad.Add($"{k}={g(k)}: Tracy captures were taken out of the Test Lab (Windows' own recording, WPR=, shows where the time goes)");
             var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             if (args.Count(a => a == "--console" || a.StartsWith("--console=")) > 1) bad.Add("ARGS has --console twice: the game stops at once");

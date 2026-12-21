@@ -93,11 +93,10 @@ The same breakdown is saved next to the run as `analysis.md` and `analysis.json`
 <br>
 
 PresentMon comes with the Test Lab. Windows Performance Recorder (part of Windows) and nvidia-smi (part
-of NVIDIA's driver) are already on the PC. [PIX on Windows](https://devblogs.microsoft.com/pix/download/)
-and [Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz) are optional: "Get it"
-downloads each one straight from Microsoft and checks its signature.
+of NVIDIA's driver) are already on the PC. [Windows Performance Analyzer](https://apps.microsoft.com/detail/9n0w1b2bxgnz)
+is optional: "Get it" installs it from the Microsoft Store.
 
-Runs recorded with WPR or PIX are slower, so they go on a leaderboard of their own and are never
+Runs recorded with WPR (or AMD's Radeon GPU Profiler) are slower, so they go on a leaderboard of their own and are never
 compared with plain runs.
 
 <p align="center">
@@ -129,7 +128,7 @@ compared with plain runs.
 - Your own copy of the game's Xbox Series files.
 - Any graphics card. NVIDIA cards also get power, clocks and temperature in every run.
 - Disk space on the drive the Test Lab is on: about 1.5 GB per build, up to 5 GB or more of shader
-  cache per build, and up to 10 GB for recordings (WPR and PIX). The Test Lab keeps 15 GB of that drive
+  cache per build, and up to 10 GB for recordings (WPR). The Test Lab keeps 15 GB of that drive
   free and deletes its oldest recordings first.
 
 ## Things worth knowing
@@ -137,7 +136,7 @@ compared with plain runs.
 - **Nothing leaves your PC.** No account, no telemetry. The Test Lab only goes online when you add a
   build from a link, compile one, press "Get it" or "Check for updates", and it says where from.
 - **One permission prompt.** The first benchmark of a session asks once, for a small helper that runs
-  PresentMon (Windows only lets administrators read frame events) and WPR or PIX when a run uses them.
+  PresentMon (Windows only lets administrators read frame events) and WPR when a run uses it.
   Adding builds, Play and Compare never ask.
 - **Everything stays in `Data`** next to the program. No services or system settings are changed.
 - **Compiling is optional.** A ready build is never compiled. For a build that comes as source code,
@@ -164,7 +163,6 @@ compared with plain runs.
 
 - It has only been run on one PC (Ryzen 5 5600X3D, RTX 5070 Ti). If the benchmark spot is not
   recognised on your setup, timing starts at a fixed time instead; please open an issue with a screenshot.
-- The PIX graphics capture (`PIXGPU=1`) is experimental and often fails to save.
 
 ## AI agents
 

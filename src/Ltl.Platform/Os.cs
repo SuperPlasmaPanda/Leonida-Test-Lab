@@ -117,7 +117,6 @@ namespace Ltl
         void KeepOnTop(IntPtr window, IntPtr under);
         void PressEnter(IntPtr window);
         void PressKey(IntPtr window, int key, int scan);
-        void TapKey(int key);                // a real key press, to whatever window is in front
         uint LastInputTick();                // when a person last used the keyboard or mouse
         void KeepAwake();
         bool Locked();                       // the PC's lock screen is up, and keeps the keyboard from every window
