@@ -55,7 +55,7 @@ namespace Ltl
             if (args.Length > 1 && args[0] == "--lab") { folder = Path.GetFullPath(args[1]); args = args.Skip(2).ToArray(); if (!Directory.Exists(folder)) { Console.Error.WriteLine("There is no folder " + folder); return 1; } }
             bool agent = args.Length > 0 && args[0] == "agent";
             if (!agent) { LabApp.Builder().SetupWithoutStarting(); LabApp.Defaults(); }
-            try { Lab.Init(folder); }
+            try { Lab.Init(folder); ShippedFiles.Unpack(); }
             catch (Exception e) when (agent) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
             catch (Exception e) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message + "\n\nPut it somewhere you can write to, such as a folder in your home folder or on your games drive."); return 1; }
             if (agent) return Agent.Main(args.Skip(1).ToArray());

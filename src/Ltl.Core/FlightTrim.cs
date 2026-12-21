@@ -37,9 +37,9 @@ namespace Ltl
         internal static List<string> Cut(IList<string> lines, List<Tuple<long, long>> zones, double qpcPerSecond)
         {
             if (zones == null || zones.Count == 0) throw new InvalidDataException("the route benchmark logged no zone clocks");
-            if (lines == null || lines.Count < 2) throw new InvalidDataException("PresentMon recorded no frames");
+            if (lines == null || lines.Count < 2) throw new InvalidDataException($"{FrameTimer.Name} recorded no frames");
             var head = lines[0].Split(','); int qi = Array.FindIndex(head, h => h.Trim().StartsWith("CPUStartQPC", StringComparison.OrdinalIgnoreCase));
-            if (qi < 0) throw new InvalidDataException("PresentMon's file has no CPUStartQPC column (it was not started with --qpc_time)");
+            if (qi < 0) throw new InvalidDataException($"{FrameTimer.Name}'s file has no CPUStartQPC column (the frames' times are not in this PC's clock ticks)");
             head[qi] = "CPUStartTimeInMs";
             var rows = new List<Tuple<long, string[]>>();
             foreach (var l in lines.Skip(1))
@@ -48,10 +48,10 @@ namespace Ltl
                 var p = l.Split(','); if (p.Length <= qi || !long.TryParse(p[qi].Trim(), NumberStyles.Integer, Inv, out var q)) continue;
                 rows.Add(Tuple.Create(q, p));
             }
-            if (rows.Count == 0) throw new InvalidDataException("PresentMon recorded no frames");
+            if (rows.Count == 0) throw new InvalidDataException($"{FrameTimer.Name} recorded no frames");
             long first = rows.Min(r => r.Item1), last = rows.Max(r => r.Item1), z0 = zones[0].Item1;
-            if (first > z0) throw new InvalidDataException($"PresentMon started {(first - z0) / qpcPerSecond:0.0} s after the flight did");
-            if (last < zones[zones.Count - 1].Item2) throw new InvalidDataException($"PresentMon stopped {(zones[zones.Count - 1].Item2 - last) / qpcPerSecond:0.0} s before the flight ended");
+            if (first > z0) throw new InvalidDataException($"{FrameTimer.Name} started {(first - z0) / qpcPerSecond:0.0} s after the flight did");
+            if (last < zones[zones.Count - 1].Item2) throw new InvalidDataException($"{FrameTimer.Name} stopped {(zones[zones.Count - 1].Item2 - last) / qpcPerSecond:0.0} s before the flight ended");
             var outl = new List<string> { string.Join(",", head) };
             foreach (var r in rows)
             {

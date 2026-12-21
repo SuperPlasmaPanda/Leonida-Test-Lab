@@ -15,6 +15,8 @@
 //   start screen never goes away. TESTGAME_FLAT=1: its world is one colour. TESTGAME_LATE_S: it makes shaders again, for 15
 //   seconds, this long after it reached its world.
 //   It says how many controllers reach it.
+//   TESTGAME_REAL=n: it tells the driver of its frames as a game with NVIDIA Reflex does, but only of every n-th picture, as if a
+//   frame generator had made the others (NVIDIA cards only).
 //   TESTGAME_CARD: words of the card's name it draws on (else the first card it is told of).
 // on-windows.h makes the same program for Windows, so that both systems can be compared with one test (build.sh --windows).
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
@@ -156,11 +158,15 @@ int main(int argc, char **argv)
     VkQueueFamilyProperties fams[16]; n = 16; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, fams); uint32_t fam = 0; while (fam < n && !(fams[fam].queueFlags & VK_QUEUE_GRAPHICS_BIT)) fam++;
     float one = 1; VkDevice dev; VkQueue q; bool passes = setting("TESTGAME_PASSES", 0), rays = false;
     if (passes) { static VkExtensionProperties has[1024]; uint32_t k = 1024; vkEnumerateDeviceExtensionProperties(gpu, 0, &k, has); for (uint32_t i = 0; i < k; i++) if (!strcmp(has[i].extensionName, "VK_KHR_acceleration_structure")) rays = true; }
-    const char *dev_ext[] = { "VK_KHR_swapchain", "VK_KHR_acceleration_structure", "VK_KHR_deferred_host_operations" };
+    int real = setting("TESTGAME_REAL", 0); const char *dev_ext[6] = { "VK_KHR_swapchain" }; uint32_t exts = 1;
+    if (rays) dev_ext[exts++] = "VK_KHR_acceleration_structure", dev_ext[exts++] = "VK_KHR_deferred_host_operations";
+    if (real) dev_ext[exts++] = "VK_NV_low_latency2";
     VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .accelerationStructure = 1 }; VkPhysicalDeviceVulkan12Features f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, rays ? &fas : 0, .bufferDeviceAddress = 1 };
     VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, passes ? &f12 : 0, .dynamicRendering = 1, .synchronization2 = 1 };
-    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &(VkDeviceQueueCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, .enabledExtensionCount = rays ? 3 : 1, .ppEnabledExtensionNames = dev_ext, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){ .shaderInt64 = passes } }, 0, &dev));
+    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &(VkDeviceQueueCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, .enabledExtensionCount = exts, .ppEnabledExtensionNames = dev_ext, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){ .shaderInt64 = passes } }, 0, &dev));
     vkGetDeviceQueue(dev, fam, 0, &q);
+    PFN_vkSetLatencyMarkerNV mark = real ? (PFN_vkSetLatencyMarkerNV)vkGetDeviceProcAddr(dev, "vkSetLatencyMarkerNV") : 0;
+#define MARK(what) if (mark && total % real == 0) mark(dev, chain, &(VkSetLatencyMarkerInfoNV){ VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV, 0, total / real, VK_LATENCY_MARKER_##what##_NV })
     VkCommandPool pool; VK(vkCreateCommandPool(dev, &(VkCommandPoolCreateInfo){ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = fam }, 0, &pool));
     enum { FLIGHT = 2 }; VkCommandBuffer cmd[FLIGHT]; VkFence fence[FLIGHT]; VkSemaphore got[FLIGHT], drawn[16]; VkSemaphoreCreateInfo si = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     VK(vkAllocateCommandBuffers(dev, &(VkCommandBufferAllocateInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = FLIGHT }, cmd));
@@ -216,7 +222,7 @@ int main(int argc, char **argv)
         }
         uint32_t at; VkResult r = vkAcquireNextImageKHR(dev, chain, UINT64_MAX, got[f], 0, &at);
         if (r == VK_ERROR_OUT_OF_DATE_KHR) { rebuild = true; continue; } VK(r);
-        double work0 = now(); VK(vkResetFences(dev, 1, &fence[f])); VK(vkBeginCommandBuffer(cmd[f], &(VkCommandBufferBeginInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }));
+        MARK(SIMULATION_START); MARK(INPUT_SAMPLE); double work0 = now(); VK(vkResetFences(dev, 1, &fence[f])); VK(vkBeginCommandBuffer(cmd[f], &(VkCommandBufferBeginInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }));
         if (world) for (VkDeviceSize left = load; left; ) { VkDeviceSize part = left < 3 * GB ? left : 3 * GB; vkCmdFillBuffer(cmd[f], big, 0, part & ~3ull, (uint32_t)total); left -= part; }
         if (P.on) pass_frame(cmd[f], now() - began);
         VkImageMemoryBarrier2 b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .image = images[at], .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
@@ -226,7 +232,7 @@ int main(int argc, char **argv)
         b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; b.dstStageMask = VK_PIPELINE_STAGE_2_NONE; b.dstAccessMask = 0; b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; vkCmdPipelineBarrier2(cmd[f], &d);
         VK(vkEndCommandBuffer(cmd[f])); VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VK(vkQueueSubmit(q, 1, &(VkSubmitInfo){ VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &got[f], .pWaitDstStageMask = &stage, .commandBufferCount = 1, .pCommandBuffers = &cmd[f], .signalSemaphoreCount = 1, .pSignalSemaphores = &drawn[at] }, fence[f]));
-        double cpuMs = (now() - work0) * 1000; r = vkQueuePresentKHR(q, &(VkPresentInfoKHR){ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &drawn[at], .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &at });
+        MARK(PRESENT_START); double cpuMs = (now() - work0) * 1000; r = vkQueuePresentKHR(q, &(VkPresentInfoKHR){ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &drawn[at], .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &at });
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) rebuild = true; else VK(r);
         hook_frame(started && !compiled, world, cpuMs); frames++; total++; if (!world) usleep(15000);   // (the start screen is no work for the card)
         double t = now();

@@ -229,6 +229,7 @@ namespace Ltl
             { "MsClickToPhotonLatency", "mouse click until it shows on screen (none: nobody clicked)" },
             { "MsAllInputToPhotonLatency", "any input until it shows on screen (none: no input)" },
             { "MsPCLatency", "input received until the frame went to the display" },
+            { "MsInputUntilTaken", "input read until the desktop took the frame for the screen (X11 tells no more: it is on screen up to one refresh later)" },
             { "InstrumentedLatency", "game-reported start until shown" } };
         static readonly HashSet<string> TimeCols = new HashSet<string> { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds", "CPUStartQPC", "CPUStartQPCTime", "CPUStartDateTime", "AnimationTime", "ProcessID", "SyncInterval", "PresentFlags", "AllowsTearing", "SwapChainAddress", "VidPnSourceId", "LayerIndex", "PresentId" };
 
@@ -383,8 +384,8 @@ namespace Ltl
         public static double? Of(Func<string, List<double>> col, int frames, out string kind)
         {
             kind = null;
-            foreach (var c in new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency", "MsPCLatency" })
-            { var v = col(c).Where(x => x > 0).ToList(); if (v.Count > frames / 10) { kind = c == "MsPCLatency" ? "PC latency" : "input to screen"; return U.Median(v); } }
+            foreach (var c in new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency", "MsPCLatency", "MsInputUntilTaken" })
+            { var v = col(c).Where(x => x > 0).ToList(); if (v.Count > frames / 10) { kind = c == "MsPCLatency" ? "PC latency" : c == "MsInputUntilTaken" ? "input to the desktop's next picture" : "input to screen"; return U.Median(v); } }
             var ud = col("MsUntilDisplayed").Where(x => x > 0).ToList(); if (ud.Count > 10) { kind = "present to screen"; return U.Median(ud); }
             return null;
         }

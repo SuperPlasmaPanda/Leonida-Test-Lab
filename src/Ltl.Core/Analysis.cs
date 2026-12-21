@@ -863,7 +863,7 @@ namespace Ltl
                 if (bn != null) { json["bottleneck"] = bn[0]; json["bottleneck_evidence"] = bn[1]; }
                 if (File.Exists(F("note.txt"))) { var note = U.Read(F("note.txt")).Trim(); if (note != "") { pts.Insert(0, "Note: " + note); json["note"] = note; } }
                 if (U.Key(U.Lines(Lab.R((Json.S(run, "label") ?? "") + "-timed.txt")), "pc_locked") == "1") { json["pc_locked"] = true; pts.Add("The PC was locked during the timing: the locked screen can hold the game up about once a second. The usual fps is the game's own, but the 1% low and the stutters may not be."); }
-                string desktopCard = Json.S(Json.At(run, "pc"), "desktop_gpu") ?? "", gameCard = Json.S(Json.At(run, "pc"), "gpu") ?? "";
+                string desktopCard = Json.S(Json.At(run, "pc"), "desktop_gpu") ?? "", gameCard = U.Key(U.Lines(F("gpu-card.txt")), "name") is string drew && drew != "" ? drew : Json.S(Json.At(run, "pc"), "gpu") ?? "";
                 if (desktopCard != "" && desktopCard != gameCard)
                 {
                     json["pictures_copied_over"] = desktopCard; double? shownPerS = Json.N(fr, "shown_per_s"), later = Json.N(fr, "until_shown_ms_median");

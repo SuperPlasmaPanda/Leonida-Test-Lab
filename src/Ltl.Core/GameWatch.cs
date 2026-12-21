@@ -61,8 +61,12 @@ namespace Ltl
 
         // The card draws what turns. Loading pictures that take turns on the screen change as much as a turning camera does, but
         // cost the card nothing (nativ64, 21 Dec 2026: 0-12% busy through six of them, and a warm-up ended while still loading).
-        // Where the card's load cannot be read, the pictures decide alone.
+        // Where the card's load cannot be read, the pictures decide alone. And while the game neither computes nor reads, nothing is being
+        // loaded, so what turns is the world, however little a strong card has to do for it.
         bool CardDraws { get { var g = seen.Skip(Math.Max(0, seen.Count - MovingShots)).Where(x => x.Gpu >= 0).Select(x => x.Gpu).ToList(); return g.Count == 0 || Median(g) >= TurningGpu; } }
+
+        const double LoadingCores = 0.5;
+        bool NothingLoads { get { var g = seen.Skip(Math.Max(0, seen.Count - 2 * MovingShots)).Where(x => x.Cores >= 0 && x.Read >= 0).ToList(); return g.Count >= MovingShots && g.All(x => x.Cores < LoadingCores && x.Read < QuietRead); } }
 
         // The video memory the game held longest before now (its start screen's): the busiest 100 MB step, 10 s or more.
         public double Plateau()
@@ -86,7 +90,7 @@ namespace Ltl
             worldHits = baseOk && ((drawsKnown && drawsOk) || s.Gpu >= SureGpu || grown) ? worldHits + 1 : 0;
             string card = $"the game holds {s.Vram / 1024:0.0} GB of video memory, its graphics card {s.Gpu:0}% busy";
             if (worldHits >= 3) WorldWhy = card;
-            else if (Moving && CardDraws && (!drawsKnown || drawsOk)) WorldWhy = "its picture has been turning for six screenshots";
+            else if (Moving && (CardDraws || NothingLoads) && (!drawsKnown || drawsOk)) WorldWhy = "its picture has been turning for six screenshots";
             else return;
             WorldAt = s.T;
         }
@@ -202,13 +206,13 @@ namespace Ltl
         public static double[] Replay(string[] csv)
         {
             var head = csv[0].Split(','); Func<string, int> col = n => Array.IndexOf(head, n);
-            int ct = col("time_s"), cc = col("game_cpu_pct_of_pc"), cg = col("gpu_pct"), cv = col("game_vram_mb"), cw = col("game_disk_write_mb_s"), cp = col("picture_change"), cs = col("shader_write_mb_s");
+            int ct = col("time_s"), cc = col("game_cpu_pct_of_pc"), cg = col("gpu_pct"), cv = col("game_vram_mb"), cw = col("game_disk_write_mb_s"), cp = col("picture_change"), cs = col("shader_write_mb_s"), cr = col("game_disk_read_mb_s");
             Func<string, double> num = x => double.TryParse(x, System.Globalization.NumberStyles.Float, U.Inv, out var v) ? v : -1;
             var w = new GameWatch(); double ready = -1; string shot = "";
             foreach (var line in csv.Skip(1))
             {
                 var p = line.Split(','); if (p.Length <= cp) continue;
-                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Threads = 12 /* (recorded on the 12-thread test PC) */, Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Shader = cs >= 0 && cs < p.Length ? num(p[cs]) : -1, Window = true };
+                var s = new GameSample { T = num(p[ct]), Cpu = num(p[cc]), Threads = 12 /* (recorded on the 12-thread test PC) */, Gpu = CleanGpu(Math.Max(0, num(p[cg])), w.Last), Vram = num(p[cv]), Write = num(p[cw]), Read = cr >= 0 ? num(p[cr]) : -1, Shader = cs >= 0 && cs < p.Length ? num(p[cs]) : -1, Window = true };
                 bool newShot = p[cp] != "" && p[cp] != shot; shot = p[cp];   // (a new screenshot shows as a new change value)
                 w.Add(s, newShot ? num(p[cp]) : (double?)null); w.CheckWorld(false, false);
                 if (ready < 0 && w.WorldAt != null && s.T >= w.WorldAt.Value + 30 && w.Settled(w.WorldAt.Value)) ready = s.T;

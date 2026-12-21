@@ -72,7 +72,7 @@ namespace Ltl
                 if (deckLoaded) return deckOk;
                 try
                 {
-                    var dir = Path.Combine(Lab.AppDir, "deck");
+                    var dir = Path.Combine(Lab.AppDir, "Deck");
                     if (Directory.Exists(dir))
                     {
                         foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) { try { LabDeck.AddReference(f); } catch { } }   // (one unreadable picture leaves the others)

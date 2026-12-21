@@ -8,6 +8,10 @@
 - The Linux recorder also records the memory a game takes and gives back, by the place in its code; the analysis lists it. Waits in the shortest system calls now name the right place in the program.
 - Before a benchmark the Lab also names an open recorder (OBS). On Linux it warns when NVIDIA's driver has said that it is damaged, when a build's driver cache nears 4 GB, and lets games open as many files as the system allows. A run says so when the game drew on another card than the PC's main one.
 - On a PC with two graphics cards the Lab records which card draws the desktop, and the report says how many pictures a second reached the screen and how late, when the game draws on the other one (Linux).
+- On Linux the frames of a game with NVIDIA Reflex say which pictures are its own and which a frame generator made, when each began, and how long after its input it was seen, as PresentMon tells on Windows.
+- The Linux program carries the pictures the deck is known by, the camera turn, the camera flight's route and the names of the card's work, and writes them into its folder. A camera flight's frame times are cut to the flight on Linux too.
+- A build pack can give a test a setting that follows another one of the run (`test=NAME={OTHER}`): nativ64's window is now as large as the picture that was asked for (it was drawn at 1280x720).
+- nativ64's store of unpacked game data is no longer taken for shaders being made (a camera flight was "not counted" for it), and is off in tests: it fills up from run to run, so no two were alike.
 - The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.
 
 ## Unreleased: Intel Arc cards

@@ -81,14 +81,18 @@ namespace Ltl
             step("linux: the frame timer's numbers under PresentMon's names", () =>
             {
                 var a = new FrameRing.Frame { Start = 1000000000, End = 1002000000 }; var b = new FrameRing.Frame { Start = 1010000000, End = 1011000000, Waited = 3000000, CardFirst = 1004000000, CardLast = 1012000000, CardBusy = 7000000, HasCard = true, SameClock = true };
-                string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false, false), want = "game,7,10.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000,Vulkan,,"; Must(row == want, $"{row} (expected {want})");
-                b.HasCard = false; b.Handed = 1; b.Way = 2; row = PresentMonRows.Row("game", 7, a, b, 0, true, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA,Vulkan,0,1,X11: Flip") && row.StartsWith("game,7,1010000000,") && row.Split(',').Length == PresentMonRows.Head(true, 0, true).Split(',').Length, row);
-                b.HasShown = true; b.Shown = 1020000000; int Columns(int by) => PresentMonRows.Head(false, by, false).Split(',').Length - PresentMonRows.Head(false, 0, false).Split(',').Length;
+                string row = PresentMonRows.Row("game", 7, a, b, 1000000000, false, false), want = "game,7,10.0000,2.0000,10.0000,1.0000,8.0000,1.0000,3.0000,2.0000,8.0000,7.0000,1.0000,Vulkan,,"; Must(row == want, $"{row} (expected {want})");
+                b.HasCard = false; b.Handed = 1; b.Way = 2; row = PresentMonRows.Row("game", 7, a, b, 0, true, true); Must(row.EndsWith(",3.0000,NA,NA,NA,NA,Vulkan,0,1,X11: Flip") && row.StartsWith("game,7,1010000000,1002000000,") && row.Split(',').Length == PresentMonRows.Head(true, 0, true, false).Split(',').Length, row);
+                b.HasShown = true; b.Shown = 1020000000; int Columns(int by) => PresentMonRows.Head(false, by, false, false).Split(',').Length - PresentMonRows.Head(false, 0, false, false).Split(',').Length;
                 foreach (var (by, seen, never, untold) in new[] { (4, ",10.0000,12.0000,8.0000,18.0000", ",NA,NA,NA,NA", ",,,,"), (FrameRing.ByX, ",10.0000,12.0000,8.0000", ",NA,NA,NA", ",,,") })
                 {
-                    row = PresentMonRows.Shown(a, b, 1008000000, 1028000000, by); Must(row == seen && row.Count(c => c == ',') == Columns(by), $"shown, told by {by}: {row} (expected {seen})");
-                    row = PresentMonRows.Shown(a, new FrameRing.Frame { NeverShown = true }, 0, 0, by); Must(row == never, $"never shown: {row}"); row = PresentMonRows.Shown(a, default, 0, 0, by); Must(row == untold, $"not told: {row}");
+                    row = PresentMonRows.Shown(a, b, 1008000000, 1028000000, by, false); Must(row == seen && row.Count(c => c == ',') == Columns(by), $"shown, told by {by}: {row} (expected {seen})");
+                    row = PresentMonRows.Shown(a, new FrameRing.Frame { NeverShown = true }, 0, 0, by, false); Must(row == never, $"never shown: {row}"); row = PresentMonRows.Shown(a, default, 0, 0, by, false); Must(row == untold, $"not told: {row}");
                 }
+                // (a game that tells which pictures are its own: one of its frames, then a generated one)
+                b.GameTells = b.NewFrame = true; b.Begun = 1003000000; b.Input = 1005000000; row = PresentMonRows.Told(b, 995000000) + PresentMonRows.Shown(a, b, 1008000000, 1028000000, 4, true); Must(row == ",Application,8.0000,15.0000,10.0000,12.0000,8.0000,18.0000", "told by the game: " + row);
+                row = PresentMonRows.Told(new FrameRing.Frame { GameTells = true }, 995000000); Must(row == ",frame generator,NA", "a generated frame: " + row);
+                Must(PresentMonRows.Head(false, 4, false, true).EndsWith(",FrameType,MsBetweenSimulationStart,MsPCLatency,MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency"), "the names of what the game tells");
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
             });
             step("linux: what a program lacks, told from the loader's list", () =>
@@ -142,7 +146,20 @@ namespace Ltl
                 var text = "name=mygame\nshown=My game\nsystem=linux\nexe=mygame-run\nenv=MYGAME_\nrun=--data \"{game}\"\nsettings=AppRun --print-env\nprepare=--prepare\nsave=MYGAME_SAVES\nuncapped=MYGAME_CAP=off\nuncapped=OTHER_CAP=off\n";
                 var e = Packs.Parse(text); Must(e != null && e.Exe == "mygame-run" && e.Prepare == "--prepare" && e.Save == "MYGAME_SAVES" && string.Join(" ", e.NoCap) == "MYGAME_CAP=off", "the pack was not read");
                 Must(Packs.Parse(text.Replace("system=linux", "system=windows")) == null && Packs.Parse(text.Replace("system=linux\n", "")) == null && Packs.Parse(text.Replace("=mygame-run", "=../mygame")) == null, "a pack for another system, or one that names a file elsewhere, was taken");
+                e = Packs.Parse(text + "test=MYGAME_PAD=off\ntest=MYGAME_WINDOW={MYGAME_SIZE}\n"); string InTest(string size) => string.Join(" ", e.TestSettings(n => n == "MYGAME_SIZE" ? size : null).Select(x => x.Name + "=" + x.Value));
+                Must(InTest("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080" && InTest(null) == "MYGAME_PAD=off", "the settings for a test: " + InTest("1920x1080"));
                 var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
+            });
+            step("linux: a program started through a C library's loader is known by its own name", () =>
+            {
+                void Is(string given, string right) { var got = string.Join(" ", LinuxProcesses.WithoutLoader(given.Split(' '))); Must(got == right, $"{given}: {got}"); }
+                Is("/b/lib/ld-linux-x86-64.so.2 --library-path /b/lib:/x --argv0 /b/mygame-run /b/mygame-run.bin --data /g", "/b/mygame-run --data /g"); Is("/lib/ld-musl-x86_64.so.1 /b/mygame -x", "/b/mygame -x");
+                Is("/b/mygame --library-path /x", "/b/mygame --library-path /x"); Is("/lib64/ld-linux-x86-64.so.2 --version", "/lib64/ld-linux-x86-64.so.2 --version");
+            });
+            step("linux: the Lab's own files are written into its folder", () =>
+            {
+                ShippedFiles.Unpack(); foreach (var f in new[] { Path.Combine(Lab.AppDir, "Deck", "deck-3.jpg"), Path.Combine(Lab.AppDir, "world-spin.txt"), CardNames.PassFile }) Must(File.Exists(f), f + " is missing");
+                Must(Data.DeckOk(), "the deck pictures were not read"); Must(string.Join(" ", RouteBench.Routes()) == "virage-downtown-60s", "the camera flights: " + string.Join(" ", RouteBench.Routes()));
             });
             step("linux: what a build's own start script sets", () =>
             {

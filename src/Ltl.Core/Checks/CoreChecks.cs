@@ -852,7 +852,9 @@ namespace Ltl
                 // (loading pictures taking turns over an idle card: nowhere in this one is the world)
                 using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec.nativ64-loading.csv") ?? throw new Exception("no recording nativ64-loading")))
                     if (GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))[0] is double at && at >= 0) throw new Exception($"nativ64-loading: its loading pictures were taken for the world at {at:0} s");
-                log.Add($"      {expect.Count + 1} recorded runs: world and settled told at the right moments");
+                using (var rd = new StreamReader(asm.GetManifestResourceStream("Ltl.rec.light-world.csv") ?? throw new Exception("no recording light-world")))   // (a world that keeps a strong card only a tenth busy: the test game, nothing being loaded)
+                    if (!(GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))[0] is double seen && seen > 0 && seen < 60)) throw new Exception("light-world: the world was not seen");
+                log.Add($"      {expect.Count + 2} recorded runs: world and settled told at the right moments");
             });
             step("game watch", () =>
             {
@@ -895,6 +897,7 @@ namespace Ltl
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
                 var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
+                if (!CacheWatch.NotShaders("/c/nativ64/inflated-reads/a10a-1.seg.tmp") || CacheWatch.NotShaders("/c/nativ64/vkx-pipelines/a.bin")) throw new Exception("nativ64's store of unpacked game data was taken for shaders, or its shaders were not");
                 Directory.Delete(dir2, true);
                 // how much of what a game writes is shaders: its data cache (VODKA 0.9's zlib-*.dat) is none of it; new files,
                 // files renamed into place and an older file that grows are, once each

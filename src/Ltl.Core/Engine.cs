@@ -14,6 +14,15 @@ namespace Ltl
     class Engine
     {
         public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "";
+        // The pack's settings for a test: name and value. One written {OTHER} takes the value of that setting of the run, and is left out without it.
+        public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run)
+        {
+            foreach (var d in InTests)
+            {
+                var kv = d.Split(new[] { '=' }, 2); var other = System.Text.RegularExpressions.Regex.Match(kv[1], @"^\{([A-Z][A-Z0-9_]*)\}$");
+                var value = other.Success ? run(other.Groups[1].Value) : kv[1]; if (!other.Success || !string.IsNullOrEmpty(value)) yield return (kv[0], value);
+            }
+        }
         public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0];
         public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks;
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments

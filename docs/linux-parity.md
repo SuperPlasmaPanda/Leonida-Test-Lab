@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 287 done, 25 in progress, 25 not started. 27 cannot be exactly the same.**
+**338 rows: 293 done, 26 in progress, 19 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -160,9 +160,9 @@ same code on both systems.
 | No controller reaches the game | xinput stand-in, SDL switch | SDL told to skip every controller | Lab | done | checked 2026-12-21: a run saw 0 controllers, with GUARD=0 it saw this PC's 1. A build that reads controllers without SDL is not covered |
 | Compiling told from shader cache growth, CPU and disk | GameWatch, CacheWatch | same code; /proc and the cache's files | Linux or driver | done | told apart from the world in the test program's first run, absent in the next ones |
 | In the world told from video memory, card use and picture | GameWatch | same code | Lab | done |  |
-| The deck recognised in pictures | deck.cs | same code | Lab | not started | needs a real build |
+| The deck recognised in pictures | deck.cs | same code | Lab | done | recognised in nativ64 at 38 to 45 s, 2026-12-21; the reference pictures are carried in the Linux program (ShippedFiles.cs) |
 | Timed run: every frame | PresentMon | the Lab's own Vulkan layer | Lab | done |  |
-| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | a Lua script in the build's own console (a pack with flight=); otherwise a Linux library of the same bench | Lab | in progress | the same route file, camera, clock, weather and result lines as bench.rs, said in Lua (ScriptFlight.cs); flown in a pretend game 2026-12-21, not yet in the real one. Builds without a console still say it is not on Linux yet |
+| Camera flight (route) and its clocks | ltl-route-bench.dll in the game, or the build's script host | a Lua script in the build's own console (a pack with flight=); otherwise a Linux library of the same bench | Lab | in progress | the same route file, camera, clock, weather and result lines as bench.rs, said in Lua (ScriptFlight.cs); flown in nativ64 2026-12-21 (48.0 fps, counted). Builds without a console still say it is not on Linux yet |
 | Input reached the game while timed: run again | last-input time, front window | the desktop's idle clock (all input), front window | Lab | done |  |
 | Game in front or behind, recorded | front window | the desktop's window list | Lab | done |  |
 | Flat or broken picture, start screen, wrong cap: not counted | shared code | same code | Lab | done | checked 2026-12-21 with a flat picture. A wrong frame cap is the same shared rule |
@@ -181,10 +181,10 @@ same code on both systems.
 | Card busy, card wait, card latency per frame | PresentMon, driver events | the Lab's Vulkan layer: timestamps around each submit | Lab | done · not 1:1 | **close, not identical**: other programs' work on the card is not seen |
 | How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | X11: the X server tells copied or passed on (PresentMode), Vulkan's present mode tells V-sync and tearing. Wayland: V-sync and tearing; the way to the screen is not told | Lab | done · not 1:1 | **other names than Windows'**: the X server and the desktop are two steps here, and only the first is told. Seen in a real run: X11: Copy, V-sync off, tearing allowed. Vulkan's present timing does not carry it |
 | When a frame reached the screen; dropped frames; displayed time | PresentMon | Wayland: VK_EXT_present_timing in the Lab's layer. X11: the X server's own announcements, `MsUntilTaken` (the moment the desktop took the frame, up to one refresh before its light) | Lab | done | checked on a private 40 Hz screen: Wayland and X11 agree (36% of 62 fps never shown, 25.1 ms between shown frames). Not told on X11 where the server passes frames straight on (Max's old AMD card under COSMIC): the columns are then left out |
-| Click to photon and input latency | PresentMon | input event time to presentation feedback | Lab | not started · not 1:1 | **partly**: time inside the monitor is not included on either system |
-| Generated frames told from real ones | PresentMon FrameType | the layer sees which presents the build's frame generator made; the build's log | Lab | not started · not 1:1 | presents are compared with the game's own frames too; driver-made frames (Smooth Motion) **may not** be told apart |
+| Click to photon and input latency | PresentMon | the game's input mark (Reflex) to the first light: MsPCLatency; X11: to the desktop taking the picture | Lab | in progress · not 1:1 | **partly**: from the game reading its input, not from the mouse button; time inside the monitor is not included on either system |
+| Generated frames told from real ones | PresentMon FrameType | the game's own latency marks (Reflex, VK_NV_low_latency2), read by the layer: FrameType and MsBetweenSimulationStart | Lab | done · not 1:1 | a build without Reflex: the shares and the build's log, as before on both systems; driver-made pictures (Smooth Motion) are seen by the driver alone. Checked with a test program that repeats 1, 2 and 4 pictures a frame, and in nativ64 2026-12-21 |
 | Live rows for the overlay and the graph | PresentMon to stdout | the Lab layer's shared memory | Lab | done | starts with the game's first picture; a benchmark's own timing takes over from it |
-| Frame capture cut to a flight's zones | performance counter | CLOCK_MONOTONIC in both files | Lab | not started |  |
+| Frame capture cut to a flight's zones | performance counter | CLOCK_MONOTONIC in both files | Lab | done | 67.0 s cut out of a real flight in nativ64, 2026-12-21 |
 | Raw file columns kept | PresentMon CSV | same names where the meaning is the same; others left out, never filled in | Lab | done | timer/linux/SPEC.md has the table |
 
 ## Card readings
@@ -369,7 +369,7 @@ same code on both systems.
 | FETCH AUTO PACK_OK | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 with a link and a pack |
 | FEATURES COMPILE TARGET BUILD_ONLY PORTABLE_CPP MINIMAL_CPP GET | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress · not 1:1 | COMPILE checked 2026-12-21; FEATURES, TARGET and BUILD_ONLY are shared code. The two C++ keys are about **Microsoft's compiler only** |
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see launcher and warm up |
-| ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see camera flight |
+| ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
 | PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
 | DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |
@@ -403,6 +403,7 @@ same code on both systems.
 | Disk counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Everything the build's log counts | run files | same code on the same files | Lab | done | needs a build whose log says it: a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Files the game read | Windows recording | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree |
+| Memory the game asked for | in the recording itself (WPA) | the Lab's recorder | Lab | done | Linux only: Windows shows it in WPA |
 | fps second by second | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Frame anatomy: one usual frame | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Frame delivery: from drawn to on screen | PresentMon columns | the Lab's Vulkan layer | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
@@ -415,7 +416,7 @@ same code on both systems.
 | Graphics card counters | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Hitch autopsy | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | How it was started | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
-| How the frames were shown | PresentMon columns | the Lab's Vulkan layer | Lab | not started | needs the card and display numbers per frame; left out until they are real |
+| How the frames were shown | PresentMon columns | the Lab's Vulkan layer and the X server's Present events | Lab | done | frame hand-over (V-sync), tearing and whether the X server copied each frame. Wayland does not tell which way frames take, and the report says so |
 | How the run got to the game | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Loading and the shader cache | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |
 | Loading breakdown | run files | same code on the same files | Lab | done | read on a real Linux run; a Windows run analysed here gives the Windows Lab's own numbers, part for part |

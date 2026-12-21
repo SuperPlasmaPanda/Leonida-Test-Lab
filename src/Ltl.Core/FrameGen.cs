@@ -57,7 +57,7 @@ namespace Ltl
         }
         // (a tenth of the frames shown or more: a run with a stray generated frame is not called a frame-generation run)
         public static string FromTypes(Types t) => t != null && t.Generated > 0 && t.GeneratedPct >= 10
-            ? $"PresentMon marked {t.GeneratedPct:0}% of the frames shown as generated ({t.Names})" : null;
+            ? $"{FrameTimer.Name} marked {t.GeneratedPct:0}% of the frames shown as generated ({t.Names})" : null;
         // Frame generation by PresentMon: its frame types first, then the frame-start timing (for generators PresentMon
         // does not name). null: nothing in PresentMon's record says so.
         public static string Find(PmTable t)

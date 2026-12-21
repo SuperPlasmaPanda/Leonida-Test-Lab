@@ -358,13 +358,14 @@ namespace Ltl
             // (a VIctory fork that renamed its settings, SCARLETT_ or VILOCITY_: every VICTORY_ setting the Test Lab or the
             //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
-            foreach (var d in eng.Defaults.Concat(eng.InTests)) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
+            foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             if (eng.Save != "") env[eng.Save] = data;   // (this run's copy of the benchmark save, under the name this kind of build knows)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
+            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) env[name] = value;   // (after the test's own settings: one of the pack's may name one of those)
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
             // its first benchmark (BuildPrep.cs). With the run's environment so far: its switches and caches, no input script.

@@ -86,10 +86,10 @@ namespace Ltl
                     long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
                     ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; ring.StartAt(start, ref n);
-                    FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0;
+                    FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0, begunBefore = 0; bool tells = false;
                     // A frame's time on the screen ends with the next shown one: rows wait for it (never longer than a second).
                     var held = new Queue<(string row, FrameRing.Frame before, FrameRing.Frame f)>();
-                    void Out(long until, long shownNext) { while (held.Count > 0 && held.Peek().f.Start < until) { var h = held.Dequeue(); w.WriteLine(h.row + PresentMonRows.Shown(h.before, h.f, shownBefore, shownNext, shownBy)); if (h.f.HasShown) shownBefore = h.f.Shown; } }
+                    void Out(long until, long shownNext) { while (held.Count > 0 && held.Peek().f.Start < until) { var h = held.Dequeue(); w.WriteLine(h.row + PresentMonRows.Shown(h.before, h.f, shownBefore, shownNext, shownBy, tells)); if (h.f.HasShown) shownBefore = h.f.Shown; } }
                     while (more)
                     {
                         Thread.Sleep(50); bool alive = Os.Processes.Alive(pid); long clock = FrameRing.Now(); if (r.Stop && clock < stop) stop = clock;
@@ -102,15 +102,15 @@ namespace Ltl
                             if (f.Start > stop) { more = false; break; }
                             if (have && f.Start >= start) 
                             {
-                                if (!headed) { shownBy = ring.ShownBy; w.WriteLine(PresentMonRows.Head(qpc, shownBy, x)); headed = true; }
-                                var row = PresentMonRows.Row(program, pid, before, f, start, qpc, x); written++;
+                                if (!headed) { shownBy = ring.ShownBy; tells = f.GameTells; w.WriteLine(PresentMonRows.Head(qpc, shownBy, x, tells)); headed = true; }
+                                var row = PresentMonRows.Row(program, pid, before, f, start, qpc, x) + (tells ? PresentMonRows.Told(f, begunBefore) : ""); written++; if (f.Begun > 0) begunBefore = f.Begun;
                                 if (shownBy == 0) w.WriteLine(row); else { if (f.HasShown) Out(f.Start, f.Shown); held.Enqueue((row, before, f)); }
                             }
                             before = f; have = true;
                         }
                         Out(FrameRing.Now() - 1000000000L, 0); w.Flush();
                     }
-                    Out(long.MaxValue, 0); if (!headed) w.WriteLine(PresentMonRows.Head(qpc, 0, x));
+                    Out(long.MaxValue, 0); if (!headed) w.WriteLine(PresentMonRows.Head(qpc, 0, x, false));
                     outcome = written == 0 ? "the game handed over no frames" : "done"; if (lost > 0) Runner.Event($"{r.Label}: {lost} frames were written over before the Lab read them");
                 }
             }
@@ -123,7 +123,8 @@ namespace Ltl
     sealed class FrameRing : IDisposable
     {
         public const int Frames = 16384, FrameSize = 96, Head = 64, Size = Head + Frames * FrameSize;
-        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown; public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
+        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown, Begun, Input; public bool GameTells, NewFrame;   // (the last four: from a game with NVIDIA Reflex)
+        public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
         // Who tells when a frame of this window is shown: 0 nobody, 256 the X server, else the graphics driver.
         public const int ByX = 256; public int ShownBy => v.ReadInt32(52); public bool OnX11 => v.ReadInt32(40) == X11;
         readonly MemoryMappedFile map; readonly MemoryMappedViewAccessor v; readonly FileStream file;
@@ -154,7 +155,7 @@ namespace Ltl
         public bool Read(long n, out Frame f)
         {
             long at = Head + n % Frames * FrameSize; f = default; if (v.ReadInt64(at + 88) != n + 1) return false; int flags = v.ReadInt32(at + 60);
-            f = new Frame { Start = v.ReadInt64(at), End = v.ReadInt64(at + 8), Waited = v.ReadInt64(at + 16), CardFirst = v.ReadInt64(at + 24), CardLast = v.ReadInt64(at + 32), CardBusy = v.ReadInt64(at + 40), Shown = v.ReadInt64(at + 48), HasCard = (flags & 1) != 0, SameClock = (flags & 2) != 0, HasShown = (flags & 4) != 0, NeverShown = (flags & 8) != 0, Handed = flags >> 4 & 7, Way = flags >> 7 & 7 };
+            f = new Frame { Start = v.ReadInt64(at), End = v.ReadInt64(at + 8), Waited = v.ReadInt64(at + 16), CardFirst = v.ReadInt64(at + 24), CardLast = v.ReadInt64(at + 32), CardBusy = v.ReadInt64(at + 40), Shown = v.ReadInt64(at + 48), HasCard = (flags & 1) != 0, SameClock = (flags & 2) != 0, HasShown = (flags & 4) != 0, NeverShown = (flags & 8) != 0, Handed = flags >> 4 & 7, Way = flags >> 7 & 7, GameTells = (flags & 1024) != 0, NewFrame = (flags & 2048) != 0, Begun = v.ReadInt64(at + 72), Input = v.ReadInt64(at + 80) };
             Thread.MemoryBarrier(); return v.ReadInt64(at + 88) == n + 1;   // (else: written over while it was read)
         }
         public void Dispose() { v.Dispose(); map.Dispose(); file.Dispose(); }
@@ -165,17 +166,22 @@ namespace Ltl
     {
         // How a frame was handed over and shown (SPEC.md); before the columns that only a teller gives.
         static string How(in FrameRing.Frame f, bool x) { string sync = f.Handed == 0 ? ",," : (f.Handed >= 3 ? ",1" : ",0") + (f.Handed == 1 || f.Handed == 4 ? ",1" : ",0"); return ",Vulkan" + sync + (x ? "," + (f.Way == 0 ? "" : f.Way == 2 ? "X11: Flip" : "X11: Copy") : ""); }
-        public static string Head(bool qpc, int shownBy, bool x) => "Application,ProcessID," + (qpc ? "TimeInQPC" : "TimeInMs") + ",MsBetweenPresents,MsInPresentAPI,MsCPUBusy,MsCPUWait,MsWaitingInFrame,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,PresentRuntime,SyncInterval,AllowsTearing" + (x ? ",PresentMode" : "") + (shownBy == 0 ? "" : shownBy == FrameRing.ByX ? ",MsUntilTaken,MsBetweenDisplayChange,DisplayedTime" : ",MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency");
-        // (the X server tells when the desktop took a frame at a refresh, not when its light left the screen: MsUntilTaken, a name of its own, and no latency)
+        // What a game with NVIDIA Reflex says of its frames (tells): which pictures are its own, and when it began each one.
+        public static string Told(in FrameRing.Frame f, long begunBefore) => "," + (!f.GameTells ? "" : f.NewFrame ? "Application" : "frame generator") + "," + (f.Begun > 0 && begunBefore > 0 ? ((f.Begun - begunBefore) / 1e6).ToString("0.0000", U.Inv) : "NA");
+        public static string Head(bool qpc, int shownBy, bool x, bool tells) => "Application,ProcessID," + (qpc ? "TimeInQPC,CPUStartQPC" : "TimeInMs,CPUStartTimeInMs") + ",MsBetweenPresents,MsInPresentAPI,MsCPUBusy,MsCPUWait,MsWaitingInFrame,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,PresentRuntime,SyncInterval,AllowsTearing" + (x ? ",PresentMode" : "") + (tells ? ",FrameType,MsBetweenSimulationStart" : "") + (shownBy == 0 ? "" : (shownBy == FrameRing.ByX ? (tells ? ",MsInputUntilTaken" : "") + ",MsUntilTaken,MsBetweenDisplayChange,DisplayedTime" : (tells ? ",MsPCLatency" : "") + ",MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency"));
+        // (the X server tells when the desktop took a frame at a refresh, not when its light left the screen: MsUntilTaken and MsInputUntilTaken, names of their own, and no latency)
         // (shownBefore, shownNext: when the frames shown before and after this one reached the screen; 0: none)
-        public static string Shown(in FrameRing.Frame before, in FrameRing.Frame f, long shownBefore, long shownNext, int shownBy)
+        public static string Shown(in FrameRing.Frame before, in FrameRing.Frame f, long shownBefore, long shownNext, int shownBy, bool tells)
         {
-            string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); bool x = shownBy == FrameRing.ByX; if (!f.HasShown) { var no = f.NeverShown ? ",NA" : ","; return no + no + no + (x ? "" : no); }   // (NA: never on the screen; empty: not told)
-            return $",{Ms(f.Shown - f.Start)},{(shownBefore > 0 ? Ms(f.Shown - shownBefore) : "NA")},{(shownNext > 0 ? Ms(shownNext - f.Shown) : "NA")}" + (x ? "" : "," + Ms(f.Shown - before.End));
+            string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); bool x = shownBy == FrameRing.ByX;
+            long since = f.Input > 0 ? f.Input : f.Begun; string pc = !tells ? "" : since > 0 && f.HasShown ? "," + Ms(f.Shown - since) : ",NA";   // (from the frame's input, or its start, to the screen)
+            if (!f.HasShown) { var no = f.NeverShown ? ",NA" : ","; return pc + no + no + no + (x ? "" : no); }   // (NA: never on the screen; empty: not told)
+            return pc + $",{Ms(f.Shown - f.Start)},{(shownBefore > 0 ? Ms(f.Shown - shownBefore) : "NA")},{(shownNext > 0 ? Ms(shownNext - f.Shown) : "NA")}" + (x ? "" : "," + Ms(f.Shown - before.End));
         }
         public static string Row(string program, int pid, in FrameRing.Frame before, in FrameRing.Frame f, long start, bool qpc, bool x)
         {
-            string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); string at = qpc ? ((long)(f.Start / (1e9 / Stopwatch.Frequency))).ToString(U.Inv) : Ms(f.Start - start);
+            string Ms(long ns) => (ns / 1e6).ToString("0.0000", U.Inv); string At(long t) => qpc ? ((long)(t / (1e9 / Stopwatch.Frequency))).ToString(U.Inv) : Ms(t - start);
+            string at = At(f.Start) + "," + At(before.End);   // (handed over; and when the program began it: once the one before was handed over)
             string latency = f.HasCard && f.SameClock ? Ms(Math.Max(0, f.CardFirst - before.End)) : "NA", card = f.HasCard ? $"{Ms(f.CardLast - f.CardFirst)},{Ms(f.CardBusy)},{Ms(f.CardLast - f.CardFirst - f.CardBusy)}" : "NA,NA,NA";
             return $"{program},{pid},{at},{Ms(f.Start - before.Start)},{Ms(f.End - f.Start)},{Ms(f.Start - before.End)},{Ms(f.End - f.Start)},{Ms(f.Waited)},{latency},{card}" + How(f, x);
         }

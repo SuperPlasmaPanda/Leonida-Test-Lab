@@ -28,7 +28,7 @@ namespace Ltl
             }
             if (args.Length > 0 && args[0] == "selftest") return SelfTest(folder);
             if (args.Length == 4 && args[0] == "windowcheck" && Os.Name == "Linux") return LinuxChecks.Windows(args[1], args[2], args[3]);
-            try { Lab.Init(folder); }
+            try { Lab.Init(folder); ShippedFiles.Unpack(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
             if (args.Length > 0 && args[0] == "run") return RunQueue(args.Contains("stay"));
             return Agent.Main(args);

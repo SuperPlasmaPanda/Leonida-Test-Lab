@@ -85,13 +85,13 @@ namespace Ltl
             }
         }
         // Not shaders, though kept beside them: larp builds' DirectStorage cache (dstorage\: data.bin, VODKA 0.9's
-        // zlib-*.dat, written while the game streams the world, 60-70 MB/s) log files, and the
+        // zlib-*.dat, written while the game streams the world, 60-70 MB/s), nativ64's store of unpacked game data (inflated-reads\, 41 MB/s in a camera flight), log files, and the
         // game's own program made ready for this PC (images\*.dll). A write there says nothing about shaders still being made.
         public static bool NotShaders(string path)
         {
             if (string.IsNullOrEmpty(path)) return true;
             var parts = path.Split('\\', '/');
-            if (parts.Any(p => p.Equals("dstorage", StringComparison.OrdinalIgnoreCase) || p.Equals("logs", StringComparison.OrdinalIgnoreCase))) return true;
+            if (parts.Any(p => p.Equals("dstorage", StringComparison.OrdinalIgnoreCase) || p.Equals("inflated-reads", StringComparison.OrdinalIgnoreCase) || p.Equals("logs", StringComparison.OrdinalIgnoreCase))) return true;
             try { var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase) || ext.Equals(".err", StringComparison.OrdinalIgnoreCase) || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase); }
             catch { return false; }
         }

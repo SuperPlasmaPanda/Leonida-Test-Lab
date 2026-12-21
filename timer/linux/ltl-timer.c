@@ -24,8 +24,8 @@
 static int64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ll + t.tv_nsec; }
 
 // ---- the block the Lab reads ----
-enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2, HAS_SHOWN = 4, NEVER_SHOWN = 8 };
-typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; uint64_t reserved[2]; _Atomic uint64_t n; } Frame;
+enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2, HAS_SHOWN = 4, NEVER_SHOWN = 8, GAME_TELLS = 1024, NEW_FRAME = 2048 };
+typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; int64_t begun, input; _Atomic uint64_t n; } Frame;   // (begun, input: when the game began this frame and read its input for it, if it says so)
 typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; } Block;
 _Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64, "SPEC.md");
 static Block *block; static char blockName[64];
@@ -61,6 +61,9 @@ static struct { bool tried, there; void *(*connect)(const char *, int *); void (
 typedef struct { void *line; uint32_t window, id, base, last; bool listening, based; int good, bad; int64_t from[SHOWN]; uint64_t heldId; int64_t heldAt, heardAt; _Atomic uint32_t way; } Listener;   // (way: how the server showed the newest picture: 0 not told, 1 copied, 2 flipped, 4 copied though it could have been flipped)
 enum { X_COMPLETE = 2, X_SKIPPED = 2, TOLD_BY_X = 0x100, X_PROOF = 8 };
 typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; VkPresentModeKHR mode; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
+// What a game with NVIDIA Reflex tells the driver of each frame of its own (vkSetLatencyMarkerNV), by the frame's number.
+enum { MARKS = 256 };
+typedef struct { _Atomic uint64_t id; _Atomic int64_t begun, input; } Mark;
 // A frame whose card times, and the moment it was shown, are still coming in (shown: 0 not known yet, -1 never).
 typedef struct { _Atomic int open; _Atomic int64_t shown; bool showing, lateIsNever; int64_t handedAt; _Atomic bool handed, incomplete; uint64_t number; uint32_t count; _Atomic uint32_t submits; Span span[SPANS]; } Pending;
 typedef struct
@@ -71,6 +74,7 @@ typedef struct
     PFN_vkCreateQueryPool createPool; PFN_vkDestroyQueryPool destroyPool; PFN_vkGetQueryPoolResults results; PFN_vkResetQueryPool reset; PFN_vkCreateCommandPool createCommands; PFN_vkDestroyCommandPool destroyCommands;
     PFN_vkAllocateCommandBuffers allocate; PFN_vkBeginCommandBuffer begin; PFN_vkEndCommandBuffer end; PFN_vkCmdWriteTimestamp stamp; PFN_vkGetCalibratedTimestampsKHR calibrate; VkTimeDomainKHR clock;
     PFN_vkDestroySwapchainKHR destroySwapchain; PFN_vkSetSwapchainPresentTimingQueueSizeEXT timingRoom; PFN_vkGetSwapchainTimeDomainPropertiesEXT timingClocks; PFN_vkGetPastPresentationTimingEXT timings; bool shows; Instance *instance; Chain *chain[CHAINS]; pthread_mutex_t chains;
+    PFN_vkSetLatencyMarkerNV marker; Mark marks[MARKS]; _Atomic uint64_t newest, handing; uint64_t lastGame; int64_t lastGameAt;   // (newest: the game's frame begun last; handing: the one it said it hands over now, plus 1)
     uint32_t families; uint32_t validBits[16]; Family *family[16]; pthread_mutex_t lock;
     _Atomic uint64_t frame, finished; Pending *pending; pthread_t reader; _Atomic bool stop; bool reading; double offset; int64_t alignedAt;   // (offset: this PC's clock minus the card's, ns)
 } Device;
@@ -277,6 +281,24 @@ static uint32_t how_shown(const VkPresentInfoKHR *info, Chain *c)
     uint32_t code = m == VK_PRESENT_MODE_IMMEDIATE_KHR ? 1 : m == VK_PRESENT_MODE_MAILBOX_KHR ? 2 : m == VK_PRESENT_MODE_FIFO_KHR ? 3 : m == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? 4 : m == VK_PRESENT_MODE_FIFO_LATEST_READY_EXT ? 5 : 0;
     return code << 4 | atomic_load(&c->x.way) << 7;
 }
+// The game's own word on its frames. A generator hands over pictures of which the game says nothing new, or says it "out of band".
+static VKAPI_ATTR void VKAPI_CALL marker(VkDevice device, VkSwapchainKHR chain, const VkSetLatencyMarkerInfoNV *info)
+{
+    Device *d = device_of(device); uint64_t id = info->presentID + 1; Mark *m = &d->marks[id % MARKS]; int64_t t = now();   // (plus 1: 0 is "none")
+    if (info->marker == VK_LATENCY_MARKER_SIMULATION_START_NV) { atomic_store(&m->id, 0); atomic_store(&m->input, 0); atomic_store(&m->begun, t); atomic_store(&m->id, id); atomic_store(&d->newest, id); }
+    else if (info->marker == VK_LATENCY_MARKER_INPUT_SAMPLE_NV && atomic_load(&m->id) == id) atomic_store(&m->input, t);
+    else if (info->marker == VK_LATENCY_MARKER_PRESENT_START_NV || info->marker == VK_LATENCY_MARKER_OUT_OF_BAND_PRESENT_START_NV) atomic_store(&d->handing, id);
+    d->marker(device, chain, info);
+}
+// Fills in whose picture this is. Told only while new frames keep coming: a game may set its marks now and then, or stop.
+static uint32_t game_frame(Device *d, Frame *f, int64_t at)
+{
+    f->begun = f->input = 0; uint64_t id = atomic_load(&d->handing); if (!id) id = atomic_load(&d->newest);
+    if (!id) return 0;
+    if (id == d->lastGame) return at - d->lastGameAt < 500000000 ? GAME_TELLS : 0;
+    d->lastGame = id; d->lastGameAt = at; Mark *m = &d->marks[id % MARKS]; if (atomic_load(&m->id) == id) { f->begun = atomic_load(&m->begun); f->input = atomic_load(&m->input); }
+    return GAME_TELLS | NEW_FRAME;
+}
 static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfoKHR *info)
 {
     Device *d = device_of(queue); if (!block) return d->present(queue, info);
@@ -296,7 +318,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfo
     if (id && result < 0) { atomic_fetch_sub(&c->out, 1); d->pending[mine % WAITING].showing = false; }
     uint64_t number = atomic_fetch_add(&block->written, 1); Frame *f = &block->frame[number % FRAMES]; atomic_store(&f->n, 0);
     f->start = start; f->end = end; f->waited = waited; waited = 0; f->gpu_first = f->gpu_last = f->gpu_busy = f->shown = 0; f->submits = 0; f->result = result; f->chain = info->swapchainCount ? (uint32_t)(uintptr_t)info->pSwapchains[0] : 0;
-    atomic_store(&f->flags, how_shown(info, c)); atomic_store_explicit(&f->n, number + 1, memory_order_release);
+    atomic_store(&f->flags, how_shown(info, c) | game_frame(d, f, start)); atomic_store_explicit(&f->n, number + 1, memory_order_release);
     if (d->stamps) { uint64_t k = atomic_load(&d->frame); if (k - atomic_load(&d->finished) < WAITING - 4) { Pending *p = &d->pending[k % WAITING]; p->number = number; p->handedAt = end; atomic_store(&p->handed, true); atomic_store(&d->frame, k + 1); } }
     else atomic_store(&block->resolved, number + 1);
     return result;
@@ -394,7 +416,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
 #define GET(field, name) d->field = (void *)nextD(*out, name)
     GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR"); GET(swapchain, "vkCreateSwapchainKHR"); GET(destroySwapchain, "vkDestroySwapchainKHR");
     if (shows) { GET(timingRoom, "vkSetSwapchainPresentTimingQueueSizeEXT"); GET(timingClocks, "vkGetSwapchainTimeDomainPropertiesEXT"); GET(timings, "vkGetPastPresentationTimingEXT"); d->shows = d->timingRoom && d->timingClocks && d->timings; }
-    GET(acquire, "vkAcquireNextImageKHR"); GET(acquire2, "vkAcquireNextImage2KHR"); GET(waitFences, "vkWaitForFences"); GET(waitSemaphores, "vkWaitSemaphores"); if (!d->waitSemaphores) GET(waitSemaphores, "vkWaitSemaphoresKHR");
+    GET(marker, "vkSetLatencyMarkerNV"); GET(acquire, "vkAcquireNextImageKHR"); GET(acquire2, "vkAcquireNextImage2KHR"); GET(waitFences, "vkWaitForFences"); GET(waitSemaphores, "vkWaitSemaphores"); if (!d->waitSemaphores) GET(waitSemaphores, "vkWaitSemaphoresKHR");
     GET(createPool, "vkCreateQueryPool"); GET(destroyPool, "vkDestroyQueryPool"); GET(results, "vkGetQueryPoolResults"); GET(reset, "vkResetQueryPoolEXT"); if (!d->reset) GET(reset, "vkResetQueryPool"); GET(createCommands, "vkCreateCommandPool"); GET(destroyCommands, "vkDestroyCommandPool");
     GET(allocate, "vkAllocateCommandBuffers"); GET(begin, "vkBeginCommandBuffer"); GET(end, "vkEndCommandBuffer"); GET(stamp, "vkCmdWriteTimestamp"); if (clock) GET(calibrate, *clock == 'K' ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT");
     d->clock = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
@@ -423,7 +445,7 @@ static VKAPI_ATTR void VKAPI_CALL destroyDevice(VkDevice it, const VkAllocationC
 static const struct { const char *name; void *here; size_t next; } deviceCalls[] = {
 #define CALL(name, fn) { name, fn, offsetof(Device, fn) }
     { "vkDestroyDevice", destroyDevice, offsetof(Device, destroy) }, CALL("vkGetDeviceQueue", getQueue), CALL("vkGetDeviceQueue2", getQueue2), CALL("vkQueueSubmit", submit), CALL("vkQueueSubmit2", submit2), CALL("vkQueueSubmit2KHR", submit2), CALL("vkQueuePresentKHR", present), CALL("vkCreateSwapchainKHR", swapchain), CALL("vkDestroySwapchainKHR", destroySwapchain),
-    CALL("vkAcquireNextImageKHR", acquire), CALL("vkAcquireNextImage2KHR", acquire2), CALL("vkWaitForFences", waitFences), CALL("vkWaitSemaphores", waitSemaphores), CALL("vkWaitSemaphoresKHR", waitSemaphores) };
+    CALL("vkAcquireNextImageKHR", acquire), CALL("vkAcquireNextImage2KHR", acquire2), CALL("vkWaitForFences", waitFences), CALL("vkWaitSemaphores", waitSemaphores), CALL("vkWaitSemaphoresKHR", waitSemaphores), CALL("vkSetLatencyMarkerNV", marker) };
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL deviceProc(VkDevice it, const char *name)
 {
     if (!strcmp(name, "vkGetDeviceProcAddr")) return (PFN_vkVoidFunction)deviceProc; Device *d = device_of(it); if (!d) return 0; PFN_vkVoidFunction under = d->next(it, name); if (!under) return 0;   // (a call the game's device does not have stays missing)

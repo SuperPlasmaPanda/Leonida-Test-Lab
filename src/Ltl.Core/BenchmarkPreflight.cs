@@ -59,7 +59,7 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(route))
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
-                    if (string.IsNullOrEmpty(Engine.OfExe(exe)?.Flight) && (RouteBench.Host() == null || !RouteBench.HasProfiles()))
+                    if (string.IsNullOrEmpty(Engine.OfTree(tree, exe: exe).Flight) && (RouteBench.Host() == null || !RouteBench.HasProfiles()))
                         result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from Data\\App\\RouteBench. This route needs a build with its own script host or a compatible VISE plugin.");
                 }
                 var saveEntry = SaveEntry(save);
@@ -84,15 +84,16 @@ namespace Ltl
                 result.Warnings.AddRange(plan.Why.Values.Where(v => v.StartsWith("off (") && (v.Contains("not on this PC") || v.Contains("not AMD"))));
                 if (r.Has("PIXGPU=1") && Tools.PixTool() == null)
                     result.Warnings.Add("PIX GPU capture will be omitted because PIX is missing.");
-                if (plan.Wpr != "" && !File.Exists(Path.Combine(Environment.SystemDirectory, "wpr.exe")))
+                if (plan.Wpr != "" && Os.Name == "Windows" && !File.Exists(Path.Combine(Environment.SystemDirectory, "wpr.exe")))
                     result.Warnings.Add("WPR capture will be omitted because WPR is missing.");
                 long free = new DriveInfo(Path.GetFullPath(Lab.Results)).AvailableFreeSpace;
-                long reserve = (plan.Wpr == "" ? 0 : 45000) + (plan.Pix ? 40L * (Report.TimedSeconds(r.Key("TIMED")) + 5) : 0)
+                long wprMb = plan.Wpr == "" ? 0 : Os.Name == "Windows" ? 45000 : Captures.TraceMbPerSecond * 300L;   // (Windows' recorder keeps every allocation and its own copy while it saves; the Lab's, on Linux, writes one file)
+                long reserve = wprMb + (plan.Pix ? 40L * (Report.TimedSeconds(r.Key("TIMED")) + 5) : 0)
                     + (plan.Rgp ? 1024 : 0) + (r.Has("PIXGPU=1") ? PixGpuMb : 0);
                 if (plan.Wpr != "" && r.Has("WPR_CSV=1"))
                     result.Warnings.Add("WPR CSV export can take many minutes and use tens of GB of extra space.");
-                if (plan.Wpr != "" && Captures.BudgetGb * 1024L < 45000)
-                    result.Warnings.Add($"WPR may be skipped. This run reserves about 44 GB for WPR, and the capture budget is {Captures.BudgetGb} GB.");
+                if (plan.Wpr != "" && Captures.BudgetGb * 1024L < wprMb)
+                    result.Warnings.Add($"{(Os.Name == "Windows" ? "WPR" : "The recording")} may be skipped. This run reserves about {wprMb / 1024} GB for it, and the capture budget is {Captures.BudgetGb} GB.");
                 var savedInput = r.Key("INPUT_SCRIPT");
                 if (!string.IsNullOrWhiteSpace(savedInput) && !File.Exists(savedInput))
                     result.Errors.Add("The preset input script file is missing.");

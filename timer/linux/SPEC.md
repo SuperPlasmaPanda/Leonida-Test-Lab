@@ -17,8 +17,15 @@ which the Lab reads (`src/Ltl.Platform.Linux/FrameLayer.cs`) and writes out unde
 | MsBetweenDisplayChange | from the frame shown before this one to this one | the same |
 | DisplayedTime | from this frame to the next one that was shown | the same |
 | DisplayLatency | from the end of the last present call to the frame's first light (Wayland) | from the frame's start |
+| FrameType | `Application`: a picture the game began itself; `frame generator`: one made between two of its own | the same words for the first, the generator's name for the others |
+| MsBetweenSimulationStart | from the start of the game's last own frame to this one's | the same |
+| MsPCLatency | from the moment the game read the input for the frame (its start, where it names no such moment) to the frame's first light (Wayland) | from the input's arrival at the PC |
 
-NA in the last four: the frame never reached the screen. Empty: not told. The columns are there only where somebody tells:
+The last three are there for a game with NVIDIA Reflex (VK_NV_low_latency2): it gives every frame a number and tells the driver what it does when, and
+the layer reads those calls on their way (`vkSetLatencyMarkerNV`). A picture handed over under the number of the frame before is not a new frame of the
+game's. Under X11 the third is `MsInputUntilTaken` (below). Pictures the driver makes by itself (Smooth Motion) are not seen by anybody but the driver.
+
+NA in the four before them: the frame never reached the screen. Empty: not told. The columns are there only where somebody tells:
 - **Wayland**: the graphics driver, from the desktop (VK_EXT_present_timing with VK_KHR_present_id2; NVIDIA 620 and Mesa have them).
 - **X11**: the X server announces every picture it puts on (its Present extension; the layer listens on a line of its own). It says when the
   desktop took the picture at a refresh, not when its light left the screen: so the first column is `MsUntilTaken`, and there is no
@@ -52,7 +59,7 @@ All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it tw
 | 64 | Frame[16384] | frame n (counted from 0) is at n mod 16384 |
 
 Frame, 96 bytes: `start i64, end i64` (the present call), `waited i64, gpu_first i64, gpu_last i64, gpu_busy i64, shown i64`, `submits u32`,
-`flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown; `flags >> 4 & 7` how the game handed it over: 1 immediate, 2 mailbox, 3 fifo, 4 fifo relaxed, 5 fifo latest ready; `flags >> 7 & 7` how the X server showed the picture before: 1 copied, 2 flipped, 4 copied though a flip was possible; 0 not told), `result i32, chain u32`, `reserved u64[2]`, `n u64`
+`flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown; `flags >> 4 & 7` how the game handed it over: 1 immediate, 2 mailbox, 3 fifo, 4 fifo relaxed, 5 fifo latest ready; `flags >> 7 & 7` how the X server showed the picture before: 1 copied, 2 flipped, 4 copied though a flip was possible; 0 not told; 1024 the game tells which pictures are its own, 2048 this one is), `result i32, chain u32`, `begun i64, input i64` (when the game began the frame and read its input; 0: not told), `n u64`
 (the frame's number plus 1, written last: another number there means the frame was written over).
 
 # The Lab's card timer on Linux

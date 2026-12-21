@@ -51,7 +51,17 @@ namespace Ltl
         }
         internal static string[] Variables(int pid) => Zeros($"/proc/{pid}/environ");
         internal static string NameOf(int pid) => Args(pid) is { Length: > 0 } a ? U.Leaf(a[0]) : "game";
-        static string[] Args(int pid) => Zeros($"/proc/{pid}/cmdline");
+        static string[] Args(int pid) => WithoutLoader(Zeros($"/proc/{pid}/cmdline"));
+        // A build with its own C library starts its program through that library's loader ("ld-linux-x86-64.so.2 --library-path <folders>
+        // --argv0 <name> <program> <arguments>"). The program and its arguments are what counts, under the name it was given.
+        internal static string[] WithoutLoader(string[] args)
+        {
+            if (args == null || args.Length < 2 || !Regex.IsMatch(U.Leaf(args[0]), @"^ld-(linux|musl).*\.so(\.\d+)?$")) return args;
+            string name = null; int at = 1;
+            for (; at < args.Length && args[at].StartsWith("--"); at++)
+                if (Regex.IsMatch(args[at], "^--(library-path|argv0|preload|audit|inhibit-rpath|glibc-hwcaps-(prepend|mask))$")) { if (args[at] == "--argv0" && at + 1 < args.Length) name = args[at + 1]; at++; }
+            return at >= args.Length ? args : new[] { name ?? args[at] }.Concat(args.Skip(at + 1)).ToArray();
+        }
 
         // Asked of the system's own loader, which lists every library a program and its libraries want, without running it (ldd).
         // (a script is no program of that kind: nothing is said of it)
