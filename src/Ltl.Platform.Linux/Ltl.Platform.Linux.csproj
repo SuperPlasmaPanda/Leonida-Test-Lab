@@ -12,6 +12,6 @@
     <!-- the Lab's frame timer for Linux (timer/linux/build.sh makes it), carried inside the Lab's program -->
     <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="ltl" />
-    <InternalsVisibleTo Include="Ltl.App.Avalonia" />
+    <InternalsVisibleTo Include="leonida-test-lab" />
   </ItemGroup>
 </Project>

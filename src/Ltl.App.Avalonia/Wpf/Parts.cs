@@ -189,7 +189,8 @@ namespace Ltl
     static class Typography
     {
         static readonly FontFeatureCollection Tabular = new() { FontFeature.Parse("tnum") };
-        public static void SetNumeralAlignment(AvaloniaObject e, FontNumeralAlignment a) => e.SetValue(Avalonia.Controls.Documents.TextElement.FontFeaturesProperty, a == FontNumeralAlignment.Tabular ? Tabular : null);
+        internal static FontFeatureCollection Features(FontNumeralAlignment a) => a == FontNumeralAlignment.Tabular ? Tabular : null;
+        public static void SetNumeralAlignment(AvaloniaObject e, FontNumeralAlignment a) => e.SetValue(Avalonia.Controls.Documents.TextElement.FontFeaturesProperty, Features(a));
     }
 
     // ---------------- colours ----------------
@@ -214,6 +215,7 @@ namespace Ltl
     sealed class DoubleAnimation(double from, double to, TimeSpan time)
     {
         public IEasingFunction EasingFunction; public FillBehavior FillBehavior; public bool AutoReverse; public RepeatBehavior RepeatBehavior;
+        public Visual While;   // (an endless one ends when this is no longer in a window; else when what it moves is not)
         public event EventHandler Completed;
         internal double At(TimeSpan passed, out bool done)
         {
@@ -247,7 +249,7 @@ namespace Ltl
             asked = false;
             foreach (var o in running.ToList())
             {
-                if (o.How.RepeatBehavior.Endless && o.On is Visual v && !v.IsAttachedToVisualTree()) { running.Remove(o); continue; }   // (its window is gone)
+                if (o.How.RepeatBehavior.Endless && (o.How.While ?? o.On as Visual) is { } v && !v.IsAttachedToVisualTree()) { running.Remove(o); continue; }   // (its window is gone)
                 o.On.SetValue(o.Prop, o.How.At(System.Diagnostics.Stopwatch.GetElapsedTime(o.From), out var done));
                 if (done) { running.Remove(o); o.How.End(); }
             }
@@ -264,6 +266,24 @@ namespace Ltl
     {
         public const Avalonia.Controls.PlacementMode Bottom = Avalonia.Controls.PlacementMode.BottomEdgeAlignedLeft, Top = Avalonia.Controls.PlacementMode.TopEdgeAlignedLeft,
             Right = Avalonia.Controls.PlacementMode.RightEdgeAlignedTop, Left = Avalonia.Controls.PlacementMode.LeftEdgeAlignedTop, MousePoint = Avalonia.Controls.PlacementMode.Pointer, Mouse = MousePoint;
+    }
+
+    // A text box whose text is never missing: an empty one's is "" (Avalonia's is null, which the screens never meet in WPF).
+    public class LabTextBox : Avalonia.Controls.TextBox
+    {
+        protected override Type StyleKeyOverride => typeof(Avalonia.Controls.TextBox);
+        public LabTextBox() { Text = ""; }
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c) { base.OnPropertyChanged(c); if (c.Property == TextProperty && c.NewValue == null) SetCurrentValue(TextProperty, ""); }
+    }
+
+    // The button a drop-down's look is drawn with. In WPF a press on it opens the list; in Avalonia the drop-down opens its list
+    // itself on any press, so this one only shows its state (a press taken here as well would close the list again).
+    public class ComboFace : Avalonia.Controls.Primitives.ToggleButton
+    {
+        protected override Type StyleKeyOverride => typeof(Avalonia.Controls.Primitives.ToggleButton);
+        protected override void OnPointerPressed(PointerPressedEventArgs e) { }
+        protected override void OnPointerReleased(PointerReleasedEventArgs e) { }
+        protected override void OnClick() { }
     }
 
     // A key's Windows number, the way the Lab's settings keep a shortcut (OverlayKey).

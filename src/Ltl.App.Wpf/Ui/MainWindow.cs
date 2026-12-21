@@ -232,7 +232,12 @@ namespace Ltl
             });
         }
 
-        void SafeRefresh() { try { Refresh(); } catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; } }
+        string refreshError;   // (written down once, not every 3 s)
+        void SafeRefresh()
+        {
+            try { Refresh(); refreshError = null; }
+            catch (Exception ex) { TB("HeaderInfo").Text = "refresh error: " + ex.Message; if (refreshError != ex.Message) { refreshError = ex.Message; WindowError("refresh: " + ex); } }
+        }
 
         void Tick()
         {

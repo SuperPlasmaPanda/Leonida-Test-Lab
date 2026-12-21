@@ -49,10 +49,8 @@ namespace Ltl
         // What an element looks like now, at this scale, on a colour (null: see-through).
         public static BitmapSource Snapshot(FrameworkElement e, double scale, Color? behind)
         {
-            var size = new PixelSize((int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)); var dpi = new Vector(96 * scale, 96 * scale);
-            var alone = new RenderTargetBitmap(size, dpi); alone.Render(e); if (behind == null) return alone;
-            var all = new Rect(0, 0, size.Width / scale, size.Height / scale); var on = new RenderTargetBitmap(size, dpi);
-            using (alone) using (var dc = on.CreateDrawingContext()) { dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawImage(alone, all); }
+            var on = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)), new Vector(96 * scale, 96 * scale)); var all = new Rect(0, 0, e.ActualWidth, e.ActualHeight);
+            using (var dc = on.CreateDrawingContext()) { if (behind != null) dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None }, null, all); }
             return on;
         }
         public static void SavePng(BitmapSource b, string file) { using var s = File.Create(file); b.Save(s, new PngBitmapEncoderOptions()); }
