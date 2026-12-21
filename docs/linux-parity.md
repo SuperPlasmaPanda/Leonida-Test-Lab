@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 300 done, 24 in progress, 14 not started. 28 cannot be exactly the same.**
+**338 rows: 301 done, 23 in progress, 14 not started. 28 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -268,7 +268,7 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | Update check | GitHub releases | same code | Lab | done | `check_update` answers on Linux |
-| Update with one click, checked and swapped in | Update.cs | same code; `build-linux.sh` makes the release's .tar.gz | Lab | in progress | checking, swapping and restarting work with a local file; the release needs the Linux file, publishing is Max's step |
+| Update with one click, checked and swapped in | Update.cs | same code; `build-linux.sh` makes the release's .tar.gz | Lab | done | checking, swapping and restarting checked with a local file; the release file made by build-linux.sh (43 MB) unpacked into an empty folder starts on its own, carries its own files (deck pictures, routes, card names, the Vulkan layer) and says its version where the updater reads it. The build workflow now makes it beside the Windows one. Putting it on a release (and the 3.0 version number) is Max's step |
 | Lab 2.0.x to 3.0 | its updater refuses 3.0's program | Windows matter | Lab | not started | known; needs a step in between |
 | Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | in progress | the form opens and shows what would be sent; nothing was sent from a test |
 | Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | done | checked 2026-12-21 in a copy with no network and a pretend relay on the PC itself: a crash is queued, sent and filed, with no path or name in it. The scrubber missed Linux paths after a colon, after file:// and starting at ~: fixed, with checks. Nothing was sent to the real relay |

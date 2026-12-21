@@ -41,3 +41,10 @@ jobs:
         run: dotnet publish src/Ltl.Cli -c Release
       - name: Run the shared checks
         run: ./src/bin/ltl/ltl selftest
+      # (the Linux download a release offers beside the Windows .zip: one .tar.gz, the program with .NET and its own files inside)
+      - name: Build the Linux download (build-linux.sh)
+        run: sh ./build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leonida-test-lab-linux
+          path: src/bin/leonida-test-lab-*-linux-x64.tar.gz
