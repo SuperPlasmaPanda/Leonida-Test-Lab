@@ -61,7 +61,6 @@ namespace Ltl
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             var host = (Grid)d.FindName("Host");
             var imgA = new Image { Source = pa, Stretch = Stretch.UniformToFill }; var imgB = new Image { Source = pb, Stretch = Stretch.UniformToFill };
-            var clip = new RectangleGeometry(); imgB.Clip = clip;
             var line = new Rectangle { Width = 2, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.9 };
             var knob = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = " ", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Brush("#120F18"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
@@ -71,7 +70,8 @@ namespace Ltl
             Action<double> set = x =>
             {
                 x = Math.Max(0, Math.Min(w, x));
-                clip.Rect = new Rect(x, 0, Math.Max(0, w - x), h); line.Margin = new Thickness(x - 1, 0, 0, 0); knob.Margin = new Thickness(x - 17, 0, 0, 0);
+                imgB.Clip = new RectangleGeometry(new Rect(x, 0, Math.Max(0, w - x), h));   // (a new one each time: on Linux a changed one is not drawn again)
+                line.Margin = new Thickness(x - 1, 0, 0, 0); knob.Margin = new Thickness(x - 17, 0, 0, 0);
             };
             set(w / 2); sliderAt = f => set(f * w); d.Closed += (s, e) => sliderAt = null;
             host.MouseLeftButtonDown += (s, e) => { host.CaptureMouse(); set(e.GetPosition(host).X); };

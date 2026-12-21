@@ -30,6 +30,7 @@ if starts == ["drag"]:   # (a queue to put in another order: its first test runs
     (box / "kept/Data/Benchmark save").mkdir(parents=True); (box / "kept/Data/Benchmark save/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a").mkdir(parents=True)
     for i in range(1, 6): (box / f"kept/Data/Results/Internal/queue/t2026-0{i}.txt").write_text(f"wait{i}-r1\nWHY=test {i}\nREPO={lab}/Data/Builds/testgame\nPREBUILT=1\nEXE={lab}/Data/Builds/testgame/testgame\nARGS=--console series-x\n")
 server = subprocess.Popen([os.environ.get("XVFB", "Xvfb"), screen, "-screen", "0", "1920x1200x24", "-nolisten", "tcp"], env=x, stderr=subprocess.DEVNULL); time.sleep(1)
+manager = subprocess.Popen([os.environ["WINDOW_MANAGER"], screen], env=x, stderr=subprocess.DEVNULL) if os.environ.get("WINDOW_MANAGER") else None   # (gives the window in front the keys, as a desktop does; needed by compare)
 
 class App:
     def __init__(self): self.n = 0; self.start()
@@ -193,7 +194,43 @@ def drag_test():
     else: bad += 1; say("WRONG  no queue to drag in")
     return bad
 
+def compare_test():
+    """what only the mouse does, on two setups of the deck spin: a row dragged to the comparison, the curves zoomed and moved, the pictures' divider, the picture viewer; then the search and the command box"""
+    bad = 0; shown = [look()]; n = 0
+    def step(what, changes=True):
+        nonlocal bad, n
+        n += 1; now = look(); (out / f"compare-{n:02}.jpg").write_bytes(now); err = errors()[start_errors:].strip(); ok = (now != shown[0]) == changes and app.up() and not err; bad += not ok; shown[0] = now
+        say(f"{'ok   ' if ok else 'WRONG'}  {n:02} {what}{': ' + err if err else ''}")
+    def wheel(x, y, up, times=3): mouse("mousemove", x, y); time.sleep(.1); [mouse("click", 4 if up else 5) for _ in range(times)]; time.sleep(.5)
+    def named(name): return next((t for t in app.things() or [] if t["name"] == name), None)
+    def press_on(t): mouse("mousemove", t["x"], t["y"], "click", 1); time.sleep(.8)
+    def titled(words): return next((t for t in app.things() or [] if words in t["words"]), None)
+    def windows(): return subprocess.run(["xwininfo", "-root", "-tree"], env=x, capture_output=True, text=True).stdout.count('": ("')
+    start_errors = len(errors()); button("ModeBench"); time.sleep(1); press_on(titled("Deck spin")); time.sleep(3); shown[0] = look()
+    def rows(): return [t for t in app.things() or [] if re.match(r"^\d+ ", t["words"]) and t["width"] > 600]
+    r = rows(); say(f"rows: {[t['words'][:40] for t in r]}")
+    if len(r) < 2: say("WRONG  no two rows to compare"); return 1
+    for t in r[:2]: press_on(t); step("clicked " + t["words"][:30])
+    toast = next((t for t in app.things() or [] if t["words"].strip().startswith("Continue:")), None)
+    if toast: mouse("mousemove", toast["x"] + 158, toast["y"] - 10, "click", 1); time.sleep(.8); shown[0] = look()   # (it lies over the buttons)
+    mouse("mousemove", 637, 467); time.sleep(.2); mouse("mousemove", 638, 468); time.sleep(1.2); step("pointed at a stutter: its cause is told")
+    wheel(1190, 700, False, 25); step("the comparison's panel scrolled")
+    pictures = titled("Pictures")
+    if pictures:
+        press_on(pictures); step("the pictures side by side opened"); drag(960, 600, 1200, 600); step("the divider dragged"); mouse("key", "Escape"); time.sleep(.6); step("Escape closed it")
+    head = named("HeadSearch"); press_on(head); mouse("type", "--delay", 40, "vodka"); time.sleep(.8); step("typed in the search"); found = rows(); ok = found and all("vodka" in t["words"].lower() for t in found); bad += not ok; say(f"{'ok   ' if ok else 'WRONG'}  only VODKA is left: {[t['words'][:30] for t in found]}")
+    mouse("key", "ctrl+a"); mouse("key", "BackSpace"); time.sleep(.8); step("search emptied"); ok = len(rows()) == len(r); bad += not ok; say(f"{'ok   ' if ok else 'WRONG'}  every row is back")
+    mouse("key", "ctrl+k"); time.sleep(.7); step("Ctrl+K opened the command box"); mouse("type", "--delay", 40, "add a b"); time.sleep(.6); step("typed an action"); mouse("key", "Return"); time.sleep(1.2); step("Enter did it")
+    ok = any(t["window"] == "Add a build" for t in app.things() or []); bad += not ok; say(f"{'ok   ' if ok else 'WRONG'}  Add a build opened from the command box")
+    mouse("key", "Escape"); time.sleep(.5); press_on(titled("Clear")); time.sleep(.5); test = next((t for t in app.things() or [] if re.match(r"^\d+:\d+ ", t["words"].strip())), None); press_on(test); time.sleep(1); step("a recent test's page opened")
+    pictures = [t for t in app.things() or [] if t["tip"].startswith("Open the picture")]; bad += not pictures; say(f"{len(pictures)} pictures on it")
+    for t in pictures[:1]:
+        press_on(t); step("a build's picture opened"); wheel(960, 600, True); step("zoomed in with the wheel"); drag(960, 600, 700, 450); step("moved by dragging")
+        mouse("mousemove", 960, 600, "click", "--repeat", 2, "--delay", 80, 1); time.sleep(.6); step("double click fits it again"); mouse("key", "Escape"); time.sleep(.6); step("Escape closed it")
+    return bad
+
 try:
+    if starts == ["compare"]: todo = []; wrong = compare_test()
     if starts == ["drag"]: todo = []; wrong = drag_test()
     if starts == ["kept"]: todo = []; wrong = kept_test()
     while todo and time.time() < end:
@@ -211,5 +248,5 @@ try:
         say(f"{verdict:5} {name} {way(path)} > {told(key)}" + (f"\n        opened outside: {went}" if went else "") + (f"\n        Settings.txt: {', '.join(changed)}" if changed else "") + ("\n        THE PROGRAM ENDED" if not app.up() else "") + ("\n        " + new.replace("\n", "\n        ")[:1500] if new else ""))
         if app.up() and len(path) < 4: found(path + [key])
 finally:
-    say(f"{count} pressed, {wrong} wrong, {len(todo)} left"); app.p.kill(); server.kill()
+    say(f"{count} pressed, {wrong} wrong, {len(todo)} left"); app.p.kill(); manager and manager.kill(); server.kill()
 sys.exit(1 if wrong else 0)
