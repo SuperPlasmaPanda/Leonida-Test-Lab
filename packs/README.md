@@ -5,7 +5,10 @@ Nothing in this folder ships inside the app. When someone adds a build of one of
 
 1. reads `index.txt` to recognise the build,
 2. asks the user: what the pack is, which tools it needs, where they come from and how big they are,
-3. only after a yes, downloads `<name>.txt` into `Data\App\packs` and the tools from their own official sites.
+3. only after a yes, downloads `<name>.txt` into `Data\App\packs` and the tools from their own official sites,
+4. from then on takes this folder's newer copy of that pack by itself (checked at most every 6 hours: when the tests start and
+   before each test). A copy that does not read as the same pack is not taken; the one it replaces is kept in `packs\old`;
+   a pack edited on that PC (`<name>.github` beside it holds the checksum of the copy that came from here) is never replaced.
 
 Someone who only runs VIctory forks never downloads any of this, and never sees the PS5 settings.
 

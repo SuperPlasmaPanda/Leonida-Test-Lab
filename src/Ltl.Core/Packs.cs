@@ -125,8 +125,65 @@ namespace Ltl
         {
             if (!Regex.IsMatch(name ?? "", "^[a-z0-9-]{2,24}$")) return null;
             var text = Net.Get(Base + name + ".txt"); var e = Parse(text); if (e == null || e.Name != name) return null;
-            Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, name + ".txt"), text);
+            Directory.CreateDirectory(Dir); Put(Dir, name, text);
             Engine.Reload(); Engine.WriteList(); return Engine.Named(name);
+        }
+
+        // Refresh: a pack you agreed to gets the newer copy of itself from GitHub, so a fix to a pack reaches every Test Lab.
+        // Checked at most every 6 hours (when the runner starts and before a test). The new copy must read as a pack of the
+        // same name, or the one on this PC stays. Every change goes to the events with its lines; the copy it replaces is
+        // kept in packs/old. A pack that was edited on this PC (its text no longer the one that came from GitHub: <name>.github)
+        // is never replaced: the events say so at each check.
+        static readonly object refreshing = new object();
+        public static void Refresh(Action<string> say, bool now = false) { if (Refresh(Dir, Approved, name => Net.Get(Base + name + ".txt"), say, now)) { Engine.Reload(); Engine.WriteList(); } }
+        // (true: a pack was replaced)
+        internal static bool Refresh(string dir, Func<string, bool> approved, Func<string, string> get, Action<string> say, bool now)
+        {
+            lock (refreshing)
+            {
+                var stamp = Path.Combine(dir, "refresh-stamp.txt");
+                try { if (!now && File.Exists(stamp) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(stamp)).TotalHours < 6) return false; } catch { }
+                if (!Directory.Exists(dir)) return false;
+                bool changed = false;
+                foreach (var file in Directory.GetFiles(dir, "*.txt").OrderBy(x => x))
+                {
+                    var name = Path.GetFileNameWithoutExtension(file);
+                    if (!Regex.IsMatch(name, "^[a-z0-9-]{2,24}$") || !approved(name)) continue;
+                    string mine, theirs;
+                    try { mine = File.ReadAllText(file); } catch { continue; }
+                    var from = Path.Combine(dir, name + ".github");
+                    var was = File.Exists(from) ? File.ReadAllText(from).Trim() : null;
+                    if (was != null && was != Hash(mine))
+                    { say($"build pack {name}: edited on this PC, so it is not replaced by GitHub's copy (delete packs\\{name}.github to let it be)"); continue; }
+                    try { theirs = get(name); } catch (Exception e) { say($"build pack {name}: GitHub's copy could not be read, the one on this PC stays ({e.Message})"); continue; }
+                    if (Norm(theirs) == Norm(mine)) { if (was == null) File.WriteAllText(from, Hash(mine)); continue; }
+                    var e2 = Parse(theirs);
+                    if (e2 == null || e2.Name != name) { say($"build pack {name}: GitHub's copy does not read as the {name} pack; the one on this PC stays"); continue; }
+                    var old = Path.Combine(dir, "old"); Directory.CreateDirectory(old);
+                    File.Copy(file, Path.Combine(old, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), true);
+                    Put(dir, name, theirs); changed = true;
+                    say($"build pack {name}: updated from GitHub ({Lines(mine, theirs)}); the one before is in packs\\old");
+                }
+                try { File.WriteAllText(stamp, DateTime.Now.ToString("s")); } catch { }
+                return changed;
+            }
+        }
+        // (the pack's text, and beside it the checksum of the text that came from GitHub)
+        static void Put(string dir, string name, string text)
+        {
+            var file = Path.Combine(dir, name + ".txt"); var tmp = file + ".new";
+            File.WriteAllText(tmp, text); File.Copy(tmp, file, true); File.Delete(tmp);
+            File.WriteAllText(Path.Combine(dir, name + ".github"), Hash(text));
+        }
+        static string Norm(string t) => (t ?? "").Replace("\r", "").Trim();
+        static string Hash(string t) { using (var h = System.Security.Cryptography.SHA256.Create()) return BitConverter.ToString(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(Norm(t)))).Replace("-", ""); }
+        // (what changed, as its lines: + new, - gone)
+        static string Lines(string a, string b)
+        {
+            Func<string, List<string>> ls = t => Norm(t).Split('\n').Select(x => x.Trim()).Where(x => x != "" && !x.StartsWith("#")).ToList();
+            var x1 = ls(a); var x2 = ls(b);
+            var d = x2.Except(x1).Select(x => "+ " + x).Concat(x1.Except(x2).Select(x => "- " + x)).ToList();
+            return d.Count == 0 ? "only its notes changed" : string.Join("; ", d.Take(12)) + (d.Count > 12 ? $"; and {d.Count - 12} more" : "");
         }
         public static bool Approved(string name) => (", " + Lab.Get("PacksApproved", "") + ",").Replace(" ", "").Contains("," + name + ",");
         public static void Approve(string name) { if (!Approved(name)) Lab.Set("PacksApproved", (Lab.Get("PacksApproved", "") + "," + name).Trim(',')); }

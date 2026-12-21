@@ -440,6 +440,10 @@ Packs today: `xcl`, `scarlett` (ScarlettPort), `vilocity`, `anyxboxx`, `kelvaroq
 
 - A build's kind is found from its files. When its pack is not on the PC the user is asked once (what is
   downloaded, from where, how big). A queued test may carry `PACK_OK=1` when the user has already agreed.
+- A pack agreed to takes GitHub's newer copy of itself (main branch; checked at most every 6 hours, when the tests
+  start and before each test). `runner-events.txt` gets a `build pack <name>: updated from GitHub (+ new line; - old line)`
+  line, the replaced copy goes to `Data\App\packs\old`, and a pack edited on the PC is left alone (delete its `.github` file to
+  let it be replaced again). A copy that does not read as the same pack, or GitHub out of reach, leaves the pack as it is.
 - Override on a queued test: `KIND=<name>`, `EXE=<full path>`, `RUN=<arguments>` (`{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}`).
 - Settings lines use the engine's prefix (`XCL_`, `VILOCITY_`, ...). For a VIctory fork with renamed settings
   the Test Lab's own `VICTORY_` settings (save folder, key presses, intro skip) are passed under its prefix too.

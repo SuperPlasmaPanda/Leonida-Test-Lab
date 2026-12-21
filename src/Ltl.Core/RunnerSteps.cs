@@ -1005,7 +1005,9 @@ namespace Ltl
             bool prebuilt = r.Has("PREBUILT=1");
             bool hasSource = File.Exists(Path.Combine(r.Tree, "Cargo.toml"));
             var exeLine = (r.Key("EXE") ?? "").Trim('"');
-            // A kind of build other than a VIctory fork needs its build pack (a small file from the Test Lab's GitHub repo).
+            // A kind of build other than a VIctory fork needs its build pack (a small file from the Test Lab's GitHub repo);
+            // the packs agreed to get GitHub's newer copy first (at most every 6 hours).
+            try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); }
             if (Engine.Named(r.Key("KIND")) == null)
             {
                 Engine want = null; try { want = Packs.Wanted(r.Tree, exeLine); } catch { }

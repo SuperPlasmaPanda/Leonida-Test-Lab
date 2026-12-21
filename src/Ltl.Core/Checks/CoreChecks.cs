@@ -206,6 +206,33 @@ namespace Ltl
                     PlayRecord.Why(unchecked((int)0xC0000005), "Windows") != "the game read or wrote memory it must not (access violation)")
                     throw new Exception("Crash words changed.");
             });
+            step("build packs: an agreed pack gets GitHub's newer copy, never over a hand edit", () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-packcheck-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    string Pack(string extra) => "name=zz-test\nexe=zz-test\nsystem=" + Os.Name.ToLowerInvariant() + "\nenv=ZZ_\n" + extra;
+                    var said = new List<string>(); var gh = new Dictionary<string, string> { ["zz-test"] = Pack("shape_size=ZZ_RES\n"), ["zz-other"] = Pack("") };
+                    File.WriteAllText(Path.Combine(dir, "zz-test.txt"), Pack(""));        // (from before the refresh: no .github beside it)
+                    File.WriteAllText(Path.Combine(dir, "zz-other.txt"), Pack(""));       // (not agreed to: left alone)
+                    Func<string, bool> ok = n => n == "zz-test";
+                    if (!Packs.Refresh(dir, ok, n => gh[n], said.Add, true) || !File.ReadAllText(Path.Combine(dir, "zz-test.txt")).Contains("shape_size=ZZ_RES"))
+                        throw new Exception("the newer copy was not taken: " + string.Join(" | ", said));
+                    if (!said.Any(x => x.Contains("+ shape_size=ZZ_RES")) || Directory.GetFiles(Path.Combine(dir, "old")).Length != 1)
+                        throw new Exception("the change was not logged by its lines, or the old copy was not kept: " + string.Join(" | ", said));
+                    if (Packs.Refresh(dir, ok, n => gh[n], said.Add, false)) throw new Exception("checked again within 6 hours.");
+                    gh["zz-test"] = "name=zz-test\n";   // (no programs: not a pack)
+                    if (Packs.Refresh(dir, ok, n => gh[n], said.Add, true) || !File.ReadAllText(Path.Combine(dir, "zz-test.txt")).Contains("shape_size")) throw new Exception("a copy that does not read as the pack replaced it.");
+                    File.AppendAllText(Path.Combine(dir, "zz-test.txt"), "set=ZZ_MINE=1\n"); gh["zz-test"] = Pack("shape_size=ZZ_RES\nnote=newer\n");
+                    if (Packs.Refresh(dir, ok, n => gh[n], said.Add, true) || !File.ReadAllText(Path.Combine(dir, "zz-test.txt")).Contains("ZZ_MINE")) throw new Exception("a pack edited on this PC was replaced.");
+                    if (!said.Last().Contains("edited on this PC")) throw new Exception("a hand-edited pack was not named.");
+                    if (File.ReadAllText(Path.Combine(dir, "zz-other.txt")) != Pack("")) throw new Exception("a pack not agreed to was changed.");
+                    gh["zz-test"] = null; Func<string, string> down = n => throw new Exception("offline");
+                    File.Delete(Path.Combine(dir, "zz-test.github"));   // (the person lets it be replaced again)
+                    if (Packs.Refresh(dir, ok, down, said.Add, true) || !said.Last().Contains("stays")) throw new Exception("GitHub out of reach was not said, or changed the pack.");
+                }
+                finally { try { Directory.Delete(dir, true); } catch { } }
+            });
             step("PIX is refused in new queue files", () =>
             {
                 if (!QueueCheck.Problems(new[] { "test", "REPO=" + Lab.Root, "PIX=1" }).Any(x => x.StartsWith("PIX=1")) ||
