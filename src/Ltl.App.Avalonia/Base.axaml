@@ -62,6 +62,7 @@
       </ControlTemplate></Setter>
     </ControlTheme>
     <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
+      <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="12"/>
       <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#575757"/><Setter Property="BorderBrush" Value="#767676"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="6,1,6,1"/>
       <Setter Property="Template"><ControlTemplate>
         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
@@ -71,6 +72,9 @@
     </ControlTheme>
   </Styles.Resources>
 
+  <!-- (a tip or a menu does not take the bold of the button it is for) -->
+  <Style Selector="ToolTip"><Setter Property="FontWeight" Value="Normal"/></Style>
+  <Style Selector="ContextMenu"><Setter Property="FontWeight" Value="Normal"/></Style>
   <!-- a scroll bar's thumb never gets too small to take hold of -->
   <Style Selector="ScrollBar Thumb"><Setter Property="MinHeight" Value="8.5"/><Setter Property="MinWidth" Value="0"/></Style>
   <!-- the keyboard's place: WPF's dotted line, shown only once Tab or an arrow key is used -->

@@ -48,6 +48,8 @@ namespace Ltl
         public static void OpenMenu(ContextMenu m)
         {
             var owner = TopLevel.GetTopLevel(m.PlacementTarget) is { } root ? root.GetSelfAndVisualDescendants().OfType<UIElement>().FirstOrDefault(c => ReferenceEquals(c.ContextMenu, m)) : null;
+            // (a free one looks as the application's menus do, whatever the window it is put in says for its own: as on Windows)
+            if (owner == null) foreach (var part in new[] { typeof(ContextMenu), typeof(MenuItem), typeof(Separator) }) if (Application.Current.Resources.TryGetResource(part, null, out var look)) m.Resources[part] = look;
             m.Open(owner ?? m.PlacementTarget);
         }
 
