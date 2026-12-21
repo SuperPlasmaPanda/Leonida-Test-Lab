@@ -114,7 +114,7 @@ namespace Ltl
             }
             return d;
         }
-        public static string CaptureName(string kind) => kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "rgp" ? "Radeon GPU Profiler capture of one frame (open in Radeon GPU Profiler)" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
+        public static string CaptureName(string kind, string file) => file.EndsWith(".perf") ? (kind == "after_wpr" ? "Recording of the seconds after the timing" : "Recording of the whole run") + " (open in Hotspot, perf or Firefox' profiler)" : kind == "wpr" ? "WPR trace (open in Windows Performance Analyzer)" : kind == "pix" ? "PIX timing capture" : kind == "rgp" ? "Radeon GPU Profiler capture of one frame (open in Radeon GPU Profiler)" : kind == "after_wpr" ? "WPR trace of the seconds after the timing (open in Windows Performance Analyzer)" : kind == "after_pix" ? "PIX timing capture of the seconds after the timing" : kind;
 
         internal static int TimedSeconds(string value) =>
             int.TryParse(value, out var seconds) ? Math.Max(10, Math.Min(180, seconds)) : 30;
@@ -257,7 +257,7 @@ namespace Ltl
             if (nvProfileDenied) md.Add("- NVIDIA profile warning: " + HeapNote.MissingNote);
             md.Add("- Leaderboard: " + RunTools.Shown(x.ToolSet) + " (the capture tools it used)");
             if (x.ToolLines.Length > 0) md.Add("- Tools: " + string.Join("; ", x.ToolLines.Where(l => !l.StartsWith("set=")).Select(l => Regex.Replace(l, "^([^=]+)=", "$1: "))));
-            foreach (var c in caps) md.Add($"- {CaptureName(c.Key)}: {c.Value}");
+            foreach (var c in caps) md.Add($"- {CaptureName(c.Key, Convert.ToString(c.Value))}: {c.Value}");
             var preset = Json.S(run, "benchmark_preset");
             if (!string.IsNullOrEmpty(preset)) md.Add("- Benchmark preset: " + preset);
             if (stats != null) { md.AddRange(new[] { "", "## Frames", "", "| | |", "|---|---|" }); foreach (var k in stats) md.Add($"| {k.Key} | {Convert.ToString(k.Value, U.Inv)} |"); }

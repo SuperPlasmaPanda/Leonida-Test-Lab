@@ -5,6 +5,7 @@
 // The written results of a run (numbers, readouts, analysis) are small and are never deleted here.
 //   Used      what the raw recordings take now       ToDelete  which to delete for a new one (no side effects: self test)
 //   MakeRoom  called before each capture             Status    for the window and for agents
+//   Open      a run's capture in its viewer
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,6 +31,8 @@ namespace Ltl
         // (perf.data, which perf, Hotspot and Firefox' profiler open). NewTrace: as this system writes it; Trace: the one there is.
         public static string NewTrace(string label) => Lab.R(label + (Os.Name == "Linux" ? LinuxTrace : WindowsTrace));
         public static string Trace(string label) => new[] { WindowsTrace, LinuxTrace }.Select(x => Lab.R(label + x)).FirstOrDefault(File.Exists);
+        // What it writes a second, as measured: Windows' recorder about 150 MB; the Lab's on Linux 10 with a light game, 30 allowed for.
+        public static int TraceMbPerSecond => Os.Name == "Linux" ? 30 : 150;
         const string WindowsTrace = "-wpr.etl", LinuxTrace = "-recording.perf";
         public static long Used() => Files().Sum(f => f.Item2);
 
@@ -60,6 +63,26 @@ namespace Ltl
                 return null;
             }
             catch (Exception e) { return "the room for it could not be checked (" + e.Message + ")"; }
+        }
+
+        // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
+        public static string Viewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.TraceViewer() : kind == "rgp" ? Rgp.Viewer() : null;
+        // Opens a capture file in its viewer: "opened ..." or why not.
+        public static string OpenFile(string kind, string file)
+        {
+            if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
+            var v = Viewer(kind);
+            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
+            // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
+            U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
+        }
+        // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
+        public static string Open(string kind, string label)
+        {
+            if (Report.CaptureInterrupted(label)) return "The run was interrupted. Its capture files may be incomplete.";
+            var f = kind == "wpr" ? Trace(label) ?? NewTrace(label) : Lab.R(label + (kind == "pix" ? ".wpix" : ".rgp"));
+            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : Os.Name == "Linux" ? "recording" : "WPR trace")} for {label}.";
+            return OpenFile(kind, f);
         }
 
         public static Dictionary<string, object> Status()

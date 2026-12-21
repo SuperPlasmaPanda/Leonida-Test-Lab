@@ -31,26 +31,6 @@ namespace Ltl
         }
         static string Between(string s, string from, string to) { int i = s.IndexOf(from, StringComparison.Ordinal); if (i < 0) return ""; int j = s.IndexOf(to, i, StringComparison.Ordinal); return j < 0 ? "" : s.Substring(i, j - i); }
 
-        // The viewer of a capture kind (pix: WinPix.exe, wpr: wpa.exe), or null when it is not on this PC.
-        public static string CaptureViewer(string kind) => kind == "pix" ? Tools.WinPix() : kind == "wpr" ? Tools.TraceViewer() : kind == "rgp" ? Rgp.Viewer() : null;
-        // Opens a capture file in its viewer: "opened ..." or why not.
-        public static string OpenFile(string kind, string file)
-        {
-            if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
-            var v = CaptureViewer(kind);
-            if (v == null) return (kind == "pix" ? "PIX on Windows" : kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
-            // (WPA: -i <trace>, as Microsoft's answers show; PIX takes the file as its argument)
-            U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
-        }
-        // A run's capture (agents' show_to_user): pix (.wpix), wpr (-wpr.etl).
-        public static string OpenCapture(string kind, string label)
-        {
-            if (Report.CaptureInterrupted(label)) return "The run was interrupted. Its capture files may be incomplete.";
-            var f = kind == "wpr" ? Captures.Trace(label) ?? Captures.NewTrace(label) : Lab.R(label + (kind == "pix" ? ".wpix" : ".rgp"));
-            if (kind == "pix" ? !Report.HasPixCapture(label, legacy: true) : !File.Exists(f)) return $"No {(kind == "pix" ? "PIX capture" : kind == "rgp" ? "Radeon GPU Profiler capture" : Os.Name == "Linux" ? "recording" : "WPR trace")} for {label}.";
-            return OpenFile(kind, f);
-        }
-
         // build: a results folder name (Results\<build>). run: one of its runs, or null for the newest. category: opened on it.
         Window analysisWin;   // one Analysis window: opening another replaces it
         void ShowAnalysis(string build, string run = null, string category = null, Action<string> fail = null)
@@ -68,7 +48,7 @@ namespace Ltl
                 + "<Border Grid.Column=\"0\" Background=\"#17131F\" BorderBrush=\"#2A2433\" BorderThickness=\"0,0,1,0\"><DockPanel Margin=\"12,14,12,12\">"
                 + "<StackPanel DockPanel.Dock=\"Top\"><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Run\" Margin=\"4,0,0,6\"/><ComboBox x:Name=\"Pick\" Style=\"{StaticResource BuildBox}\" Height=\"32\"/><TextBlock Style=\"{StaticResource Lbl}\" Text=\"Category\" Margin=\"4,18,0,6\"/></StackPanel>"
                 + "<StackPanel DockPanel.Dock=\"Bottom\">"
-                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BRgp\" Content=\"Open in Radeon GPU Profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in Windows Performance Analyzer\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
+                + "<Button x:Name=\"BPix\" Content=\"Open in PIX\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BRgp\" Content=\"Open in Radeon GPU Profiler\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/><Button x:Name=\"BWpa\" Content=\"Open in " + (Os.Name == "Linux" ? "Hotspot" : "Windows Performance Analyzer") + "\" Style=\"{StaticResource Btn}\" Margin=\"0,4\" Visibility=\"Collapsed\"/>"
                 + "<Button x:Name=\"BLog\" Content=\"Open the game's log\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
@@ -173,7 +153,7 @@ namespace Ltl
                 {
                     bool has = caps.TryGetValue(bc.Item2, out var cf) && File.Exists(cf);
                     bc.Item1.Visibility = has ? Visibility.Visible : Visibility.Collapsed; bc.Item1.Tag = bc.Item2;
-                    bc.Item1.ToolTip = bc.Item3 + (CaptureViewer(bc.Item2) == null ? " Its viewer is not on this PC: Settings > All tools > Get it." : "");
+                    bc.Item1.ToolTip = bc.Item3 + (Captures.Viewer(bc.Item2) == null ? " Its viewer is not on this PC: Settings > All tools > Get it." : "");
                 }
                 show();
             };
@@ -186,7 +166,7 @@ namespace Ltl
                 {
                     var kind = (string)((Button)s).Tag; var caps = U.Lines(Path.Combine(dirNow(), "captures.txt")).Select(l => l.Split(new[] { ": " }, 2, StringSplitOptions.None)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
                     if (!caps.TryGetValue(kind, out var f)) return;
-                    var r = OpenFile(kind, f); if (r.StartsWith("opened")) return;
+                    var r = Captures.OpenFile(kind, f); if (r.StartsWith("opened")) return;
                     // (after the click is over: a window opened inside a button's own click handler did not take mouse clicks)
                     w.Dispatcher.BeginInvoke(new Action(() => { if (!r.EndsWith("is not on this PC.")) Box(r, "Open the capture", null, false, w); else if (Box(r + "\n\nOpen the Tools window to get it?", "Open the capture", "Open Tools", false, w)) ToolsDialog(w); }));
                 };

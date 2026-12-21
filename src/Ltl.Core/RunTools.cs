@@ -74,7 +74,8 @@ namespace Ltl
         public static bool Default(string id) => IsTimer(id) || id == "nvidia-smi";
         public static bool On(string id) => IsTimer(id) || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
         public static void Set(string id, bool on) { if (IsUsable(id) && !IsTimer(id)) Lab.Set("ToolOn." + id, on ? "1" : "0"); }
-        public static string WprProfiles { get { var v = Lab.Get("WprProfiles", DefaultWpr).Trim(); return v == "" ? DefaultWpr : v; } }
+        public const string LinuxRecording = "CPU,threads,files";   // (the recorder on Linux has one kind)
+        public static string WprProfiles { get { if (Os.Name == "Linux") return LinuxRecording; var v = Lab.Get("WprProfiles", DefaultWpr).Trim(); return v == "" ? DefaultWpr : v; } }
 
         // What each usable tool does in a run, in a few words (the Tools window, list_tools).
         public static string InRuns(string id)

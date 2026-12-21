@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Presses every button, box, menu entry and card of the Test Lab's window with a real mouse, and says what went wrong.
+"""Presses every button, box, menu entry and card of the Test Lab's window with a real mouse (cards and rows with the right button too), types in every text box, and says what went wrong.
 
   press-everything.py <lab folder> <pictures folder> [--screen :90] [--minutes 20] [--start bench,play,settings,...]
 
@@ -27,7 +27,7 @@ server = subprocess.Popen([os.environ.get("XVFB", "Xvfb"), screen, "-screen", "0
 class App:
     def __init__(self): self.n = 0; self.start()
     def start(self):
-        here = str(lab); args = ["bwrap", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--tmpfs", "/run/user", "--tmpfs", "/tmp", "--ro-bind", "/tmp/.X11-unix", "/tmp/.X11-unix", "--bind", str(out), str(out),
+        here = str(lab); args = ["bwrap", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--tmpfs", "/run/user", "--tmpfs", "/tmp", "--ro-bind", "/tmp/.X11-unix", "/tmp/.X11-unix", "--ro-bind", str(pathlib.Path(program).parent), str(pathlib.Path(program).parent), "--bind", str(box), str(box), "--bind", str(out), str(out),
             "--overlay-src", here, "--tmp-overlay", here, "--bind", str(box / "requests"), str(internal / "agent-requests"), "--bind", str(box / "shots"), str(internal / "ui-shots"), "--bind", str(box / "errors.txt"), str(internal / "window-errors.txt"),
             "--setenv", "HOME", str(box / "home"), "--setenv", "XDG_RUNTIME_DIR", str(box / "run"), "--setenv", "PATH", f"{box}/bin:/usr/bin:/bin", "--unsetenv", "WAYLAND_DISPLAY", "--unsetenv", "DBUS_SESSION_BUS_ADDRESS",
             "--setenv", "DISPLAY", screen, "--setenv", "LTL_PREVIEW", "press" + screen.strip(":"), "--chdir", here, program, "--lab", here]
@@ -60,6 +60,9 @@ def look():
     return r
 def ident(t): return (t["window"], t["kind"], t["name"], re.sub(r"\d+", "#", t["words"])[:70], t["tip"][:40])
 def family(t): return (t["window"], t["kind"], t["name"], t["tip"][:25], t["width"] // 40, t["height"])   # (cards and rows of one list: three of them are pressed)
+RIGHT = "right button"
+def told(key): return "right button on " + told(key[1]) if key[0] == RIGHT else f"[{key[0]}] {key[1]} {key[2]} '{key[3]}' {('tip: ' + key[4]) if not key[3] else ''}"
+def way(path): return " > ".join([path[0]] + ["menu of " + (k[1][2] or k[1][3]) if k[0] == RIGHT else k[2] or k[3] for k in path[1:]])
 def errors(): return (box / "errors.txt").read_text(errors="replace")
 
 app = App(); seen = {}; fam = {}; todo = [([s], None) for s in starts]; end = time.time() + 60 * minutes; count = wrong = 0; pictures = 0
@@ -77,12 +80,15 @@ def go(path):
         if not press(step): return False
     return True
 def press(key):
+    right = key[0] == RIGHT; key = key[1] if right else key
     t = next((t for t in app.things() or [] if ident(t) == key and t["enabled"]), None)
     if t is None: return False
     app.ask("clickable", {"bring": t["n"]}); time.sleep(.12)
     t = next((t for t in app.things() or [] if ident(t) == key), None)
     if t is None: return False
-    mouse("mousemove", t["x"], t["y"]); time.sleep(.05); mouse("click", 1); time.sleep(.45); return True
+    mouse("mousemove", t["x"], t["y"]); time.sleep(.05); mouse("click", 3 if right else 1); time.sleep(.45)
+    if t["kind"] == "TextBox": mouse("key", "ctrl+a"); mouse("type", "beer"); mouse("key", "Return"); time.sleep(.3)
+    return not right or any(t["window"] == "(menu)" for t in app.things() or [])
 def found(path):
     for t in app.things() or []:
         k = ident(t)
@@ -90,6 +96,7 @@ def found(path):
         f = family(t); fam[f] = fam.get(f, 0) + 1
         if fam[f] > 3: continue
         seen[k] = True; todo.insert(0, (path, k))
+        if t["kind"] == "Border" and t["height"] > 30 and fam[f] == 1 and len(path) < 2: todo.insert(0, (path, (RIGHT, k)))   # (a menu of its own, where it has one)
 
 try:
     while todo and time.time() < end:
@@ -97,11 +104,13 @@ try:
         if key is None: go(path); found(path); continue
         if not go(path): continue
         before = look(); n = len(errors()); o = (box / "opened.txt").read_text(); count += 1
-        if not press(key): say(f"?     {' > '.join([path[0]] + [k[2] or k[3] for k in path[1:]])} > {key[1]} {key[2]} '{key[3]}': not found again"); continue
+        if not press(key):
+            if key[0] != RIGHT: say(f"?     {way(path)} > {told(key)}: not found again")   # (a card without a menu is nothing to tell)
+            continue
         time.sleep(.25); after = look(); name = f"{count:04}.jpg"; (out / name).write_bytes(after); new = errors()[n:].strip(); went = (box / "opened.txt").read_text()[len(o):].strip()
         verdict = "WRONG" if new or not app.up() else "ok" if before != after or went else "same"
         if verdict == "WRONG": wrong += 1
-        say(f"{verdict:5} {name} {' > '.join([path[0]] + [k[2] or k[3] for k in path[1:]])} > [{key[0]}] {key[1]} {key[2]} '{key[3]}' {('tip: ' + key[4]) if not key[3] else ''}" + (f"\n        opened outside: {went}" if went else "") + ("\n        THE PROGRAM ENDED" if not app.up() else "") + ("\n        " + new.replace("\n", "\n        ")[:1500] if new else ""))
+        say(f"{verdict:5} {name} {way(path)} > {told(key)}" + (f"\n        opened outside: {went}" if went else "") + ("\n        THE PROGRAM ENDED" if not app.up() else "") + ("\n        " + new.replace("\n", "\n        ")[:1500] if new else ""))
         if app.up() and len(path) < 4: found(path + [key])
 finally:
     say(f"{count} pressed, {wrong} wrong, {len(todo)} left"); app.p.kill(); server.kill()

@@ -30,7 +30,7 @@ namespace Ltl
         void ClickableIn(DependencyObject o, string window, List<object> rows)
         {
             if (o is UIElement u && !u.IsVisible) return;
-            bool stop = o is ButtonBase || o is MenuItem || o is ComboBox;
+            bool stop = o is ButtonBase || o is MenuItem || o is ComboBox || o is TextBox;
             if (o is FrameworkElement e && e.ActualWidth > 0 && (stop || (e.Cursor == Cursors.Hand && (VisualTreeHelper.GetParent(e) as FrameworkElement)?.Cursor != Cursors.Hand)))
             {
                 Point at; try { at = Shell.OnScreen(e, new Point(e.ActualWidth / 2, e.ActualHeight / 2)); } catch (InvalidOperationException) { return; }   // (a window that is closing)

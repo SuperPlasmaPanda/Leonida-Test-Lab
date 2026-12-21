@@ -44,7 +44,7 @@ namespace Ltl
             };
             d.Get<Button>("BrowseExe").Click += (s, e) =>
             {
-                var o = Shell.OpenFile(d.W, "Pick a build's exe", "Game exe (victory, xcl, kyty, app)", "*.exe");
+                var o = Shell.OpenFile(d.W, "Pick a build's exe", "Game exe (victory, xcl, kyty, app)", Os.Name == "Linux" ? "*" : "*.exe");   // (a Linux program has no ending of its own)
                 if (o != null) { path.Text = o; if (name.Text == "") name.Text = Data.NameFrom(o); }
             };
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
@@ -54,7 +54,8 @@ namespace Ltl
                 if (name.Text == "" && p != "") name.Text = Data.NameFrom(p);
                 var n = Data.Clean(name.Text);
                 bool isUrl = Regex.IsMatch(p, @"^https?://\S+$");
-                bool isExe = !isUrl && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p);
+                bool isExe = !isUrl && File.Exists(p) && Os.Processes.IsProgram(p);
+                if (!isExe && Os.Name == "Linux" && File.Exists(p) && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { err.Text = "That is a Windows program. On Linux the Test Lab runs builds made for Linux: pick the build's Linux download."; return; }
                 // (a launcher picked instead of the game, vodka-launcher.exe: its folder is added, and the game found in it)
                 if (isExe && !Engine.IsGameExe(p) && Engine.FindExe(System.IO.Path.GetDirectoryName(p)) != null) { p = System.IO.Path.GetDirectoryName(p); isExe = false; }
                 bool isDir = !isUrl && Directory.Exists(p);

@@ -382,7 +382,7 @@ namespace Ltl
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
             var wprProfiles = plan.Wpr; bool wprOn = false;
-            if (wprProfiles != "" && Captures.MakeRoom(150L * 300, r.Label, Event) is string noWpr) { Event($"{r.Label}: no recording of the run: {noWpr}"); wprProfiles = ""; }
+            if (wprProfiles != "" && Captures.MakeRoom(Captures.TraceMbPerSecond * 300L, r.Label, Event) is string noWpr) { Event($"{r.Label}: no recording of the run: {noWpr}"); wprProfiles = ""; }
             if (wprProfiles != "")
             {
                 var a = Os.Helper.Request("wpr", new[] { "start", r.Label, wprProfiles }, 130000);
@@ -1122,7 +1122,7 @@ namespace Ltl
                 afterSecs = afterSecs == 1 ? 10 : Math.Min(afterSecs, 60); r.Progress("Recording for diagnosis, after the timed seconds", 98);
                 try
                 {
-                    if (Captures.MakeRoom(185L * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
+                    if (Captures.MakeRoom((Captures.TraceMbPerSecond + 35L) * afterSecs, r.Label, Event) is string noAfter) throw new Exception("not recorded after the timed seconds: " + noAfter);   // about 150 MB a second for Windows' recorder and 35 for PIX, as measured
                     var ws = Os.Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO", pid.ToString() }, 130000); bool wOn = ws.StartsWith("ok");
                     bool pOn = false; if (Tools.PixTool() != null) pOn = Os.Helper.Request("pix", new[] { "start", r.Label + "-after", pid.ToString(), (afterSecs * 1000).ToString() }, 15000).StartsWith("ok ");
                     for (int i = 0; i < afterSecs && Os.Processes.Alive(pid); i++) Sleep(1000);

@@ -39,7 +39,7 @@ same code on both systems.
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
 | One program, no install, everything in its own folder | one .exe with .NET inside | one file with .NET inside (`leonida-test-lab`); `ltl` for the command line | Lab | done | the download is 42 MB, the program 100 MB; checked from an empty folder |
-| First start: asks for the game folder, then advanced mode | WPF dialogs | Avalonia window on the same shared code | Lab | in progress | not tried yet on an empty Lab folder |
+| First start: asks for the game folder, then advanced mode | WPF dialogs | Avalonia window on the same shared code | Lab | done | tried on an empty folder with a mouse: welcome, the system's own folder window, advanced mode, the tools list |
 | Settings.txt, Builds, Results, Cache, Presets, Community folders | Ltl.Core | same code | Lab | done | self-test runs on it |
 | Keeping one Lab window per folder; closing it stops tests, a cut-off run goes back in the queue | named mutex, job objects | one per person (a lock the system frees when the Lab ends); a cut-off run is done again | Lab | done | checked: a second start brings the first to the front; a Lab closed in the middle of a test did that test again on its next start |
 | A Lab folder shared by both systems (dual boot) | not needed there | paths of the other system are understood when read; Settings.txt holds one game folder path | Lab | in progress | two paths in one Settings.txt is still open |
@@ -180,7 +180,7 @@ same code on both systems.
 | Frame time of every frame, median, 1% and 0.1% lows, stutters | PresentMon, from Windows' own events | the Lab's own Vulkan layer, inside the game | Lab | done | checked against MangoHud: 2942 frames one to one, median difference 0.0016 ms; no fps lost.same definition: time between presents. A different place of measuring, so Linux and Windows results never share a board |
 | CPU busy and CPU wait per frame | PresentMon | the Lab's Vulkan layer: time outside and inside present, acquire and fence waits | Lab | done | same meaning, measured in the game: outside and inside the present call |
 | Card busy, card wait, card latency per frame | PresentMon, driver events | the Lab's Vulkan layer: timestamps around each submit | Lab | done · not 1:1 | **close, not identical**: other programs' work on the card is not seen |
-| How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | X11: the X server's Present extension tells copied, passed on or skipped. Wayland: only the game's own window may ask the desktop whether it was shown without a copy | Lab | in progress · not 1:1 | **no 1:1 names**: not recorded yet. Tried: Vulkan's present timing does not carry it |
+| How a frame was shown (composed, independent flip, tearing) | PresentMon present mode | X11: the X server tells copied or passed on (PresentMode), Vulkan's present mode tells V-sync and tearing. Wayland: V-sync and tearing; the way to the screen is not told | Lab | done · not 1:1 | **other names than Windows'**: the X server and the desktop are two steps here, and only the first is told. Seen in a real run: X11: Copy, V-sync off, tearing allowed. Vulkan's present timing does not carry it |
 | When a frame reached the screen; dropped frames; displayed time | PresentMon | Wayland: VK_EXT_present_timing in the Lab's layer. X11: the X server's own announcements, `MsUntilTaken` (the moment the desktop took the frame, up to one refresh before its light) | Lab | done | checked on a private 40 Hz screen: Wayland and X11 agree (36% of 62 fps never shown, 25.1 ms between shown frames). Not told on X11 where the server passes frames straight on (Max's old AMD card under COSMIC): the columns are then left out |
 | Click to photon and input latency | PresentMon | input event time to presentation feedback | Lab | not started · not 1:1 | **partly**: time inside the monitor is not included on either system |
 | Generated frames told from real ones | PresentMon FrameType | the layer sees which presents the build's frame generator made; the build's log | Lab | not started · not 1:1 | presents are compared with the game's own frames too; driver-made frames (Smooth Motion) **may not** be told apart |
@@ -223,14 +223,14 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Recording of the timed run (WPR) | wpr.exe, .etl | the kernel's perf_event_open, called by the Lab itself: samples and context switches | Linux or driver | not started | same questions answered; another file format. Its own board. Tried on Pop!_OS (perf_event_paranoid 2): the program's own part and its switches need no rights; the kernel's part does |
-| Recording after the timing (AFTER=1) | wpr.exe | the same recorder, started after the timing | Lab | not started |  |
+| Recording of the timed run (WPR) | wpr.exe, .etl | the Lab's own recorder (perf_event_open) for the whole run, on a board of its own | Linux or driver | done | checked: 67 s made 774 MB, 499 fps against 501 without. The file opens in perf, Hotspot and Firefox' profiler |
+| Recording after the timing (AFTER=1) | wpr.exe | the same recorder, 10 s after the timing | Lab | done | checked in a real run: 103 MB; its CPU, waits and owner parts are in the analysis |
 | Where the CPU time went, whose code | xperf | the Lab's own recorder (timer/linux/ltl-recorder.c), read by PerfData.cs | Lab | done | checked on recordings of the test game and of a busy test program |
 | Slowest code by name | .pdb | the program's own list of functions (ELF), or the .debug file beside it | Lab | done | needs a build that ships its symbols, as on Windows; checked with a program that has them |
 | Thread waits, wake-ups, who took the CPU, busiest locks | context switch events | sched_switch and sched_waking with call stacks, from the recorder | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree. A lock is named by its Linux call (pthread_mutex_lock, pthread_cond_wait ...) |
 | Files read while playing | disk events | the read calls and the pages that came from the disk, from the recorder | Linux or driver | done | checked: the test program's file, count and MB. Files the game maps are counted too, without a time (Linux does not tell it) |
 | VirtualAlloc / RAM traces | WPR profiles | page-fault events with stacks (perf_event_open), /proc/<pid>/smaps | Linux or driver | not started |  |
-| WPR CSV export | tracerpt | the recording written as CSV by the Lab | Lab | not started |  |
+| WPR CSV export | tracerpt | the recording as .csv, written by the Lab | Lab | done | checked: one line an event, 6.6 million for 67 s |
 | PIX timing capture (PIX=1) | pixtool | the Lab's recorder plus the layer's card timestamps, as a timeline file; NVIDIA Nsight Systems as an option | Lab, optional extra | not started · not 1:1 | **PIX is Windows only**. Same information, not a .wpix file |
 | PIX graphics capture (PIXGPU=1) | pixtool | optional: RenderDoc, or NVIDIA Nsight Graphics, one frame | optional | not started · not 1:1 | **PIX and D3D12 only**. Whether either can capture these ray-traced builds has to be tried |
 | Radeon GPU Profiler (RGP=1) | AMD's tool suite | AMD's tool suite for Linux | optional | not started | works with AMD cards RX 5000 and newer; none here to check with |
@@ -261,7 +261,7 @@ same code on both systems.
 |---|---|---|---|---|---|
 | One prompt per session for the helper | UAC | the system's own question (pkexec), asked before the run, and only when a recording is wanted | Linux or driver | done | timing, card readings and crash records need no rights on Linux. This PC gives the rights without asking, so the question itself has not been seen |
 | Frame timing jobs: time, time_end, cancel, live, live_stop | PresentMon in the helper | in the Lab itself (its layer) | Lab | done | all of them |
-| Recorder jobs: wpr, pix, pixlist, kill | helper | the kernel's part of a recording, in the helper | Linux or driver | not started |  |
+| Recorder jobs: wpr, pix, pixlist, kill | helper | start, name the game, stop, cancel: jobs of the recorder's administrator part | Linux or driver | done | PIX does not exist on Linux; closing a game needs no such rights |
 | Only signed tools are run | Authenticode | **no such signatures**: tools come from the system's packages, or are checked against a pinned SHA-256 | Lab | not started · not 1:1 |  |
 
 ## Updates, bug reports, analytics, community
@@ -290,20 +290,18 @@ same code on both systems.
 | `preflight` | agent command | `ltl preflight` | Lab | done |  |
 | `lab_status` | agent command | `ltl lab_status` | Lab | done |  |
 | `list_builds` | agent command | `ltl list_builds` | Lab | done |  |
-| `route_leaderboard` | agent command | `ltl route_leaderboard` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `route_leaderboard` | agent command | `ltl route_leaderboard` | Lab | done | answer read: the flights on the board, by route |
 | `leaderboard` | agent command | `ltl leaderboard` | Lab | done |  |
 | `list_runs` | agent command | `ltl list_runs` | Lab | done |  |
 | `get_run` | agent command | `ltl get_run` | Lab | done |  |
 | `get_frame_detail` | agent command | `ltl get_frame_detail` | Lab | done |  |
 | `compare` | agent command | `ltl compare` | Lab | done |  |
 | `get_analysis` | agent command | `ltl get_analysis` | Lab | done |  |
-| `get_play_log` | agent command | `ltl get_play_log` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `get_play_log` | agent command | `ltl get_play_log` | Lab | done | read after playing the test game from the window |
 | `get_report` | agent command | `ltl get_report` | Lab | done |  |
 | `read_log` | agent command | `ltl read_log` | Lab | done |  |
 | `queue_benchmark` | agent command | `ltl queue_benchmark` | Lab | done |  |
-| `warm` | agent command | `ltl warm` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `r` | agent command | `ltl r` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `add_build` | agent command | `ltl add_build` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `add_build` | agent command | `ltl add_build` | Lab | done | a Linux program outside the Builds folder: added, and in the BUILD menu |
 | `benchmark_preflight` | agent command | `ltl benchmark_preflight` | Lab | done |  |
 | `baseline_watch` | agent command | `ltl baseline_watch` | Lab | done |  |
 | `queue_test` | agent command | `ltl queue_test` | Lab | done |  |
@@ -312,7 +310,7 @@ same code on both systems.
 | `bottleneck_test` | agent command | `ltl bottleneck_test` | Lab | done |  |
 | `best_of_builds` | agent command | `ltl best_of_builds` | Lab | done | answer read, on real Linux runs |
 | `port_queue` | agent command | `ltl port_queue` | Lab | done | answer read, on real Linux runs |
-| `unclaimed_hot_spots` | agent command | `ltl unclaimed_hot_spots` | Lab | not started | needs a recording |
+| `unclaimed_hot_spots` | agent command | the functions come from the Lab's recorder | Lab | done | tried on three small made-up forks: the changed function and the unclaimed one are told apart |
 | `ram_breakdown` | agent command | `ltl ram_breakdown` | Lab | done | the card's data in PC RAM is not told by NVIDIA's driver: left empty |
 | `update_changes` | agent command | `ltl update_changes` | Lab | done | answer read, on real Linux runs |
 | `check_frame_generation` | agent command | `ltl check_frame_generation` | Lab | done |  |
@@ -324,18 +322,18 @@ same code on both systems.
 | `recordings_storage` | agent command | `ltl recordings_storage` | Lab | done |  |
 | `note_run` | agent command | `ltl note_run` | Lab | done |  |
 | `export_run` | agent command | `ltl export_run` | Lab | done |  |
-| `open_capture` | agent command | `ltl open_capture` | Lab | not started | see captures |
+| `open_capture` | agent command | opens a Linux recording in Hotspot, or says where the file is when Hotspot is not here | Lab | done | Hotspot itself is optional and not on this PC, so its window has not been seen |
 | `wait_for_runs` | agent command | `ltl wait_for_runs` | Lab | done |  |
 | `cancel_queued` | agent command | `ltl cancel_queued` | Lab | done |  |
 | `pause_queue` | agent command | `ltl pause_queue` | Lab | done |  |
-| `settings_check` | agent command | `ltl settings_check` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `settings_check` | agent command | `ltl settings_check` | Lab | done | answer read on a real build's log |
 | `skip_run` | agent command | `ltl skip_run` | Lab | done | needs the window, as on Windows |
 | `start_tests` | agent command | `ltl start_tests` | Lab | done | needs the window, as on Windows |
-| `play` | agent command | `ltl play` | Lab | not started | needs the window |
+| `play` | agent command | `ltl play` | Lab | done | started the test game through the open window; the queue waited |
 | `select_build` | agent command | `ltl select_build` | Lab | done | needs the window, as on Windows |
-| `build_settings` | agent command | `ltl build_settings` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `build_settings` | agent command | `ltl build_settings` | Lab | done | settings and their comments found in a build's source |
 | `get_events` | agent command | `ltl get_events` | Lab | done |  |
-| `hook_read` | agent command | `ltl hook_read` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `hook_read` | agent command | `ltl hook_read` | Lab | done | read live from the test game |
 | `gpu_cards` | agent command | `ltl gpu_cards` | Lab | done |  |
 | `get_pc_info` | agent command | `ltl get_pc_info` | Lab | done |  |
 | `get_picture` | agent command | `ltl get_picture` | Lab | done |  |
@@ -346,22 +344,22 @@ same code on both systems.
 | `prioritize` | agent command | `ltl prioritize` | Lab | done |  |
 | `what_differs` | agent command | `ltl what_differs` | Lab | done |  |
 | `set_note` | agent command | `ltl set_note` | Lab | done |  |
-| `community_share` | agent command | `ltl community_share` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `community_share` | agent command | `ltl community_share` | Lab | done | the dry run only, in a copy with the network cut off: nothing was sent |
 | `archive_setup` | agent command | `ltl archive_setup` | Lab | done |  |
 | `benchmark_again` | agent command | `ltl benchmark_again` | Lab | done |  |
 | `fair_ab_test` | agent command | `ltl fair_ab_test` | Lab | done |  |
 | `background_check` | agent command | `ltl background_check` | Lab | done |  |
 | `set_option` | agent command | `ltl set_option` | Lab | done |  |
 | `list_tools` | agent command | `ltl list_tools` | Lab | done |  |
-| `set_tool` | agent command | `ltl set_tool` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
-| `get_tool` | agent command | `ltl get_tool` | Lab | not started | the list is Windows tools |
-| `open_tool_page` | agent command | `ltl open_tool_page` | Lab | in progress | shared code, starts on Linux; to be checked with a real Linux run |
+| `set_tool` | agent command | `ltl set_tool` | Lab | done | the recorder has one kind on Linux, and it says so |
+| `get_tool` | agent command | says where a tool is or how it is got | Lab | done | nothing on Linux needs an installer: the frame timer and recorder come with the Lab, nvidia-smi with the driver |
+| `open_tool_page` | agent command | xdg-open | Lab | done | shared code, starts on Linux; to be checked with a real Linux run |
 | `check_update` | agent command | `ltl check_update` | Lab | done |  |
 | `get_settings` | agent command | `ltl get_settings` | Lab | done |  |
 | `list_engines` | agent command | `ltl list_engines` | Lab | done |  |
 | `list_packs` | agent command | `ltl list_packs` | Lab | done |  |
 | `set_game_folder` | agent command | `ltl set_game_folder` | Lab | done |  |
-| `show_to_user` | agent command | `ltl show_to_user` | Lab | not started | opens Explorer and Notepad today |
+| `show_to_user` | agent command | xdg-open | Lab | done | folders, report and recordings |
 | Window requests (compare, tab, open, picture, click, slider, close, restart, analyze) | files read by the window | same files, Avalonia | Lab | not started |  |
 
 ## Queue keys (kinds of run)

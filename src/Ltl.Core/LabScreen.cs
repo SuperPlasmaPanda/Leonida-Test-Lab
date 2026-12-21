@@ -15,7 +15,6 @@ namespace Ltl
         void WithoutOverlay(Action take);
         bool OnItsThread { get; }                     // called on the window's own thread: do nothing slow
         void Later(Action redraw);                    // on the window's thread, when it is free
-        string OpenCapture(string kind, string label); // a run's capture, in the program made for it; what happened, in words
     }
 
     static class LabScreen { public static ILabScreen Now = new NoScreen(); }
@@ -31,6 +30,5 @@ namespace Ltl
         public void WithoutOverlay(Action take) => take();
         public bool OnItsThread => false;
         public void Later(Action redraw) { }
-        public string OpenCapture(string kind, string label) => throw new NotOnThisSystem(Os.Name, "opening a capture in PIX, Windows Performance Analyzer or Radeon GPU Profiler");
     }
 }

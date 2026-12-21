@@ -17,6 +17,5 @@ namespace Ltl
         public void WithoutOverlay(Action take) => MainUi.WithoutOverlay(take);
         public bool OnItsThread => Application.Current?.Dispatcher.CheckAccess() == true;
         public void Later(Action redraw) => Application.Current?.Dispatcher.BeginInvoke(redraw, DispatcherPriority.Background);
-        public string OpenCapture(string kind, string label) => MainUi.OpenCapture(kind, label);
     }
 }

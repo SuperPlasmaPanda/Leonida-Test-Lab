@@ -44,6 +44,8 @@ namespace Ltl
             for (int i = 1; i <= a.Length; i++) for (int j = 1; j <= b.Length; j++) d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
             return d[a.Length, b.Length];
         }
+        // Which system's words a tool's description has: an agent reads them to choose.
+        static bool OnLinux => Os.Name == "Linux";
         static void Add(string name, string desc, string[] props, string[] required, Func<object, object> run)
         {
             var t = new Tool { Name = name, Desc = desc, Required = required ?? new string[0], Run = run };
@@ -481,7 +483,7 @@ namespace Ltl
                 else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
-                return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in list_builds." };
+                return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in the window's BUILD menu" + (kinds[0] == "link" ? " and in list_builds." : " (list_builds shows only the Builds folder).") };
             });
 
             Add("benchmark_preflight", "Check a proposed benchmark without queueing it.", new[] { "lines:strings:Run name followed by KEY=value lines" }, new[] { "lines" }, a =>
@@ -608,7 +610,7 @@ namespace Ltl
                 var runs = RunsTable().Where(r => string.Equals(r.Build, b, StringComparison.OrdinalIgnoreCase) && (S(a, "run") == null || r.Label == S(a, "run"))).Select(r => r.Label).Reverse();
                 object code = null; string used = null;
                 foreach (var l in runs) { try { var aj = Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); code = Json.At(aj, "slowest_code"); if (code is List<object> lc && lc.Count > 0) { used = l; break; } } catch { } }
-                if (used == null) return $"No run of '{b}' has function names yet: queue one with AFTER=1 (the build needs its symbol file, its .pdb, in its folder), or read_recording a kept one.";
+                if (used == null) return $"No run of '{b}' has function names yet: queue one with AFTER=1 (the build needs its symbols: " + (OnLinux ? "in the program itself or a .debug file beside it" : "its symbol file, its .pdb, in its folder") + "), or read_recording a kept one.";
                 var others = trees.Where(x => x.Value != mine).ToList(); var list = new List<object>(); var page = new List<string> { $"# Hot spots of {b} ({used}) in the other forks", "", "| Function | CPU | Different in | Same in | Not in |", "|---|---|---|---|---|" };
                 foreach (var row in ((List<object>)code).Take(I(a, "top", 15)))
                 {
@@ -819,11 +821,13 @@ namespace Ltl
                 return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
             });
 
-            Add("open_capture", "Opens a run's raw recording in the program made for it: the PIX capture in PIX, the Windows recording in Windows Performance Analyzer. On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:pix, wpr, after_pix or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
+            Add("open_capture", "Opens a run's raw recording in the program made for it: " + (OnLinux ? "a Linux recording in Hotspot" : "the PIX capture in PIX, the Windows recording in Windows Performance Analyzer") + ". On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:pix, wpr, after_pix or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
             {
                 var caps = Report.Captures(S(a, "label")); if (caps.Count == 0) return $"The run '{S(a, "label")}' has no raw recording (queue it with AFTER=1, or with the PIX or WPR tool on).";
                 string kind = S(a, "kind") ?? caps.Keys.First(); if (!caps.ContainsKey(kind)) return $"No '{kind}' recording for this run. There is: {string.Join(", ", caps.Keys)}.";
-                Process.Start(new ProcessStartInfo(Convert.ToString(caps[kind])) { UseShellExecute = true }); return new D { ["opened"] = caps[kind], ["what"] = Report.CaptureName(kind) };
+                var file = Convert.ToString(caps[kind]); var viewer = file.EndsWith(".perf") ? global::Ltl.Tools.TraceViewer() : null;   // (a Linux recording: no program is set to open it, so its viewer is named here)
+                if (file.EndsWith(".perf") && viewer == null) return $"Hotspot, which opens Linux recordings, is not on this PC (open_tool_page hotspot). The recording: {file}";
+                Process.Start(viewer != null ? new ProcessStartInfo(viewer) { ArgumentList = { file } } : new ProcessStartInfo(file) { UseShellExecute = true }); return new D { ["opened"] = file, ["what"] = Report.CaptureName(kind, file) };
             });
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
@@ -1063,11 +1067,11 @@ namespace Ltl
                 if (Lab.Get(n, "") != v.ToString()) return "Setting was not saved. See runner-errors.txt.";
                 return new D { ["name"] = n, ["value"] = v };
             });
-            Add("list_tools", "Every tool the Test Lab uses or works beside (PresentMon, Microsoft's C++ compiler files, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
+            Add("list_tools", "Every tool the Test Lab uses or works beside (" + (OnLinux ? "its own frame timer and recorder, nvidia-smi, Hotspot" : "PresentMon, Microsoft's C++ compiler files, Windows Performance Recorder, nvidia-smi, Windows Performance Analyzer, PIX") + "): its maker, licence, what it is for, how it is got (open-source ones come with the Test Lab or from their own release; the others from their maker's own site), whether it is on this PC and where.", null, null,
                 a => global::Ltl.Tools.All.Select(t => (object)new D { ["id"] = t.Id, ["name"] = t.Name, ["maker"] = t.Maker, ["license"] = t.License, ["what_for"] = t.What, ["how_got"] = t.HowGot, ["page"] = t.Page, ["downloaded_by_the_test_lab"] = t.Auto, ["on_this_pc"] = t.Here, ["path"] = t.Path,
                     ["usable_in_runs"] = RunTools.IsUsable(t.Id), ["on_in_runs"] = RunTools.IsUsable(t.Id) ? (object)RunTools.On(t.Id) : null, ["in_a_run"] = RunTools.IsUsable(t.Id) ? RunTools.InRuns(t.Id) : null,
                     ["capture"] = RunTools.IsCapture(t.Id), ["wpr_profiles"] = t.Id == "wpr" ? RunTools.WprProfiles : null }).ToList());
-            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), wpr, pix (off by default); presentmon is always on. A queue file's own key (WPR=, PIX=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)" }, new[] { "id", "on" }, a =>
+            Add("set_tool", "Turns a tool on or off for every run (Settings.txt ToolOn.<id>, the window's Settings > Tools in every run). Ids: nvidia-smi (on by default), " + (OnLinux ? "wpr, the Lab's own recorder (off by default); frametimer is always on." : "wpr, pix (off by default); presentmon is always on.") + " A queue file's own key (WPR=, PIX=, NVSMI=) always wins, and TOOLS=0 in a queue file keeps Settings out of that run. " + RunTools.CostLine + " Answers the set of capture tools new runs get (their leaderboard).", new[] { "id:string:The tool's id (list_tools)", "on:boolean:true to use it in every run, false not to", "wpr_profiles:string:" + (OnLinux ? "Not on Linux: the recorder has one kind" : "For wpr: the profiles, a comma list (CPU, VirtualAllocation, ReferenceSet, ResidentSet, Pool, GPU, DiskIO, FileIO; default CPU,VirtualAllocation)") }, new[] { "id", "on" }, a =>
             {
                 var id = (S(a, "id") ?? "").Trim().ToLowerInvariant(); var t = global::Ltl.Tools.Get(id);
                 if (t == null) return "Unknown tool: use an id from list_tools.";
@@ -1075,7 +1079,8 @@ namespace Ltl
                 if (RunTools.IsTimer(id)) return new D { ["id"] = id, ["on"] = true, ["note"] = FrameTimer.Name + " is always on: the leaderboards are its numbers." };
                 if (B(a, "on") && !RunTools.Offered(id)) return $"{t.Name} works only with an AMD card, and the card games draw on here is not AMD's: not turned on.";
                 var wp = S(a, "wpr_profiles");
-                if (id == "wpr" && !string.IsNullOrWhiteSpace(wp))
+                if (id == "wpr" && OnLinux && !string.IsNullOrWhiteSpace(wp) && wp.Trim() != RunTools.WprProfiles) return $"The recorder on Linux has one kind, {RunTools.WprProfiles}: leave wpr_profiles out.";
+                if (id == "wpr" && !OnLinux && !string.IsNullOrWhiteSpace(wp))
                 {
                     var known = new[] { "VirtualAllocation", "ReferenceSet", "ResidentSet", "Pool", "CPU", "GPU", "DiskIO", "FileIO" };
                     var l = wp.Split(',').Select(x => x.Trim()).Where(x => x != "").ToList(); var bad = l.Where(x => !known.Contains(x)).ToList();
@@ -1088,11 +1093,11 @@ namespace Ltl
                 return new D { ["id"] = id, ["on"] = RunTools.On(id), ["on_this_pc"] = t.Here || RunTools.ReadsItself(id), ["wpr_profiles"] = id == "wpr" ? RunTools.WprProfiles : null,
                     ["new_runs_tool_set"] = RunTools.Shown(RunTools.GlobalSet()), ["note"] = (t.Here || RunTools.ReadsItself(id) ? "" : $"{t.Name} is not on this PC: runs go without it until it is (get_tool). ") + (RunTools.IsCapture(id) && on ? RunTools.CostLine : "") };
             });
-            Add("get_tool", "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Microsoft's compiler files come by themselves the first time a build is compiled. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
+            Add("get_tool", OnLinux ? "Says whether a tool is on this PC and where, or how it is got (list_tools gives the ids). On Linux everything runs need comes with the Test Lab or the graphics driver; the optional viewer Hotspot comes from the distribution's own app store or package list." : "Gets a tool straight from its maker and installs it (list_tools gives the ids): PIX (the newest installer from the maker's servers, its signature checked, then installed; Windows asks the person for administrator rights), Windows Performance Analyzer (from the Microsoft Store through winget). Microsoft's compiler files come by themselves the first time a build is compiled. Takes minutes; if the maker asks for a sign-in, its page opens instead.", new[] { "id:string:The tool's id from list_tools" }, new[] { "id" }, a =>
             {
                 var t = global::Ltl.Tools.Get(S(a, "id")); if (t == null) return "Unknown tool: use an id from list_tools.";
                 if (t.Here) return new D { ["on_this_pc"] = true, ["path"] = t.Path };
-                if (!t.Installable) return new D { ["on_this_pc"] = false, ["result"] = t.Auto ? "use get_advanced_files" : "no direct download: use open_tool_page" };
+                if (!t.Installable) return new D { ["on_this_pc"] = false, ["result"] = t.Auto ? "use get_advanced_files" : OnLinux ? t.HowGot : "no direct download: use open_tool_page" };
                 bool page; var res = global::Ltl.Tools.Install(t, m => { }, out page); if (page && !t.Here) U.Open(t.Page);
                 return new D { ["on_this_pc"] = t.Here, ["path"] = t.Path, ["result"] = res, ["page_opened"] = page && !t.Here };
             });
@@ -1122,9 +1127,9 @@ namespace Ltl
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
                 Lab.SetGameDir(S(a, "folder")); return $"GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
             });
-            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, a PIX capture in PIX, a WPR trace in Windows Performance Analyzer.", new[] { "what:string:results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder", "label:string:The run (run_folder, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
+            Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, " + (OnLinux ? "a recording (wpr) in Hotspot." : "a PIX capture in PIX, a WPR trace in Windows Performance Analyzer."), new[] { "what:string:results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder", "label:string:The run (run_folder, pix, wpr), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
-                var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; U.Open("explorer.exe", U.Quote(d)); return "opened " + d; };
+                var lb = S(a, "label") ?? ""; Func<string, string, string> folder = (d, miss) => { if (!Directory.Exists(d)) return miss; Os.Desktop.OpenFolder(d); return "opened " + d; };
                 switch (S(a, "what"))
                 {
                     case "results_folder": return folder(Lab.Export, "No results yet.");
@@ -1132,7 +1137,7 @@ namespace Ltl
                     case "run_folder": return folder(ExportDir(lb), $"No folder for {lb} yet.");
                     case "comparison_folder": return folder(Path.Combine(Lab.Export, "Comparisons", lb), $"No comparison '{lb}'.");
                     case "build_folder": return folder(Path.Combine(Lab.Builds, lb), $"No build '{lb}'.");
-                    case "pix": case "wpr": case "rgp": { var r = LabScreen.Now.OpenCapture(S(a, "what"), lb); return r; }
+                    case "pix": case "wpr": case "rgp": { var r = Captures.Open(S(a, "what"), lb); return r; }
                 }
                 return "what: results_folder, report, run_folder, comparison_folder, pix, wpr, build_folder";
             });
