@@ -26,18 +26,21 @@ static int64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t)
 // ---- the block the Lab reads ----
 enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2, HAS_SHOWN = 4, NEVER_SHOWN = 8, GAME_TELLS = 1024, NEW_FRAME = 2048 };
 typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; int64_t begun, input; _Atomic uint64_t n; } Frame;   // (begun, input: when the game began this frame and read its input for it, if it says so)
-typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; } Block;
-_Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64, "SPEC.md");
-static Block *block; static char blockName[64];
+// A picture of the game: the Lab counts wanted up, the layer answers with the same number in answered. state: 1 there, 2 this window's pictures cannot be copied.
+typedef struct { _Atomic uint64_t wanted, answered; uint32_t state, width, height, format, colours, row; uint64_t bytes; } Picture;
+typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; Picture picture; } Block;
+_Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64 && sizeof(Picture) == 48, "SPEC.md");
+static Block *block; static char blockName[64], pictureName[64];
 static pthread_once_t blockOnce = PTHREAD_ONCE_INIT;
 static void block_make(void)
 {
     snprintf(blockName, sizeof blockName, "/LTL-frames-%d", getpid());
+    snprintf(pictureName, sizeof pictureName, "/LTL-picture-%d", getpid());
     int f = shm_open(blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, sizeof(Block))) { SAY("no shared memory: %m"); if (f >= 0) close(f); return; }
     Block *b = mmap(0, sizeof(Block), PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (b == MAP_FAILED) { SAY("no shared memory: %m"); return; }
     b->version = 1; b->pid = getpid(); atomic_thread_fence(memory_order_release); memcpy(b->magic, "LTLFRAM1", 8); block = b;
 }
-__attribute__((destructor)) static void block_remove(void) { if (block) shm_unlink(blockName); }
+__attribute__((destructor)) static void block_remove(void) { if (block) { shm_unlink(blockName); shm_unlink(pictureName); } }
 static bool asked(void) { return block && now() - atomic_load_explicit(&block->asked, memory_order_relaxed) < 2000000000ll; }
 
 // ---- instances and devices ----
@@ -46,11 +49,11 @@ static bool asked(void) { return block && now() - atomic_load_explicit(&block->a
 typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *connection; union { uint64_t xlib; uint32_t xcb; void *wayland; } window; } SurfaceInfo;
 typedef VkResult (VKAPI_PTR *PFN_surface)(VkInstance, const SurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *);
 enum { ON_X11 = 1, ON_WAYLAND = 2 };
-typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; } Instance;
+typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCan; PFN_vkGetPhysicalDeviceMemoryProperties memoryOf; } Instance;
 enum { SLOTS = 2048, WAITING = 1024, SPANS = 512 };
 typedef struct { int64_t from, to; } Span;
 // Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them.
-typedef struct { uint32_t family; bool ready, bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; } Family;
+typedef struct { uint32_t family; _Atomic bool wanted, ready; bool bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; } Family;
 // The pictures of one window (a swapchain) and when the desktop showed them. An id is a present's number in this swapchain, from 1.
 typedef struct { _Atomic uint64_t id; uint64_t frame; } Asked;
 enum { CHAINS = 8, SHOWN = 1024, SHOWN_ROOM = SHOWN - 64, SHOWN_WAIT = 250000000 };
@@ -60,12 +63,17 @@ typedef struct { unsigned sequence; } Cookie;
 static struct { bool tried, there; void *(*connect)(const char *, int *); void (*disconnect)(void *); int (*error)(void *); uint32_t (*id)(void *); int (*flush)(void *); void *(*poll)(void *); Cookie (*select)(void *, uint32_t, uint32_t, uint32_t); void *(*check)(void *, Cookie); } xcb;
 typedef struct { void *line; uint32_t window, id, base, last; bool listening, based; int good, bad; int64_t from[SHOWN]; uint64_t heldId; int64_t heldAt, heardAt; _Atomic uint32_t way; } Listener;   // (way: how the server showed the newest picture: 0 not told, 1 copied, 2 flipped, 4 copied though it could have been flipped)
 enum { X_COMPLETE = 2, X_SKIPPED = 2, TOLD_BY_X = 0x100, X_PROOF = 8 };
-typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; VkPresentModeKHR mode; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
+enum { IMAGES = 16 };
+typedef struct { VkSwapchainKHR it; Listener x; VkPresentStageFlagsEXT stage; VkTimeDomainKHR domain; uint64_t domainId; double offset; int64_t alignedAt; bool ready, refused; VkPresentModeKHR mode; VkImage image[IMAGES]; uint32_t images, width, height; VkFormat format; VkColorSpaceKHR colours; _Atomic uint64_t ids; _Atomic int out; Asked asked[SHOWN]; } Chain;
 // What a game with NVIDIA Reflex tells the driver of each frame of its own (vkSetLatencyMarkerNV), by the frame's number.
 enum { MARKS = 256 };
 typedef struct { _Atomic uint64_t id; _Atomic int64_t begun, input; } Mark;
 // A frame whose card times, and the moment it was shown, are still coming in (shown: 0 not known yet, -1 never).
 typedef struct { _Atomic int open; _Atomic int64_t shown; bool showing, lateIsNever; int64_t handedAt; _Atomic bool handed, incomplete; uint64_t number; uint32_t count; _Atomic uint32_t submits; Span span[SPANS]; } Pending;
+// The picture being taken. The layer's own thread gets everything ready (ARMED), the game's next present only records and submits the copy
+// (TAKEN), and the thread fetches it when the card is done: the game waits for none of it.
+enum { P_IDLE, P_ARMED, P_TAKEN };
+typedef struct { _Atomic int state; uint64_t number; int64_t takenAt; VkSwapchainKHR chain; uint32_t family, width, height, row; VkFormat format; VkColorSpaceKHR colours; VkBuffer buffer; VkDeviceMemory memory; VkDeviceSize room; void *at; VkCommandPool pool; VkCommandBuffer commands; VkSemaphore handOn; VkFence done; } Shot;
 typedef struct
 {
     void *key; VkDevice it; VkPhysicalDevice card; PFN_vkGetDeviceProcAddr next; PFN_vkSetDeviceLoaderData setLoader; double period; bool stamps, calibrated;
@@ -75,6 +83,8 @@ typedef struct
     PFN_vkAllocateCommandBuffers allocate; PFN_vkBeginCommandBuffer begin; PFN_vkEndCommandBuffer end; PFN_vkCmdWriteTimestamp stamp; PFN_vkGetCalibratedTimestampsKHR calibrate; VkTimeDomainKHR clock;
     PFN_vkDestroySwapchainKHR destroySwapchain; PFN_vkSetSwapchainPresentTimingQueueSizeEXT timingRoom; PFN_vkGetSwapchainTimeDomainPropertiesEXT timingClocks; PFN_vkGetPastPresentationTimingEXT timings; bool shows; Instance *instance; Chain *chain[CHAINS]; pthread_mutex_t chains;
     PFN_vkSetLatencyMarkerNV marker; Mark marks[MARKS]; _Atomic uint64_t newest, handing; uint64_t lastGame; int64_t lastGameAt;   // (newest: the game's frame begun last; handing: the one it said it hands over now, plus 1)
+    PFN_vkGetSwapchainImagesKHR images; PFN_vkCreateBuffer createBuffer; PFN_vkDestroyBuffer destroyBuffer; PFN_vkGetBufferMemoryRequirements bufferNeeds; PFN_vkAllocateMemory allocateMemory; PFN_vkFreeMemory freeMemory; PFN_vkBindBufferMemory bind; PFN_vkMapMemory map;
+    PFN_vkCreateSemaphore createSemaphore; PFN_vkDestroySemaphore destroySemaphore; PFN_vkCreateFence createFence; PFN_vkDestroyFence destroyFence; PFN_vkGetFenceStatus fenceIs; PFN_vkCmdPipelineBarrier barrier; PFN_vkCmdCopyImageToBuffer copy; Shot shot; _Atomic uint32_t presents; _Atomic uint64_t presented;   // (presents: the queue family that hands frames over, plus 1; presented: the swapchain it does that with)
     uint32_t families; uint32_t validBits[16]; Family *family[16]; pthread_mutex_t lock;
     _Atomic uint64_t frame, finished; Pending *pending; pthread_t reader; _Atomic bool stop; bool reading; double offset; int64_t alignedAt;   // (offset: this PC's clock minus the card's, ns)
 } Device;
@@ -88,10 +98,10 @@ static Device *device_of(const void *h) { for (int i = 0; i < 16; i++) if (devic
 static Queue *queue_of(VkQueue q) { int n = atomic_load(&queueCount); for (int i = 0; i < n; i++) if (queues[i].it == q) return &queues[i]; return 0; }
 
 // ---- stamps ----
-// Made at the first submit of a family that is timed (under the device's lock).
+// Made by the layer's own thread as soon as the game takes a queue of the family: thousands of command buffers, too much for one of the game's submits.
 static void family_make(Device *d, Family *f)
 {
-    f->ready = true; uint32_t bits = d->validBits[f->family]; if (!bits) { f->bad = true; return; } f->mask = bits >= 64 ? UINT64_MAX : (1ull << bits) - 1;
+    uint32_t bits = d->validBits[f->family]; if (!bits) { f->bad = true; return; } f->mask = bits >= 64 ? UINT64_MAX : (1ull << bits) - 1;
     VkCommandBuffer all[SLOTS * 2];
     if (d->createPool(d->it, &(VkQueryPoolCreateInfo){ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = SLOTS * 2 }, 0, &f->pool)
         || d->createCommands(d->it, &(VkCommandPoolCreateInfo){ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = f->family }, 0, &f->commands)
@@ -109,7 +119,8 @@ static void family_make(Device *d, Family *f)
 static int slot_take(Device *d, uint32_t family, uint64_t frame)
 {
     Pending *p = &d->pending[frame % WAITING]; int got = -1;
-    pthread_mutex_lock(&d->lock); Family *f = d->family[family]; if (!f->ready) family_make(d, f);
+    Family *f = d->family[family]; if (!atomic_load(&f->ready)) { atomic_store(&p->incomplete, true); return -1; }
+    pthread_mutex_lock(&d->lock);
     if (!f->bad && f->head - atomic_load(&f->tail) < SLOTS) { got = f->head % SLOTS; f->frame[got] = frame; atomic_fetch_add(&p->open, 1); atomic_store(&f->used[got], 1); f->head++; }
     pthread_mutex_unlock(&d->lock);
     if (got < 0 && !f->bad) atomic_store(&p->incomplete, true); return got;
@@ -214,6 +225,75 @@ static void frame_finish(Device *d, Pending *p)
     atomic_store(&p->shown, 0); p->showing = false;
     atomic_store(&block->resolved, p->number + 1); p->count = 0; atomic_store(&p->incomplete, false); atomic_store(&p->submits, 0); atomic_store(&p->handed, false);
 }
+// ---- a picture of the game ----
+static uint32_t pixel_bytes(VkFormat f)
+{
+    switch (f)
+    {
+        case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_A2R10G10B10_UNORM_PACK32: return 4;
+        default: return 0;
+    }
+}
+static void shot_free(Device *d)
+{
+    Shot *s = &d->shot; if (s->pool) d->destroyCommands(d->it, s->pool, 0); if (s->buffer) d->destroyBuffer(d->it, s->buffer, 0); if (s->memory) d->freeMemory(d->it, s->memory, 0);
+    if (s->handOn) d->destroySemaphore(d->it, s->handOn, 0); if (s->done) d->destroyFence(d->it, s->done, 0); *s = (Shot){ .number = s->number };
+}
+static void shot_answer(Device *d, uint32_t state)
+{
+    Shot *s = &d->shot; Picture *p = &block->picture; p->state = state; p->width = s->width; p->height = s->height; p->format = s->format; p->colours = s->colours; p->row = s->row; p->bytes = (uint64_t)s->row * s->height;
+    atomic_store(&p->answered, s->number); atomic_store(&s->state, P_IDLE);
+}
+static bool shot_arm(Device *d, Chain *c, uint32_t family)
+{
+    Shot *s = &d->shot; uint32_t bytes = pixel_bytes(c->format); if (!c->images || !bytes || !d->copy || !d->map || !d->instance->memoryOf) return false;
+    s->chain = c->it; s->family = family; s->width = c->width; s->height = c->height; s->row = c->width * bytes; s->format = c->format; s->colours = c->colours; s->room = (VkDeviceSize)s->row * s->height;
+    if (d->createBuffer(d->it, &(VkBufferCreateInfo){ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = s->room, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT }, 0, &s->buffer)) return false;
+    VkMemoryRequirements need; d->bufferNeeds(d->it, s->buffer, &need); VkPhysicalDeviceMemoryProperties has; d->instance->memoryOf(d->card, &has); int best = -1, score = -1;
+    for (uint32_t i = 0; i < has.memoryTypeCount; i++)
+    {
+        VkMemoryPropertyFlags f = has.memoryTypes[i].propertyFlags; if (!(need.memoryTypeBits >> i & 1) || !(f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) || !(f & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) continue;
+        int now = (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ? 2 : 0) + (f & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT ? 0 : 1); if (now > score) { score = now; best = i; }   // (the PC's own memory, quick to read)
+    }
+    return best >= 0 && !d->allocateMemory(d->it, &(VkMemoryAllocateInfo){ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0, need.size, best }, 0, &s->memory) && !d->bind(d->it, s->buffer, s->memory, 0) && !d->map(d->it, s->memory, 0, VK_WHOLE_SIZE, 0, &s->at)
+        && !d->createCommands(d->it, &(VkCommandPoolCreateInfo){ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = family }, 0, &s->pool) && !d->allocate(d->it, &(VkCommandBufferAllocateInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = s->pool, .commandBufferCount = 1 }, &s->commands)
+        && !d->setLoader(d->it, s->commands) && !d->createSemaphore(d->it, &(VkSemaphoreCreateInfo){ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }, 0, &s->handOn) && !d->createFence(d->it, &(VkFenceCreateInfo){ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO }, 0, &s->done);
+}
+// One step of it, on the layer's own thread.
+static void shot_step(Device *d)
+{
+    Shot *s = &d->shot; int state = atomic_load(&s->state); uint64_t wanted = atomic_load(&block->picture.wanted);
+    if (state == P_TAKEN)
+    {
+        VkResult r = d->fenceIs(d->it, s->done); if (r == VK_NOT_READY) return; if (r) { shot_answer(d, 2); return; }
+        int f = shm_open(pictureName, O_CREAT | O_RDWR, 0600); bool ok = f >= 0 && !ftruncate(f, s->room); void *to = ok ? mmap(0, s->room, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED; if (f >= 0) close(f);
+        if (to != MAP_FAILED) { memcpy(to, s->at, s->room); munmap(to, s->room); } shot_answer(d, to != MAP_FAILED ? 1 : 2); return;
+    }
+    uint32_t family = atomic_load(&d->presents); if (state != P_IDLE || wanted == s->number || !family || now() - s->takenAt < 200000000) return;
+    // (what the last picture used goes now, long after the desktop was done with its semaphore)
+    shot_free(d); s->number = wanted; bool armed = false;
+    pthread_mutex_lock(&d->chains); for (int i = 0; i < CHAINS && !armed; i++) if (d->chain[i] && (uint64_t)d->chain[i]->it == atomic_load(&d->presented)) armed = shot_arm(d, d->chain[i], family - 1); pthread_mutex_unlock(&d->chains);
+    if (armed) atomic_store(&s->state, P_ARMED); else { shot_free(d); shot_answer(d, 2); }
+}
+// In the game's present: the copy goes between the frame's work and its way to the screen. True: the present waits for handOn instead of the game's semaphores.
+static bool shot_take(Device *d, VkQueue queue, uint32_t family, const VkPresentInfoKHR *info)
+{
+    Shot *s = &d->shot; if (atomic_load(&s->state) != P_ARMED) return false; Chain *c = info->swapchainCount == 1 ? chain_of(d, info->pSwapchains[0]) : 0;
+    if (!c || c->it != s->chain || c->width != s->width || c->height != s->height || family != s->family || info->pImageIndices[0] >= c->images) { shot_answer(d, 2); return false; }
+    VkImage image = c->image[info->pImageIndices[0]]; VkImageSubresourceRange whole = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    VkImageMemoryBarrier to = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, 0, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image, whole };
+    VkImageMemoryBarrier back = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, 0, VK_ACCESS_TRANSFER_READ_BIT, 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image, whole };
+    VkMemoryBarrier read = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT };
+    d->begin(s->commands, &(VkCommandBufferBeginInfo){ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT });
+    d->barrier(s->commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, 0, 0, 0, 1, &to);
+    d->copy(s->commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->buffer, 1, &(VkBufferImageCopy){ .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { s->width, s->height, 1 } });
+    d->barrier(s->commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &read, 0, 0, 0, 0);
+    d->barrier(s->commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, 0, 0, 0, 1, &back); if (d->end(s->commands)) { shot_answer(d, 2); return false; }
+    uint32_t n = info->waitSemaphoreCount; VkPipelineStageFlags at[n + 1]; for (uint32_t i = 0; i < n; i++) at[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo go = { VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, n, info->pWaitSemaphores, at, 1, &s->commands, 1, &s->handOn }; if (d->submit(queue, 1, &go, s->done)) { shot_answer(d, 2); return false; }
+    s->takenAt = now(); atomic_store(&s->state, P_TAKEN); return true;
+}
+
 // Reads the stamps as they come in, on a thread of its own, so that the game's threads never wait for them.
 static void *reader(void *x)
 {
@@ -223,7 +303,7 @@ static void *reader(void *x)
         bool idle = !asked() && atomic_load(&d->finished) == atomic_load(&d->frame); if (!idle && now() - d->alignedAt > 500000000ll) align(d);
         for (uint32_t i = 0; i < d->families; i++)
         {
-            Family *f = d->family[i]; pthread_mutex_lock(&d->lock); uint64_t head = f->ready && !f->bad ? f->head : 0; pthread_mutex_unlock(&d->lock);
+            Family *f = d->family[i]; if (!atomic_load(&f->ready) && atomic_load(&f->wanted)) { family_make(d, f); atomic_store(&f->ready, true); } pthread_mutex_lock(&d->lock); uint64_t head = f->ready && !f->bad ? f->head : 0; pthread_mutex_unlock(&d->lock);
             for (uint64_t s = atomic_load(&f->tail); s < head; s++)
             {
                 int k = s % SLOTS; if (atomic_load(&f->used[k]) != 1) continue; uint64_t t[4]; if (d->results(d->it, f->pool, k * 2, 2, sizeof t, t, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) < 0 || !t[1] || !t[3]) continue;
@@ -237,7 +317,7 @@ static void *reader(void *x)
         for (uint64_t k = atomic_load(&d->finished); k < atomic_load(&d->frame); k++) { Pending *p = &d->pending[k % WAITING]; if (!atomic_load(&p->handed) || atomic_load(&p->open) > 0) break;
             if (p->showing && !atomic_load(&p->shown) && now() - p->handedAt < SHOWN_WAIT) break;   // (a frame nobody showed, behind another window for one, may never be told)
             frame_finish(d, p); atomic_store(&d->finished, k + 1); }
-        usleep(idle ? 20000 : 1000);
+        shot_step(d); usleep(idle && atomic_load(&d->shot.state) == P_IDLE ? 20000 : 1000);
     }
     return 0;
 }
@@ -303,6 +383,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfo
 {
     Device *d = device_of(queue); if (!block) return d->present(queue, info);
     // While the Lab asks, the desktop is asked when it shows this frame. (A game that asks for itself is left alone.)
+    Queue *q = queue_of(queue); VkPresentInfoKHR after = *info; if (q) { atomic_store(&d->presented, info->swapchainCount == 1 ? (uint64_t)info->pSwapchains[0] : 0); atomic_store(&d->presents, q->family + 1); }
+    if (q && d->reading && shot_take(d, queue, q->family, info)) { after.waitSemaphoreCount = 1; after.pWaitSemaphores = &d->shot.handOn; info = &after; }
     uint64_t id = 0; VkPresentInfoKHR with = *info; VkPresentTimingInfoEXT when = { .sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT }; VkPresentTimingsInfoEXT whens = { VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT, info->pNext, 1, &when }; VkPresentId2KHR ids = { VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR, &whens, 1, &id };
     uint64_t mine = atomic_load(&d->frame); bool room = d->stamps && mine - atomic_load(&d->finished) < WAITING - 4;
     Chain *c = info->swapchainCount == 1 ? chain_of(d, info->pSwapchains[0]) : 0;
@@ -344,10 +426,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL swapchain(VkDevice device, const VkSwapcha
         if (stage) mine.flags |= VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR;
     }
 make:;
+    // (a picture of the game is copied out of its own images: they have to allow that, and nearly every window's do)
+    VkSurfaceCapabilitiesKHR may; if (d->instance->surfaceCan && !d->instance->surfaceCan(d->card, info->surface, &may) && may.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) mine.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     VkResult r = d->swapchain(device, &mine, a, out);
     if (!r && d->stamps)
     {
-        Chain *c = calloc(1, sizeof *c); c->it = *out; c->stage = stage; c->mode = info->presentMode; bool told = window || (stage && !d->timingRoom(device, *out, SHOWN)); c->refused = !told; if (window && !listener_make(c, window)) { SAY("when frames are shown is not told: the X server does not announce it"); c->refused = true; } pthread_mutex_lock(&d->chains); int i = 0; while (i < CHAINS && d->chain[i]) i++; if (i < CHAINS) d->chain[i] = c; else chain_free(c); pthread_mutex_unlock(&d->chains);
+        Chain *c = calloc(1, sizeof *c); c->it = *out; c->stage = stage; c->mode = info->presentMode; c->width = info->imageExtent.width; c->height = info->imageExtent.height; c->format = info->imageFormat; c->colours = info->imageColorSpace;
+        c->images = IMAGES; if (!(mine.imageUsage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || !d->images || d->images(device, *out, &c->images, c->image)) c->images = 0; bool told = window || (stage && !d->timingRoom(device, *out, SHOWN)); c->refused = !told; if (window && !listener_make(c, window)) { SAY("when frames are shown is not told: the X server does not announce it"); c->refused = true; } pthread_mutex_lock(&d->chains); int i = 0; while (i < CHAINS && d->chain[i]) i++; if (i < CHAINS) d->chain[i] = c; else chain_free(c); pthread_mutex_unlock(&d->chains);
     }
     if (!r && block) { block->width = info->imageExtent.width; block->height = info->imageExtent.height; } return r;
 }
@@ -367,7 +452,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL waylandSurface(VkInstance it, const Surfac
 static void queue_note(Device *d, VkQueue q, uint32_t family)
 {
     if (!q) return; pthread_mutex_lock(&tables); int n = atomic_load(&queueCount), i = 0; while (i < n && queues[i].it != q) i++;
-    if (i < 256) { queues[i] = (Queue){ q, d, family }; if (i == n) atomic_store(&queueCount, n + 1); } pthread_mutex_unlock(&tables);
+    if (i < 256) { queues[i] = (Queue){ q, d, family }; if (i == n) atomic_store(&queueCount, n + 1); } if (d->stamps && family < d->families && d->family[family]) atomic_store(&d->family[family]->wanted, true); pthread_mutex_unlock(&tables);
 }
 static VKAPI_ATTR void VKAPI_CALL getQueue(VkDevice device, uint32_t family, uint32_t index, VkQueue *q) { Device *d = device_of(device); d->getQueue(device, family, index, q); queue_note(d, *q, family); }
 static VKAPI_ATTR void VKAPI_CALL getQueue2(VkDevice device, const VkDeviceQueueInfo2 *info, VkQueue *q) { Device *d = device_of(device); d->getQueue2(device, info, q); if (!info->flags) queue_note(d, *q, info->queueFamilyIndex); }
@@ -383,7 +468,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createInstance(const VkInstanceCreateInfo 
     VkInstanceCreateInfo mine = *info; if (window && !there) { names[count] = "VK_KHR_get_surface_capabilities2"; mine.enabledExtensionCount = count + 1; mine.ppEnabledExtensionNames = names; }
     VkLayerInstanceLink *below = link->u.pLayerInfo; VkResult r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(&mine, a, out);
     if (r == VK_ERROR_EXTENSION_NOT_PRESENT && mine.enabledExtensionCount > count) { link->u.pLayerInfo = below; r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(info, a, out); } if (r) return r;
-    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR"), window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : 0 }; pthread_mutex_unlock(&tables);
+    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR"), window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : 0, window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") : 0, (PFN_vkGetPhysicalDeviceMemoryProperties)next(*out, "vkGetPhysicalDeviceMemoryProperties") }; pthread_mutex_unlock(&tables);
     if (i == 16) { SAY("too many Vulkan instances"); return VK_ERROR_INITIALIZATION_FAILED; } return r;
 }
 static VKAPI_ATTR void VKAPI_CALL destroyInstance(VkInstance it, const VkAllocationCallbacks *a) { if (!it) return; Instance *i = instance_of(it); PFN_vkDestroyInstance destroy = i->destroy; i->key = 0; destroy(it, a); }
@@ -419,6 +504,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     GET(marker, "vkSetLatencyMarkerNV"); GET(acquire, "vkAcquireNextImageKHR"); GET(acquire2, "vkAcquireNextImage2KHR"); GET(waitFences, "vkWaitForFences"); GET(waitSemaphores, "vkWaitSemaphores"); if (!d->waitSemaphores) GET(waitSemaphores, "vkWaitSemaphoresKHR");
     GET(createPool, "vkCreateQueryPool"); GET(destroyPool, "vkDestroyQueryPool"); GET(results, "vkGetQueryPoolResults"); GET(reset, "vkResetQueryPoolEXT"); if (!d->reset) GET(reset, "vkResetQueryPool"); GET(createCommands, "vkCreateCommandPool"); GET(destroyCommands, "vkDestroyCommandPool");
     GET(allocate, "vkAllocateCommandBuffers"); GET(begin, "vkBeginCommandBuffer"); GET(end, "vkEndCommandBuffer"); GET(stamp, "vkCmdWriteTimestamp"); if (clock) GET(calibrate, *clock == 'K' ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT");
+    GET(images, "vkGetSwapchainImagesKHR"); GET(createBuffer, "vkCreateBuffer"); GET(destroyBuffer, "vkDestroyBuffer"); GET(bufferNeeds, "vkGetBufferMemoryRequirements"); GET(allocateMemory, "vkAllocateMemory"); GET(freeMemory, "vkFreeMemory"); GET(bind, "vkBindBufferMemory"); GET(map, "vkMapMemory");
+    GET(createSemaphore, "vkCreateSemaphore"); GET(destroySemaphore, "vkDestroySemaphore"); GET(createFence, "vkCreateFence"); GET(destroyFence, "vkDestroyFence"); GET(fenceIs, "vkGetFenceStatus"); GET(barrier, "vkCmdPipelineBarrier"); GET(copy, "vkCmdCopyImageToBuffer");
     d->clock = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
     VkPhysicalDeviceProperties about; ((PFN_vkGetPhysicalDeviceProperties)nextI(in->it, "vkGetPhysicalDeviceProperties"))(card, &about); d->period = about.limits.timestampPeriod;
     VkQueueFamilyProperties fam[16]; d->families = 16; ((PFN_vkGetPhysicalDeviceQueueFamilyProperties)nextI(in->it, "vkGetPhysicalDeviceQueueFamilyProperties"))(card, &d->families, fam);
@@ -436,7 +523,7 @@ static VKAPI_ATTR void VKAPI_CALL destroyDevice(VkDevice it, const VkAllocationC
 {
     if (!it) return; Device *d = device_of(it); if (d->reading) { atomic_store(&d->stop, true); pthread_join(d->reader, 0); }
     for (uint32_t i = 0; i < d->families; i++) if (d->family[i]) { if (d->family[i]->pool) d->destroyPool(it, d->family[i]->pool, 0); if (d->family[i]->commands) d->destroyCommands(it, d->family[i]->commands, 0); free(d->family[i]); }
-    for (int i = 0; i < CHAINS; i++) if (d->chain[i]) chain_free(d->chain[i]);
+    shot_free(d); for (int i = 0; i < CHAINS; i++) if (d->chain[i]) chain_free(d->chain[i]);
     pthread_mutex_lock(&tables); for (int i = 0; i < 16; i++) if (devices[i] == d) devices[i] = 0; for (int i = 0; i < atomic_load(&queueCount); i++) if (queues[i].device == d) queues[i] = (Queue){ 0 }; pthread_mutex_unlock(&tables);
     PFN_vkDestroyDevice destroy = d->destroy; free(d->pending); free(d); destroy(it, a);
 }

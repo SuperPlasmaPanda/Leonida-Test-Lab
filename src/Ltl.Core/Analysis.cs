@@ -55,6 +55,11 @@ namespace Ltl
 
         // Writes the analysis into the run's folder and gives its parts (for the window).
         // MB written to the shader caches in one second of pc-activity.csv; -1: not known (runs before 20 Dec 2026 too).
+        // Memory going out to the page file second after second. One burst is the system making room once (33 MB in one of 20 seconds, with 10 GB free), not a shortage.
+        internal static bool ShortOfRam(IEnumerable<double?> writtenPages)
+        {
+            var w = writtenPages.Where(v => v != null).Select(v => v.Value).ToList(); return w.Count > 0 && w.Average() > 200 && w.Count(v => v > 200) >= Math.Max(2, w.Count / 10.0);
+        }
         static double Shader(Dictionary<string, string> second) => U.TryD(second.Get("game_shader_write_mb_s"), out var v) ? v : -1;
         public static List<Part> Write(string dir)
         {
@@ -567,9 +572,10 @@ namespace Ltl
                 LineChart(F("analysis-paging.png"), "Memory pressure", xs, new List<Tuple<string, double?[]>> { Tuple.Create("Read from disk, thousands/s", Col(tel, "pages_read_from_disk_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("Written to the page file, thousands/s", Col(tel, "pages_written_to_page_file_per_s").Select(v => v / 1000).ToArray()), Tuple.Create("Page file in use %", Col(tel, "page_file_use_pct")), Tuple.Create("Threads waiting for a CPU", Col(tel, "threads_waiting_for_a_cpu")) }, "");
                 Func<string, double> a2 = c => Col(tel, c).Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Average();
                 double wr = a2("pages_written_to_page_file_per_s"), rd = a2("pages_read_from_disk_per_s");
-                add("Memory pressure", $"Read from disk {rd * 4 / 1024:0.0} MB/s · written to the {sys.PageFile} {wr * 4 / 1024:0.0} MB/s · {sys.PageFile} {a2("page_file_use_pct"):0}% used." + (wr > 200 ? (" Short of RAM: " + sys.Name + " was moving memory to the " + sys.PageFile + " while the game ran. Close other programs (browsers first).") : rd > 2000 ? " Mostly game files being read in, not a RAM shortage." : " No sign of a RAM shortage."), "analysis-paging.png",
+                bool shortOfRam = ShortOfRam(Col(tel, "pages_written_to_page_file_per_s"));
+                add("Memory pressure", $"Read from disk {rd * 4 / 1024:0.0} MB/s · written to the {sys.PageFile} {wr * 4 / 1024:0.0} MB/s · {sys.PageFile} {a2("page_file_use_pct"):0}% used." + (shortOfRam ? (" Short of RAM: " + sys.Name + " was moving memory to the " + sys.PageFile + " while the game ran. Close other programs (browsers first).") : rd > 2000 ? " Mostly game files being read in, not a RAM shortage." : " No sign of a RAM shortage."), "analysis-paging.png",
                     new List<string> { "| | Average |", "|---|---|", $"| Pages read from disk per second | {rd:0} |", $"| Pages written to the {sys.PageFile} per second | {wr:0} |", $"| Disk reads for paging per second | {a2("disk_reads_for_paging_per_s"):0} |", $"| {char.ToUpperInvariant(sys.PageFile[0]) + sys.PageFile.Substring(1)} in use (%) | {a2("page_file_use_pct"):0.0} |", $"| Standby cache (MB) | {a2("standby_cache_mb"):0} |", $"| Pages waiting to be written (MB) | {a2("modified_pages_mb"):0} |", $"| Game page faults per second | {a2("game_page_faults_per_s"):0} |", $"| Threads waiting for a CPU | {a2("threads_waiting_for_a_cpu"):0.0} |" }, "paging");
-                json["paging"] = new Dictionary<string, object> { ["pages_read_per_s"] = Math.Round(rd), ["pages_written_to_page_file_per_s"] = Math.Round(wr), ["short_of_ram"] = wr > 200 };
+                json["paging"] = new Dictionary<string, object> { ["pages_read_per_s"] = Math.Round(rd), ["pages_written_to_page_file_per_s"] = Math.Round(wr), ["short_of_ram"] = shortOfRam };
             }
 
             // The build's own log: where a frame goes, by every "N ms ..." it reports per frame (medians of the last 30 reports).

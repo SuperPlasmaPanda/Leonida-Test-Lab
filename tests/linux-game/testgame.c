@@ -238,6 +238,9 @@ int main(int argc, char **argv)
         double t = now();
         if (t - second >= 1) { struct timespec utc; clock_gettime(CLOCK_REALTIME, &utc); printf("frames %d in %.4f s, utc %lld.%03ld\n", frames, t - second, (long long)utc.tv_sec, (long)(utc.tv_nsec / 1000000)); second = t; frames = 0; }
     }
-    vkDeviceWaitIdle(dev); vkDestroyDevice(dev, 0);   // (the driver's own threads end here, not while the program goes away)
+    // The driver's own threads end here, not while the program goes away. The window's pictures and its surface go first: the driver still talks to the X server for them,
+    // and SDL_Quit closes that line (the driver then used it after its end, and the program was aborted as it closed).
+    vkDeviceWaitIdle(dev); for (int i = 0; i < 16; i++) if (views[i]) vkDestroyImageView(dev, views[i], 0);
+    vkDestroySwapchainKHR(dev, chain, 0); vkDestroyDevice(dev, 0); vkDestroySurfaceKHR(inst, surf, 0); vkDestroyInstance(inst, 0);
     printf("closed after %.1f s, %ld frames\n", now() - began, total); SDL_Quit(); return 0;
 }

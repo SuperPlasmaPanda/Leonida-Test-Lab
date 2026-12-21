@@ -41,7 +41,7 @@ namespace Ltl
         // (XDG_DATA_DIRS: every Vulkan loader looks there for layers; the newer VK_ADD_LAYER_PATH is not known to older ones)
         public static void Add(IDictionary<string, string> env, bool cardTimer = false)
         {
-            Unpacked(); string With(string name, string mine, string otherwise) => (env.TryGetValue(name, out var v) && v != "" ? v : otherwise) is string had && had != "" ? had + ":" + mine : mine;
+            Unpacked(); FrameRing.Sweep(); string With(string name, string mine, string otherwise) => (env.TryGetValue(name, out var v) && v != "" ? v : otherwise) is string had && had != "" ? had + ":" + mine : mine;
             env["XDG_DATA_DIRS"] = With("XDG_DATA_DIRS", Home, DefaultDataDirs); env["VK_INSTANCE_LAYERS"] = With("VK_INSTANCE_LAYERS", cardTimer ? CardLayer + ":" + Layer : Layer, "");   // (the card timer nearer the game: it must not time the frame timer's own stamps)
         }
 
@@ -122,7 +122,7 @@ namespace Ltl
     // The layer's shared memory (timer/linux/SPEC.md).
     sealed class FrameRing : IDisposable
     {
-        public const int Frames = 16384, FrameSize = 96, Head = 64, Size = Head + Frames * FrameSize;
+        public const int Frames = 16384, FrameSize = 96, Head = 64, Picture = Head + Frames * FrameSize, Size = Picture + 48;
         public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown, Begun, Input; public bool GameTells, NewFrame;   // (the last four: from a game with NVIDIA Reflex)
         public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
         // Who tells when a frame of this window is shown: 0 nobody, 256 the X server, else the graphics driver.
@@ -130,6 +130,16 @@ namespace Ltl
         readonly MemoryMappedFile map; readonly MemoryMappedViewAccessor v; readonly FileStream file;
         FrameRing(FileStream f) { file = f; map = MemoryMappedFile.CreateFromFile(f, null, Size, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, true); v = map.CreateViewAccessor(0, Size); }
         public static string FileOf(int pid) => "/dev/shm/LTL-frames-" + pid;
+        // A game that was ended from outside leaves its blocks in the PC's memory (up to 17 MB with a picture): those of programs that are gone are removed.
+        public static void Sweep()
+        {
+            if (!Directory.Exists("/dev/shm")) return;
+            foreach (var f in Directory.GetFiles("/dev/shm", "LTL-*-*"))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(f), @"^LTL-(frames|picture|hook|timer)-(\d+)$"); if (!m.Success || Directory.Exists("/proc/" + m.Groups[2].Value)) continue;
+                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // (another person's)
+            }
+        }
         public static FrameRing Open(int pid)
         {
             FileStream f; try { f = new FileStream(FileOf(pid), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete); } catch (IOException) { return null; }
@@ -145,6 +155,28 @@ namespace Ltl
         {
             var start = LinuxStart.Of(pid);
             foreach (var p in start == null ? new System.Collections.Generic.List<int> { pid } : start.Programs()) using (var r = Open(p)) if (r != null && r.v.ReadInt32(40) != 0) return new Place { Kind = r.v.ReadInt32(40), Width = r.v.ReadInt32(44), Height = r.v.ReadInt32(48) };
+            return null;
+        }
+        // A picture of the game out of its own next frame: copied by the card, so the game waits for nothing. null with the reason: there is none
+        // (no frame came within the time, or this window's images cannot be copied or are HDR ones).
+        public static SkiaSharp.SKBitmap TakePicture(int pid, int waitMs, out string why)
+        {
+            var start = LinuxStart.Of(pid); why = "the frame timer is not in the game";
+            foreach (var p in start == null ? new List<int> { pid } : start.Programs())
+                using (var r = Open(p))
+                {
+                    if (r == null || r.Written == 0) continue;
+                    long mine = r.v.ReadInt64(Picture) + 1; r.v.Write(Picture, mine); var until = Stopwatch.StartNew(); why = "the game handed over no frame";
+                    while (r.v.ReadInt64(Picture + 8) != mine) { if (until.ElapsedMilliseconds > waitMs) return null; Thread.Sleep(5); }
+                    int At(int i) => r.v.ReadInt32(Picture + 16 + 4 * i); int width = At(1), height = At(2), format = At(3), colours = At(4), row = At(5); why = "this window's images cannot be copied";
+                    if (At(0) != 1) return null; if (colours != 0) { why = "the picture is an HDR one"; return null; }
+                    // (Vulkan's names of the formats: B8G8R8A8, R8G8B8A8, A2R10G10B10, A2B10G10R10)
+                    var kind = format == 44 || format == 50 ? SkiaSharp.SKColorType.Bgra8888 : format == 37 || format == 43 ? SkiaSharp.SKColorType.Rgba8888 : format == 58 ? SkiaSharp.SKColorType.Bgra1010102 : format == 64 ? SkiaSharp.SKColorType.Rgba1010102 : SkiaSharp.SKColorType.Unknown;
+                    if (kind == SkiaSharp.SKColorType.Unknown) return null;
+                    var bytes = File.ReadAllBytes("/dev/shm/LTL-picture-" + p); if (bytes.Length < (long)row * height) return null;
+                    var picture = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(width, height, kind, SkiaSharp.SKAlphaType.Opaque)); for (int y = 0; y < height; y++) System.Runtime.InteropServices.Marshal.Copy(bytes, y * row, picture.GetPixels() + y * picture.RowBytes, Math.Min(row, picture.RowBytes));
+                    why = null; return picture;
+                }
             return null;
         }
         public long Written => v.ReadInt64(16);

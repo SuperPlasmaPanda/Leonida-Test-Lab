@@ -156,6 +156,11 @@ namespace Ltl
                 Is("/b/lib/ld-linux-x86-64.so.2 --library-path /b/lib:/x --argv0 /b/mygame-run /b/mygame-run.bin --data /g", "/b/mygame-run --data /g"); Is("/lib/ld-musl-x86_64.so.1 /b/mygame -x", "/b/mygame -x");
                 Is("/b/mygame --library-path /x", "/b/mygame --library-path /x"); Is("/lib64/ld-linux-x86-64.so.2 --version", "/lib64/ld-linux-x86-64.so.2 --version");
             });
+            step("linux: memory blocks of games that are gone are removed", () =>
+            {
+                string mine = "/dev/shm/LTL-picture-" + Environment.ProcessId, gone = "/dev/shm/LTL-picture-999999999", other = "/dev/shm/LTL-selftest-999999999"; foreach (var f in new[] { mine, gone, other }) File.WriteAllText(f, "x");
+                try { FrameRing.Sweep(); Must(File.Exists(mine) && !File.Exists(gone) && File.Exists(other), $"kept: {File.Exists(mine)} {File.Exists(gone)} {File.Exists(other)}"); } finally { File.Delete(mine); File.Delete(gone); File.Delete(other); }
+            });
             step("linux: the Lab's own files are written into its folder", () =>
             {
                 ShippedFiles.Unpack(); foreach (var f in new[] { Path.Combine(Lab.AppDir, "Deck", "deck-3.jpg"), Path.Combine(Lab.AppDir, "world-spin.txt"), CardNames.PassFile }) Must(File.Exists(f), f + " is missing");

@@ -92,6 +92,8 @@ namespace Ltl
 
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error)
         {
+            // (out of the game's own next frame. Asking the desktop for a window's picture makes the game wait: 60 to 180 ms in nativ64)
+            using (var own = FrameRing.TakePicture(pid, 1000, out _)) if (own != null) { using (var data = own.Encode(SKEncodedImageFormat.Jpeg, 75)) File.WriteAllBytes(path, data.ToArray()); return; }
             string why; var w = Largest((uint)pid); var o = OnWayland(w);
             if (w == IntPtr.Zero) why = "the game has no window";
             else if (o == null) why = x11.Save(w, path);
