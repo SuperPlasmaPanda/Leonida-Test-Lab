@@ -15,13 +15,17 @@ namespace Ltl
         {
             var o = Read(Journal("-k", since), program ?? "");
             o.AddRange(Journal("-u systemd-oomd", since).Where(l => l.Contains("Killed ")).Select(l => $"out of resources (systemd-oomd): {Short(l)}"));
+            o.AddRange(Small(since).Select(f => System.IO.Path.ChangeExtension(f.FullName, ".txt")).Where(System.IO.File.Exists).Select(f => System.IO.File.ReadAllText(f).Trim()));
             return o;
         }
+        static IEnumerable<System.IO.FileInfo> Small(DateTime since) => System.IO.Directory.Exists(Crash.SmallDumps) ? new System.IO.DirectoryInfo(Crash.SmallDumps).GetFiles("*.core").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1) : new System.IO.FileInfo[0];
 
+        // The Lab's own small dump; without one, the system's.
         // Where a program's memory is kept is the system's own choice (/proc/sys/kernel/core_pattern): systemd's folder, Ubuntu's, or a file
         // named core beside the program. Many systems keep none for programs that are not from their own packages.
         public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree)
         {
+            var small = Small(since).ToList(); if (small.Count > 0) return small;
             string name = System.IO.Path.GetFileName(program ?? ""), shortName = name.Length > 15 ? name.Substring(0, 15) : name; if (name == "") return new System.IO.FileInfo[0];
             var found = new List<System.IO.FileInfo>();
             void Look(string dir, string pattern) { try { if (!string.IsNullOrEmpty(dir) && System.IO.Directory.Exists(dir)) found.AddRange(new System.IO.DirectoryInfo(dir).GetFiles(pattern).Where(f => f.LastWriteTime >= since && f.Length > 0)); } catch (UnauthorizedAccessException) { } catch (System.IO.IOException) { } }

@@ -18,7 +18,9 @@ namespace Ltl
         [StructLayout(LayoutKind.Sequential)] struct Limit { public ulong soft, hard; }
         [DllImport("libc", SetLastError = true)] static extern int prlimit(int pid, int what, IntPtr set, out Limit now); [DllImport("libc", SetLastError = true)] static extern int prlimit(int pid, int what, ref Limit set, IntPtr now);
         // A crashed program's memory is written to a file only as far as its own limit allows, and that is 0 on most systems: a
-        // game may keep as much as the Lab keeps of it (Crash.DumpLimit). A bigger one is not kept at all, or cut, as the system does it.
+        // game may keep as much as the Lab keeps of it (Crash.DumpLimit). A bigger one the system cuts or throws away; the Lab's
+        // own small dump is made meanwhile, whatever the size.
+        static void KeepDump(int pid) { MayKeepDump(pid); SmallDump.Watch(pid, MayKeepDump); }
         static void MayKeepDump(int pid)
         {
             const int core = 4; if (prlimit(pid, core, IntPtr.Zero, out var l) != 0 || l.soft >= (ulong)Crash.DumpLimit || l.hard < (ulong)Crash.DumpLimit) return;
@@ -47,14 +49,14 @@ namespace Ltl
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
-            Id = p.Id; if (game) MayKeepDump(Id); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
+            Id = p.Id; if (game) KeepDump(Id); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
         public static Process Play(ProcessStartInfo psi, string load)
         {
             var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName, load);
-            var p = Process.Start(psi); MayKeepDump(p.Id); new LinuxStart(p, mark); return p;
+            var p = Process.Start(psi); KeepDump(p.Id); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
