@@ -127,13 +127,20 @@ namespace Ltl
         public IReadOnlyList<Window> Windows => open;
         public Avalonia.Controls.IResourceDictionary Resources => Avalonia.Application.Current.Resources;
         public Dispatcher Dispatcher => Dispatcher.UIThread;
-        public static bool Animate = true;
+        // Do things move? Off when the desktop's setting says so (asked at the start and each time a window comes to the front: it may have been changed meanwhile).
+        public static bool Animate { get; private set; } = true;
+        static int asking;
+        static void AskMotion()
+        {
+            if (System.Threading.Interlocked.Exchange(ref asking, 1) == 1) return;
+            System.Threading.Tasks.Task.Run(() => { try { Animate = LinuxDesktop.Motion(); } catch (Exception e) { U.Log(Lab.R("window-errors.txt"), $"{DateTime.Now:s} the desktop's motion setting: {e.Message}"); } finally { asking = 0; } });
+        }
         internal static Screens Screens => (Current.open.FirstOrDefault() ?? Hidden).Screens;
         internal static readonly Avalonia.Controls.Window Hidden = new();   // (never shown: it knows the screens before the first window is there)
         internal bool Ended { get; private set; }
         public int Run(Window main)
         {
-            MainWindow = main;
+            MainWindow = main; AskMotion(); main.Activated += (s, e) => AskMotion();
             Dispatcher.UIThread.UnhandledException += (s, e) => { var a = new DispatcherUnhandledExceptionEventArgs(e.Exception); DispatcherUnhandledException?.Invoke(this, a); e.Handled = a.Handled; };
             main.Show(); loop = new DispatcherFrame(); Dispatcher.UIThread.PushFrame(loop); return 0;
         }

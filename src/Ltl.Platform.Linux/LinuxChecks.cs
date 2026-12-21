@@ -129,6 +129,12 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("linux: things move, unless the desktop says not to", () =>
+            {
+                Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");
+                Must(!LinuxDesktop.Motion("Call failed: Requested setting not found", "v b false") && LinuxDesktop.Motion("Call failed: Requested setting not found", "v b true") && LinuxDesktop.Motion("", ""), "the older switch is not followed");
+                LinuxDesktop.Motion();
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

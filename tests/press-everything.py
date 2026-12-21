@@ -76,7 +76,7 @@ def look():
         sys.path.insert(0, str(root / "tests")); from screenpicture import picture; r = picture(screen)
     return r
 def ident(t): return (t["window"], t["kind"], t["name"], re.sub(r"\d+", "#", t["words"])[:70], t["tip"][:40])
-def family(t): return (t["window"], t["kind"], t["name"], t["tip"][:25], t["width"] // 40, t["height"])   # (cards and rows of one list: three of them are pressed)
+def family(t): return (t["window"], t["kind"], t["name"], t["tip"][:25], t["width"] // 40, t["height"], t["words"] if t["kind"] == "MenuItem" else "")   # (every item of a menu; of cards and rows of one list: three of them are pressed)
 RIGHT = "right button"
 def told(key): return "right button on " + told(key[1]) if key[0] == RIGHT else f"[{key[0]}] {key[1]} {key[2]} '{key[3]}' {('tip: ' + key[4]) if not key[3] else ''}"
 def way(path): return " > ".join([path[0]] + ["menu of " + (k[1][2] or k[1][3]) if k[0] == RIGHT else k[2] or k[3] for k in path[1:]])

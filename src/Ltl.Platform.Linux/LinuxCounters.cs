@@ -171,8 +171,11 @@ namespace Ltl
     sealed class LinuxGameMeter : IGameMeter
     {
         internal struct Io { public bool Ok; public ulong Read, Written; }
-        // (rchar, wchar: every byte it asked to read or write, as Windows counts them, from the disk or from memory)
-        internal static Io IoOf(int pid) { var n = Sys.Numbers($"/proc/{pid}/io"); return new Io { Ok = n.ContainsKey("rchar"), Read = (ulong)n.GetValueOrDefault("rchar"), Written = (ulong)n.GetValueOrDefault("wchar") }; }
+        // (rchar: every byte it asked to read, from the disk or from memory, as Windows counts them. Written: write_bytes is what goes to a
+        // file on a disk; wchar also counts every picture a program sends to the screen through a socket, and is taken only where the
+        // Lab's drive is run by a program (FUSE, as ntfs-3g): the system counts nothing as written by the game there)
+        static readonly Lazy<string> WrittenIn = new Lazy<string>(() => { try { return new DriveInfo(Lab.Root).DriveFormat.StartsWith("fuse") ? "wchar" : "write_bytes"; } catch (IOException) { return "write_bytes"; } });
+        internal static Io IoOf(int pid) { var n = Sys.Numbers($"/proc/{pid}/io"); return new Io { Ok = n.ContainsKey("rchar"), Read = (ulong)n.GetValueOrDefault("rchar"), Written = (ulong)n.GetValueOrDefault(WrittenIn.Value) }; }
         readonly ICards cards; NvidiaByProgram smi; int smiPid; double drm; DateTime drmAt;
         public LinuxGameMeter(ICards cards) { this.cards = cards; }
         public bool Used(int pid, out GameUse use)

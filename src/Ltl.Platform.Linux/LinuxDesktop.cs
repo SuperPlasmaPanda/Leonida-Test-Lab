@@ -42,6 +42,11 @@ namespace Ltl
             File.WriteAllText(file, "[Desktop Entry]\nType=Application\nName=" + plain(name) + "\nComment=" + plain(about) + "\nExec=" + plain("\"" + program + "\" " + arguments) + "\nPath=" + plain(Path.GetDirectoryName(program)) + "\nIcon=leonida-test-lab\nTerminal=false\n");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead);   // (desktops only start one that may be run)
         }
+        // Does the person want things to move? Asked of the desktop's portal: its reduced motion (Portal 1.21 and later), else the
+        // older switch that GNOME, COSMIC and others keep. A desktop that knows neither: yes, as Windows by default.
+        public static bool Motion() => Motion(Portal("org.freedesktop.appearance reduced-motion"), Portal("org.gnome.desktop.interface enable-animations"));
+        internal static bool Motion(string reduced, string animations) => reduced.StartsWith("v u ") ? reduced != "v u 1" : animations != "v b false";
+        static string Portal(string setting) => Sys.Ask("busctl", "--user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings ReadOne ss " + setting, 2000)?.Trim() ?? "";
         // (the sound theme's own "done": libcanberra's player where it is there, else PipeWire's with the same file)
         public void DoneSound()
         {
