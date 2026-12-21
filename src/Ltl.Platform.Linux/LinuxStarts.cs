@@ -26,6 +26,13 @@ namespace Ltl
             const int core = 4; if (prlimit(pid, core, IntPtr.Zero, out var l) != 0 || l.soft >= (ulong)Crash.DumpLimit || l.hard < (ulong)Crash.DumpLimit) return;
             l.soft = (ulong)Crash.DumpLimit; prlimit(pid, core, ref l, IntPtr.Zero);
         }
+        // A game opens thousands of files at once (its archives, cached textures), and many systems allow a program 1024 unless it asks for
+        // more: nativ64 needs 8192 and closed after some minutes without them. As many as its hard limit allows, up to 65536.
+        static void MayOpenFiles(int pid)
+        {
+            const int files = 7; const ulong enough = 65536; if (prlimit(pid, files, IntPtr.Zero, out var l) != 0 || l.soft >= enough || l.soft >= l.hard) return;
+            l.soft = Math.Min(enough, l.hard); prlimit(pid, files, ref l, IntPtr.Zero);
+        }
         static readonly List<LinuxStart> all = new List<LinuxStart>();
         readonly Process p; readonly StreamWriter to, errTo; int? exit;
         public string Id16 { get; } = Guid.NewGuid().ToString("N");
@@ -49,14 +56,14 @@ namespace Ltl
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
-            Id = p.Id; if (game) KeepDump(Id); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
+            Id = p.Id; if (game) { KeepDump(Id); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
         public static Process Play(ProcessStartInfo psi, string load)
         {
             var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName, load);
-            var p = Process.Start(psi); KeepDump(p.Id); new LinuxStart(p, mark); return p;
+            var p = Process.Start(psi); KeepDump(p.Id); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
@@ -115,7 +122,10 @@ namespace Ltl
         // ask for it by XDG_CACHE_HOME), and the graphics driver's.
         static void Shaders(IDictionary<string, string> env, string cache)
         {
-            var driver = Path.Combine(cache, "driver"); Directory.CreateDirectory(driver); env["XDG_CACHE_HOME"] = cache;
+            var driver = Path.Combine(cache, "driver"); Directory.CreateDirectory(driver);
+            // (told by other players of NVIDIA's 620 drivers, 6 Dec 2026, not seen here: past 4 GB the driver stores no new shader, and builds them again at every start)
+            var size = new DirectoryInfo(driver).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            if (size >= 3.8 * (1L << 30)) Runner.Event($"the driver's shader cache of this build holds {size / (double)(1L << 30):0.0} GB: NVIDIA's driver may store no new shaders past 4 GB. If its shaders are built again at every start, delete {driver} and warm the build up once"); env["XDG_CACHE_HOME"] = cache;
             env["__GL_SHADER_DISK_CACHE"] = "1"; env["__GL_SHADER_DISK_CACHE_PATH"] = driver; env["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"] = "1";   // NVIDIA's (never thinned out: it would compile again in a timed run)
             env["MESA_SHADER_CACHE_DIR"] = driver;                                                                                                // AMD's and Intel's
         }

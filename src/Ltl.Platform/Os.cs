@@ -202,6 +202,7 @@ namespace Ltl
     public interface ICrashSigns
     {
         List<string> Since(DateTime since, string program, string tree);
+        string DriverHurt(DateTime since);   // the graphics driver said since then that it is damaged and may freeze the PC; null: it did not
         IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree);   // the memory dumps written since, newest first
     }
 

@@ -18,6 +18,16 @@ namespace Ltl
             o.AddRange(Small(since).Select(f => System.IO.Path.ChangeExtension(f.FullName, ".txt")).Where(System.IO.File.Exists).Select(f => System.IO.File.ReadAllText(f).Trim()));
             return o;
         }
+        // NVIDIA's 620 drivers lose track of a piece of memory when a mapping of it fails, mostly with the card's memory nearly full, and can
+        // then freeze the whole desktop when that program closes. The line comes first. (github.com/NVIDIA/open-gpu-kernel-modules/pull/1542)
+        const string LostMapping = "Failed to insert new mapping node";
+        public string DriverHurt(DateTime since)
+        {
+            List<string> lines; try { lines = Journal("-k", since); } catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { return null; }
+            return Hurt(lines);
+        }
+        internal static string Hurt(IEnumerable<string> lines) => lines.Any(l => l.Contains(LostMapping)) ? "NVIDIA's driver lost track of a piece of memory (a known fault of its 620 versions, mostly when the card's memory is nearly full). It can freeze the whole desktop when a game closes: save your work and restart the PC before testing on" : null;
+
         static IEnumerable<System.IO.FileInfo> Small(DateTime since) => System.IO.Directory.Exists(Crash.SmallDumps) ? new System.IO.DirectoryInfo(Crash.SmallDumps).GetFiles("*.core").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1) : new System.IO.FileInfo[0];
 
         // The Lab's own small dump; without one, the system's.

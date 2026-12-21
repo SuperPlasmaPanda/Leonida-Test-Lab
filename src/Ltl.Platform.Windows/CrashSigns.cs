@@ -9,6 +9,7 @@ namespace Ltl
 {
     public sealed class WindowsCrashSigns : ICrashSigns
     {
+        public string DriverHurt(DateTime since) => null;   // (a fault of NVIDIA's Linux driver only)
         public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree) =>
             new[] { System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, System.IO.Path.GetDirectoryName(program ?? "") }.Where(d => !string.IsNullOrEmpty(d) && System.IO.Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase)
                 .SelectMany(dir => new System.IO.DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1));

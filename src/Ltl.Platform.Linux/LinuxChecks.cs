@@ -73,6 +73,7 @@ namespace Ltl
                 }
                 Reads("nativ64-gta[4121]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libnvidia-glcore.so.620.73.04[5a00,7f1200000000+1c0000] likely on CPU 3", "exception: SIGSEGV in libnvidia-glcore.so.620.73.04", "the graphics driver (libnvidia");
                 Reads("traps: nativ64-gta[4121] trap invalid opcode ip:55d0 sp:7ffd error:0 in nativ64-gta[55d0,55d000+9000]", "exception: SIGILL in nativ64-gta", "CPU instruction");
+                Must(LinuxCrashSigns.Hurt(new[] { "2026-12-21T07:12:09-0500 pc kernel: NVRM: intermapRegisterDmaMapping: Failed to insert new mapping node for range 0x1000-0x2000" }) != null && LinuxCrashSigns.Hurt(new[] { "2026-12-21T07:12:09-0500 pc kernel: NVRM: loading NVIDIA UNIX Open Kernel Module" }) == null, "the driver's line about a lost mapping is not told from others");
                 Reads("otherprogram[77]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libc.so.6[5a00,7f1200000000+1c0000]", null, null);
                 Reads("NVRM: Xid (PCI:0000:0a:00): 109, pid=4121, name=nativ64-gta, Ch 00000018, errorString CTX SWITCH TIMEOUT", "display driver (NVIDIA Xid 109", "Xid 109");
                 Reads("Out of memory: Killed process 4121 (nativ64-gta) total-vm:41000000kB, anon-rss:29000000kB", "out of resources (kernel", "Linux ran out of memory");

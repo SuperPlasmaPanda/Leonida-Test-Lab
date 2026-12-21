@@ -582,6 +582,7 @@ namespace Ltl
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
                 var card = Os.Cards.GameCard(pid); cardStop = false;
+                var meant = Os.Cards.Main(); if (card != null && meant != null && card.BusId != meant.BusId) Event($"{r.Label}: the game draws on {card.Name}, not on {meant.Name}: its result is that card's");
                 try { U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card?.Name}\r\nmaker={card?.Vendor}\r\ndriver={card?.DriverShown}\r\ndriver_windows={card?.Driver}\r\nluid={card?.Luid}\r\npci_bus={card?.Bus}\r\nvram_mb={Math.Round(card?.VramMb ?? 0)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
                 var smi = Os.Cards.NvidiaSmi;
                 bool readCard = plan.Smi || r.Has("DEEP=1");
@@ -939,6 +940,7 @@ namespace Ltl
             // 6. Results.
             // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)
             WriteTools(r, plan, deep, wprOn, pixOn || pixGpu, rgpOn);
+            if (Os.Crashes.DriverHurt(started) is string hurt) Event($"{r.Label}: {hurt}");
             lifetime.Advance(RunLifetime.Phase.Validate);
             RecordTiming(r, facts, routeResult, ms, timedSecs, ref why);
             // The loading pictures of a timed run go (the deck, the timed ones and the end are kept).

@@ -25,6 +25,9 @@ namespace Ltl
                     }
                     catch { }
                 }
+                // (a program that records the screen takes work from the card and from the CPU, however little it uses at this moment)
+                foreach (var (program, words) in new[] { ("obs", "OBS"), ("obs64", "OBS"), ("gpu-screen-recorder", "GPU Screen Recorder") })
+                    if (Os.Processes.Named(program).Length > 0) busy.Add(words + " is open (recording the screen costs fps)");
                 if (Os.Processes.Named("RTSS").Length > 0) busy.Add("RivaTuner is open (overlays can change frame times)");
             }
             catch { }
