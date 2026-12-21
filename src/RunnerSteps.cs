@@ -20,12 +20,13 @@ namespace Ltl
         internal sealed class RouteProgress
         {
             internal string Status, Finished;
-            internal bool Started;
+            internal bool Started, Flying;   // (Flying: between a zone's start and its end, the part the result is made of)
             // InWorld: the world is shown and the flight is about to start (PresentMon starts then); About: the route's own
             // "about N s once in the world"
             internal bool InWorld;
             internal int About;
             internal RouteResult Result;
+            string zoneSecs, zoneName;
             string source;
             long lastLength = -1;
             int seen;
@@ -69,6 +70,16 @@ namespace Ltl
                             Finished = line;
                         }
                         Status = line;
+                        // (the flight's own timed part, for the overlay's progress: a zone announces its length ("zone 1
+                        // downtown: loading (7 s), then 67 s") and its start; PresentMon's capture is longer only as a
+                        // limit, and is cut to the flight when it ends)
+                        var zl = Regex.Match(line, @"zone (\d+) ([^:]+): loading \([\d.]+ s\), then ([\d.]+) s");
+                        if (zl.Success) { zoneName = "zone " + zl.Groups[1].Value + " " + zl.Groups[2].Value.Trim(); zoneSecs = zl.Groups[3].Value; }
+                        if (zoneSecs != null && Regex.IsMatch(line, @"zone \d+ .* start$"))
+                            try { U.Write(Lab.R(label + "-route-now.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={zoneSecs}\r\nzone={zoneName}\r\n"); } catch { }
+                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) Flying = true;
+                        if (Regex.IsMatch(line, @"zone \d+ .* end:") || Finished != null) Flying = false;
+                        if (Finished != null) try { File.Delete(Lab.R(label + "-route-now.txt")); } catch { }
                         if (line.Contains("zone ") || Finished != null) Event($"{label}: {line}");
                     }
                     seen++;
@@ -322,7 +333,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-crash.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-pix.done", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = ZWin.GetForegroundWindow();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -337,6 +348,9 @@ namespace Ltl
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
+            // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
+            // its first benchmark (BuildPrep.cs). With the run's environment so far: its switches and caches, no input script.
+            { var prepWhy = PrepareBuild(r, exe, gameArgs, workDir, env, eng.Env); if (prepWhy != null) { r.Done(prepWhy); Event($"done: {r.Label} ({prepWhy})"); return null; } }
             var presetScript = r.Key("INPUT_SCRIPT");
             if (presetScript != null && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT", StringComparison.OrdinalIgnoreCase)))
             {
@@ -459,10 +473,10 @@ namespace Ltl
             // Whether the game is still making shaders, from its shader caches (CacheWatch): the build's own and the driver's.
             var cacheFolders = new List<string> { cacheDir }; foreach (var ck in new[] { "VICTORY_CACHE_DIR", (own ?? "VICTORY_") + "CACHE_DIR" }) if (env.TryGetValue(ck, out var cdw)) cacheFolders.Add(cdw);
             foreach (var cf in cacheFolders) if (!string.IsNullOrEmpty(cf)) try { Directory.CreateDirectory(cf); } catch { }
-            try { cacheFolders.AddRange(Gpu.DriverCacheDirs(dcCard)); } catch { }
-            var cacheWatch = new CacheWatch(cacheFolders);
+            string[] driverFolders = null; try { driverFolders = Gpu.DriverCacheDirs(dcCard); } catch { }
+            var cacheWatch = new CacheWatch(cacheFolders, driverFolders);
             Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
-            var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
+            var watch = new GameWatch { ShaderBytes = () => cacheWatch.ShaderBytes }; var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch (Exception ex) { Err($"{r.Label}: could not save state.csv: {ex.Message}"); } };
             // Was the player moved while timed? Only a person can move them: the Test Lab's own key presses stop before the
             // timing, a build's input script is the benchmark itself, and controllers are kept from the game (GUARD). A person's
@@ -537,7 +551,7 @@ namespace Ltl
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
-                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop));
+                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop), () => cacheWatch.ShaderBytes);
                 waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
                 hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (MainUi.BenchOverlayMode == "detailed" && MainUi.Current != null && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop || Volatile.Read(ref cardStop), Event);   // (cardStop: the timing is over, also when a flight ends before its capture's length)   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
@@ -646,19 +660,20 @@ namespace Ltl
                 }
             }
 
+            double flyFrom = -1, flyTo = -1;
             void CheckTimedScene()
             {
                 // Shaders made while timed (the game was settled when the timing started, then wrote to disk again): the frame
                 // times have compile hitches in them. Not counted, and run once more; a second time it is kept, with a note.
                 if (ms != null && ms.Length > 0 && (byWorld || worldTimed) && timedFrom >= 0)
                 {
-                    double wr = watch.MedianWrite(timingStart, timingStart + timedSecs);
-                    if (unsettled) why += $" (still writing to disk when timed, {wr:0.0} MB/s: shaders may have been compiled)";
-                    else if (wr >= GameWatch.CompileWrite)
+                    string wr = watch.Written(timingStart, timingStart + timedSecs);
+                    if (unsettled) why += $" (still writing to disk when timed, {wr}: shaders may have been compiled)";
+                    else if (watch.Compiled(timingStart, timingStart + timedSecs))
                     {
                         int redo = int.TryParse(r.Key("REDO"), out var rd2) ? rd2 : 0;
-                        if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr:0.0} MB/s written to disk), run again"; Event($"{r.Label}: {why}"); ms = null; }
-                        else why += $" (wrote {wr:0.0} MB/s to disk while timed, a second time: kept)";
+                        if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr}), run again"; Event($"{r.Label}: {why}"); ms = null; }
+                        else why += $" (shaders compiled while timed, {wr}, a second time: kept)";
                     }
                 }
                 // A broken picture (a flat wash of one colour, or black): next to no detail in the pictures taken while
@@ -714,6 +729,11 @@ namespace Ltl
                             if (!StartTiming()) break;
                             facts.Measurement.Trigger = "route";
                         }
+                        // (the route says when its world is shown: the watch is told, so its states and "how it went" are the
+                        //  world's; a camera that flies a fixed path never shows the signs the watch looks for itself)
+                        if (flight.InWorld && watch.WorldAt == null) { watch.WorldAt = secs; watch.WorldWhy = "the route benchmark showed its world"; worldSeen = secs; }
+                        // (the flight's own seconds, for the compile check when it ends)
+                        if (flight.Flying) { if (flyFrom < 0) flyFrom = secs; flyTo = secs; }
                         var routeFinishedLine = flight.Finished;
                         if (routeFinishedLine != null)
                         {
@@ -738,6 +758,19 @@ namespace Ltl
                                 if (routeResult == null) ms = null;
                             }
                             else { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); timedFrom = (int)secs; }
+                            // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
+                            // not counted and run once more; a second time it is kept, with a note. (At least 5 s of it: a
+                            // pipeline or two is not a compile.)
+                            // Shaders made while the camera flew: the result has compile hitches in it. Told as for a world or deck
+                            // run (CheckTimedScene), over the flight's own seconds: GameWatch.Compiled. Not counted and
+                            // run once more; a second time it is kept, with a note.
+                            if (routeResult != null && flyFrom >= 0 && flyTo > flyFrom && watch.Compiled(flyFrom, flyTo))
+                            {
+                                int redo = int.TryParse(r.Key("REDO"), out var rdF) ? rdF : 0;
+                                string what = $"shaders were compiled while it flew ({watch.Written(flyFrom, flyTo)})";
+                                if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: {what}; run once more (" + why + ")"; routeResult = null; ms = null; Event($"{r.Label}: {why}"); }
+                                else why += $" ({what}, a second time: kept)";
+                            }
                             break;
                         }
                         r.Progress(flight.Status ?? "Loading route benchmark", Math.Min(95, 10 + 80 * Math.Min(1, secs / 360)));
@@ -781,14 +814,14 @@ namespace Ltl
                         if (quiet >= 60 && !moreKeys && ownKeys) { moreKeys = true; Event($"{r.Label}: the game has done nothing for a minute ({(int)secs} s): the Test Lab presses Space as well as Enter"); }
                         if (dead >= 60) stuck = $"the game froze: its window stopped answering and it used no CPU for a minute ({(int)secs} s)";
                         else if (quiet >= giveUp) stuck = $"stuck on a menu: nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
-                        if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); if (stuck.StartsWith("the game froze")) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); U.KillGame(); why = stuck; Stats.Problem(stuck.StartsWith("the game froze") ? "run froze" : "run stuck on a menu", stuck, Report.BuildName(r.Label)); Event($"{r.Label}: {stuck}; the game is closed"); break; }
+                        if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); if (stuck.StartsWith("the game froze")) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); U.KillGame(); why = stuck; Stats.Problem(stuck.StartsWith("the game froze") ? "run froze" : "run stuck on a menu", stuck, U.BuildName(r.Tree) ?? Report.BuildName(r.Label)); Event($"{r.Label}: {stuck}; the game is closed"); break; }
                     }
                     ZWin.SetThreadExecutionState(3);   // (the PC and its screen stay awake while a game is tested: system + display required)
                     // The window that was in front before the game opened gets the focus back (once).
                     if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && ZWin.IsWindow(prevFront)) ZWin.GiveFocus(prevFront); }
                     // (the keyboard goes back to the person's window, but the game stays visible above it: covered, 96% of its
                     //  frames never reached the screen and the recording showed one-second gaps, 12 Dec 2026. ONTOP=0: not kept above.)
-                    if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) ZWin.KeepOnTop(ZWin.Largest((uint)pid));   // (asked again each time: a build can open its game window after a first one)
+                    if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) ZWin.KeepOnTop(ZWin.Largest((uint)pid), Overlay.Shown);   // (asked again each time: a build can open its game window after a first one)
                     int every = byDeck && timedFrom < 0 ? (worldSeen != null && deckSeen == null ? 2 : 5) : 15;   // (in the world: the close view of the deck lasts only a few seconds once the camera turns)
                     int tick = (int)(Math.Floor(secs / every) * every);
                     if (tick >= 10 && shots.Add(tick))
@@ -1019,6 +1052,7 @@ namespace Ltl
         static (int pid, bool pixGpu, int pixGpuTool)? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env)
         {
             int pid, pixGpuTool = 0; bool pixGpu = r.Has("PIXGPU=1");
+            foreach (var k in Engine.OwnPanelSwitches(exe)) env[k] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
             if (pixGpu && Tools.PixTool() == null) { pixGpu = false; Event($"{r.Label}: a PIX graphics capture was asked for, but PIX is not on this PC (Settings > All tools > Get it): run without it"); }
             if (pixGpu && Captures.MakeRoom(PixGpuMb, r.Label, Event) is string noGpu) { pixGpu = false; Event($"{r.Label}: no PIX graphics capture: {noGpu}"); }
             if (pixGpu)

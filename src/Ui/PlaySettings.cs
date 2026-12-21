@@ -419,8 +419,9 @@ namespace Ltl
             }
             card("Controller");
             switches(new[] { @"DS_TRIGGERS?$", "DualSense triggers" }, new[] { @"DS_LIGHT(BAR)?$", "DualSense light bar" });
-            card("Overlay and effects");
-            switches(new[] { @"PERF_OVERLAY$", "Performance overlay" }, new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" });
+            card("Effects");
+            // (no "Performance overlay": the build's own panel is always off, Engine.OwnPanels; the Lab's overlay is the ~ key)
+            switches(new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" });
             // (a build without a motion blur setting gets no row: nothing to set)
             foreach (var c in cards.Where(c => c.Value.Count > 0)) host.Children.Add(FriendlyCard(c.Key, c.Value));
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. Hover a name to see whether the last Play's log shows it took effect.";
