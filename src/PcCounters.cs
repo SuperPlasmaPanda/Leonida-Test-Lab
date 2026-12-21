@@ -56,13 +56,14 @@ namespace Ltl
             return byType.Count == 0 ? 0 : byType.Values.Max();
         }
 
-        public static Thread Start(int gamePid, int seconds, string outFile, Func<bool> stop)
+        public static Thread Start(int gamePid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes = null)
         {
-            var t = new Thread(() => { try { Record(gamePid, seconds, outFile, stop); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+            var t = new Thread(() => { try { Record(gamePid, seconds, outFile, stop, shaderBytes); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }
-        static void Record(int gamePid, int seconds, string outFile, Func<bool> stop)
+        static void Record(int gamePid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes)
         {
+            long sb0 = shaderBytes?.Invoke() ?? -1;
             // (Busy time, not "Processor Utility": that one is scaled by the turbo clock and reads 100% on a CPU that is three quarters busy.)
             var cpuTotU = Ctr("Processor Information", "% Processor Time", "_Total");
             var cpuPerf = Ctr("Processor Information", "% Processor Performance", "_Total");
@@ -89,7 +90,7 @@ namespace Ltl
             var adMem = Instances("GPU Adapter Memory").Where(mine).Select(n => Ctr("GPU Adapter Memory", "Dedicated Usage", n)).Where(c => c != null).ToList();
             refreshGpu();
             Process game = null; try { game = Process.GetProcessById(gamePid); } catch { }
-            var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb" };
+            var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb,game_shader_write_mb_s" };
             try { PMC c0; if (GetProcessMemoryInfo(game.Handle, out c0, Marshal.SizeOf(typeof(PMC)))) { pf0 = c0.PageFaultCount; pfOk = true; } } catch { }
             try { ioOk = GetProcessIoCounters(game.Handle, out io0); } catch { }
             Func<double?> gameCpuS = () => { try { game.Refresh(); return game.TotalProcessorTime.TotalSeconds; } catch { return null; } };
@@ -122,7 +123,8 @@ namespace Ltl
                     }
                 }
                 catch { }
-                double? rd = null, wr = null; IO_COUNTERS io1;
+                double? rd = null, wr = null, shd = null; IO_COUNTERS io1;
+                long sb1 = shaderBytes?.Invoke() ?? -1; if (sb0 >= 0 && sb1 >= 0) shd = Math.Round((sb1 - sb0) / 1048576.0 / el, 4); sb0 = sb1;
                 try { if (ioOk && GetProcessIoCounters(game.Handle, out io1)) { rd = Math.Round((io1.ReadBytes - io0.ReadBytes) / 1048576.0 / el, 2); wr = Math.Round((io1.WriteBytes - io0.WriteBytes) / 1048576.0 / el, 2); io0 = io1; } } catch { }
                 var extra = string.Join(",", new[] { rd, wr, handles, R1(topTh), hot }.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + string.Join(";", each) + ","
                     + string.Join(",", new[] { R1(V(dpc)), R1(V(intr)), R0(V(ctx)), R1(V(hardFaults)), R0(V(softFaults)), R1(Cap(V(disk))), R1(V(diskQ)) }.Select(x => x == null ? "" : x.Value.ToString(U.Inv)));
@@ -133,7 +135,7 @@ namespace Ltl
                 double? gpf = null, gpeak = null; try { PMC c1; if (pfOk && GetProcessMemoryInfo(game.Handle, out c1, Marshal.SizeOf(typeof(PMC)))) { gpf = Math.Round((c1.PageFaultCount - pf0) / el); pf0 = c1.PageFaultCount; gpeak = Math.Round((double)c1.PeakWorkingSetSize / 1048576); } } catch { }
                 double? sb = null; foreach (var c in standby) { var v = V(c); if (v != null) sb = (sb ?? 0) + v; }
                 var more = string.Join(",", new[] { R1(V(pgIn)), R1(V(pgOut)), R1(V(pgReads)), R1(V(pfUse)), sb == null ? (double?)null : Math.Round(sb.Value / 1048576), R0(V(modified) / 1048576), R0(V(procQ)), gpf, gpeak }.Select(x => x == null ? "" : x.Value.ToString(U.Inv)));
-                lines.Add(string.Join(",", row.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + extra + "," + more);
+                lines.Add(string.Join(",", row.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + extra + "," + more + "," + (shd == null ? "" : shd.Value.ToString(U.Inv)));
             }
             File.WriteAllLines(outFile, lines);
             // The game's threads over the timed seconds: <run>-threads.csv (each thread) and

@@ -473,10 +473,10 @@ namespace Ltl
             // Whether the game is still making shaders, from its shader caches (CacheWatch): the build's own and the driver's.
             var cacheFolders = new List<string> { cacheDir }; foreach (var ck in new[] { "VICTORY_CACHE_DIR", (own ?? "VICTORY_") + "CACHE_DIR" }) if (env.TryGetValue(ck, out var cdw)) cacheFolders.Add(cdw);
             foreach (var cf in cacheFolders) if (!string.IsNullOrEmpty(cf)) try { Directory.CreateDirectory(cf); } catch { }
-            try { cacheFolders.AddRange(Gpu.DriverCacheDirs(dcCard)); } catch { }
-            var cacheWatch = new CacheWatch(cacheFolders);
+            string[] driverFolders = null; try { driverFolders = Gpu.DriverCacheDirs(dcCard); } catch { }
+            var cacheWatch = new CacheWatch(cacheFolders, driverFolders);
             Event($"{r.Label}: shaders being made are told from writes in " + (cacheWatch.Watching ? string.Join(", ", cacheWatch.Folders) : "no folder (none to watch): the game's CPU and disk writes are used"));
-            var watch = new GameWatch(); var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
+            var watch = new GameWatch { ShaderBytes = () => cacheWatch.ShaderBytes }; var watchRows = new List<string> { GameWatch.Header }; int watchTick = -2, watchSame = 0; string watchTold = "starting", watchLast = "starting";
             Action watchSave = () => { try { File.WriteAllLines(Lab.R(r.Label + "-state.csv"), watchRows); } catch (Exception ex) { Err($"{r.Label}: could not save state.csv: {ex.Message}"); } };
             // Was the player moved while timed? Only a person can move them: the Test Lab's own key presses stop before the
             // timing, a build's input script is the benchmark itself, and controllers are kept from the game (GUARD). A person's
@@ -551,7 +551,7 @@ namespace Ltl
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
-                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop));
+                tele = PcCounters.Start(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop), () => cacheWatch.ShaderBytes);
                 waitsT = PcCounters.StartWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
                 hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (MainUi.BenchOverlayMode == "detailed" && MainUi.Current != null && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop || Volatile.Read(ref cardStop), Event);   // (cardStop: the timing is over, also when a flight ends before its capture's length)   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
@@ -667,13 +667,13 @@ namespace Ltl
                 // times have compile hitches in them. Not counted, and run once more; a second time it is kept, with a note.
                 if (ms != null && ms.Length > 0 && (byWorld || worldTimed) && timedFrom >= 0)
                 {
-                    double wr = watch.MedianWrite(timingStart, timingStart + timedSecs);
-                    if (unsettled) why += $" (still writing to disk when timed, {wr:0.0} MB/s: shaders may have been compiled)";
-                    else if (wr >= GameWatch.CompileWrite)
+                    string wr = watch.Written(timingStart, timingStart + timedSecs);
+                    if (unsettled) why += $" (still writing to disk when timed, {wr}: shaders may have been compiled)";
+                    else if (watch.Compiled(timingStart, timingStart + timedSecs))
                     {
                         int redo = int.TryParse(r.Key("REDO"), out var rd2) ? rd2 : 0;
-                        if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr:0.0} MB/s written to disk), run again"; Event($"{r.Label}: {why}"); ms = null; }
-                        else why += $" (wrote {wr:0.0} MB/s to disk while timed, a second time: kept)";
+                        if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: shaders were compiled while timed ({wr}), run again"; Event($"{r.Label}: {why}"); ms = null; }
+                        else why += $" (shaders compiled while timed, {wr}, a second time: kept)";
                     }
                 }
                 // A broken picture (a flat wash of one colour, or black): next to no detail in the pictures taken while
@@ -762,14 +762,12 @@ namespace Ltl
                             // not counted and run once more; a second time it is kept, with a note. (At least 5 s of it: a
                             // pipeline or two is not a compile.)
                             // Shaders made while the camera flew: the result has compile hitches in it. Told as for a world or deck
-                            // run (CheckTimedScene): the game's median disk writes over the flight's own seconds at the compile rate
-                            // (compiled shaders are written to its caches; a warm flight writes next to nothing). Not counted and
+                            // run (CheckTimedScene), over the flight's own seconds: GameWatch.Compiled. Not counted and
                             // run once more; a second time it is kept, with a note.
-                            double flyWrite = flyFrom >= 0 && flyTo > flyFrom ? watch.MedianWrite(flyFrom, flyTo) : 0;
-                            if (routeResult != null && flyWrite >= GameWatch.CompileWrite)
+                            if (routeResult != null && flyFrom >= 0 && flyTo > flyFrom && watch.Compiled(flyFrom, flyTo))
                             {
                                 int redo = int.TryParse(r.Key("REDO"), out var rdF) ? rdF : 0;
-                                string what = $"the game wrote {flyWrite:0.0} MB/s to disk while it flew (shaders being compiled)";
+                                string what = $"shaders were compiled while it flew ({watch.Written(flyFrom, flyTo)})";
                                 if (redo < 1) { Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) })); why = $"not counted: {what}; run once more (" + why + ")"; routeResult = null; ms = null; Event($"{r.Label}: {why}"); }
                                 else why += $" ({what}, a second time: kept)";
                             }

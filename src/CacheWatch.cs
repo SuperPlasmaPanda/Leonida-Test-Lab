@@ -18,25 +18,58 @@ namespace Ltl
     {
         readonly List<FileSystemWatcher> watchers = new List<FileSystemWatcher>();
         long lastTicks = -1, files;
+        // How many bytes of shaders were made: what the changed shader files grew by (asked for with ShaderBytes).
+        readonly object gate = new object(); readonly HashSet<string> changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, long> size = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        readonly DateTime begun = DateTime.UtcNow; readonly List<string> own = new List<string>(); long bytes, ownBytes; bool known;
+        const long KnownAt = 20L << 20;
         public readonly List<string> Folders = new List<string>();
 
-        public CacheWatch(IEnumerable<string> folders)
+        // driver: the graphics driver's own cache folders (watched too, but they say nothing about where the build keeps its shaders).
+        public CacheWatch(IEnumerable<string> folders, IEnumerable<string> driver = null)
         {
-            foreach (var f in folders)
+            var build = folders.ToList();
+            foreach (var f in build.Concat(driver ?? new string[0]))
             {
                 if (string.IsNullOrEmpty(f) || !Directory.Exists(f) || Folders.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))) continue;
                 try
                 {
                     var w = new FileSystemWatcher(f) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 64 * 1024 };
-                    w.Created += (s, e) => Seen(e.FullPath); w.Changed += (s, e) => Seen(e.FullPath); w.Renamed += (s, e) => Seen(e.FullPath);
+                    w.Created += (s, e) => Seen(e.FullPath); w.Changed += (s, e) => Seen(e.FullPath); w.Renamed += (s, e) => { lock (gate) { changed.Remove(e.OldFullPath); if (size.TryGetValue(e.OldFullPath, out var was)) { size.Remove(e.OldFullPath); size[e.FullPath] = was; } } Seen(e.FullPath); };
                     w.Error += (s, e) => Grew();   // (too many changes at once for Windows to list: that is growth too)
-                    w.EnableRaisingEvents = true; watchers.Add(w); Folders.Add(f);
+                    w.EnableRaisingEvents = true; watchers.Add(w); Folders.Add(f); if (build.Contains(f)) own.Add(f.TrimEnd('\\') + "\\");
                 }
                 catch { }
             }
+            // Is this where the build keeps its shaders? Only when a real cache of them (20 MB) is there, now or once made.
+            long have = 0;
+            foreach (var f in own)
+                try { foreach (var fi in new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories)) if (!NotShaders(fi.FullName) && (have += fi.Length) >= KnownAt) { known = true; break; } } catch { }
         }
-        // Not shaders, though kept beside them: larp builds' DirectStorage cache (dstorage\data.bin, written while the game
-        // streams the world) and log files. A write there says nothing about shaders still being made.
+        // Bytes of shaders written to the caches since the watch began, or -1 when it is not known where this build keeps
+        // them (then the game's whole disk writes are all there is to go by). A new file counts whole, an older one by what it grew.
+        public long ShaderBytes
+        {
+            get
+            {
+                lock (gate)
+                {
+                    foreach (var p in changed)
+                        try
+                        {
+                            var fi = new FileInfo(p); if (!fi.Exists) continue; long now = fi.Length;
+                            if (!size.TryGetValue(p, out var was)) was = fi.CreationTimeUtc >= begun ? 0 : now;
+                            size[p] = now; if (now <= was) continue;
+                            bytes += now - was; if (own.Any(o => p.StartsWith(o, StringComparison.OrdinalIgnoreCase))) ownBytes += now - was;
+                        }
+                        catch { }
+                    changed.Clear(); if (ownBytes >= KnownAt) known = true;
+                    return known ? bytes : -1;
+                }
+            }
+        }
+        // Not shaders, though kept beside them: larp builds' DirectStorage cache (dstorage\: data.bin, VODKA 0.9's
+        // zlib-*.dat, written while the game streams the world, 60-70 MB/s) and log files. A write there says nothing about shaders still being made.
         public static bool NotShaders(string path)
         {
             if (string.IsNullOrEmpty(path)) return true;
@@ -45,7 +78,7 @@ namespace Ltl
             try { var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase) || ext.Equals(".err", StringComparison.OrdinalIgnoreCase); }
             catch { return false; }
         }
-        void Seen(string path) { try { if (!NotShaders(path)) Grew(); } catch { } }
+        void Seen(string path) { try { if (NotShaders(path)) return; lock (gate) changed.Add(path); Grew(); } catch { } }
         void Grew() { Interlocked.Increment(ref files); Interlocked.Exchange(ref lastTicks, DateTime.UtcNow.Ticks); }
 
         // Seconds since a file in the caches last changed; null when none has since the watch began (or nothing is watched).

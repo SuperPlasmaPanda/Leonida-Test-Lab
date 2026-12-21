@@ -129,11 +129,12 @@ namespace Ltl
     {
         public static double? Pct(double[] sorted, double q) => sorted == null || sorted.Length == 0 ? (double?)null : sorted[Math.Min(sorted.Length - 1, (int)Math.Floor(sorted.Length * q))];
         // The likely cause of one long frame, from that second of pc-activity.csv against the run's usual second. The first
-        // that fits: shaders compiled (the game wrote to disk; a settled game writes nothing), video memory spilling
+        // that fits: shaders compiled (the game wrote to disk, its shader caches too where they are known), video memory spilling
         // into shared memory, memory paged in from disk, loading from disk, else whichever of CPU and card was busier.
-        public static string StutterCause(double? cpuMs, double? gpuMs, double write, double read, double usualRead, double pagesIn, double usualPagesIn, double sharedGrowthMb)
+        public static string StutterCause(double? cpuMs, double? gpuMs, double write, double read, double usualRead, double pagesIn, double usualPagesIn, double sharedGrowthMb, double shader = -1)
         {
-            if (write >= GameWatch.CompileWrite) return "shaders compiled";
+            // (any shader file made in that second: one pipeline is enough for one long frame)
+            if (write >= GameWatch.CompileWrite && shader != 0) return "shaders compiled";
             if (sharedGrowthMb >= 100) return "video memory full";
             if (pagesIn >= 500 && pagesIn >= 3 * usualPagesIn) return "memory paged in";
             if (read >= 50 && read >= 3 * usualRead) return "loading from disk";
@@ -147,7 +148,7 @@ namespace Ltl
             Func<double[], double> mid = v => v.Length == 0 ? double.NaN : v.OrderBy(x => x).ElementAt(v.Length / 2);
             double ft = n("frametime_median_ms"), cpu = n("cpu_busy_ms_median"), gpu = n("gpu_busy_ms_median"), g3 = mid(col("gpu_3d_pct"));
             var write = col("game_disk_write_mb_s"); var shared = col("game_shared_gpu_mb");
-            double compiling = write.Length == 0 ? 0 : 100.0 * write.Count(w => w >= GameWatch.CompileWrite) / write.Length, spilled = shared.Length > 1 ? shared.Max() - shared[0] : 0;
+            var shader = col("game_shader_write_mb_s"); double compiling = write.Length == 0 ? 0 : 100.0 * write.Where((w, i) => GameWatch.Making(w, shader.Length == write.Length ? shader[i] : -1)).Count() / write.Length, spilled = shared.Length > 1 ? shared.Max() - shared[0] : 0;
             string split = double.IsNaN(cpu) || double.IsNaN(gpu) ? "" : $"CPU busy {cpu:0.0} ms and card busy {gpu:0.0} ms of a {ft:0.0} ms frame", card = double.IsNaN(g3) ? "" : $"card 3D use {g3:0}%";
             string ev = string.Join(", ", new[] { split, card }.Where(x => x != ""));
             if (compiling >= 20) return new[] { "Shaders still being compiled", $"the game wrote to disk in {compiling:0}% of the timed seconds (a warmed-up game writes nothing, unless this build writes a log all the time). The fps is below the build's real speed. {ev}" };
