@@ -474,13 +474,13 @@ namespace Ltl
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
             string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
             var live = new LiveFrames(Lab.R("live-presentmon.csv"));
-            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
+            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             int stutterTotal = 0, stutterSeen = 0;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; var keep = new Dictionary<string, PerformanceCounter>();
             var hist = new Dictionary<string, Queue<double>>(); var cores = new List<PerformanceCounter>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
-            void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 60) q.Dequeue(); }
+            void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; DateTime lastSlow = DateTime.UtcNow; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
             try { card = Gpu.GameCard(pid); cardMb = card?.VramMb ?? 0; } catch { }
             try
@@ -497,11 +497,12 @@ namespace Ltl
                     // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
                     if (hook != null && hook.Outside) tsnap = snap;
                     else if (hook != null) { if (timer == null && DateTime.UtcNow > hookTry.AddSeconds(-4)) timer = HookReader.OpenTimer(pid); if (timer != null) { timer.Passive = true; var ts = timer.Read(); if (ts != null) tsnap = ts; } }
-                    // Once a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk.
+                    // Twice a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk
+                    // (the settings once a second).
                     if (DateTime.UtcNow > slowAt)
                     {
-                        var now = DateTime.UtcNow; double dt = (now - lastSlow).TotalSeconds; slowAt = now.AddSeconds(1);
-                        hide = "," + Lab.Get("OverlayHide", "") + ",";
+                        var now = DateTime.UtcNow; double dt = (now - lastSlow).TotalSeconds; slowAt = now.AddMilliseconds(500);
+                        if (now > hideAt) { hide = "," + Lab.Get("OverlayHide", "") + ","; hideAt = now.AddSeconds(1); }
                         vram = PcCounters.GameVramMb(pid); if (vram > 0) { vramHist.Enqueue(new KeyValuePair<DateTime, double>(now, vram)); while (vramHist.Count > 0 && (now - vramHist.Peek().Key).TotalSeconds > 30) vramHist.Dequeue(); }
                         if (Mode == "detailed")
                         {
