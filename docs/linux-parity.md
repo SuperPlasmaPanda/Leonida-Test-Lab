@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 320 done, 14 in progress, 3 not started. 29 cannot be exactly the same.**
+**337 rows: 321 done, 13 in progress, 3 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -52,7 +52,7 @@ same code on both systems.
 
 | Feature | Windows | Linux | Comes from | Status | Notes |
 |---|---|---|---|---|---|
-| Own title bar: drag, minimize, maximize, close, resize, place remembered | WPF chrome, FrameApi.cs | Avalonia client-side frame | Lab | in progress · not 1:1 | Wayland does not let a program choose or read its place on the screen: the size is remembered, the place **cannot** be |
+| Own title bar: drag, minimize, maximize, close, resize, place remembered | WPF chrome, FrameApi.cs | Avalonia client-side frame | Lab | done · not 1:1 | The size and maximized state are remembered; the place on the screen **cannot** be on COSMIC: checked in its source (21 Dec 2026), a new window is always placed by the desktop itself (floating layer, no position taken from the program), and a program's later wish to move it is turned down; only its size is taken. On an X11 desktop the Lab's saved place is used as on Windows |
 | Mode switch Play / Benchmark | MainWindow.xaml | Avalonia window on the same shared code | Lab | done |  |
 | Search in the header (Find a build) | WPF | Avalonia window on the same shared code | Lab | done | typed in 2026-12-21: only what matches is left, emptied: all back |
 | Command box: find a build, or type an action | Polish.cs | Avalonia window on the same shared code | Lab | done | Ctrl+K, typing, Enter: checked 2026-12-21 |
