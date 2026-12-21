@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 302 done, 24 in progress, 12 not started. 29 cannot be exactly the same.**
+**338 rows: 304 done, 23 in progress, 11 not started. 30 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -245,7 +245,7 @@ same code on both systems.
 | The hook's detail: passes, jobs | same block | same block | Lab | in progress |  |
 | Card timer in any build: work by pass, sizes, ray tracing, memory by kind, shaders built, waits, stutters | library put into the game, D3D12 hooks | a Vulkan layer of the Lab (timer/linux/ltl-cardtimer.cpp) with the same report | Lab | done · not 1:1 | **names can differ**: Vulkan has other work kinds than D3D12, mapped where the meaning is the same. Checked in real Lab runs of the test game on the RTX 2026-12-21. Not yet tried on a real game build, nor on AMD |
 | Card timer leaves the board unchanged | measured: no fps cost | measured with and without it | Lab | done | Lab runs of the test game, HOOK=0: with 1147.8 and 1155.1 fps, without 1153.3 and 1155.1; read in detail 1147.7. The difference is no bigger than between two equal runs |
-| The build's own pass timer (CARDTIMES=1) | build switch | same switch where the native build has it | Lab | not started |  |
+| The build's own pass timer (CARDTIMES=1) | build switch | same switch where the native build has it | Lab | done · not 1:1 | VIctory's and its forks' own timer: no such build runs on Linux. Asked of another build (nativ64, 21 Dec 2026), the run says it is left out and is not put on the Card times list, on both systems |
 | Why it closed: exception and module | event log | exit signal; the kernel's line with the library it was in | Linux or driver | done | read without extra rights |
 | Display driver reset | event log (nvlddmkm) | kernel log: NVIDIA Xid, amdgpu reset | Linux or driver | done | read without extra rights; a real fault on the RTX gave Xid 13 and 109 in the kernel log, 2026-12-21. AMD's lines only checked with samples |
 | Out of memory | event log | kernel OOM lines, systemd-oomd | Linux or driver | done | checked 2026-12-21: a program that uses up its memory is ended by Linux, and the Lab's record says so with the kernel's own line, the exit code and the program's last lines |
@@ -371,11 +371,11 @@ same code on both systems.
 | LAUNCHER HOME PRELOAD PRELOAD_MINUTES PRELOAD_SETTINGS PREPARE PREP | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done · not 1:1 | LAUNCHER=1, HOME=lab and PREP=0 in every nativ64 run of 2026-12-21; PREPARE=1 checked 2026-12-21 (the build added, its launcher read, no run). **PRELOAD, PRELOAD_MINUTES, PRELOAD_SETTINGS are VIctory's own `victory preload`**, which no Linux build has: for another kind of build the run now says so and leaves it out (checked with nativ64), on both systems; its pack's own prepare step runs instead |
 | ROUTE | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | virage-downtown-60s flown in nativ64, compared with Windows, 2026-12-21 |
 | RETRY REDO | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked 2026-12-21 |
-| PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller |
-| DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress |  |
+| PRESS ENTERFROM GUARD ONTOP INPUT_SCRIPT | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | see keys and controller. ENTERFROM=20 checked on nativ64 21 Dec 2026: the first Enter in its window came at 20 s (before, a build pressed in its window was pressed from 8 s whatever ENTERFROM said, on both systems: fixed). GUARD=0 and INPUT_SCRIPT not tried here yet |
+| DEEP NVSMI TOOLS | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | checked on nativ64 21 Dec 2026: NVSMI=0 (no card readings, its tools file says off by the queue file), TOOLS=0 (Settings' tools not used), DEEP=1 (every nvidia-smi field 10 times a second, its own Deep leaderboard). DEEP's diagnostics copy is built only for builds made from source here (FEATURES=diagnostics), as on Windows |
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | not started | see recordings |
 | HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | HOOK and TIMER in real runs; GPUCRASHTEST=25 tried 2026-12-21: the game is told its card is lost, the run's crash record says so with the step, run once more before timing as on Windows; DRED=0 leaves the trail out |
-| CAP COMMUNITY BOARD_WHY BENCHMARK_PRESET INI | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | shared code |
+| CAP COMMUNITY BOARD_WHY BENCHMARK_PRESET INI | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | shared code. CAP=keep checked on nativ64 21 Dec 2026: its 30 fps cap held (29.9 fps), only V-sync off added. BOARD_WHY is kept with the run. COMMUNITY: not online yet (see the community rows); INI is for builds that read a settings.ini, none on Linux yet |
 | NSYS NSYS_METRICS TRACY TRACY_ALLOC TRACY_GPU TRACY_PATCH CLEAN WORLDROWS PROFILE ENGINE NSYSDELAY UPROF REFERENCE VISUAL PRESENTMON | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | old keys: ignored or refused by the same code |
 | Any other NAME_X=value, and the packs' prefixes | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | same check, self-tested |
 

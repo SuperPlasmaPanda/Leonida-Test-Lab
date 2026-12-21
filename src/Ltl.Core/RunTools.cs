@@ -172,7 +172,8 @@ namespace Ltl
             }
             if (U.Key(U.Lines(tf), "os") == "Linux") set = With(set, LinuxRun);
             // (the pass timer costs the card a little: such runs go on a list of their own)
-            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1")) set = With(set, "Card times");
+            //  (not when the build has no such timer and it was left out: RunnerSteps)
+            if (U.Lines(Lab.R(label + "-switches.txt")).Any(x => x.Trim() == "CARDTIMES=1") && !(U.Key(U.Lines(tf), "card_times") ?? "").StartsWith("left out")) set = With(set, "Card times");
             // (a test of a change against its reference is an experiment, not a build's result: a list of its own)
             if (Experiment(label)) set = With(set, Experiments);
             if (File.Exists(FrameGen.Marker(label))) set = With(set, GenFrames);

@@ -289,9 +289,12 @@ namespace Ltl
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
             if (!env.ContainsKey("LARP_GAMERTAG")) env["LARP_GAMERTAG"] = "Benchmark";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
-            if (r.Has("CARDTIMES=1")) env["VICTORY_CARD_TIMES"] = "1";
+            // (only VIctory and its forks have that timer: another kind of build is not given a switch it does not know, and the run says so)
+            //  (written down for the run's tools, so it is not put on the Card times leaderboard: RunTools.Of)
+            if (r.Has("CARDTIMES=1") && eng != Engine.Victory && !eng.VictoryKin) { Event($"{r.Label}: CARDTIMES=1 left out: the pass timer is VIctory's and its forks' own, and {eng.Shown} has none"); U.Write(Lab.R(r.Label + "-cardtimes.txt"), $"card_times=left out ({eng.Shown} has no pass timer)"); }
+            else { try { File.Delete(Lab.R(r.Label + "-cardtimes.txt")); } catch { } if (r.Has("CARDTIMES=1")) env["VICTORY_CARD_TIMES"] = "1"; }   // (an earlier try's note of the same name goes)
             // ENTERFROM=<seconds>: the first automatic Enter comes this late (a test of whether an early press upsets loading)
-            int enterFrom = 4; { var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase)); int v; if (ef != null && int.TryParse(ef.Substring(10).Trim(), out v)) enterFrom = Math.Max(4, Math.Min(140, v)); }
+            int enterFrom = EnterFrom(r, 4);
             env["VICTORY_KEYS"] = string.Join(",", Enumerable.Range(2, 74).Select(i => i * 2).Where(t => t >= enterFrom).Select(t => $"{t}:Enter"));
             if (!userHome) env["LOCALAPPDATA"] = cacheDir;
             U.Write(Lab.R(r.Label + "-switches.txt"), string.Join("\r\n", r.Lines.Skip(1).Concat(launcherLines.Select(l => l + "   (from its launcher)"))) + "\r\n");
@@ -448,6 +451,13 @@ namespace Ltl
             public string Cache, Prefix, RouteLog, SmiDeep, SmiLight;
         }
 
+        // ENTERFROM=<seconds> (4 to 140), else first: when the first automatic Enter comes, by the build's own key list or in its window
+        static int EnterFrom(Run r, int first)
+        {
+            var ef = r.Lines.Skip(1).FirstOrDefault(l => l.StartsWith("ENTERFROM=", StringComparison.OrdinalIgnoreCase));
+            return ef != null && int.TryParse(ef.Substring(10).Trim(), out var v) ? Math.Max(first, Math.Min(140, v)) : first;
+        }
+
         static RunFacts MeasureGame(BenchmarkSession session, (int pid, bool pixGpu, int pixGpuTool) game)
         {
             var (pid, pixGpu, pixGpuTool) = game;
@@ -466,6 +476,7 @@ namespace Ltl
             var routeResultsFile = session.RouteLog;
             bool routeMode = routeResultsFile != null;
             var smiDeepFields = session.SmiDeep;
+            int pressFrom = EnterFrom(r, 8);
             var smiLight = session.SmiLight;
             int limit = int.TryParse(r.Key("MAXSECONDS"), out var lm) ? lm : 420;
             // 5. Find the deck, time 30 s, take pictures (or run the fixed camera route when ROUTE= is set).
@@ -624,7 +635,7 @@ namespace Ltl
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                 why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
-                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? RunTools.Recorder : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, r.Has("CARDTIMES=1") ? "Card times" : null });
+                var setNow = RunTools.SetName(new[] { deep ? "Deep" : null, wprOn ? RunTools.Recorder : null, pixOn || pixGpu ? "PIX" : null, rgpSession != null ? "RGP" : null, env.ContainsKey("VICTORY_CARD_TIMES") ? "Card times" : null });
                 if (setNow != "") why += $"; with {setNow} (its own leaderboard)";
                 if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
@@ -837,8 +848,9 @@ namespace Ltl
                     // The game's own "N ms/frame" in its window title, once a second while timed: used only when PresentMon
                     // sees no frames (it sees none while the PC is locked or its screen is off).
                     if (timedFrom >= 0 && secs <= timingStart + timedSecs) { var cm = Regex.Match(Os.Windows.Caption(gw), @"([\d.]+)\s*ms/frame"); if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cms) && cms > 0) captionMs.Add(cms); }
-                    // For as long as the game is not in its world (compiling can take half an hour): no time window.
-                    if (ownKeys && deckSeen == null && worldSeen == null && !flight.Started && timedFrom < 0 && secs >= 8 && (int)secs - lastPress >= 2)
+                    // For as long as the game is not in its world (compiling can take half an hour): no time window. From 8 s,
+                    // or later when the test says ENTERFROM (as the build's own key list does: a build pressed in its window is told the same)
+                    if (ownKeys && deckSeen == null && worldSeen == null && !flight.Started && timedFrom < 0 && secs >= pressFrom && (int)secs - lastPress >= 2)
                     {
                         lastPress = (int)secs; Os.Windows.PressEnter(gw); if (moreKeys && pressed % 2 == 1) Os.Windows.PressKey(gw, 0x20, 0x39);
                         if (++pressed == 1) Event($"{r.Label}: the Test Lab presses Enter in the game's window every 2 s until the game is in its world");

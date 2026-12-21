@@ -58,6 +58,7 @@ namespace Ltl
             lines.Add(line("wpr", wpr)); if (Os.Name == "Windows") { lines.Add(line("pix", pix)); lines.Add(line("rgp", rgp)); }
             if (wpr) lines.Add("wpr_profiles=" + p.Wpr);
             try { var ov = Lab.R(r.Label + "-overlay.txt"); if (File.Exists(ov)) lines.Add(File.ReadAllText(ov).Trim()); } catch { }
+            try { var ct = Lab.R(r.Label + "-cardtimes.txt"); if (File.Exists(ct)) lines.Add(File.ReadAllText(ct).Trim()); } catch { }   // (CARDTIMES=1 asked of a build without the timer)
             try { var tm = Lab.R(r.Label + "-timer.txt"); if (File.Exists(tm)) lines.Add(File.ReadAllText(tm).Trim()); } catch { }   // (the Lab's card timer in the game: on unless TIMER=0)   // (the overlay over the run: MainUi.BenchOverlayOn)
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save tools.txt: {ex.Message}"); }
         }
