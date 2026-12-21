@@ -20,8 +20,13 @@ namespace Ltl
         static void PrependPath(string p) => Env("PATH", p + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
 
         public static string RustDir => Path.Combine(Lab.Tools, "Rust");
-        public static string Cargo => Path.Combine(RustDir, "cargo", "bin", Linux ? "cargo" : "cargo.exe");
-        public static string Rustup => Path.Combine(RustDir, "cargo", "bin", Linux ? "rustup" : "rustup.exe");
+        public static string Cargo => Path.Combine(OwnRustup() == null && SystemRustup() is string sys ? Path.GetDirectoryName(sys) : Path.Combine(RustDir, "cargo", "bin"), Linux ? "cargo" : "cargo.exe");
+        public static string Rustup => OwnRustup() ?? SystemRustup() ?? Path.Combine(RustDir, "cargo", "bin", Linux ? "rustup" : "rustup.exe");
+        // Linux: the system's own rustup (Pop!_OS, Ubuntu and others have it as a package) is used rather than downloading another
+        // one; its toolchains still go into the Tools folder (RUSTUP_HOME), never into the person's own ~/.rustup.
+        static string OwnRustup() { var f = Path.Combine(RustDir, "cargo", "bin", Linux ? "rustup" : "rustup.exe"); return File.Exists(f) ? f : null; }
+        static string SystemRustup() => !Linux ? null : (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "" && !d.StartsWith(RustDir))
+            .Select(d => Path.Combine(d, "rustup")).FirstOrDefault(f => File.Exists(f) && File.Exists(Path.Combine(Path.GetDirectoryName(f), "cargo")));
         static bool Linux => Os.Name == "Linux";
         // Why the last Ensure did not work, in words.
         public static string Why = "";
