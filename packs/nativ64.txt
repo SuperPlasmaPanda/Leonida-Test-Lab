@@ -1,0 +1,23 @@
+# Build pack: nativ64 (Linux). Format: see packs/README.md.
+name=nativ64
+shown=nativ64
+system=linux
+platform=xbox
+exe=nativ64-run
+package=
+env=NATIV64_
+console=0
+victory_kin=0
+run=--timeout 0 --data "{game}" "{gamefile}"
+settings=AppRun --game-dir "{game}" --print-env
+prepare=--prepare
+save=NATIV64_SAVE_DIR
+test=NATIV64_SKIP_INTRO=1
+test=NATIV64_PAD=off
+keys=masks
+flight=NATIV64_BENCH_DIR NATIV64_CHEATS=1
+uncapped=NATIV64_VKX_FRAME_RATE=240
+uncapped=NATIV64_VKX_VSYNC=off
+detect=exe:nativ64-run
+needs=
+note=nativ64 runs the Xbox Series files natively on Linux, with its own Vulkan renderer. Add its AppImage: the Test Lab unpacks it and starts its program with the settings chosen in its launcher. Its first start makes about 19,500 shaders.

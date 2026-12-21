@@ -8,6 +8,15 @@
 //   press_enter (1: it has no scripted key presses; Enter is sent to its window, and only to that window, through the start screens),
 //   set (any number): a setting of its own it is always started with, NAME=value (a test's own line wins),
 //   run (its arguments), detect (rules, comma: package:<name>, exe:<file>), needs (tools, comma: rust, git), size, note,
+//   system (linux | windows): only read on that system; a linux pack names its programs without .exe, and one may be a script,
+//   settings (a program of the build and its arguments): prints the settings the build's launcher would start the game with, as
+//     NAME=value lines; read before a run, in place of starting the launcher,
+//   prepare: the arguments with which the game's program makes its shaders and ends (run before the first benchmark: BuildPrep.cs),
+//   save: the name of its setting for the folder of the saves; uncapped (any number): NAME=value for no frame cap,
+//   test (any number): NAME=value as set, but only for a test, not for Play (no intro film, no controller),
+//   keys (masks): its INPUT_SCRIPT setting is the presses themselves, not a file of them (KeyScripts.cs),
+//   flight: the name of its setting for a control folder that takes Lua scripts, then NAME=value settings it needs for that: the
+//     camera flight is flown by a script of the Lab's (ScriptFlight.cs),
 //   step (any number, in order): extra build steps, from this fixed list only:
 //     skip_if_exists <path>                 stop here when the file is already there
 //     read <file> <NAME> <regex>            {NAME} = the regex's first group in that file
@@ -32,7 +41,7 @@ namespace Ltl
 
         public static Engine Parse(string text)
         {
-            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>();
+            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); string system = "";
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 var l = raw.Trim(); if (l == "" || l.StartsWith("#")) continue;
@@ -52,6 +61,14 @@ namespace Ltl
                     case "press_enter": e.PressEnter = v == "1"; break;
                     case "set": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) sets.Add(v); break;
                     case "run": e.Run = v; break;
+                    case "system": system = v.ToLowerInvariant(); break;
+                    case "settings": e.Settings = v; break;
+                    case "prepare": e.Prepare = v; break;
+                    case "save": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*$")) e.Save = v; break;
+                    case "keys": e.KeyMasks = v == "masks"; break;
+                    case "flight": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*=\S*)*$")) e.Flight = v; break;
+                    case "test": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) tests.Add(v); break;
+                    case "uncapped": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) nocap.Add(v); break;
                     case "detect": e.Detect = list(); break;
                     case "needs": e.Needs = list(); break;
                     case "size": e.Size = v; break;
@@ -61,8 +78,10 @@ namespace Ltl
                 }
             }
             e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
+            e.InTests = tests.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.NoCap = nocap.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
+            if (system != "" && !system.Equals(Os.Name, StringComparison.OrdinalIgnoreCase)) return null;
             // (a name is a plain word, the exe names plain file names: nothing else is accepted)
-            if (!Regex.IsMatch(e.Name, "^[a-z0-9-]{2,24}$") || e.Name == "victory" || e.Exes.Length == 0 || e.Exes.Any(x => !Regex.IsMatch(x, @"^[A-Za-z0-9._-]+\.exe$")) || (e.Package != null && !Regex.IsMatch(e.Package, "^[A-Za-z0-9_-]+$"))) return null;
+            if (!Regex.IsMatch(e.Name, "^[a-z0-9-]{2,24}$") || e.Name == "victory" || e.Exes.Length == 0 || e.Exes.Any(x => !Regex.IsMatch(x, system == "linux" ? @"^[A-Za-z0-9_][A-Za-z0-9._-]*$" : @"^[A-Za-z0-9._-]+\.exe$")) || (e.Package != null && !Regex.IsMatch(e.Package, "^[A-Za-z0-9_-]+$"))) return null;
             if (e.Shown == "") e.Shown = e.Name;
             return e;
         }

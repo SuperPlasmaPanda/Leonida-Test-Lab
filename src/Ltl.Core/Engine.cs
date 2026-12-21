@@ -13,9 +13,9 @@ namespace Ltl
 {
     class Engine
     {
-        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide;
-        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0];
-        public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter;
+        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, Settings = "", Prepare = "", Save = "", Flight = "";
+        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0];
+        public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks;
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments
         public static readonly Engine Victory = new Engine { Name = "victory", Shown = "VIctory", Exe = "victory.exe", Exes = new[] { "victory.exe" }, Package = "victory", Env = "VICTORY_", Console = true,
             Run = "run \"{gamefile}\" --execute {args}", Note = "Xbox Series files; VIctory and every fork of it (built into the Test Lab)", Detect = new[] { "package:victory" }, Needs = new[] { "rust" } };
@@ -127,11 +127,13 @@ namespace Ltl
         static readonly HashSet<string> notWalked = new HashSet<string>(new[] { "deps", "incremental", ".fingerprint", "CMakeFiles", ".git", "node_modules" }, StringComparer.OrdinalIgnoreCase);
         static List<string> ExesIn(string tree)
         {
+            // (a Linux pack may name a script as the build's program: one that gives the program its own libraries, say)
+            var named = new HashSet<string>(All.SelectMany(e => e.Exes).Where(x => !x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
             var l = new List<string>(); var todo = new Stack<string>(); todo.Push(tree);
             while (todo.Count > 0)
             {
                 var d = todo.Pop();
-                try { l.AddRange(Directory.GetFiles(d).Where(Os.Processes.IsProgram)); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
+                try { l.AddRange(Directory.GetFiles(d).Where(f => Os.Processes.IsProgram(f) || named.Contains(Path.GetFileName(f)))); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
             }
             return l.OrderBy(p => p.Length).ToList();
         }
@@ -182,6 +184,17 @@ namespace Ltl
             catch { }
             Directory.CreateDirectory(inside); return inside;
         }
+        // The settings the build's own launcher would start the game with, asked of a program of the build that prints them (a pack's
+        // `settings`): its NAME=value lines, this kind of build's own only. A value with a <place> in it is one it fills in as it starts.
+        public string[] AskSettings(string tree, Func<string, string, string> run)
+        {
+            var words = Args(Settings, null).Split(new[] { ' ' }, 2); var file = FindFile(tree, words[0]);
+            // (the folder of the game's program may be deep in the build: the launcher then lies above it)
+            for (var up = Path.GetDirectoryName(Paths.Bare(tree)); file == null && up != null && !Paths.Bare(Lab.Builds).Equals(up, StringComparison.OrdinalIgnoreCase); up = Path.GetDirectoryName(up)) if (File.Exists(Path.Combine(up, words[0]))) file = Path.Combine(up, words[0]);
+            if (file == null) throw new FileNotFoundException("the build has no " + words[0]);
+            return SettingsIn(run(file, words.Length > 1 ? words[1] : ""));
+        }
+        internal string[] SettingsIn(string said) => (said ?? "").Split('\n').Select(l => l.Trim()).Where(l => Regex.IsMatch(l, "^" + Regex.Escape(Env) + @"[A-Z0-9_]+=[^<>]*$")).ToArray();
         public string Built(string tree, string target = null) => Path.Combine(target ?? Path.Combine(tree, "target"), "release", Os.Name == "Linux" ? Regex.Replace(Exe, @"\.exe$", "") : Exe);
         public string GameFolder => Ps5 ? Lab.Ps5Dir : Lab.GameDir;
         public bool GameOk => Ps5 ? Lab.Ps5Ok(Lab.Ps5Dir) : Lab.GameOk(Lab.GameDir);

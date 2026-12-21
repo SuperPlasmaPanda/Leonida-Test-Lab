@@ -88,11 +88,13 @@ namespace Ltl
         }
 
         static void StageRoute(Run r, string exe, string workDir, string routeDir, string routeFile,
-            Dictionary<string, string> env, out string routeResultsFile)
+            Dictionary<string, string> env, out string routeResultsFile, out ScriptFlight scriptFlight)
         {
+            scriptFlight = null;
             // ROUTE=<name|path>: universal fixed-route camera benchmark.
             // - Builds with built-in script-host (e.g. Frontier): native LARP_BENCH_ROUTE, normal input stub.
             // - Builds with VISE already installed (xinput1_4.dll + plugins\): stage larp-bench-route.asi in plugins\.
+            // - Builds with a Lua console (a pack with flight=): the same flight as a script (ScriptFlight.cs).
             // - All other builds (Popstar, VODKA, Bandaid, popstar-best, etc.): stage universal ltl-route-bench.dll
             //   as xinput1_4.dll (embeds visecore + bench.rs + LTL_INPUT_GUARD) — works with ZERO VISE install!
             string stagedRouteFile = null;
@@ -109,7 +111,15 @@ namespace Ltl
                 var existingXinput = Path.Combine(exeDir, "xinput1_4.dll");
                 var pluginsDir = new[] { Path.Combine(exeDir, "plugins"), Path.Combine(workDir, "plugins"), Path.Combine(exeDir, "mods", "plugins") }.FirstOrDefault(Directory.Exists);
                 string routeModeNote;
-                if (hasBuiltinHost)
+                var eng = Engine.OfExe(exe);
+                if (eng != null && eng.Flight != "")
+                {
+                    var say = eng.Flight.Split(' '); var folder = Lab.R(r.Label + "-control");
+                    env[say[0]] = folder; foreach (var s in say.Skip(1)) { var kv = s.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; }
+                    scriptFlight = new ScriptFlight(folder, routeFile, routeResultsFile, t => Event($"{r.Label}: {t}"));
+                    routeModeNote = eng.Shown + "'s Lua console";
+                }
+                else if (hasBuiltinHost)
                 {
                     if (!r.Has("GUARD=0")) PlaceInputStub(exe);
                     routeModeNote = "built-in script-host";
@@ -329,7 +339,7 @@ namespace Ltl
             WriteTools(r, plan, deep, plan.Wpr != "", plan.Pix || r.Has("PIXGPU=1"), plan.Rgp);
             RemoveInputStubs();
             bool routeMode = routeFile != null;
-            StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile);
+            StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile, out var scriptFlight);
             try { Toolchain.PlaceVcRuntime(exe, StubList); } catch (Exception e) { Event($"{r.Label}: the Visual C++ runtime could not be put beside the game: {e.Message}"); }
             if (Os.Processes.Lacks(exe) is string lacks) { r.Done($"not run: {Path.GetFileName(exe)} cannot start on this PC: {lacks}"); return null; }
             var detour = Os.Cards.Detour(); if (detour != null) Event($"{r.Label}: {detour}");
@@ -348,7 +358,8 @@ namespace Ltl
             // (a VIctory fork that renamed its settings, SCARLETT_ or VILOCITY_: every VICTORY_ setting the Test Lab or the
             //  test made is passed under the fork's own name too: the save folder, the key presses, the intro skip)
             if (eng.VictoryKin) foreach (var kv in env.Where(p => p.Key.StartsWith("VICTORY_")).ToList()) { var k2 = eng.Env + kv.Key.Substring(8); if (!env.ContainsKey(k2) || r.Lines.Any(l => l.StartsWith(kv.Key + "="))) env[k2] = kv.Value; }   // (the test's own line wins over its launcher's)
-            foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
+            foreach (var d in eng.Defaults.Concat(eng.InTests)) { var kv = d.Split(new[] { '=' }, 2); if (!r.Lines.Any(l => l.StartsWith(kv[0] + "="))) env[kv[0]] = kv[1]; }   // (the pack's own defaults)
+            if (eng.Save != "") env[eng.Save] = data;   // (this run's copy of the benchmark save, under the name this kind of build knows)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
@@ -399,6 +410,7 @@ namespace Ltl
                 else { plan.Rgp = false; Event($"{r.Label}: no Radeon GPU Profiler capture: {rgpWhy}"); }
             }
             facts.Measurement = Measurement.Capture(routeFile, workDir, env, !r.Has("PRESS=0"));
+            KeyScripts.ForBuild(eng, env);   // (after the measurement: it keeps the script file's checksum)
             lifetime.Advance(RunLifetime.Phase.Launch);
             var game = LaunchGame(r, exe, gameArgs, workDir, env);
             if (!game.HasValue) return null;
@@ -407,7 +419,7 @@ namespace Ltl
             {
                 Run = r, Facts = facts, Plan = plan, Rgp = rgpSession, Wpr = wprOn,
                 Cache = cacheDir, Environment = env, Prefix = own, PreviousWindow = prevFront,
-                RouteLog = routeResultsFile, SmiDeep = smiDeepFields, SmiLight = smiLight
+                RouteLog = routeResultsFile, Flight = scriptFlight, SmiDeep = smiDeepFields, SmiLight = smiLight
             };
             lifetime.Advance(RunLifetime.Phase.Capture);
             return MeasureGame(session, game.Value);
@@ -419,6 +431,7 @@ namespace Ltl
             public RunFacts Facts;
             public ToolPlan Plan;
             public Rgp.Session Rgp;
+            public ScriptFlight Flight;   // (a build that flies by a Lua script: null for every other)
             public bool Wpr;
             public Dictionary<string, string> Environment;
             public IntPtr PreviousWindow;
@@ -726,6 +739,7 @@ namespace Ltl
                     if (!Os.Processes.Alive(pid)) { watchSave(); if (Interlocked.Read(ref skipAsked) == skip0) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct, Os.Processes.ExitCode(pid)); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
                     if (routeMode)
                     {
+                        session.Flight?.Poll();
                         flight.Poll(r.Label, routeResultsFile);
                         // The flight is timed like a deck spin: PresentMon (and the PC's, card's and threads' readings) from when
                         // the world is shown, for the route's own length and a margin; its capture is then cut to the zones'
@@ -1212,7 +1226,7 @@ namespace Ltl
         }
 
         // A frame cap, V-sync or frame pacing setting, by its name (any prefix)
-        internal static bool CapKey(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*_(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|FRAME_PACING)$", RegexOptions.IgnoreCase);
+        internal static bool CapKey(string key) => Engine.All.Any(e => e.NoCap.Any(l => l.Split('=')[0].Equals(key, StringComparison.OrdinalIgnoreCase))) || Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*_(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|FRAME_PACING)$", RegexOptions.IgnoreCase);
 
         // Uncapped: the build's no-cap lines put into env (prefix: the build's own, exe: its program, for what it knows), and a
         // launcher's or test's other cap keys (FRAME_CAP, FPS_LIMIT, ...) taken out of it; with CAP=keep the test's own stay.

@@ -17,7 +17,7 @@ Lines of `key=value`:
 |---|---|
 | `name`, `shown` | the pack's short name and the name shown to people |
 | `platform` | `xbox` (Xbox Series files) or `ps5` (an unpacked PS5 copy: the folder with eboot.bin) |
-| `exe` | the program's file name(s), comma separated |
+| `exe` | the program's file name(s), comma separated (`.exe` files, except in a pack for Linux) |
 | `package` | the Rust package the Test Lab compiles; empty: a ready exe has to be added |
 | `env` | the prefix of its settings (`XCL_`, `VILOCITY_`, ...) |
 | `console` | `1`: it takes `--console series-x` |
@@ -30,6 +30,14 @@ Lines of `key=value`:
 | `needs` | tools: `rust`, `git` |
 | `note` | shown to the user before the download |
 | `ultrawide` | the switch that turns on the build's built-in VI-Ultrawide add-on (e.g. `LARP_ULTRAWIDE`): Play's Picture shape offers 4:3 and wider for it, and writes the size into `ultrawide\uw-options.ini` beside the exe |
+| `system` | `linux` or `windows`: only that system reads the pack. A Linux pack names its programs without `.exe`; one of them may be a script |
+| `settings` | a program of the build and its arguments that prints the settings its launcher would start the game with, as `NAME=value` lines. It is asked before a run, and the launcher itself is not started |
+| `prepare` | the arguments with which the build's own program makes its shaders and ends. Run once, before the first benchmark |
+| `save` | the name of its setting for the folder of the saves: a test gives it a copy of the benchmark save there |
+| `keys` | `masks`: its `INPUT_SCRIPT` setting is the presses themselves (`4@8,4@12`), not a file of them |
+| `flight` | the name of its setting for a control folder that takes Lua scripts, then `NAME=value` settings it needs for that; the camera flight is then a script |
+| `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller) |
+| `uncapped` | `NAME=value`, any number: how its frame cap and V-sync are turned off |
 | `step` | extra build steps, in order (below) |
 
 ## Steps

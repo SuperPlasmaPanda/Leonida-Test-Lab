@@ -393,6 +393,7 @@ namespace Ltl
             try
             {
                 if (!File.Exists(exe)) return null;
+                if (Engine.OfExe(exe) is Engine pack && pack.Prepare != "") return pack.Args(pack.Prepare, null);   // (its pack says how)
                 var key = "WarmCmd:" + exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
                 string cmds; lock (warmCmds) if (!warmCmds.TryGetValue(key, out cmds)) { cmds = Lab.Get(key, null); if (cmds != null) warmCmds[key] = cmds; }
                 if (cmds == null && later != null)

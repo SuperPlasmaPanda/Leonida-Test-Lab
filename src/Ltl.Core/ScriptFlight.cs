@@ -1,0 +1,233 @@
+// The camera flight in a build with a Lua console of its own (a pack with flight=<setting for its control folder>).
+//
+// Other builds fly with the Lab's ltl-route-bench library or with larp's own script host, both made from
+// tools\ltl-route-bench\src\bench.rs. This is the same flight said in Lua: the same route file, the same phases (wait for
+// the world, hold each zone's first point, fly it), the same camera, clock and weather, and the same "bench route:" lines
+// in <run>-route.txt, so everything that reads a flight reads this one.
+//
+// The build takes a command as a file ctl/<name>.req and answers in ctl/<name>.done ("ok ..." or "refused ..."). What the
+// script says comes back in events.jsonl, one JSON line each: "note" lines are the flight's own lines, "section_begin"
+// and "section_end" are a zone's start and end, on the same clock as the frame timer's (CLOCK_MONOTONIC).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    sealed class ScriptFlight
+    {
+        const string Name = "ltl-flight.lua";
+        readonly string folder, results, script; readonly Action<string> tell;
+        int asked, seen; bool running, over; string refused; DateTime askAgain;
+        double sectionAt;
+
+        // Made before the game starts: the control folder, empty, and the script for this route.
+        internal ScriptFlight(string folder, string routeFile, string results, Action<string> tell)
+        {
+            this.folder = folder; this.results = results; this.tell = tell;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(Path.Combine(folder, "ctl"));
+            script = Script(File.ReadAllLines(routeFile));
+            File.WriteAllText(Path.Combine(folder, Name), script);   // (for reading: the game gets it through the command)
+        }
+
+        // Once a second while the game runs: start the script when the game takes it, and write down what it said.
+        internal void Poll()
+        {
+            if (over) return;
+            ReadEvents();
+            if (running || over) return;
+            var request = Path.Combine(folder, "ctl", $"flight-{asked}.req"); var answer = Path.ChangeExtension(request, ".done");
+            if (asked > 0 && File.Exists(answer))
+            {
+                var said = U.Read(answer).Trim(); if (said == "") return;
+                File.Delete(answer);
+                if (said.StartsWith("ok")) { running = true; tell("the camera flight's script is running in the game"); return; }
+                if (said != refused) tell($"the game does not take the camera flight yet ({said})");   // (once per reason)
+                refused = said; askAgain = DateTime.UtcNow.AddSeconds(2); return;
+            }
+            if (DateTime.UtcNow < askAgain) return;
+            // (no answer in 15 s: the build itself answers after 10, so this command was never taken; it is taken back)
+            if (asked > 0 && File.Exists(request)) File.Delete(request);
+            asked++; askAgain = DateTime.UtcNow.AddSeconds(15);
+            request = Path.Combine(folder, "ctl", $"flight-{asked}.req");
+            File.WriteAllText(request + ".part", $"script start {Name} alone\n{script}\n"); File.Move(request + ".part", request);
+        }
+
+        void ReadEvents()
+        {
+            var file = Path.Combine(folder, "events.jsonl"); if (!File.Exists(file)) return;
+            var text = U.Read(file); var end = text.LastIndexOf('\n'); if (end < 0) return;   // (whole lines only)
+            var lines = text.Substring(0, end).Split('\n');
+            for (; seen < lines.Length; seen++)
+            {
+                object e; try { e = Json.Parse(lines[seen]); } catch (Exception x) { tell($"a line of the flight's events could not be read ({x.Message}): {lines[seen]}"); continue; }
+                var at = Json.N(e, "t") ?? 0;
+                switch (Json.S(e, "kind"))
+                {
+                    case "note": Write(Json.S(e, "text")); break;
+                    case "section_begin": sectionAt = at; Write($"bench route: clock {Zone(e)} start {Ticks(at)}"); break;
+                    case "section_end": Write($"bench route: clock {Zone(e)} end {Ticks(at)}"); break;
+                    case "dropped": Write("bench route: FAILED: the game lost some of the flight's lines"); over = true; break;
+                    case "script_end": Ended(Json.S(e, "reason") ?? "?"); break;
+                }
+            }
+        }
+
+        // The game ends a script when the player or the world changes, so one that started behind the loading screen is
+        // started again; one that ended in the middle of the flight has failed.
+        void Ended(string reason)
+        {
+            if (File.Exists(results) && File.ReadAllText(results).Contains("bench route: result-v1|")) { over = true; return; }
+            if (sectionAt == 0 && (reason == "player-change" || reason == "host-change" || reason == "replace")) { if (reason == "replace") return; running = false; refused = null; askAgain = DateTime.UtcNow.AddSeconds(1); tell($"the world was loaded ({reason}): the camera flight starts again"); return; }
+            Write("bench route: FAILED: the game ended the flight's script: " + reason); over = true;
+        }
+
+        void Write(string line) => File.AppendAllText(results, line + "\n");
+        static string Zone(object e) => Regex.Match(Json.S(e, "name") ?? "", @"\d+").Value;
+        static string Ticks(double seconds) => ((long)Math.Round(seconds * System.Diagnostics.Stopwatch.Frequency)).ToString(CultureInfo.InvariantCulture);
+
+        // The route file as a Lua table, and the flight. A line that bench.rs would not take is an error here too.
+        internal static string Script(IEnumerable<string> route)
+        {
+            var lua = new StringBuilder("local route = { name = \"route\", start = 20, settle = 8, fov = 50, zones = {} }\nlocal zone\n");
+            string N(string s) => U.TryD(s, out var v) ? v.ToString("R", CultureInfo.InvariantCulture) : throw new InvalidDataException("not a number: " + s);
+            foreach (var raw in route)
+            {
+                var w = raw.Split('#')[0].Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries); if (w.Length == 0) continue;
+                try
+                {
+                    switch (w[0])
+                    {
+                        case "route": lua.Append($"route.name = \"{Regex.Replace(string.Join(" ", w.Skip(1)), "[^A-Za-z0-9 _.-]", "")}\"\n"); break;
+                        case "start": case "settle": case "fov": lua.Append($"route.{w[0]} = {N(w[1])}\n"); break;
+                        case "zone": lua.Append($"zone = {{ name = \"{Regex.Replace(w[1], "[^A-Za-z0-9_-]", "")}\", seconds = {N(w[2])}, clock = {{}}, weather = {{}}, points = {{}} }}\nroute.zones[#route.zones + 1] = zone\n"); break;
+                        case "hold": lua.Append($"zone.hold = {N(w[1])}\n"); break;
+                        case "clock": lua.Append($"zone.clock[#zone.clock + 1] = {{ {N(w[1])}, {int.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
+                        case "weather": lua.Append($"zone.weather[#zone.weather + 1] = {{ {N(w[1])}, {uint.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
+                        case "p": lua.Append($"zone.points[#zone.points + 1] = {{ {string.Join(", ", w.Skip(1).Take(6).Select(N))} }}\n"); if (w.Length < 7) throw new InvalidDataException("a point needs six numbers"); break;
+                        default: throw new InvalidDataException("not a route line");
+                    }
+                }
+                catch (Exception x) when (x is InvalidDataException || x is FormatException || x is OverflowException || x is IndexOutOfRangeException) { throw new InvalidDataException($"the route's line \"{raw.Trim()}\" cannot be read: {x.Message}"); }
+            }
+            return lua + Flight;
+        }
+
+        const string Flight = @"
+local function say(...) bench.note('bench route: ' .. string.format(...)) end
+for i, z in ipairs(route.zones) do assert(#z.points >= 2, 'zone ' .. z.name .. ' needs a path of two points or more') end
+assert(#route.zones > 0, 'no zones')
+
+-- The game's functions the camera library does not have (the same ones bench.rs calls).
+local IS_SCREEN_FADED_IN, REVOKE_SCREEN_FADE_OUT, DISABLE_PENDING_ITEMS = 0x0430B50DC8065BD9, 0x4CEEDCC24AA10604, 0xAEB8E37D5C576D96
+local SET_WEATHER_TYPE = 0x01F6A4A5A6E8B0E5
+local missing = {}
+local function try(what, id, ...)
+  local ok, result = pcall(native, id, ...)
+  if not ok and not missing[what] then missing[what] = true; say('note: this build does not let a script %s: %s', what, tostring(result)) end
+  return ok, result
+end
+
+local total = route.start
+for _, z in ipairs(route.zones) do total = total + z.seconds + (z.hold or route.settle) end
+say('%s loaded, %d zones, about %.0f s once in the world', route.name, #route.zones, total)
+
+local function turned(a, b) return (b - a + 540) % 360 - 180 end
+-- Where the camera is at t seconds of a zone: straight between two points, the yaw turned the short way round.
+local function at(points, t)
+  local i = 2
+  while i < #points and points[i][1] <= t do i = i + 1 end
+  local a, b = points[i - 1], points[i]
+  local k = b[1] > a[1] and math.max(0, math.min(1, (t - a[1]) / (b[1] - a[1]))) or 1
+  local function mix(n) return a[n] + (b[n] - a[n]) * k end
+  return vector3(mix(2), mix(3), mix(4)), vector3(mix(5), 0, a[6] + turned(a[6], b[6]) * k)
+end
+local cam
+local function place(points, t)
+  local pos, rot = at(points, t)
+  if not cam then
+    local made, new = pcall(camera.create, { at = pos, rot = rot, fov = route.fov })
+    if not made then return new end   -- (the game's cameras are not ready while it still loads)
+    cam = new
+    cam:show()
+    player.freeze(true)
+  end
+  cam:move(pos); cam:turn(rot)
+  try('hold the picture bright', REVOKE_SCREEN_FADE_OUT, 0, false, false)
+  try('hide waiting messages', DISABLE_PENDING_ITEMS)
+end
+
+-- The clock and weather lines of a zone due by t; next holds how many are done.
+local NAMES = { [1632247697] = 'sunny', [916995460] = 'clear', [3976243047] = 'cloudy', [3146353965] = 'overcast', [1420204096] = 'rain', [3592150529] = 'fog' }
+local function conditions(z, next, t)
+  while z.clock[next.clock] and z.clock[next.clock][1] <= t do world.time(z.clock[next.clock][2], 0); next.clock = next.clock + 1 end
+  while z.weather[next.weather] and z.weather[next.weather][1] <= t do
+    local hash = z.weather[next.weather][2]
+    if NAMES[hash] then world.weather(NAMES[hash]) elseif hash ~= 0 then try('set the weather ' .. hash, SET_WEATHER_TYPE, hash, true, false, true, 0.0, false, false) end
+    next.weather = next.weather + 1
+  end
+end
+
+-- Average, 1% low (the slowest hundredth together), slowest, median and 99th percentile, as bench.rs counts them.
+local function numbers(frames)
+  if #frames == 0 then return 0, 0, 0, 0, 0, 0 end
+  local sorted, sum = {}, 0
+  for i, ms in ipairs(frames) do sorted[i] = ms; sum = sum + ms end
+  table.sort(sorted, function(a, b) return a > b end)
+  local n, slow = (#sorted + 99) // 100, 0
+  for i = 1, n do slow = slow + sorted[i] end
+  return #frames * 1000 / math.max(sum, 0.001), n * 1000 / math.max(slow, 0.001), sorted[1], sorted[#sorted // 2 + 1], sorted[math.min(#sorted // 100, #sorted - 1) + 1], sum / 1000
+end
+
+-- The world: the player exists and the screen has faded in. With start 0 the camera already waits at the first point.
+while not pcall(player.position) do Wait(0) end
+local pre = false
+while true do
+  if route.start <= 0 then
+    if not place(route.zones[1].points, 0) and not pre then pre = true; say('pre-streaming zone 1 behind loading screen') end
+  end
+  local ok, shown = try('see whether the screen has faded in', IS_SCREEN_FADED_IN)
+  if not ok or shown then break end
+  Wait(0)
+end
+if route.start <= 0 then say('screen faded in; starting zone 1')
+else say('the world is shown; the first zone in %.0f s', route.start); Wait(math.floor(route.start * 1000)) end
+
+local all = {}
+for i, z in ipairs(route.zones) do
+  local hold, next = z.hold or route.settle, { clock = 1, weather = 1 }
+  conditions(z, next, 0)
+  local why = place(z.points, 0); if why then error('the game gave no camera: ' .. tostring(why)) end
+  say('zone %d %s: loading (%.0f s), then %.0f s', i, z.name, hold, z.seconds)
+  local since = bench_now()
+  while bench_now() - since < hold do place(z.points, 0); Wait(0) end
+  say('zone %d %s start', i, z.name)
+  local frames = {}
+  bench.measure('zone-' .. i, function()
+    local from = bench_now(); local last = from
+    while true do
+      local now = bench_now(); local t = now - from
+      if now > last then frames[#frames + 1] = (now - last) * 1000; all[#all + 1] = (now - last) * 1000 end
+      last = now
+      conditions(z, next, t); place(z.points, t)
+      if t >= z.seconds then break end
+      Wait(0)
+    end
+  end)
+  local average, low, worst, median, p99, seconds = numbers(frames)
+  say('zone %d %s end: %d frames in %.1f s, %.1f fps average, 1%% low %.1f fps, worst frame %.0f ms, median %.1f ms, 99th percentile %.1f ms', i, z.name, #frames, seconds, average, low, worst, median, p99)
+end
+local average, low, worst, median, p99, seconds = numbers(all)
+say('result-v1|%d|%d|%.1f|%.1f|%.1f|%.0f|%.1f|%.1f|end', #route.zones, #all, seconds, average, low, worst, median, p99)
+say('finished: %d zones, %d frames in %.1f s, %.1f fps average, 1%% low %.1f fps, worst frame %.0f ms, median %.1f ms, 99th percentile %.1f ms', #route.zones, #all, seconds, average, low, worst, median, p99)
+-- The last view stays until the Lab closes the game.
+local last = route.zones[#route.zones]
+while true do place(last.points, last.seconds); Wait(0) end
+";
+    }
+}

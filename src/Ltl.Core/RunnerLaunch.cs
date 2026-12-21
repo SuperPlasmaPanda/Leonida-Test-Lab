@@ -265,6 +265,17 @@ namespace Ltl
             var cache = LaunchFile(r.Tree);
             // (What was read from a launcher's text is read again each time: it costs nothing and follows a better reader or an edited file.)
             if (!fresh && File.Exists(cache)) { var c = U.Lines(cache); if (c.Length >= 4 && c[0].IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) < 0) return new Launch { From = c[0], Exe = c[1], Args = c[2], Dir = c[3], Lines = c.Skip(4).ToArray() }; }
+            // A build whose launcher says itself which settings it would start the game with (its pack's `settings`): asked, not started.
+            var kind = Engine.OfTree(r.Tree);
+            if (kind.Settings != "")
+                try
+                {
+                    r.Progress("Asking its launcher for the settings it starts the game with", 6);
+                    var lines = kind.AskSettings(r.Tree, (file, args) => U.Run(file, args, Path.GetDirectoryName(file), 60000));
+                    if (lines.Length == 0) throw new Exception("it named none");
+                    var asked = new Launch { From = kind.Shown + "'s launcher (the settings it names)", Exe = Engine.FindExe(r.Tree, kind) ?? "", Dir = r.Tree, Lines = lines }; SaveLaunch(r.Tree, asked); return asked;
+                }
+                catch (Exception e) when (!(e is StopRunner)) { Event($"{r.Label}: its launcher did not tell its settings: {e.Message}"); }
             // A fork whose launcher is built into victory.exe (`victory play`, VIctory-NVIDIA and its launchers): that is what
             // its players start, so it is started the same way once, and the settings it puts into its own environment are read.
             if (PlayExe(r.Tree) != null) { var p = CapturePlay(r, cacheDir); if (p != null) { SaveLaunch(r.Tree, p); return p; } }

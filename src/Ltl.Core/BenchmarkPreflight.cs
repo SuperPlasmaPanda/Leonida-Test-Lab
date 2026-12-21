@@ -59,7 +59,7 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(route))
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
-                    if (RouteBench.Host() == null || !RouteBench.HasProfiles())
+                    if (string.IsNullOrEmpty(Engine.OfExe(exe)?.Flight) && (RouteBench.Host() == null || !RouteBench.HasProfiles()))
                         result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from Data\\App\\RouteBench. This route needs a build with its own script host or a compatible VISE plugin.");
                 }
                 var saveEntry = SaveEntry(save);

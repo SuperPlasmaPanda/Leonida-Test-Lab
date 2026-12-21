@@ -542,6 +542,36 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("key scripts in a build's own words", () =>
+            {
+                var said = KeyScripts.Masks(new[] { "# a comment", "5s stick r 0.6 0", "8s press a", "12.5s press menu", "15s stick r 0 0", "20s stick l 0 -1" });
+                if (said.Presses != "4@8,1@12.5" || said.Sticks != "R0.6:0@5+10,L0:-1@20+36000") throw new Exception("Said as: " + said);
+                try { KeyScripts.Masks(new[] { "5s dance" }); } catch (InvalidDataException) { return; }
+                throw new Exception("An unknown line was dropped without a word");
+            });
+            step("camera flight by a Lua script", () =>
+            {
+                var dir = Path.Combine(Lab.Data, "selftest-flight-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    var route = Path.Combine(dir, "route.txt"); var results = Path.Combine(dir, "said.txt"); var told = new List<string>(); var ctl = Path.Combine(dir, "control", "ctl");
+                    U.Write(route, "route test\nstart 0\nsettle 2\nzone a 60 # one\nclock 0 10\nweather 0 1632247697\np 0 1 2 3 0 170\np 60 11 2 3 0 -170\n");
+                    var flight = new ScriptFlight(Path.Combine(dir, "control"), route, results, told.Add);
+                    flight.Poll();
+                    var asked = Directory.GetFiles(ctl, "*.req").Single();
+                    if (!U.Read(asked).StartsWith("script start ltl-flight.lua alone\n") || !U.Read(asked).Contains("{ 60, 11, 2, 3, 0, -170 }")) throw new Exception("The script was not sent as the game reads it");
+                    File.Delete(asked); U.Write(Path.ChangeExtension(asked, ".done"), "refused the title is loading\n"); flight.Poll();
+                    System.Threading.Thread.Sleep(2100); flight.Poll();
+                    asked = Directory.GetFiles(ctl, "*.req").Single(); File.Delete(asked); U.Write(Path.ChangeExtension(asked, ".done"), "ok\n"); flight.Poll();
+                    U.Write(Path.Combine(dir, "control", "events.jsonl"), "{\"t\":5.0,\"kind\":\"note\",\"text\":\"bench route: screen faded in; starting zone 1\"}\n{\"t\":10.5,\"kind\":\"section_begin\",\"name\":\"zone-1\"}\n{\"t\":70.5,\"kind\":\"section_end\",\"name\":\"zone-1\"}\n{\"t\":70.6,\"ki");
+                    flight.Poll();
+                    var clocks = FlightTrim.Clocks(File.ReadAllLines(results));
+                    if (clocks.Count != 1 || clocks[0].Item2 - clocks[0].Item1 != 60 * System.Diagnostics.Stopwatch.Frequency) throw new Exception("The zone's clock was not carried over: " + File.ReadAllText(results));
+                    File.AppendAllText(Path.Combine(dir, "control", "events.jsonl"), "nd\":\"script_end\",\"file\":\"ltl-flight.lua\",\"reason\":\"error\"}\n"); flight.Poll();
+                    if (!File.ReadAllText(results).Contains("bench route: FAILED: the game ended the flight's script: error")) throw new Exception("A flight that broke off was not told");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             step("route protocol", () =>
             {
                 const string record = "bench route: result-v1|1|100|2.0|50.0|50.0|20|20.0|20.0|end";

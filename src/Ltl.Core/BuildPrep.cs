@@ -9,6 +9,7 @@
 //      them; --cache-dir the run's own cache (the folder holding pipelines\ and shaders\).
 //   2. else <PREFIX>PRELOAD=1 (Bandaid, Fidelity): the game itself builds every pipeline it listed and leaves
 //      ("pipelines: preload done, leaving").
+//   3. a build pack's `prepare` line (nativ64: `nativ64-run --prepare`): the arguments with which that program does it.
 // Run with the run's own environment (its switches, its cache, its save), so it fills the caches the run loads.
 // Done once per program and cache: a note in Results\Internal\prep\ (the program's size and time and the cache), so the
 // next run of the same build goes straight on. Checked: the command must end by itself with exit code 0 (a preload:
@@ -26,9 +27,10 @@ namespace Ltl
     {
         static readonly Dictionary<string, string> prepKind = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // What preparation a program offers: "cmd:<name>", "preload:<PREFIX>", or "" (none).
+        // What preparation a program offers: "cmd:<name>", "preload:<PREFIX>", "pack:<arguments>", or "" (none).
         internal static string PrepKind(string exe, string prefix)
         {
+            if (Engine.OfExe(exe) is Engine pack && pack.Prepare != "") return "pack:" + pack.Prepare;
             var fi = new FileInfo(exe); var key = exe + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks + "|" + prefix;
             lock (prepKind) if (prepKind.TryGetValue(key, out var k0)) return k0;
             string kind = "";
@@ -117,6 +119,7 @@ namespace Ltl
                 if (Regex.IsMatch(help, @"\[PATHS\]")) a.AddRange(GameFilesForPrep().Select(p => "\"" + p + "\""));
                 args = string.Join(" ", a); what = $"the build's own `{c}`";
             }
+            else if (kind.StartsWith("pack:")) { args = Engine.OfExe(exe).Args(kind.Substring(5), null); what = "the build's own shader preparation"; }
             else { args = gameArgs; what = $"the build's own preload ({kind.Substring(8)}PRELOAD=1)"; }
 
             var e = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);

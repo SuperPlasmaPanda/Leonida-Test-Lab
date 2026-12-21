@@ -114,7 +114,7 @@ namespace Ltl
                 if (!OperatingSystem.IsLinux()) return;   // (said for the compiler: the rights of files are asked below)
                 void Picks(string want, params string[] names) { string got; try { got = BuildFile.Pick(names, "nvidia"); } catch (Exception e) { got = "refused: " + e.Message; } Must(want == "refused" ? got != null && got.StartsWith("refused") : got == want, $"{string.Join(" ", names)}: {got ?? "nothing"} (expected {want ?? "nothing"})"); }
                 Picks("game-1.2-linux-x64.tar.gz", "game-1.2-win-x64.zip", "game-1.2-linux-x64.tar.gz", "game-1.2-linux-arm64.tar.gz", "game-1.2-macos.tar.gz"); Picks("Game-x86_64.AppImage", "Game-Setup.exe", "Game-x86_64.AppImage", "source.tar.gz");
-                Picks("game-linux-nvidia.tar.zst", "game-linux-amd.tar.zst", "game-linux-nvidia.tar.zst"); Picks("game-1.2.zip", "game-1.2.zip", "game-1.2-symbols.zip"); Picks("refused", "game-win64.zip"); Picks("refused", "victory.exe"); Picks("refused", "game-linux.7z"); Picks(null, "notes.txt");
+                Picks("game-linux-nvidia.tar.zst", "game-linux-amd.tar.zst", "game-linux-nvidia.tar.zst"); Picks("game-1.2.zip", "game-1.2.zip", "game-1.2-symbols.zip"); Picks("refused", "game-win64.zip"); Picks("refused", "victory.exe"); Picks("refused", "game-linux.7z"); Picks(null, "notes.txt"); Picks("game-linux-x86_64.AppImage", "game-linux-x86_64.tar.zst", "game-linux-x86_64.AppImage");
                 var dir = Path.Combine(Path.GetTempPath(), "ltl-build-file-" + Guid.NewGuid().ToString("N")); var from = Path.Combine(dir, "from", "game"); Directory.CreateDirectory(from);
                 try
                 {
@@ -126,9 +126,19 @@ namespace Ltl
                         var to = Path.Combine(dir, "to-" + Path.GetFileName(f)); BuildFile.Unpack(f, BuildFile.Of(f), to); var exe = Path.Combine(to, "game", "victory");
                         Must(File.Exists(exe) && (File.GetUnixFileMode(exe) & UnixFileMode.UserExecute) != 0 && (File.GetUnixFileMode(Path.Combine(to, "game", "read me.txt")) & UnixFileMode.UserExecute) == 0, Path.GetFileName(f) + ": its program cannot be started");
                     }
+                    // (an AppImage unpacks itself: here one that is a script behind an AppImage's first bytes cannot be made, so only what it is told by)
+                    var image = Path.Combine(dir, "image"); var first = File.ReadAllBytes("/proc/self/exe").Take(300).ToArray(); first[8] = (byte)'A'; first[9] = (byte)'I'; first[10] = 2; File.WriteAllBytes(image, first);
+                    Must(BuildFile.Of(image) == BuildFile.Kind.AppImage && BuildFile.Packed("Game-x86_64.AppImage"), "an AppImage is not known by its first bytes");
                     Must(BuildFile.Of(Path.Combine(from, "victory")) == BuildFile.Kind.Program && BuildFile.Of(Path.Combine(from, "read me.txt")) == BuildFile.Kind.Other, "a program and a text are not told apart");
                 }
                 finally { Directory.Delete(dir, true); }
+            });
+            step("linux: a build pack for Linux builds, and the settings its launcher names", () =>
+            {
+                var text = "name=mygame\nshown=My game\nsystem=linux\nexe=mygame-run\nenv=MYGAME_\nrun=--data \"{game}\"\nsettings=AppRun --print-env\nprepare=--prepare\nsave=MYGAME_SAVES\nuncapped=MYGAME_CAP=off\nuncapped=OTHER_CAP=off\n";
+                var e = Packs.Parse(text); Must(e != null && e.Exe == "mygame-run" && e.Prepare == "--prepare" && e.Save == "MYGAME_SAVES" && string.Join(" ", e.NoCap) == "MYGAME_CAP=off", "the pack was not read");
+                Must(Packs.Parse(text.Replace("system=linux", "system=windows")) == null && Packs.Parse(text.Replace("system=linux\n", "")) == null && Packs.Parse(text.Replace("=mygame-run", "=../mygame")) == null, "a pack for another system, or one that names a file elsewhere, was taken");
+                var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
             });
             step("linux: what a build's own start script sets", () =>
             {

@@ -299,7 +299,7 @@ namespace Ltl
             else if (File.Exists(p) && BuildFile.Packed(p)) n = Path.GetFileName(p);
             else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(p)) n = U.BuildName(Path.GetDirectoryName(p));
             else n = U.BuildName(p);
-            n = Regex.Replace(n, @"\.(zip|tar|tgz|7z)$|\.tar\.\w+$", "", RegexOptions.IgnoreCase);
+            n = Regex.Replace(n, @"\.(zip|tar|tgz|txz|7z|AppImage)$|\.tar\.\w+$", "", RegexOptions.IgnoreCase);
             return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
         }
         public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");

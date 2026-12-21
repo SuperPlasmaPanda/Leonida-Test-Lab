@@ -53,6 +53,7 @@ namespace Ltl
         // with these (Runner: Uncapped), Community tests too. Whatever a build does with them, Why refuses a run held at a rate.
         public static List<string> NoCapLines(string env, Func<string, bool> has)
         {
+            var pack = Engine.All.FirstOrDefault(e => e.Env == env && e.NoCap.Length > 0); if (pack != null) return pack.NoCap.ToList();   // (a pack that says how its build is uncapped)
             var l = new List<string> { env + "FRAME_RATE=" + (has("unlimited") ? "unlimited" : "1000") };
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
             if (has(env + "FRAME_PACING")) l.Add(env + "FRAME_PACING=off");
