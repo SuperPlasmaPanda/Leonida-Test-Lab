@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 286 done, 25 in progress, 26 not started. 27 cannot be exactly the same.**
+**337 rows: 287 done, 25 in progress, 25 not started. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -228,7 +228,7 @@ same code on both systems.
 | Slowest code by name | .pdb | the program's own list of functions (ELF), or the .debug file beside it | Lab | done | needs a build that ships its symbols, as on Windows; checked with a program that has them |
 | Thread waits, wake-ups, who took the CPU, busiest locks | context switch events | sched_switch and sched_waking with call stacks, from the recorder | Lab | done | checked with a program whose locks, sleeps, job hand-overs and file reads are known: places, times and counts agree. A lock is named by its Linux call (pthread_mutex_lock, pthread_cond_wait ...) |
 | Files read while playing | disk events | the read calls and the pages that came from the disk, from the recorder | Linux or driver | done | checked: the test program's file, count and MB. Files the game maps are counted too, without a time (Linux does not tell it) |
-| VirtualAlloc / RAM traces | WPR profiles | page-fault events with stacks (perf_event_open), /proc/<pid>/smaps | Linux or driver | not started |  |
+| VirtualAlloc / RAM traces | WPR profiles | the memory calls (mmap, munmap, mprotect, mremap, brk) with call stacks, from the recorder | Linux or driver | done | checked with a program whose use is known: every place and every MB agree. The analysis lists who holds the memory. Which pages were touched (ReferenceSet, ResidentSet, Pool; off by default on Windows too) is not recorded |
 | WPR CSV export | tracerpt | the recording as .csv, written by the Lab | Lab | done | checked: one line an event, 6.6 million for 67 s |
 | PIX timing capture (PIX=1) | pixtool | the Lab's recorder plus the layer's card timestamps, as a timeline file; NVIDIA Nsight Systems as an option | Lab, optional extra | not started · not 1:1 | **PIX is Windows only**. Same information, not a .wpix file |
 | PIX graphics capture (PIXGPU=1) | pixtool | optional: RenderDoc, or NVIDIA Nsight Graphics, one frame | optional | not started · not 1:1 | **PIX and D3D12 only**. Whether either can capture these ray-traced builds has to be tried |

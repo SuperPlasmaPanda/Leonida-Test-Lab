@@ -15,7 +15,7 @@
 //   cpu-clock            every millisecond on every CPU: which thread, where in its code, with the call stack
 //   sched_switch         a CPU goes from one thread to another, with the call stack of the thread that stops
 //   sched_waking         a thread (or a device, or a timer) wakes another
-//   sys_enter, sys_exit  only the calls that read files
+//   sys_enter, sys_exit  only the calls that read files, and that take memory or give it back, with the call stack
 //   mm_filemap_add...    a page of a file that came from the disk
 // and the names of threads and loaded files. Open files of the game stand in it as "data" mappings whose page offset is the file's number.
 #include <dirent.h>
@@ -39,12 +39,14 @@
 #define SAMPLE (PERF_SAMPLE_IDENTIFIER | PERF_SAMPLE_IP | PERF_SAMPLE_TID | PERF_SAMPLE_TIME | PERF_SAMPLE_CPU)
 enum { RING = 8 << 20, OUT = 4 << 20, CPUS = 1024 };
 enum { CLOCK, SWITCH, WAKING, ENTER, EXIT, PAGE, NAMES, KINDS };
+// (the calls that read files: read, pread64, readv, preadv, preadv2; and that take or give back memory: mmap, mprotect, munmap, brk, mremap)
+#define CALLS "id == 0 || id == 17 || id == 19 || id == 295 || id == 327 || (id >= 9 && id <= 12) || id == 25"
 static const struct { const char *name, *filter, *fields[3]; int at[3], stack; } kinds[KINDS] = {
     [CLOCK] = { "cpu-clock", 0, { 0 }, { 0 }, 1 },
     [SWITCH] = { "sched:sched_switch", 0, { "prev_pid", "prev_state", "next_pid" }, { 24, 32, 56 }, 1 },
     [WAKING] = { "sched:sched_waking", 0, { "pid" }, { 24 }, 0 },
-    [ENTER] = { "raw_syscalls:sys_enter", "id == 0 || id == 17 || id == 19 || id == 295 || id == 327", { "id", "args[6]" }, { 8, 16 }, 0 },   // (read, pread64, readv, preadv, preadv2)
-    [EXIT] = { "raw_syscalls:sys_exit", "id == 0 || id == 17 || id == 19 || id == 295 || id == 327", { "id", "ret" }, { 8, 16 }, 0 },
+    [ENTER] = { "raw_syscalls:sys_enter", CALLS, { "id", "args[6]" }, { 8, 16 }, 1 },
+    [EXIT] = { "raw_syscalls:sys_exit", CALLS, { "id", "ret" }, { 8, 16 }, 0 },
     [PAGE] = { "filemap:mm_filemap_add_to_page_cache", 0, { "i_ino", "s_dev", "order" }, { 8, 32, 36 }, 0 },
     [NAMES] = { "dummy", 0, { 0 }, { 0 }, 0 },
 };
@@ -160,7 +162,9 @@ static int begin(void)
         uint64_t id = 0;
         if (k == CLOCK) { a.type = PERF_TYPE_SOFTWARE; a.config = PERF_COUNT_SW_CPU_CLOCK; a.sample_period = 1000000; }
         else if (k == NAMES) { a.type = PERF_TYPE_SOFTWARE; a.config = PERF_COUNT_SW_DUMMY; a.sample_period = 1; a.mmap = a.mmap2 = a.comm = a.comm_exec = a.task = 1; }
-        else { if (!tracepoint(k, &id)) return 0; a.type = PERF_TYPE_TRACEPOINT; a.config = id; a.sample_period = 1; a.sample_type |= PERF_SAMPLE_RAW; }
+        else { if (!tracepoint(k, &id)) return 0; a.type = PERF_TYPE_TRACEPOINT; a.config = id; a.sample_period = 1; a.sample_type |= PERF_SAMPLE_RAW; if (kinds[k].stack) { a.sample_type |= PERF_SAMPLE_STACK_USER; a.sample_stack_user = 8; } }
+        // (the stack's top word: a call stack goes from frame to frame, and the C library's shortest functions, such as mprotect and
+        //  syscall, make none; the top word is then the place that called them, which the call stack leaves out)
         attr[k] = a;
     }
     int up = 0;

@@ -23,13 +23,13 @@ namespace Ltl
         sealed class Thread
         {
             public int Id, Pid; public string Name; public ulong In, Out, Woken; public string By, Thief; public bool Waited; public double Run, Wait, Ready; public string Site;
-            public int Fd = -1; public ulong ReadFrom; public long FromDisk; public List<double> Timed = new List<double>();
+            public int Fd = -1; public ulong ReadFrom; public long FromDisk; public ulong[] Asked; public string AskedAt; public List<double> Timed = new List<double>();
         }
 
         readonly struct Recording
         {
-            public readonly byte[] D; public readonly List<Event> Events; public readonly Dictionary<ulong, string> Kind; public readonly HashSet<string> Stacks;
-            public Recording(byte[] d) { D = d; Events = new List<Event>(); Kind = new Dictionary<ulong, string>(); Stacks = new HashSet<string>(); }
+            public readonly byte[] D; public readonly List<Event> Events; public readonly Dictionary<ulong, string> Kind; public readonly HashSet<ulong> Stacks, Tops;   // (the events that carry a call stack, and the stack's top word)
+            public Recording(byte[] d) { D = d; Events = new List<Event>(); Kind = new Dictionary<ulong, string>(); Stacks = new HashSet<ulong>(); Tops = new HashSet<ulong>(); }
         }
 
         static ushort U16(byte[] d, int at) => BitConverter.ToUInt16(d, at);
@@ -46,7 +46,7 @@ namespace Ltl
             for (int at = 16; at + 8 <= d.Length;)
             {
                 int type = I32(d, at), size = U16(d, at + 6); if (size < 8 || at + size > d.Length) break;   // (cut off: the recorder was ended while it wrote)
-                if (type == Attr) { int n = I32(d, at + 12); var ids = Enumerable.Range(0, (size - 8 - n) / 8).Select(i => U64(d, at + 8 + n + i * 8)).ToArray(); if (ids.Length > 0) first[ids[0]] = ids; }
+                if (type == Attr) { int n = I32(d, at + 12); var ids = Enumerable.Range(0, (size - 8 - n) / 8).Select(i => U64(d, at + 8 + n + i * 8)).ToArray(); if (ids.Length > 0) first[ids[0]] = ids; if (n >= 32 && (U64(d, at + 32) & 32) != 0) r.Stacks.UnionWith(ids); if (n >= 32 && (U64(d, at + 32) & 8192) != 0) r.Tops.UnionWith(ids); }
                 else if (type == EventName) { if (first.TryGetValue(U64(d, at + 16), out var ids)) foreach (var id in ids) r.Kind[id] = Text(d, at + 24, at + size); }
                 else r.Events.Add(new Event { At = at, Time = type == Sample ? U64(d, at + 32) : U64(d, at + size - 24) });
                 at += size;
@@ -62,7 +62,7 @@ namespace Ltl
             var rec = Open(file); var d = rec.D; int game = Game(rec); var threads = new Dictionary<int, Thread>(); var maps = new List<Map>(); var kernel = new List<Map>(); var own = new HashSet<int>();
             var openFile = new Dictionary<int, string>(); var inode = new Dictionary<(uint, ulong), string>(); var programs = new Dictionary<string, HashSet<string>>();
             var samples = new Dictionary<(int, string), int>(); int all = 0; ulong start = 0, end = 0;
-            var waits = new Dictionary<(int, string), double[]>(); var stolen = new Dictionary<string, double[]>(); var locks = new Dictionary<(int, string), double[]>(); var files = new Dictionary<string, double[]>();
+            var waits = new Dictionary<(int, string), double[]>(); var stolen = new Dictionary<string, double[]>(); var locks = new Dictionary<(int, string), double[]>(); var files = new Dictionary<string, double[]>(); var memory = new MemoryBlocks();
             Thread Of(int tid) { if (!threads.TryGetValue(tid, out var t)) threads[tid] = t = new Thread { Id = tid, Pid = tid, Name = "" }; return t; }
             bool Mine(Thread t) => t.Pid == game;
             // (the kernel's own threads: many of one kind, told apart by numbers that say nothing to a person. "irq/86-nvidia" is what the kernel runs when a device reports)
@@ -94,8 +94,8 @@ namespace Ltl
                     all++; string name = tidNow == 0 ? "Idle" : p == game ? Name(ip, maps, kernel, true) : Name(ip, null, kernel, false);
                     var key = (tidNow == 0 ? 0 : p, name); samples[key] = samples.TryGetValue(key, out var n) ? n + 1 : 1; continue;
                 }
-                int stack = 0, depth = 0; if (kind == "sched:sched_switch") { depth = (int)U64(d, body); stack = body + 8; body = stack + depth * 8; }
-                int raw = body + 4;
+                int stack = 0, depth = 0; if (kind == "sched:sched_switch" || rec.Stacks.Contains(U64(d, at + 8))) { depth = (int)U64(d, body); stack = body + 8; body = stack + depth * 8; }
+                int raw = body + 4; ulong top = rec.Tops.Contains(U64(d, at + 8)) && U64(d, stop - 24) == 8 && U64(d, stop - 8) == 8 ? U64(d, stop - 16) : 0;
                 if (kind == "sched:sched_waking")
                 {
                     var t = Of(I32(d, raw + 24)); if (!Mine(t) || t.In != 0) continue; bool interrupt = (d[raw + 2] & 0x18) != 0 || tidNow == 0; if (t.Woken != 0) continue;
@@ -108,7 +108,7 @@ namespace Ltl
                     {
                         if (from.In != 0) from.Run += now - from.In; from.In = 0; from.Out = now; from.Woken = 0; from.By = null;
                         // (0, or the kernel's own mark above its states: the thread still had work and was pushed off its CPU)
-                        from.Waited = (state & 0xff) != 0; from.Thief = !from.Waited && to.Id != 0 && !Mine(to) ? Program(to) : null; from.Site = from.Waited ? Site(d, stack, depth, maps) : null;
+                        from.Waited = (state & 0xff) != 0; from.Thief = !from.Waited && to.Id != 0 && !Mine(to) ? Program(to) : null; from.Site = from.Waited ? Site(d, stack, depth, top, maps) : null;
                     }
                     if (Mine(to))
                     {
@@ -121,6 +121,11 @@ namespace Ltl
                     }
                 }
                 else if (p != game) continue;
+                else if (kind == "raw_syscalls:sys_enter" && IsMemory(U64(d, raw + 8)))
+                {
+                    var t = Of(tidNow); t.Asked = Enumerable.Range(0, 5).Select(i => U64(d, raw + 16 + i * 8)).ToArray(); t.AskedAt = (Site(d, stack, depth, top, maps) ?? "a place not known,").Split(',')[0];
+                }
+                else if (kind == "raw_syscalls:sys_exit" && IsMemory(U64(d, raw + 8))) { var t = Of(tidNow); if (t.Asked != null) Memory(memory, U64(d, raw + 8), t.Asked, U64(d, raw + 16), t.AskedAt); t.Asked = null; }
                 else if (kind == "raw_syscalls:sys_enter") { var t = Of(tidNow); t.Fd = (int)U64(d, raw + 16); t.ReadFrom = now; t.FromDisk = 0; }
                 else if (kind == "raw_syscalls:sys_exit")
                 {
@@ -135,7 +140,7 @@ namespace Ltl
             void Read(string name, long bytes, double took) { if (!files.TryGetValue(name, out var v)) files[name] = v = new double[4]; v[0]++; v[1] += bytes; v[2] = Math.Max(v[2], took); v[3] += took; }
 
             var cpu = samples.OrderByDescending(x => x.Value).Select(x => { string who = x.Key.Item1 == 0 ? "Idle" : Program(Of(x.Key.Item1)); return $"{who.Replace(',', ' ')} ({x.Key.Item1}), {x.Value}, {(100.0 * x.Value / Math.Max(1, all)).ToString("0.000", U.Inv)}, \"{x.Key.Item2}\""; }).ToList();
-            string Ms(double ns) => (ns / 1e6).ToString("0.0", U.Inv); string Nm(Thread t) => (t.Name == "" ? "thread " + t.Id : t.Name).Replace(',', ' ');
+            string Mb(long bytes) => (bytes / 1048576.0).ToString("0.00", U.Inv); string Ms(double ns) => (ns / 1e6).ToString("0.0", U.Inv); string Nm(Thread t) => (t.Name == "" ? "thread " + t.Id : t.Name).Replace(',', ' ');
             var res = new List<string> { "seconds," + ((end - start) / 1e9).ToString("0.00", U.Inv) }; var mine = threads.Values.Where(Mine).ToList();
             foreach (var t in mine.Where(t => t.Run > 0).OrderByDescending(t => t.Run).Take(40)) res.Add($"thread,{t.Id},{Nm(t)},{Ms(t.Run)},{Ms(t.Wait)},{Ms(t.Ready)}");
             foreach (var w in waits.OrderByDescending(x => x.Value[0]).Take(60)) res.Add($"wait,{w.Key.Item1},{Nm(Of(w.Key.Item1))},{(w.Key.Item2 == "" ? "a timer or a device (Linux)" : Regex.IsMatch(w.Key.Item2, @"^t\d+$") ? Nm(Of(int.Parse(w.Key.Item2.Substring(1)))) : w.Key.Item2.Replace(',', ' '))},{Ms(w.Value[0])},{w.Value[1]:0}");
@@ -143,7 +148,23 @@ namespace Ltl
             foreach (var s in stolen.OrderByDescending(x => x.Value[0]).Take(20)) res.Add($"stolen,{s.Key.Replace(',', ' ')},{s.Value[1]:0},{Ms(s.Value[0])}");
             foreach (var l in locks.OrderByDescending(x => x.Value[0]).Take(150)) res.Add($"lock,{l.Key.Item1},{l.Key.Item2},{Ms(l.Value[0])},{l.Value[1]:0}");
             foreach (var f in files.OrderByDescending(x => x.Value[3]).ThenByDescending(x => x.Value[1]).Take(40)) res.Add($"file,{f.Key.Replace(',', ' ')},{f.Value[0]:0},{(f.Value[1] / 1048576).ToString("0.00", U.Inv)},{Ms(f.Value[2])},{Ms(f.Value[3])}");
+            if (memory.Most > 0) res.Add($"memory_all,{Mb(memory.Most)},{Mb(memory.Now)}");
+            foreach (var m in memory.Places.Take(40)) res.Add($"memory,{m.Site},{Mb(m.Taken)},{Mb(m.Given)},{Mb(m.Held)},{m.Times}");
             return (cpu, res);
+        }
+
+        // One finished call that takes memory or gives it back (what: its number on x86-64), with what it was asked and what it answered.
+        static string MemoryCall(ulong call) => call == 9 ? "mmap" : call == 10 ? "mprotect" : call == 11 ? "munmap" : call == 12 ? "brk" : "mremap";
+        static bool IsMemory(ulong call) => call >= 9 && call <= 12 || call == 25;
+        static void Memory(MemoryBlocks m, ulong what, ulong[] asked, ulong answer, string site)
+        {
+            const ulong writable = 2, itsOwn = 0x20;   // (PROT_WRITE, MAP_ANONYMOUS)
+            if (answer >= FirstMark) return;            // (refused)
+            if (what == 9) { if ((asked[3] & itsOwn) != 0) m.Map(answer, asked[1], (asked[2] & writable) != 0, site); else m.Unmap(answer, asked[1]); }
+            else if (what == 10) m.Rights(asked[0], asked[1], (asked[2] & writable) != 0, site);
+            else if (what == 11) m.Unmap(asked[0], asked[1]);
+            else if (what == 12) m.Heap(answer, site);
+            else m.Move(asked[0], asked[1], answer, asked[2], site);
         }
 
         // The process the recording is about: the recorder says it in a record of its own.
@@ -163,8 +184,8 @@ namespace Ltl
                 {
                     int at = e.At, type = I32(d, at); if (type == Comm) names[I32(d, at + 12)] = Text(d, at + 16, at + U16(d, at + 6) - 32).Replace(',', ' ');
                     if (type != Sample || !rec.Kind.TryGetValue(U64(d, at + 8), out var kind)) continue; if (first == 0) first = e.Time;
-                    int tid = I32(d, at + 28), body = at + 48; if (kind == "cpu-clock" || kind == "sched:sched_switch") body += 8 + (int)U64(d, body) * 8; int raw = body + 4;
-                    string more = kind == "sched:sched_switch" ? $"to thread {I32(d, raw + 56)}; state {U64(d, raw + 32)}" : kind == "sched:sched_waking" ? $"wakes thread {I32(d, raw + 24)}" : kind == "raw_syscalls:sys_enter" ? $"read call {U64(d, raw + 8)} on file number {U64(d, raw + 16)}" : kind == "raw_syscalls:sys_exit" ? $"read call {U64(d, raw + 8)} gave {BitConverter.ToInt64(d, raw + 16)}" : kind == "filemap:mm_filemap_add_to_page_cache" ? $"{4096L << d[raw + 36]} bytes of file {U64(d, raw + 8)} from the disk" : "";
+                    int tid = I32(d, at + 28), body = at + 48; if (kind == "cpu-clock" || kind == "sched:sched_switch" || rec.Stacks.Contains(U64(d, at + 8))) body += 8 + (int)U64(d, body) * 8; int raw = body + 4;
+                    string more = kind == "sched:sched_switch" ? $"to thread {I32(d, raw + 56)}; state {U64(d, raw + 32)}" : kind == "sched:sched_waking" ? $"wakes thread {I32(d, raw + 24)}" : kind == "raw_syscalls:sys_enter" && IsMemory(U64(d, raw + 8)) ? $"{MemoryCall(U64(d, raw + 8))} 0x{U64(d, raw + 16):x} 0x{U64(d, raw + 24):x} 0x{U64(d, raw + 32):x}" : kind == "raw_syscalls:sys_exit" && IsMemory(U64(d, raw + 8)) ? $"{MemoryCall(U64(d, raw + 8))} gave 0x{U64(d, raw + 16):x}" : kind == "raw_syscalls:sys_enter" ? $"read call {U64(d, raw + 8)} on file number {U64(d, raw + 16)}" : kind == "raw_syscalls:sys_exit" ? $"read call {U64(d, raw + 8)} gave {BitConverter.ToInt64(d, raw + 16)}" : kind == "filemap:mm_filemap_add_to_page_cache" ? $"{4096L << d[raw + 36]} bytes of file {U64(d, raw + 8)} from the disk" : "";
                     w.WriteLine($"{((e.Time - first) / 1e9).ToString("0.000000", U.Inv)},{kind},{I32(d, at + 40)},{I32(d, at + 24)},{tid},{(names.TryGetValue(tid, out var n) ? n : "")},0x{U64(d, at + 16):x},{more}");
                 }
             }
@@ -178,15 +199,16 @@ namespace Ltl
             if (maps == null) return "its own code"; var m = Find(maps, ip); if (m == null) return "Unknown"; string f = functions ? Symbols.Of(m.File).At(ip - m.At + m.Off, false) : null; return f == null ? Leaf(m) : Leaf(m) + "!" + f;
         }
         // Where in the game's own part a thread called into the system to wait, and with which call: "module+0x...,call".
-        static string Site(byte[] d, int stack, int depth, List<Map> maps)
+        static string Site(byte[] d, int stack, int depth, ulong top, List<Map> maps)
         {
-            string call = "a system call"; bool user = false;
+            string call = "a system call"; bool user = false, bare = false;
             for (int i = 0; i < depth; i++)
             {
                 ulong a = U64(d, stack + i * 8); if (a >= FirstMark) { user = a == UserPart; continue; } if (!user || a >> 63 != 0) continue;
                 var m = Find(maps, a); if (m == null) return null; string leaf = Leaf(m); ulong off = a - m.At + m.Off;
+                if (bare && Find(maps, top) is Map by) { m = by; leaf = Leaf(m); off = top - m.At + m.Off; bare = false; i--; }   // (the caller the call stack left out)
                 if (!Regex.IsMatch(leaf, @"^(libc|libpthread|ld-linux.*|libstdc\+\+|libc\+\+|librt|libm|\[vdso\])([.-]|$)")) return leaf.Replace(',', ' ') + "+0x" + off.ToString("x") + "," + call.Replace(',', ' ');
-                call = Symbols.Of(m.File).At(off - 1, true) ?? leaf;
+                string f = Symbols.Of(m.File).At(off - 1, true); bare = call == "a system call" && f != null && Regex.IsMatch(f, "^(__)?(mprotect|munmap|brk|syscall)$"); call = f ?? leaf;
             }
             return null;
         }

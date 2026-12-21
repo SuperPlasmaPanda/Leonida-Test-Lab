@@ -78,7 +78,7 @@ namespace Ltl
         public static bool Default(string id) => IsTimer(id) || id == "nvidia-smi";
         public static bool On(string id) => IsTimer(id) || (IsUsable(id) && Lab.Get("ToolOn." + id, Default(id) ? "1" : "0") == "1");
         public static void Set(string id, bool on) { if (IsUsable(id) && !IsTimer(id)) Lab.Set("ToolOn." + id, on ? "1" : "0"); }
-        public const string LinuxRecording = "CPU,threads,files";   // (the recorder on Linux has one kind)
+        public const string LinuxRecording = "CPU,threads,files,memory";   // (the recorder on Linux has one kind)
         public static string WprProfiles { get { if (Os.Name == "Linux") return LinuxRecording; var v = Lab.Get("WprProfiles", DefaultWpr).Trim(); return v == "" ? DefaultWpr : v; } }
 
         // What each usable tool does in a run, in a few words (the Tools window, list_tools).
@@ -88,7 +88,7 @@ namespace Ltl
             {
                 case "presentmon": case "frametimer": return "times every run (always on: the leaderboards are its numbers)";
                 case "nvidia-smi": return ReadsItself(id) ? "the card's clocks, power, temperature and memory once a second while timed, from the card maker's own library (AMD's or Intel's) and Windows (nvidia-smi on NVIDIA cards; costs nothing you can measure)" : "the card's clocks, power and memory once a second while timed (costs nothing you can measure)";
-                case "wpr": return Os.Name == "Linux" ? "a recording of the whole run by the Test Lab's own recorder: which thread ran where and when, who woke it, the files read" : "a Windows Performance Recorder trace of the whole run";
+                case "wpr": return Os.Name == "Linux" ? "a recording of the whole run by the Test Lab's own recorder: which thread ran where and when, who woke it, the files read, the memory taken" : "a Windows Performance Recorder trace of the whole run";
                 case "pix": return "a PIX timing capture of the timed seconds";
                 case "rgp": return "an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (AMD cards, RX 5000 and newer)";
             }

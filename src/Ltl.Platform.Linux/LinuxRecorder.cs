@@ -54,7 +54,7 @@ namespace Ltl
                 if (l[0] == "start")
                 {
                     var no = Ready(); if (no != null) return "error: " + no; int pid = l.Length > 3 ? int.Parse(l[3]) : 0; file = Captures.NewTrace(l[1]);
-                    var a = Tell($"start {pid} {file}", 30000); if (!a.StartsWith("ok")) return a; recording = l[1]; return "ok CPU,threads,files";
+                    var a = Tell($"start {pid} {file}", 30000); if (!a.StartsWith("ok")) return a; recording = l[1]; return "ok " + RunTools.LinuxRecording;
                 }
                 if (recording != l[1] || now == null) return "error: that recording is not going on";
                 if (l[0] == "game") return Tell("game " + int.Parse(l[2]), 10000);
