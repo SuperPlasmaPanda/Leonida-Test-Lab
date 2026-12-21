@@ -19,7 +19,35 @@ namespace Ltl
     {
         static string Pending(string label) => Lab.R(label + "-pending-export.json");
 
-        static readonly JsonSerializerOptions WithFields = new JsonSerializerOptions { IncludeFields = true };
+        static readonly JsonSerializerOptions WithFields = new JsonSerializerOptions
+        {
+            IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            Converters = { new PlainValues() }
+        };
+
+        // FrameStats' values come back as the numbers, words and lists they were (System.Text.Json alone gives JsonElement, which Json.Write does not know).
+        sealed class PlainValues : System.Text.Json.Serialization.JsonConverter<object>
+        {
+            public override object Read(ref Utf8JsonReader r, Type type, JsonSerializerOptions o)
+            {
+                switch (r.TokenType)
+                {
+                    case JsonTokenType.Null: return null;
+                    case JsonTokenType.True: return true;
+                    case JsonTokenType.False: return false;
+                    case JsonTokenType.String: return r.GetString();
+                    case JsonTokenType.Number: return r.TryGetInt32(out var i) ? i : (object)r.GetDouble();
+                    case JsonTokenType.StartArray: return JsonSerializer.Deserialize<System.Collections.Generic.List<object>>(ref r, o);
+                    default: return JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, object>>(ref r, o);
+                }
+            }
+            public override void Write(Utf8JsonWriter w, object v, JsonSerializerOptions o)
+            {
+                if (v is double d && (double.IsNaN(d) || double.IsInfinity(d))) w.WriteNullValue();   // (as Json.Write)
+                else if (v.GetType() == typeof(object)) { w.WriteStartObject(); w.WriteEndObject(); }
+                else JsonSerializer.Serialize(w, v, v.GetType(), o);
+            }
+        }
 
         internal static void Save(RunFacts facts)
         {
