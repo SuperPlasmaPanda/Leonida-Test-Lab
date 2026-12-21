@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**338 rows: 305 done, 22 in progress, 11 not started. 30 cannot be exactly the same.**
+**338 rows: 306 done, 21 in progress, 11 not started. 30 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -270,7 +270,7 @@ same code on both systems.
 | Update check | GitHub releases | same code | Lab | done | `check_update` answers on Linux |
 | Update with one click, checked and swapped in | Update.cs | same code; `build-linux.sh` makes the release's .tar.gz | Lab | done | checking, swapping and restarting checked with a local file; the release file made by build-linux.sh (43 MB) unpacked into an empty folder starts on its own, carries its own files (deck pictures, routes, card names, the Vulkan layer) and says its version where the updater reads it. The build workflow now makes it beside the Windows one. Putting it on a release (and the 3.0 version number) is Max's step |
 | Lab 2.0.x to 3.0 | its updater refuses 3.0's program | Windows matter | Lab | not started | known; needs a step in between |
-| Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | in progress | the form opens and shows what would be sent; nothing was sent from a test. Sent on 21 Dec 2026 from a copy of a Linux Lab with no network but a stand-in relay on this PC (ReportRelay=http://127.0.0.1:…): an automatic settings report went out and arrived whole (build, check, log line, card, driver, the system's name). The form's own Send not pressed yet |
+| Bug button, bug and request form, recent logs, preview | ReportWindows.cs, relay | Avalonia window on the same shared code, same relay | Lab | done | the form opens and shows what would be sent. Sent on 21 Dec 2026 from the Linux app, on a private screen with no network but a stand-in relay on this PC (ReportRelay=http://127.0.0.1:…): the form's Send gave "Thanks, it's sent" with the issue number, and the stand-in got the title, message, card, driver, system name and logs, no user name or folders; an automatic settings report went out the same way. Nothing was sent to the real relay |
 | Automatic bug reports, scrubbed, at most 5 a day, See reports | BugReport.cs | same code; Linux paths and names scrubbed too | Lab | done | checked 2026-12-21 in a copy with no network and a pretend relay on the PC itself: a crash is queued, sent and filed, with no path or name in it. The scrubber missed Linux paths after a colon, after file:// and starting at ~: fixed, with checks. Nothing was sent to the real relay |
 | First-start questions (reports, stats) | WPF | Avalonia window on the same shared code | Lab | done | checked 2026-12-21 in a sealed copy without network: game folder, then the question; every answer is kept, closing it asks again next time, nothing asked twice |
 | Anonymous stats (opt in) | relay | same code; every event says its system | Lab | in progress | code done 21 Dec 2026 and tested (relay: node test.mjs; Lab: self-tests; website: a copy on this PC with a made-up board, the switch shows each system's rows only). **Not online**: deploying the relay and its migration is Max's step (tools/report-relay/README.md) |
@@ -388,7 +388,7 @@ same code on both systems.
 | Compile; SkipIntros; MinPlay, RestorePlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart. What MinPlay does is in its own row |
 | ToolOn.* and WprProfiles (tools in every run); CaptureBudgetGB; ArchiveDays | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | changed, saved and kept over a restart 2026-12-21 |
 | Overlay, OverlayKey, OverlayHide, BenchOverlay | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | as above: kept over a restart |
-| SendBugReports, ShareStats, ShareResults, See reports | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | in progress | the boxes save, with their question first; See reports opens. Nothing was ever sent from Linux |
+| SendBugReports, ShareStats, ShareResults, See reports | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | in progress | the boxes save, with their question first; See reports opens. With them on, a bug report and the board's results went out from Linux to a stand-in relay on this PC (21 Dec 2026); anonymous stats not sent yet (they go after a run, from the window). Nothing was ever sent to the real relay from Linux |
 | Copy the AI setup | SettingsDialog, Settings.txt | Avalonia window on the same shared code, same Settings.txt | Lab | done | pressed 2026-12-21 |
 
 ## Analysis parts
