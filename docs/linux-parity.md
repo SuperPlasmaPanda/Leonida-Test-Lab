@@ -23,9 +23,6 @@ Nothing here stops other work.
 - **The 1440p monitor stays on the old AMD card** (Max, 2026-12-21), so every frame of the RTX is copied across. Measured on that monitor: almost no
   fps lost, but at high fps fewer pictures a second reach the screen, about 8 ms later. Drawing the desktop on the RTX (`COSMIC_RENDER_DEVICE`) needs a
   sign-out; my estimates say it would not be faster, so it waits for Max to say so again.
-- **The Windows card timer needs a rebuild on Windows** (`timer/build.cmd`, then one normal run). Its first reading after a level change counted all since
-  the game's start; `timer/cardtimer.cpp` is fixed as the Linux one is. Built but not run on Windows: it was only cross-compiled here (MinGW) to see that it
-  compiles, and `app/ltl-cardtimer.dll` is still the old build, without the fix.
 - To decide, for both systems: a stutter in which neither the CPU nor the card was busy is still named "graphics card" (`Frames.StutterCause`).
   "Held up while handing the frame over" would be truer. Left as it is, because Windows does the same.
 
