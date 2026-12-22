@@ -389,8 +389,8 @@ namespace Ltl
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
             // (written down beside the run, as the uncapped lines are: over a launcher's own choice of the same, such as nativ64's adaptive resolution)
-            var packLines = new List<string>();
-            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null, size => U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) { env[name] = value; packLines.Add(name + "=" + value); }
+            var packLines = new List<string>(); string exactScreen = null;   // (the screen the pack's settings name to the game)
+            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null, size => exactScreen = U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) { env[name] = value; packLines.Add(name + "=" + value); }
             U.Write(Lab.R(r.Label + "-pack-settings.txt"), string.Join("\r\n", packLines) + (packLines.Count > 0 ? "\r\n" : ""));   // (after the test's own settings: one of the pack's may name one of those)
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
@@ -441,6 +441,8 @@ namespace Ltl
             KeyScripts.ForBuild(eng, env);   // (after the measurement: it keeps the script file's checksum)
             lifetime.Advance(RunLifetime.Phase.Launch);
             var game = LaunchGame(r, exe, gameArgs, workDir, env);
+            // (as Play does: a desktop that opens a full-screen game beside the Lab, whichever screen the game asked for; nothing on Windows)
+            if (game is int started && exactScreen != null) { var fill = exactScreen; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen((uint)started, fill); } catch { } }); }
             if (!game.HasValue) return null;
             if (wprOn && Os.Name == "Linux") { var g = Os.Helper.Request("wpr", new[] { "game", r.Label, game.Value.ToString() }, 15000); if (!g.StartsWith("ok")) Event($"{r.Label}: the recorder was not told which program is the game: {g}"); }
             var session = new BenchmarkSession
