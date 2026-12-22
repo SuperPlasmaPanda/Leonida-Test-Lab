@@ -381,6 +381,10 @@ namespace Ltl
             if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             if (eng.Save != "") env[eng.Save] = data;   // (this run's copy of the benchmark save, under the name this kind of build knows)
             if (eng != Engine.Victory) foreach (var l in r.Lines.Skip(1)) { if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; } }
+            // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game: a test's or its launcher's own line wins)
+            var runtimeDirs = Runtimes.Folders(exe, eng.Env).Where(kv => !env.ContainsKey(kv.Key)).ToList();
+            foreach (var kv in runtimeDirs) env[kv.Key] = kv.Value;
+            if (runtimeDirs.Count > 0) Event($"{r.Label}: the game is told where its upscaler files are, as its own launcher tells it: {string.Join(", ", runtimeDirs.Select(kv => kv.Key))}");
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)
             var asIs = r.Lines.Skip(1).Where(l => QueueCheck.Key(l) != null && QueueCheck.PassedAsIs(QueueCheck.Key(l))).ToList();
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);

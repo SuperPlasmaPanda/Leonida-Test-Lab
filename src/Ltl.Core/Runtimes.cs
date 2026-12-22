@@ -3,8 +3,10 @@
 // Runs the build's own SHA-256-verified script with the components matching this PC's graphics card, so the player
 // never has to open the build's own launcher.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace Ltl
@@ -39,6 +41,27 @@ namespace Ltl
                 return !File.Exists(Path.Combine(d, "D3D12", "D3D12Core.dll"));
             }
             catch { return false; }
+        }
+
+        // Where those files are, as the build's own launcher tells the game on every start (VODKA's: LARP_DLSS_PATH,
+        // LARP_FSR_PATH, LARP_XESS_PATH and LARP_STREAMLINE_DIR, each the folder of that name beside its program). The game
+        // looks nowhere else for DLSS, FSR or Streamline, so one the Test Lab starts itself is told the same: without it
+        // the files were downloaded and the game still said "DLSS not there". Only the folders that hold their file.
+        public static List<KeyValuePair<string, string>> Folders(string exe, string prefix)
+        {
+            var o = new List<KeyValuePair<string, string>>(); var script = ScriptOf(exe);
+            if (script == null || string.IsNullOrEmpty(prefix)) return o;
+            try
+            {
+                var roots = new[] { Path.GetDirectoryName(exe), Path.GetDirectoryName(Path.GetDirectoryName(script)) }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var (name, folder, file) in new[] { ("DLSS_PATH", "dlss", "nvngx_dlss.dll"), ("FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"), ("XESS_PATH", "xess", "libxess.dll"), ("STREAMLINE_DIR", "streamline", "sl.interposer.dll") })
+                {
+                    var d = roots.Select(r => Path.Combine(r, folder)).FirstOrDefault(p => File.Exists(Path.Combine(p, file)));
+                    if (d != null) o.Add(new KeyValuePair<string, string>(prefix + name, d));
+                }
+            }
+            catch { }
+            return o;
         }
 
         // The runtime components to download for this PC's graphics card.

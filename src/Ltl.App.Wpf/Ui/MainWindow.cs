@@ -845,6 +845,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             // the player's own play settings for this build (Play mode's PLAY SETTINGS; empty value: not passed)
             foreach (var kv in PlayOverrides(k.Name)) { if (!(kv.Key.StartsWith("VICTORY_") || kv.Key.StartsWith(eng.Env))) continue; if (kv.Value == "") psi.EnvironmentVariables.Remove(kv.Key); else psi.EnvironmentVariables[kv.Key] = kv.Value; }
+            // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game)
+            foreach (var kv in Runtimes.Folders(k.Exe, eng.Env)) if (!psi.EnvironmentVariables.ContainsKey(kv.Key)) psi.EnvironmentVariables[kv.Key] = kv.Value;
             // The save folder under the build's own prefix too (bandaid and the other packs read LARP_DATA_DIR, not
             // VICTORY_DATA_DIR). A DATA_DIR from the build's play settings wins (e.g. a copy of the test save).
             var ownDir = eng.Env + "DATA_DIR";

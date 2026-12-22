@@ -1011,6 +1011,10 @@ namespace Ltl
                 if (Os.Name == "Linux" ? Runtimes.ScriptOf(rexe) != null || Runtimes.Missing(rexe) : Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
                 Directory.CreateDirectory(Path.Combine(rdir, "D3D12")); File.WriteAllText(Path.Combine(rdir, "D3D12", "D3D12Core.dll"), "");
                 if (Runtimes.Missing(rexe)) throw new Exception("present D3D12Core flagged missing");
+                // (the game is told where its downloaded upscaler files are, as its own launcher tells it: only the folders that hold their file)
+                Directory.CreateDirectory(Path.Combine(rdir, "dlss")); File.WriteAllText(Path.Combine(rdir, "dlss", "nvngx_dlss.dll"), ""); Directory.CreateDirectory(Path.Combine(rdir, "fsr"));
+                var told = string.Join(";", Runtimes.Folders(rexe, "LARP_").Select(kv => kv.Key + "=" + kv.Value));
+                if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
                 Directory.Delete(rdir, true);
             });
         }
