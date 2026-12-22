@@ -193,7 +193,7 @@ namespace Ltl
 
         // The table: rank, picture, build (its best setup and settings under it), fps, 1% low, 0.1% low, stutters, ±, runs, fair.
         static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "smooth", "lat", "ram", "vram", "bound", "runs", "fair", "chev" };
-        static readonly double[] ColW = { 34, 66, -1, 88, 60, 62, 64, 54, 62, 58, 56, 60, 58, 46, 84, 28 };
+        static readonly double[] ColW = { 34, 66, -1, 84, 60, 68, 64, 54, 62, 62, 56, 60, 58, 46, 78, 28 };
         // Columns that go, in this order and one at a time, when there is no room for them all (they are in the row's tooltip).
         static readonly string[] Spare = { "smooth", "lat", "runs", "low01", "bound", "vram", "ram", "stut" };
         double buildMin = 230;   // (the build's own column gives way last, so "Fair" and the arrow stay in view)
@@ -253,9 +253,10 @@ namespace Ltl
             var kinds = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             foreach (var (label, isFlight) in new[] { ("Deck spin", false), ("Camera flight", true) })
             {
-                var tab = new RadioButton { Content = label, GroupName = "boardkind", Style = (Style)win.FindResource("ModeTab"), IsChecked = flight == isFlight,
+                var tab = new RadioButton { Content = label, Style = (Style)win.FindResource("ModeTab"), IsChecked = flight == isFlight,
                     ToolTip = isFlight ? "Camera flight: the camera flies a set route over the city. Run a test > Test > Camera flight"
                                        : "Deck spin: the camera turns on the deck of Jason's house" };
+                // (no GroupName: the pair is one group by its panel. By name, the tabs of the view being replaced were in it too, and on Linux took the light from the new one)
                 tab.Checked += (s, e) => { if (isFlight != IsFlightBoard(BoardSet)) { benchSig = null; ShowKind(isFlight); } };
                 kinds.Children.Add(tab);
             }
@@ -281,7 +282,7 @@ namespace Ltl
                 var key = c.Item3; bool on = benchSort == key && c.Item1 != "rank";
                 var t = c.Item1 == "build" || c.Item1 == "rank" ? Tx(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold) : Num(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold);
                 if (c.Item1 == "fair") { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }
-                var hit = new Border { Background = Brushes.Transparent, Child = t, Cursor = Cursors.Hand, ToolTip = c.Item4, Padding = new Thickness(c.Item1 == "build" ? 0 : 0, 0, c.Item1 == "build" || c.Item1 == "rank" || c.Item1 == "fair" ? 0 : 8, 0) };
+                var hit = new Border { Background = Brushes.Transparent, Child = t, Cursor = Cursors.Hand, ToolTip = c.Item4, Padding = new Thickness(0, 0, on || c.Item1 == "build" || c.Item1 == "rank" || c.Item1 == "fair" ? 0 : 8, 0) };   // (the sort arrow stands in the gap beside the column: a narrow one cut it off)
                 hit.MouseLeftButtonUp += (s, e) => { if (benchSort == key) benchDesc = !benchDesc; else { benchSort = key; benchDesc = key != "build" && key != "stut" && key != "noise" && key != "ram" && key != "vram" && key != "lat"; } Lab.Set("BenchSort", benchSort + "|" + (benchDesc ? "1" : "0")); benchSig = null; ShowBench(); };
                 Put(hg, hit, c.Item1);
             }

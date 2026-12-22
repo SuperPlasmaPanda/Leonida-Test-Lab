@@ -183,7 +183,7 @@ namespace Ltl
             only.Click += (s, e) => say(false); yes.Click += (s, e) => say(true);
             var links = new StackPanel { Orientation = Orientation.Horizontal }; links.Children.Add(example); statsEx.Margin = new Thickness(12, 0, 0, 0); links.Children.Add(statsEx);
             sp.Children.Add(Footer(links, no, only, yes));
-            SetFrame(w, sp); w.Show(); yes.Focus();
+            yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (no button has the focus or answers Enter: the window comes up by itself, and a key meant for something else is not a yes. Tab reaches them)
         }
         const string StatsWhy = "Anonymous stats too? Which builds crash on which cards, how long shader warm-ups take, the settings people play with, how Play sessions end, what causes stutters, video memory use and Lab steps that fail. So we know what to fix and test first.";
         // Two columns: what is in it, what never is.
@@ -214,7 +214,7 @@ namespace Ltl
             no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
             yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => Stats.SendPending()); };
             sp.Children.Add(Footer(example, no, yes));
-            SetFrame(w, sp); w.Show(); yes.Focus();
+            yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (as the first-start question: only a button that was picked answers)
         }
 
         // ---------------- a report, readable ----------------

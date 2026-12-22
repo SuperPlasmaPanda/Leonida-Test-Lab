@@ -11,6 +11,8 @@ The Test Lab now runs on Linux as well as Windows, with the same window, tests a
 - Benchmark page: "Community results" opens the community leaderboard on the web
 - Share picture: a camera flight is said to be timed on a camera flight, not on the deck, and several runs are called their average
 - The Update button of a 2.0 Test Lab takes 3.0. An update that was cut off is finished at the next start, or the version before is put back, and says so
+- The first-start question about bug reports and stats is answered only by the button you pick: Enter, pressed for something else as the window came up, was a yes
+- Benchmark page: the arrow of the sorted column is no longer cut off in a narrow column. On Linux, Deck spin | Camera flight shows which one you are on again
 - The download an update came from (about 150 MB) is deleted once the new version runs
 - Play: a build you picked that has no benchmark yet is still the picked one after a restart
 - Reading a card recording with a long stretch of missing times is a little faster (request #32); every reading keeps its time

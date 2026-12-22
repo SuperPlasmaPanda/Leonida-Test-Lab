@@ -176,6 +176,22 @@ namespace Ltl
                 ui.shareQuiet = true; ui.ShareCard(); log.Add("      share picture (A against B): " + ui.lastShare); ui.cmp[1] = null; ui.ShareCard(); log.Add("      share picture (one build): " + ui.lastShare);
             });
             step("settings window", () => { var keep = U.Read(Lab.CfgFile); ui.shareQuiet = true; ui.SettingsDialog(); if (U.Read(Lab.CfgFile) == "") throw new Exception("Settings.txt emptied"); log.Add($"      rounds {Lab.GetInt("AbRounds", 3, 2, 5)}, runs {Lab.GetInt("DefaultRuns", 1, 1, 5)}, warm-up {Lab.Get("WarmUp", "1")}, busy check {Lab.Get("BusyCheck", "1")}"); });
+            step("the first-start question and the stats question: no button has the focus or answers Enter", () =>
+            {
+                foreach (var ask in new Action[] { ui.AskReports, ui.AskStats })
+                {
+                    ask(); var w = ui.reportsAsk;
+                    try
+                    {
+                        w.UpdateLayout(); var buttons = new List<Button>(); Action<DependencyObject> walk = null;
+                        walk = o => { if (o is Button b) buttons.Add(b); for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++) walk(VisualTreeHelper.GetChild(o, i)); }; walk(w);
+                        if (buttons.Count < 4) throw new Exception($"{w.Title}: {buttons.Count} buttons found");
+                        var bad1 = buttons.FirstOrDefault(b => b.IsDefault || b.IsFocused); if (bad1 != null) throw new Exception($"{w.Title}: \"{bad1.Content}\" answers a stray key");
+                        if (buttons.Any(b => !b.Focusable || !b.IsTabStop)) throw new Exception($"{w.Title}: a button Tab does not reach");
+                    }
+                    finally { w.Close(); }
+                }
+            });
             step("agent files", () => { WriteAgentFiles(); if (Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))) == null) throw new Exception(".mcp.json not readable"); log.Add("      " + U.Read(Path.Combine(Lab.Root, ".mcp.json")).Replace("\n", " ").Replace("  ", " ")); log.Add("      AGENTS.md has this PC's path: " + U.Read(Path.Combine(Lab.Root, "AGENTS.md")).Contains(Words.LabProgram)); });
             step("frame detail", () =>
             {

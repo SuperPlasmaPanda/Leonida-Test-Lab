@@ -48,9 +48,10 @@ namespace Ltl
             acts.Children.Add(Flat("Open the website", "\uE774", () => U.Open(CommunitySite), "The same leaderboard on the web: " + CommunitySite));
             head.Children.Add(acts);
             var seg = new StackPanel { Orientation = Orientation.Horizontal };
+            var fill = Guid.NewGuid().ToString("N");   // (groups of this filling alone: by one name the choices being replaced were in them too)
             void choice(string group, string label, string value, string now, Action<string> set, string tip)
             {
-                var rb = new RadioButton { Content = label, GroupName = "comm" + group, Style = (Style)win.FindResource("ModeTab"), IsChecked = value == now, ToolTip = tip };
+                var rb = new RadioButton { Content = label, GroupName = "comm" + group + fill, Style = (Style)win.FindResource("ModeTab"), IsChecked = value == now, ToolTip = tip };
                 rb.Checked += (s, e) => { set(value); FillCommunity(box); };
                 seg.Children.Add(rb);
             }
