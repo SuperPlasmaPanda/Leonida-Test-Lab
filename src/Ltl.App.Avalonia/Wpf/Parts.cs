@@ -185,6 +185,7 @@ namespace Ltl
         public const FontWeight Normal = FontWeight.Normal, SemiBold = FontWeight.SemiBold, Bold = FontWeight.Bold, Black = FontWeight.Black;
     }
     static class FontStyles { public const FontStyle Normal = FontStyle.Normal, Italic = FontStyle.Italic; }
+    static class FontStretches { public const FontStretch Normal = FontStretch.Normal; }
     enum FontNumeralAlignment { Normal, Proportional, Tabular }
     static class Typography
     {

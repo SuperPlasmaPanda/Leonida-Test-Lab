@@ -21,6 +21,8 @@ namespace Ltl
 {
     public partial class MainUi
     {
+        // The checks of this system's own window parts; a system without any leaves it out.
+        static partial void OwnLook(Action<string, Action> step, MainUi ui);
         // --selftest: everything that can be checked without a person: the window and its dialogs are
         // built, every result on this PC is read, a comparison and the agent's tools are tried. The
         // findings go to Results\Internal\selftest.txt.
@@ -47,11 +49,7 @@ namespace Ltl
             var ui = new MainUi();
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
-            step("the lines between a menu's entries are the Lab's own (a menu takes them by the menu's key, not by their kind)", () =>
-            {
-                var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));
-                if (!(menus[MenuItem.SeparatorStyleKey] is Style)) throw new Exception("Menus.xaml has no style under MenuItem.SeparatorStyleKey: menus draw Windows' own bright line");
-            });
+            OwnLook(step, ui);   // (the checks of what only this system's windows have: WindowsLook.cs)
             step("Events: a run that was timed shows as done, in either shape of the runner's last line, and a flight too", () =>
             {
                 var lines = new[] { "[2026-12-22 11:03:00] started: a-r1", "[2026-12-22 11:06:06] done: a-r1 (done (external: timed by PresentMon from 117 s, 02:22 in all))",
@@ -82,15 +80,6 @@ namespace Ltl
                         if (got != want) throw new Exception($"{pre}: resolution {got} (expected {want})");
                     }
                     finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
-                }
-            });
-            step("tips and menus name the Lab's own font (each is a window of its own and takes none from the Lab's)", () =>
-            {
-                var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));
-                foreach (var (what, st) in new[] { ("a tip on the main window", ui.win.Resources[typeof(ToolTip)] as Style), ("a tip elsewhere", menus[typeof(ToolTip)] as Style), ("a menu", menus[typeof(ContextMenu)] as Style) })
-                {
-                    var f = st?.Setters.OfType<Setter>().FirstOrDefault(x => x.Property == Control.FontFamilyProperty)?.Value as FontFamily;
-                    if (f == null || !f.Source.Contains("LTL Sans")) throw new Exception(what + " names " + (f?.Source ?? "no font"));
                 }
             });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
