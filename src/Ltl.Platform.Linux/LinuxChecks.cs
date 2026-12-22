@@ -205,6 +205,8 @@ namespace Ltl
                 var x = Packs.Parse(text + "test=MYGAME_PAD=off\ntest=MYGAME_WINDOW={MYGAME_SIZE}\nshape_size=MYGAME_SIZE\nexact_screen=MYGAME_FULL=1 MYGAME_ON={screen}\n");
                 string onScreen(string size) => string.Join(" ", x.TestSettings(n => n == "MYGAME_SIZE" ? size : null, s => s == "2560x1440" ? "DP-4" : null).Select(z => z.Name + "=" + z.Value));
                 Must(onScreen("2560x1440") == "MYGAME_FULL=1 MYGAME_ON=DP-4 MYGAME_PAD=off" && onScreen("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080", "a picture as large as a screen has to fill it: " + onScreen("2560x1440"));
+                var pl = Packs.Parse(text + "play=MYGAME_FULL=1\nplay=MYGAME_ON={main_screen}\nplay=PATH=/x\n"); string inPlay(string main) => string.Join(" ", pl.PlaySettings(() => main).Select(z => z.Name + "=" + z.Value));
+                Must(inPlay("DP-4") == "MYGAME_FULL=1 MYGAME_ON=DP-4" && inPlay(null) == "MYGAME_FULL=1", "the settings for Play: " + inPlay("DP-4"));
                 var entry = new[] { "[Desktop Entry]", "TryExec=/home/me/Lab/leonida-test-lab" };
                 Must(LinuxDesktop.Taken(entry, "/tmp/copy/leonida-test-lab", f => true) && !LinuxDesktop.Taken(entry, "/tmp/copy/leonida-test-lab", f => false) && !LinuxDesktop.Taken(null, "/tmp/copy/leonida-test-lab", f => true) && !LinuxDesktop.Taken(entry, "/home/me/Lab/leonida-test-lab", f => true), "a copy may not take the menu place of a Lab that is still there");
                 Must(LinuxDesktop.SdlName("DP-2", 600, 340) == "DP-2 27\"" && LinuxDesktop.SdlName("DVI-I-1", 410, 310) == "DVI-I-1 20\"", "a screen's name as SDL gives it to games");
