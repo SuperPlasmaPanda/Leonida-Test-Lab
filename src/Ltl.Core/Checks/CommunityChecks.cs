@@ -129,6 +129,10 @@ namespace Ltl
                 if (item(null, "Frame cap").Ok != null || item(of(35, 35), "Motion blur").Ok != null) throw new Exception("a setting nothing shows was called confirmed");
                 if (!SettingsCheck.Run(asked, new[] { "x" }, of(35, 35)).Why.Contains("not confirmed")) throw new Exception("it does not say what is not confirmed");
                 if (SettingsCheck.Run(asked, new[] { "I x what=fg_active mode=2x multiplier=2x" }).Items.First(i => i.Name == "Frame generation").Ok != false) throw new Exception("frame generation on in the log was missed");
+                // (VODKA 0.9 says what its card can do, with a factor: "available: at most 3 generated to each frame" is not "on", 22 Dec 2026)
+                var can = new[] { "dlss           frame generation by DLSS available: at most 3 generated to each frame of the title (4x)", "dlss           frame generation by FSR available: at most 1 generated to each frame of the title (2x); versions 3.1.6" };
+                if (SettingsCheck.Run(new[] { "LARP_FRAME_GENERATION=off" }, can).Items.First(i => i.Name == "Frame generation").Ok != null) throw new Exception("frame generation the build only can do was read as on (or as off)");
+                if (SettingsCheck.Run(new[] { "LARP_FRAME_GENERATION=off" }, can.Concat(new[] { "dlss           frame generation by DLSS: 1 generated to each frame of the title (2x)" }).ToList()).Items.First(i => i.Name == "Frame generation").Ok != false) throw new Exception("frame generation on, after a line of what the build can do, was missed");
             });
             step("overlay: a setting that is no mode is the default one", () => { foreach (var (set, want) in new[] { ("1", "detailed"), ("", "detailed"), ("0", "off"), ("Off", "off"), ("small", "small"), ("detailed", "detailed") }) if (OverlayModes.Pick(set, "detailed") != want) throw new Exception($"\"{set}\" gave {OverlayModes.Pick(set, "detailed")}, not {want}"); });
             step("overlay: its key steps through in one game, and the next starts as Settings says", () =>

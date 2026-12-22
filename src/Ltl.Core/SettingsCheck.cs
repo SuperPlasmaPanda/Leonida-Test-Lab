@@ -54,6 +54,8 @@ namespace Ltl
             // Frame generation asked off: the build's log says when it is on; and when the game drew as many frames as were
             // shown, none was made up. (nativ64 logs its own frame count each second: metrics.frames ... frames=)
             new CheckRule { Name = "Frame generation", KeyRx = @"(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b",
+                // (a line of what the build can do is not one of what it does: "frame generation by DLSS available: at most 3 generated to each frame", VODKA 0.9; the words FrameGen.cs leaves out too)
+                Not = @"\bavailable\b|\bat most\b|\bnot there\b",
                 Judge = (v, lo) => Off(v) ? false : (bool?)null,
                 Frames = (v, m) => !Off(v) ? null : m.Generated != null ? Tuple.Create("measured: " + m.Generated, false)
                     : m.GameFps is double g && g > 0 && m.ShownFps > 0 ? Tuple.Create($"measured: the game drew {U.F(g, "0.0")} frames a second and {U.F(m.ShownFps, "0.0")} were shown", m.ShownFps < 1.25 * g) : null },
