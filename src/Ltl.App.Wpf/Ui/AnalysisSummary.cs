@@ -96,7 +96,7 @@ namespace Ltl
             // frame cap
             var cap = F(@"^frame rate\s+.*?made (\d+)"); var cap2 = F(@"^frame rate\s+.*?(\d+) frames a second"); string aCap = A("FRAME_RATE");
             string gotCap = cap.Success ? cap.Groups[1].Value : cap2.Success ? cap2.Groups[1].Value : "";
-            rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : aCap + " fps", Got = gotCap == "" ? "Not in the log" : gotCap + " fps", State = aCap == null ? "info" : aCap == gotCap ? "ok" : "bad", Tip = "The fps the game is held to" });
+            rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : Community.NoCap(aCap) ? "Uncapped" : aCap + " fps", Got = gotCap == "" ? "Not in the log" : Community.NoCap(gotCap) ? "Uncapped" : gotCap + " fps", State = aCap == null ? "info" : aCap == gotCap || Community.NoCap(aCap) && Community.NoCap(gotCap) ? "ok" : "bad", Tip = "The fps the game is held to" });
             // frame generation: generated frames count in PresentMon's fps
             var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"DLSS frame generation: on, (\d+) generated");
             string gotFg = fg.Success ? $"On, {fg.Groups[1].Value} ({int.Parse(fg.Groups[2].Value) + 1}x)" : fgOn.Success ? $"On ({int.Parse(fgOn.Groups[1].Value) + 1}x)" : fgOff ? "Off" : "Not in the log";
@@ -152,7 +152,7 @@ namespace Ltl
             else
             {
                 // 1. the numbers
-                double cap = 0; foreach (var l in U.Lines(Lab.R(label + "-switches.txt"))) { var mc = Regex.Match(l, @"^[A-Z0-9]+_(FRAME_RATE|FPS_CAP|FPS_LIMIT)=(\d+)$"); if (mc.Success) cap = U.D(mc.Groups[2].Value); }
+                double cap = 0; foreach (var l in U.Lines(Lab.R(label + "-switches.txt"))) { var mc = Regex.Match(l, @"^[A-Z0-9]+_(FRAME_RATE|FPS_CAP|FPS_LIMIT)=(\d+)$"); if (mc.Success) cap = Community.NoCap(mc.Groups[2].Value) ? 0 : U.D(mc.Groups[2].Value); }   // (1000 and up is no cap: no tile)
                 Func<string, string, string, string> Nf = (k, fmt, unit) => { var v = N(k); return double.IsNaN(v) ? "–" : v.ToString(fmt, U.Inv) + (unit ?? ""); };   // (a value an older run has not got: a dash, not NaN)
                 var strip = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, 0, 12) };
                 Action<string, string, string, string> tile = (val, lab, col, tip) => { var s = Stat(val, lab, 28, col, tip); s.Margin = new Thickness(0, 0, 14, 0); strip.Children.Add(s); };

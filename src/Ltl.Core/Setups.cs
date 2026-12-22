@@ -109,7 +109,7 @@ namespace Ltl
             foreach (var x0 in U.Lines(Lab.R(last + "-switches.txt")))
             {
                 var m = Regex.Match(Regex.Replace(x0.Trim('﻿'), @"\s+\(from its launcher\)$", "").Trim(), "^([A-Z][A-Z0-9_]*)=(.*)$"); if (m.Success && !Regex.IsMatch(m.Groups[1].Value, "^(ARGS|FEATURES|TIMED)$") && !QueueCheck.GameSetting(m.Groups[1].Value)) continue;
-                if (m.Success && !Regex.IsMatch(m.Groups[1].Value, "DIR$|_KEYS$|FRAMETIME_DUMP|SHOT_|AUTO_A$|SKIP_BINK")) d[m.Groups[1].Value] = m.Groups[2].Value;
+                if (m.Success && !Regex.IsMatch(m.Groups[1].Value, "DIR$|_KEYS$|FRAMETIME_DUMP|SHOT_|AUTO_A$|SKIP_BINK")) d[m.Groups[1].Value] = Community.Shown(m.Groups[1].Value, m.Groups[2].Value);
             }
             return d;
         }

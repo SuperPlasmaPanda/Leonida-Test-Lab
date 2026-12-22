@@ -18,6 +18,8 @@ namespace Ltl
         public string Name, KeyRx, LogRx, Not, Prefer; public Func<string, string, bool?> Judge;
         // What the run's own frames say where the log is silent: the words and the verdict (null: they do not tell either).
         public Func<string, Measured, Tuple<string, bool>> Frames;
+        const string UwAtWork = @"^uw: (patched the game|game code differs)|ultrawide on res=", UwSilent = "no line of the add-on changing the game";
+        const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b";   // (a build's line of frame generation at work)
         public static readonly CheckRule[] All =
         {
             new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
@@ -53,15 +55,29 @@ namespace Ltl
                 } },
             // Frame generation asked off: the build's log says when it is on; and when the game drew as many frames as were
             // shown, none was made up. (nativ64 logs its own frame count each second: metrics.frames ... frames=)
-            new CheckRule { Name = "Frame generation", KeyRx = @"(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b",
+            new CheckRule { Name = "Frame generation", KeyRx = @"(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = FgAtWork,
                 // (a line of what the build can do is not one of what it does: "frame generation by DLSS available: at most 3 generated to each frame", VODKA 0.9; the words FrameGen.cs leaves out too)
                 Not = @"\bavailable\b|\bat most\b|\bnot there\b",
-                Judge = (v, lo) => Off(v) ? false : (bool?)null,
+                // (no line of it at work: the build's own word on the setting, "frame_generation=off" in its settings or presents
+                //  line. The last one counts: a settings line names its file's value first, then what the environment fixed.)
+                Read = (log, asked) =>
+                {
+                    if (log.Any(x => Regex.IsMatch(x, FgAtWork, RegexOptions.IgnoreCase) && !Regex.IsMatch(x, @"\bavailable\b|\bat most\b|\bnot there\b", RegexOptions.IgnoreCase))) return null;
+                    for (int i = log.Count - 1; i >= 0; i--) { var ms = Regex.Matches(log[i], @"\bframe_generation\s*=\s*\w+(\s*\([A-Z][A-Z0-9_]*\))?"); if (ms.Count > 0) return ms[ms.Count - 1].Value; }
+                    return "";
+                },
+                Judge = (v, lo) =>
+                {
+                    var set = Regex.Match(lo, @"^frame_generation\s*=\s*(\w+)"); if (!set.Success) return Off(v) ? false : (bool?)null;
+                    bool off = Regex.IsMatch(set.Groups[1].Value, "^(off|false|0|none)$"); return Off(v) ? off : off ? false : (bool?)null;
+                },
                 Frames = (v, m) => !Off(v) ? null : m.Generated != null ? Tuple.Create("measured: " + m.Generated, false)
                     : m.GameFps is double g && g > 0 && m.ShownFps > 0 ? Tuple.Create($"measured: the game drew {U.F(g, "0.0")} frames a second and {U.F(m.ShownFps, "0.0")} were shown", m.ShownFps < 1.25 * g) : null },
             // Play's Picture shape (PictureShape.cs): the VI-Ultrawide add-on built into a build says when it patched the game
-            new CheckRule { Name = "Picture shape (ultrawide add-on)", KeyRx = @"ULTRAWIDE$", LogRx = @"^uw: (patched the game|game code differs)|ultrawide on res=",
-                Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : (bool?)null },
+            new CheckRule { Name = "Picture shape (ultrawide add-on)", KeyRx = @"ULTRAWIDE$", LogRx = UwAtWork,
+                // (asked off: the add-on says so when it changes the game, at the start; a log without that line shows it did not)
+                Read = (log, asked) => Off(asked) && !log.Any(x => Regex.IsMatch(x, UwAtWork, RegexOptions.IgnoreCase)) ? UwSilent : null,
+                Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : Off(v) ? lo == UwSilent || lo.Contains("differs") : (bool?)null },
             new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
                 Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
             new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+", Prefer = @"ray_?reconstruction\s*=\s*true|" + Upscale.AtWork,

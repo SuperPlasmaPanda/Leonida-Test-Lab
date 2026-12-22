@@ -31,6 +31,16 @@ namespace Ltl
         // Frame rates that caps and screens hold a game at.
         static readonly double[] Rates = { 30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 175, 180, 200, 240, 280, 360 };
         public const string CapRx = @"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)=";
+        // A cap value that caps nothing: off, unlimited, 0, or a rate no card reaches (1000 and up: what NoCapLines gives a
+        // build that takes no "unlimited"). Shown and compared as "Uncapped" everywhere; a lower cap keeps its number.
+        public static bool NoCap(string value)
+        {
+            var v = (value ?? "").Trim(); if (Regex.IsMatch(v, "^(0|unlimited|off|none)$", RegexOptions.IgnoreCase)) return true;
+            return double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 1000;
+        }
+        public static bool CapName(string key) => Regex.IsMatch(key ?? "", "(^|_)" + CapRx.TrimEnd('=') + "$", RegexOptions.IgnoreCase);
+        // (a setting's value as it is shown and compared: every way of asking for no cap reads the same)
+        public static string Shown(string key, string value) => CapName(key) && NoCap(value) ? "Uncapped" : value;
 
         // Held at one rate: the median sits within 2% of a cap or screen rate (or the screen's own, or half of it) and
         // over half the frames sit within 3% of the median. Without frame times (a camera flight): the median alone.

@@ -63,7 +63,7 @@ namespace Ltl
             var s = Switches(label); var o = new List<string>(); string get(string rx) => s.FirstOrDefault(kv => Regex.IsMatch(kv.Key, rx)).Value;
             var up = (get(@"(^|_)UPSCALER$") ?? "").ToLowerInvariant();
             if (up != "") o.Add(up == "dlss-rr" ? "DLSS RR" : up == "dlss" ? "DLSS" : up == "dlaa" ? "DLAA" : up == "fsr" ? "FSR" : up == "xess" ? "XeSS" : up == "off" || up == "none" ? "No upscaler" : up);
-            var cap = get(@"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|MAX_FPS)$"); if (!string.IsNullOrEmpty(cap)) o.Add(Regex.IsMatch(cap, "^(0|unlimited|off)$", RegexOptions.IgnoreCase) ? "Uncapped" : cap + " cap");
+            var cap = s.FirstOrDefault(kv => Community.CapName(kv.Key)).Value; if (!string.IsNullOrEmpty(cap)) o.Add(Community.NoCap(cap) ? "Uncapped" : cap + " cap");
             var res = get(@"(^|_)RESOLUTION$"); var sc = get(@"(UPSCALER_SCALE|RENDER_SCALE)$"); string pic = "";
             var rm = Regex.Match(res ?? "", @"(\d{3,4})\s*[x×]\s*(\d{3,4})"); if (rm.Success) pic = rm.Groups[2].Value + "p";
             if (U.TryD(sc, out var scv) && up != "dlaa" && up != "off") { var nm = Math.Abs(scv - 0.6667) < 0.01 ? "Q" : Math.Abs(scv - 0.58) < 0.01 ? "B" : Math.Abs(scv - 0.5) < 0.01 ? "P" : Math.Abs(scv - 0.333) < 0.01 ? "UP" : ""; pic += (pic == "" ? "" : " ") + (nm != "" ? nm : "×" + scv.ToString("0.##", U.Inv)); }

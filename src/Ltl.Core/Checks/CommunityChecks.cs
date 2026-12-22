@@ -22,6 +22,13 @@ namespace Ltl
 
         internal static void Run(Action<string, Action> step)
         {
+            step("caps: 1000 and up, off, unlimited and 0 all read Uncapped; a lower cap keeps its number", () =>
+            {
+                foreach (var v in new[] { "1000", "1200", "unlimited", "Off", "0", "none" }) if (Community.Shown("LARP_FRAME_RATE", v) != "Uncapped") throw new Exception(v + " is shown as " + Community.Shown("LARP_FRAME_RATE", v));
+                foreach (var v in new[] { "60", "999", "30", "" }) if (Community.Shown("BEER_FRAME_RATE", v) != v) throw new Exception("a cap of " + v + " is shown as " + Community.Shown("BEER_FRAME_RATE", v));
+                if (Community.Shown("LARP_UPSCALER_SCALE", "0") != "0" || Community.Shown("LARP_FRAME_RATE_SMOOTH", "off") != "off") throw new Exception("a setting that is no cap was reworded");
+                foreach (var k in new[] { "FRAME_RATE", "X_FRAME_CAP", "VODKA_FPS_LIMIT", "A_FPS_CAP", "B_MAX_FPS" }) if (!Community.CapName(k)) throw new Exception(k + " is not seen as a cap");
+            });
             step("community: a fair uncapped run may be shared", () =>
             {
                 var why = Community.Why(RunOf(41.2), Check(), Spread(41.2), 144); if (why != null) throw new Exception("refused: " + why);
@@ -115,6 +122,34 @@ namespace Ltl
                 var c = Community.Changes(r, own); if (c.Count > 0) throw new Exception("marked as changes: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
                 ((List<object>)r["extra_settings"])[0] = "NATIV64_VKX_PRESET=ps5_pro"; ((List<object>)r["extra_settings"]).Add("NATIV64_VKX_SHADOW_RESOLUTION=512");
                 c = Community.Changes(r, own); if (string.Join(",", c.Select(x => Json.S(x, "setting"))) != "NATIV64_VKX_PRESET,NATIV64_VKX_SHADOW_RESOLUTION") throw new Exception("a real change was left out: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
+            });
+            step("settings check: frame generation off is read from the build's own word on it (LMB, VODKA 0.8, Beer)", () =>
+            {
+                Func<string, string[], bool?> fg = (ask, log) => SettingsCheck.Run(new[] { ask }, log).Items.First(i => i.Name == "Frame generation").Ok;
+                var lmb = new[] { @"2026-12-20T21:55:09.906996Z  INFO larp_gpu::present_queue: presents: on the graphics queue dedicated_mib=15995 frame_generation=false frame_warp=false requested=""auto""",
+                    "dlss           frame generation by DLSS available: at most 5 generated to each frame of the title (6x)",
+                    "settings       lab-lmb.toml: 12 of 130 options set: resolution=2560x1440, frame_rate=60, upscaler=dlss-rr, frame_generation=off, frame_generator=dlss, reflex=on" };
+                if (fg("LARP_FRAME_GENERATION=off", lmb) != true) throw new Exception("LMB: off was not confirmed (" + fg("LARP_FRAME_GENERATION=off", lmb) + ")");
+                // (a settings line names its file's value first, then what the environment fixed: the last one is in effect)
+                var beer = new[] { "dlss           frame generation by DLSS not there: no streamline\\sl.interposer.dll",
+                    "settings       settings.ini: 15 of 131 options set: hdr=off, frame_generation=2x, frame_generator=dlss, reflex=on; fixed by the environment: frame_rate=1000 (BEER_FRAME_RATE), frame_generation=off (BEER_FRAME_GENERATION)" };
+                if (fg("BEER_FRAME_GENERATION=off", beer) != true) throw new Exception("Beer: off was not confirmed");
+                var on = new[] { "settings       settings.ini: 3 of 131 options set: frame_generation=2x, frame_generator=dlss" };
+                if (fg("LARP_FRAME_GENERATION=off", on) != false) throw new Exception("asked off, the log says 2x: not marked");
+                if (fg("LARP_FRAME_GENERATION=2x", on) != null) throw new Exception("asked 2x: a settings line alone does not show frames were generated");
+                if (fg("LARP_FRAME_GENERATION=2x", lmb) != false) throw new Exception("asked 2x, the log says off: not marked");
+                var atWork = new[] { "settings       x.ini: frame_generation=off", "dlss           frame generation: 1 generated to each frame of the title (2x)" };
+                if (fg("LARP_FRAME_GENERATION=off", atWork) != false) throw new Exception("a line of frame generation at work must win over the settings line");
+                if (fg("LARP_FRAME_GENERATION=off", new[] { "nothing about it" }) != null) throw new Exception("a silent log was judged");
+            });
+            step("settings check: the ultrawide add-on asked off is confirmed by a log without its line", () =>
+            {
+                Func<string, string[], bool?> uw = (ask, log) => SettingsCheck.Run(new[] { ask }, log).Items.First(i => i.Name.StartsWith("Picture shape")).Ok;
+                var plain = new[] { "hook: back-buffer block of 0x5e00000 bytes for a 2560x1440 output, 2 of 2 budgets patched ultrawide_ui=None", "bench route: env LARP_ULTRAWIDE=0" };
+                if (uw("LARP_ULTRAWIDE=0", plain) != true) throw new Exception("off with a silent log was not confirmed");
+                if (uw("LARP_ULTRAWIDE=0", new[] { "uw: patched the game for 4:3" }) != false) throw new Exception("asked off, the add-on patched the game: not marked");
+                if (uw("LARP_ULTRAWIDE=1", plain) != null) throw new Exception("asked on with a silent log was judged");
+                if (uw("LARP_ULTRAWIDE=1", new[] { "uw: patched the game for 4:3" }) != true) throw new Exception("asked on and patched: not confirmed");
             });
             step("settings check: the cap and frame generation from the run's frames, never guessed", () =>
             {
