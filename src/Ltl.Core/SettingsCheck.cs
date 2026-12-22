@@ -62,9 +62,11 @@ namespace Ltl
                 Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : (bool?)null },
             new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
                 Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
-            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+", Prefer = @"ray_?reconstruction\s*=\s*true",
+            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+", Prefer = @"ray_?reconstruction\s*=\s*true|" + Upscale.AtWork,
                 Judge = (v, lo) =>
                 {
+                    // (an upscaler's line says the size it makes: that one alone. The window can have another, the build fits the picture into it)
+                    var made = Regex.Match(lo, @"\b(?:output|upscale)=(\d+x\d+)"); if (made.Success && Regex.IsMatch(v, @"\d{3,4}x\d{3,4}")) lo = made.Groups[1].Value;
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
                     var asked = Regex.Match(v, @"(\d{3,4})x(\d{3,4})"); if (asked.Success && sizes.Count > 0) return Regex.IsMatch(lo, @"\b" + asked.Groups[1].Value + @"\s*[x×]\s*" + asked.Groups[2].Value + @"\b");
                     var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
@@ -133,6 +135,9 @@ namespace Ltl
         static readonly Regex sizesOut = new Regex(@"\b(present|output|display)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:optimal_|max_)?(render|input)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
         static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
         public const string LineRx = @"(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
+        // nativ64's lines of the upscaler really drawing. Its earlier line (what=sr_active present=) counts from the window's size,
+        // which is not the picture's: that is drawn at the size set and then fitted into the window (21 Dec 2026).
+        public const string AtWork = @"\bwhat=rr_live\b|\bdlss_first_dispatch=1\b";
         public const string PresetRx = @"(dlss|ngx|dlssd|ray reconstruction|super ?resolution)[^\r\n]*\bpreset\b\s*[=:]?\s*""?[A-Z]\b";
         // A mode's share of the shown size (0: not a mode). "0.58" and "balanced" both give 0.58.
         public static double RatioOf(string v)
@@ -145,7 +150,7 @@ namespace Ltl
         // Pure. null when the log shows nothing of the upscaler.
         public static Seen Read(IList<string> log)
         {
-            var s = new Seen(); string first = null;
+            var s = new Seen(); string first = null; bool working = false;
             foreach (var l in log)
             {
                 if (!Regex.IsMatch(l, Ctx, RegexOptions.IgnoreCase)) continue;
@@ -155,6 +160,7 @@ namespace Ltl
                 if (m.Success && double.TryParse(m.Groups[sh].Value, out var oh) && oh > 0)
                 {
                     var r = Math.Round(double.Parse(m.Groups[rh].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                    if (!working && Regex.IsMatch(l, AtWork)) { working = true; first = null; s.Changed = null; }
                     if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[sw].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }

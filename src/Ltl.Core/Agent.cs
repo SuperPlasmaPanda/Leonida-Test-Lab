@@ -1019,7 +1019,7 @@ namespace Ltl
                     var why = Community.Share(dir, r.Label, dry, S(a, "board_why"));
                     if (why != null) { skipped.Add(new D { ["run"] = r.Label, ["why"] = why }); continue; }
                     // (what the board's * will list for it: its changes from the build's defaults)
-                    object changes = null; try { var rj = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); if (S(a, "board_why") != null && rj is D rd) rd["board_why"] = S(a, "board_why"); changes = Community.Changes(rj, Community.LauncherDefaults(Json.S(rj, "exe"))); } catch { }
+                    object changes = null; try { var rj = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); if (S(a, "board_why") != null && rj is D rd) rd["board_why"] = S(a, "board_why"); changes = Community.Changes(rj, Community.OwnDefaults(Json.S(rj, "exe"))); } catch { }
                     sent.Add(new D { ["run"] = r.Label, ["fps"] = r.Fps, ["changes"] = changes });
                 }
                 if (!dry) Community.SendPending();

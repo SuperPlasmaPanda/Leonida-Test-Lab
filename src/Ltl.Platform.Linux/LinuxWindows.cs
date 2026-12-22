@@ -58,6 +58,19 @@ namespace Ltl
         }
         // (Wayland has no such wish: there a game's window can be covered. Its picture and its frame times do not need it on top)
         public void KeepOnTop(IntPtr w, IntPtr under) { if (w != IntPtr.Zero && OnWayland(w) == null) x11.KeepOnTop(w, under); }
+        public bool Over(IntPtr other, IntPtr game)
+        {
+            if (other == IntPtr.Zero || other == game || game == IntPtr.Zero) return false; var screens = XScreens.All(); var a = PlaceOf(other, screens); var b = PlaceOf(game, screens); if (a == null || b == null || a.Minimized) return false;
+            double w = Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X), h = Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y); return w > 8 && h > 8;
+        }
+        public string ShownOn(IntPtr w)
+        {
+            var screens = XScreens.All(); var p = w == IntPtr.Zero ? null : PlaceOf(w, screens); if (p == null) return null; double x = p.X + p.Width / 2, y = p.Y + p.Height / 2;
+            var s = screens.FirstOrDefault(z => x >= z.X && x < z.X + z.Width && y >= z.Y && y < z.Y + z.Height); if (s == null) return null;
+            string card = null; try { foreach (var d in Directory.GetDirectories("/sys/class/drm", "card*-" + s.Name)) if (File.ReadAllText(d + "/status").Trim() == "connected") card = File.ReadAllText(d + "/device/device/vendor").Trim(); } catch { }
+            card = card == "0x10de" ? "NVIDIA" : card == "0x1002" ? "AMD" : card == "0x8086" ? "Intel" : null;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}, {1}x{2} at {3:0} Hz{4}; the game's window is {5:0}x{6:0} there", s.Name, s.Width, s.Height, s.Hz, card == null ? "" : ", plugged into the " + card + " card", p.Width, p.Height);
+        }
         public void PressEnter(IntPtr w) => PressKey(w, 0x0D, 0x1C);
         public void PressKey(IntPtr w, int key, int scan) { var o = OnWayland(w); if (o != null) Desktop.Press(o, key); else x11.PressKey(w, key, scan); }
 

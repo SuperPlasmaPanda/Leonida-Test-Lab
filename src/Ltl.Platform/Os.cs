@@ -116,6 +116,8 @@ namespace Ltl
         string Caption(IntPtr window);
         void GiveFocus(IntPtr window);
         void KeepOnTop(IntPtr window, IntPtr under);
+        bool Over(IntPtr other, IntPtr game) => false;     // does this other window lie over the game's? (where the game can't be kept on top: Wayland)
+        string ShownOn(IntPtr window) => null;             // the screen it is on, in words; null: not told
         void PressEnter(IntPtr window);
         void PressKey(IntPtr window, int key, int scan);
         uint LastInputTick();                // when a person last used the keyboard or mouse
@@ -231,6 +233,7 @@ namespace Ltl
         void OpenText(string file);                                 // in the system's text editor
         (int Width, int Height) ScreenSize();                       // the main screen, in pixels, now; 0 x 0: not told
         HashSet<(int Width, int Height)> ScreenSizes();             // every size it can be set to
+        string ScreenOfSize(int width, int height);                 // the name of a screen that is exactly this large now (the main one first); null: none, or not told
         List<string> CardNames();                                   // the real graphics cards, as the system names them
         double? CardMemoryGb(string name);                          // that card's own memory; null: not told
         void Shortcut(string name, string program, string arguments, string about);   // an icon on the desktop

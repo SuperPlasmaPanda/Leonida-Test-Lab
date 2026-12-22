@@ -170,6 +170,9 @@ namespace Ltl
                 e = Packs.Parse(text + "test=MYGAME_PAD=off\ntest=MYGAME_WINDOW={MYGAME_SIZE}\n"); string InTest(string size) => string.Join(" ", e.TestSettings(n => n == "MYGAME_SIZE" ? size : null).Select(x => x.Name + "=" + x.Value));
                 Must(InTest("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080" && InTest(null) == "MYGAME_PAD=off", "the settings for a test: " + InTest("1920x1080"));
                 Must(Packs.Parse(text + "shape_size=MYGAME_SIZE\n").ShapeSize == "MYGAME_SIZE" && Packs.Parse(text + "shape_size=my size\n").ShapeSize == null && e.ShapeSize == null, "the size setting that draws any picture shape");
+                var x = Packs.Parse(text + "test=MYGAME_PAD=off\ntest=MYGAME_WINDOW={MYGAME_SIZE}\nshape_size=MYGAME_SIZE\nexact_screen=MYGAME_FULL=1 MYGAME_ON={screen}\n");
+                string onScreen(string size) => string.Join(" ", x.TestSettings(n => n == "MYGAME_SIZE" ? size : null, s => s == "2560x1440" ? "DP-4" : null).Select(z => z.Name + "=" + z.Value));
+                Must(onScreen("2560x1440") == "MYGAME_FULL=1 MYGAME_ON=DP-4 MYGAME_PAD=off" && onScreen("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080", "a picture as large as a screen has to fill it: " + onScreen("2560x1440"));
                 var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
             });
             step("linux: the overlay's key as a COSMIC shortcut, the person's own shortcuts kept", () =>

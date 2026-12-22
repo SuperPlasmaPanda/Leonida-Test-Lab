@@ -386,7 +386,7 @@ namespace Ltl
             foreach (var l in asIs) env[QueueCheck.Key(l)] = QueueCheck.Value(l);
             // (written down beside the run, as the uncapped lines are: over a launcher's own choice of the same, such as nativ64's adaptive resolution)
             var packLines = new List<string>();
-            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) { env[name] = value; packLines.Add(name + "=" + value); }
+            foreach (var (name, value) in eng.TestSettings(n => env.TryGetValue(n, out var v) ? v : null, size => U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null)) if (!r.Lines.Any(l => l.StartsWith(name + "="))) { env[name] = value; packLines.Add(name + "=" + value); }
             U.Write(Lab.R(r.Label + "-pack-settings.txt"), string.Join("\r\n", packLines) + (packLines.Count > 0 ? "\r\n" : ""));   // (after the test's own settings: one of the pack's may name one of those)
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
@@ -554,6 +554,7 @@ namespace Ltl
                 double dt = focusAt < 0 ? 0 : Math.Min(5, secs - focusAt); focusAt = secs;
                 facts.TimedSeenS = (facts.TimedSeenS ?? 0) + dt;
                 if (Os.Windows.FrontProcess() == (uint)pid) facts.InFrontS = (facts.InFrontS ?? 0) + dt;
+                else if (dt > 0) try { if (Os.Windows.Over(Os.Windows.Front(), Os.Windows.Largest((uint)pid))) facts.CoveredS = (facts.CoveredS ?? 0) + dt; } catch { }
             }
             void ObserveScene(double secs, IntPtr gw)
             {
@@ -870,7 +871,7 @@ namespace Ltl
                     }
                     Os.Windows.KeepAwake();   // (the PC and its screen stay awake while a game is tested: system + display required)
                     // The window that was in front before the game opened gets the focus back (once).
-                    if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && Os.Windows.Exists(prevFront)) Os.Windows.GiveFocus(prevFront); }
+                    if (!focusBack && gw != IntPtr.Zero) { focusBack = true; if (prevFront != IntPtr.Zero && Os.Windows.Exists(prevFront) && !Os.Windows.Over(prevFront, gw)) Os.Windows.GiveFocus(prevFront); }
                     // (the keyboard goes back to the person's window, but the game stays visible above it: covered, 96% of its
                     //  frames never reached the screen and the recording showed one-second gaps, 12 Dec 2026. ONTOP=0: not kept above.)
                     if (gw != IntPtr.Zero && !r.Has("ONTOP=0") && (int)secs % 10 == 0) Os.Windows.KeepOnTop(Os.Windows.Largest((uint)pid), LabScreen.Now.OverlayWindow);   // (asked again each time: a build can open its game window after a first one)
@@ -1295,7 +1296,8 @@ namespace Ltl
             facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (routeResult != null || (ms != null && ms.Length > 0))
             {
-                facts.Rejection = facts.Rejection ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult)
+                facts.Rejection = facts.Rejection ?? (facts.CoveredS > 1.5 ? $"another window was over the game for {U.F(facts.CoveredS.Value, "0")} s while timed: run it again with the game left in view" : null)
+                    ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult)
                     ?? (flightPm ? RunQuality.Check(ms, timedSecs, false, null) : null)   // (a flight timed by PresentMon: its frames checked as a deck spin's are)
                     ?? (caption ? null : RunQuality.Focus((facts.TimedSeenS ?? 0) - (facts.InFrontS ?? 0), ms, facts.ScreenHz, r.Lines.Skip(1)));   // (in the background and held at a rate not asked for)
                 if (facts.Rejection != null)

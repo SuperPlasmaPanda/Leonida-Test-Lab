@@ -30,7 +30,7 @@ namespace Ltl
             // CAP=keep: the test's own frame cap, V-sync or pacing lines are kept (every other timed run is uncapped: Runner.Uncapped)
             "COMMUNITY", "BOARD_WHY", "CAP",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "RGP", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "INPUT_SCRIPT", "BENCHMARK_PRESET",
+            "RGP", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "SCREEN", "INPUT_SCRIPT", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
             // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below; PIX, PIXGPU: PIX
             // captures, taken out in 3.0, PIX=1 is refused below)

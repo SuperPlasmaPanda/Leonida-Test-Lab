@@ -91,6 +91,12 @@ namespace Ltl
                 var why = RunValid.Why(RunOf(30.3, route: "virage-downtown-60s"), check("2560x1440"), 46.75, new string[0]);
                 if (why == null || !why.Contains("1706x896")) throw new Exception("a flight in a 1706x896 window set to 2560x1440 was counted: " + why);
                 if (RunValid.Why(RunOf(30.3), check("1706x896"), 60, new string[0]) != null) throw new Exception("a run at the size it asked for was refused");
+                // the same window, the upscaler at work: the picture is made at 2560x1440 and only shown smaller (lx19, 21 Dec 2026)
+                var live = log.Concat(new[] { "I +0001.615553 f-      nativ64-run/439432         gpu.dlss_status        what=sr_active mode=quality quality=Quality present=1706x896 optimal_render=1137x597 sharpness=0.350",
+                    "I +0029.166537 f2842   gfx_submit/439494          gpu.dlss_status        what=rr_live render=1712x960 max=1712x960 output=2560x1440 rr_preset=0" }).ToArray();
+                var full = SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=2560x1440", "NATIV64_VKX_UPSCALER_SCALE=0.6667" }, live);
+                if (full.Items.First(i => i.Name == "Picture size").Ok != true || full.Items.First(i => i.Name == "Upscaler mode").Ok != true || full.Upscaler.OutW != 2560 || full.Upscaler.OutH != 1440 || full.Upscaler.Changed != null) throw new Exception("a 2560x1440 picture shown in a smaller window was not told: " + full.Why + " " + full.Upscaler.OutW + " " + full.Upscaler.Changed);
+                if (SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=1712x960" }, live).Items.First(i => i.Name == "Picture size").Ok != false) throw new Exception("the size before the upscaler was taken for the picture's");
                 foreach (var l in new[] { "HOOK=2", "DEEP=1", "CARDTIMES=1", "FLIGHT=lab" }) if (RunValid.Why(RunOf(33), Check(), 60, new[] { "TIMED=44", l }) == null) throw new Exception(l + " was counted");
                 if (RunValid.Why(RunOf(33), Check(), 60, new[] { "HOOK=0", "TIMER=0", "DEEP=0" }) != null) throw new Exception("a run without the tools was refused");
                 var r = RunOf(33); r["why"] = "the same flight with today's code. Not ranked"; if (RunValid.Why(r, Check(), 60, new string[0]) == null) throw new Exception("a run whose purpose says Not ranked was counted");

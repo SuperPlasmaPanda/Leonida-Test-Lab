@@ -24,7 +24,7 @@ namespace Ltl
         public DateTime Started;
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
         public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
-        public double? InFrontS, TimedSeenS; public int ScreenHz;   // (the game's window in front while timed: seconds of the seconds looked at; the screen's refresh)
+        public double? InFrontS, TimedSeenS, CoveredS; public string ShownOn; public int ScreenHz;   // (the game's window in front while timed: seconds of the seconds looked at; the screen's refresh)
     }
 
     // RouteBench measures script ticks. Its low is based on the mean of the slowest
@@ -166,6 +166,7 @@ namespace Ltl
                 ["background"] = x.Background ?? "", ["pc"] = Os.Pc.Hardware(),
                 // (was the game the window in front while timed: the Test Lab gives the keyboard back to the person, and some
                 //  builds slow down in the background. RunQuality.Focus refuses a run that was also held at a rate not asked for)
+                ["shown_on"] = x.ShownOn, ["covered_s"] = x.CoveredS is double cov ? (object)Math.Round(cov) : null,
                 ["game_in_front"] = x.TimedSeenS > 0 ? new Dictionary<string, object> { ["seconds"] = Math.Round(x.InFrontS ?? 0), ["of_seconds"] = Math.Round(x.TimedSeenS.Value), ["pct"] = Math.Round(100 * (x.InFrontS ?? 0) / x.TimedSeenS.Value) } : null,
                 // (the card this game drew on, read while it ran: on a PC with two cards, the one its numbers are of)
                 ["gpu_card"] = U.Lines(Lab.R(label + "-gpu-card.txt")).Select(l => l.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => (object)p[1]),

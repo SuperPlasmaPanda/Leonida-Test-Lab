@@ -74,6 +74,7 @@ namespace Ltl
                     case "keys": e.KeyMasks = v == "masks"; break;
                     case "flight": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*=\S*)*$")) e.Flight = v; break;
                     case "test": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) tests.Add(v); break;
+                    case "exact_screen": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=\S+( [A-Z][A-Z0-9_]*=\S+)*$")) e.ExactScreen = v; break;
                     case "own": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) own.Add(v); break;   // (what the build does when the setting is not given)
                     case "uncapped": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) nocap.Add(v); break;
                     case "detect": e.Detect = list(); break;

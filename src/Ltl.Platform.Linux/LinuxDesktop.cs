@@ -13,6 +13,7 @@ namespace Ltl
         public void OpenText(string file) => U.Open(file);   // (and its own text editor)
 
         public (int Width, int Height) ScreenSize() { var s = XScreens.Main(); return s == null ? (0, 0) : (s.Width, s.Height); }
+        public string ScreenOfSize(int width, int height) => XScreens.All().Where(s => s.Width == width && s.Height == height).OrderByDescending(s => s.Primary).FirstOrDefault()?.Name;
         public HashSet<(int Width, int Height)> ScreenSizes()
         {
             var main = XScreens.Main(); var sizes = new HashSet<(int, int)>(); if (main == null) return sizes;

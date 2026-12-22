@@ -15,10 +15,17 @@ namespace Ltl
     {
         public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, ShapeSize, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "";
         // The pack's settings for a test: name and value. One written {OTHER} takes the value of that setting of the run, and is left out without it.
-        public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run)
+        // screenOf: the screen that is exactly as large as a size ("2560x1440"), by name; null: none. A window with a title bar
+        // does not fit on such a screen, and the desktop makes it smaller (COSMIC: 1706x896 for 2560x1440, 21 Dec 2026), so the
+        // picture fills that screen instead of getting a window its size (exact_screen).
+        public string ExactScreen;
+        public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run, Func<string, string> screenOf = null)
         {
+            var size = ExactScreen != null && ShapeSize != null ? run(ShapeSize) : null; var screen = string.IsNullOrEmpty(size) ? null : screenOf?.Invoke(size);
+            if (screen != null) foreach (var d in ExactScreen.Split(' ')) { var kv = d.Split(new[] { '=' }, 2); yield return (kv[0], kv[1].Replace("{screen}", screen)); }
             foreach (var d in InTests)
             {
+                if (screen != null && d.EndsWith("={" + ShapeSize + "}")) continue;
                 var kv = d.Split(new[] { '=' }, 2); var other = System.Text.RegularExpressions.Regex.Match(kv[1], @"^\{([A-Z][A-Z0-9_]*)\}$");
                 var value = other.Success ? run(other.Groups[1].Value) : kv[1]; if (!other.Success || !string.IsNullOrEmpty(value)) yield return (kv[0], value);
             }

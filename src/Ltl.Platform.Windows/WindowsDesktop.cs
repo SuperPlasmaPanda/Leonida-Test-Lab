@@ -17,6 +17,7 @@ namespace Ltl
 
         static Screens.DEVMODE Mode() => new Screens.DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(Screens.DEVMODE)) };
         public (int Width, int Height) ScreenSize() { var dm = Mode(); Screens.EnumDisplaySettings(null, -1, ref dm); return (dm.dmPelsWidth, dm.dmPelsHeight); }
+        public string ScreenOfSize(int width, int height) => null;   // (asked for Linux build packs only: exact_screen)
         public HashSet<(int Width, int Height)> ScreenSizes()
         {
             var dm = Mode(); var sizes = new HashSet<(int, int)>();
