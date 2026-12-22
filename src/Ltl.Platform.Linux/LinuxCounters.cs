@@ -68,7 +68,7 @@ namespace Ltl
         {
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
             var disk = DiskOf(Lab.GameDir); var names = new Dictionary<int, string>(); var perThread = new Dictionary<int, List<double>>();
-            long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; double drm0 = LinuxCards.Drm(pid, card).Item1;
+            long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
             using (var smi = card?.Vendor == "nvidia" ? new NvidiaByProgram(pid) : null)
                 for (int i = 1; i <= seconds && !stop(); i++)
                 {
@@ -85,7 +85,7 @@ namespace Ltl
                     }
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
                     double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
-                    else { var d = LinuxCards.Drm(pid, card); gpu = Math.Min(100, (d.Item1 - drm0) / 1e7 / s); drm0 = d.Item1; vram = d.Item2; shared = d.Item3; vramAll = LinuxCards.Reading(card).MemUsedMb; }
+                    else { var d = LinuxCards.Drm(pid, card); gpu = LinuxCards.Busy(drm0, d, s); drm0 = d; vram = d.Mb; shared = d.Shared; vramAll = LinuxCards.Reading(card).MemUsedMb; }
                     double? shader = null; long sh1 = shaderBytes?.Invoke() ?? -1; if (sh0 >= 0 && sh1 >= 0) shader = Math.Round((sh1 - sh0) / 1048576.0 / s, 4); sh0 = sh1;
                     long m(string n) => b.Mem.GetValueOrDefault(n); double? io(ulong x, ulong y) => a.Io.Ok && b.Io.Ok ? Math.Round((y - x) / 1048576.0 / s, 2) : (double?)null;
                     int? files = null; try { files = Directory.GetFileSystemEntries($"/proc/{pid}/fd").Length; } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -176,7 +176,7 @@ namespace Ltl
         // Lab's drive is run by a program (FUSE, as ntfs-3g): the system counts nothing as written by the game there)
         static readonly Lazy<string> WrittenIn = new Lazy<string>(() => { try { return new DriveInfo(Lab.Root).DriveFormat.StartsWith("fuse") ? "wchar" : "write_bytes"; } catch (IOException) { return "write_bytes"; } });
         internal static Io IoOf(int pid) { var n = Sys.Numbers($"/proc/{pid}/io"); return new Io { Ok = n.ContainsKey("rchar"), Read = (ulong)n.GetValueOrDefault("rchar"), Written = (ulong)n.GetValueOrDefault(WrittenIn.Value) }; }
-        readonly ICards cards; NvidiaByProgram smi; int smiPid; double drm; DateTime drmAt;
+        readonly ICards cards; NvidiaByProgram smi; int smiPid; LinuxCards.Use drm; DateTime drmAt;
         public LinuxGameMeter(ICards cards) { this.cards = cards; }
         public bool Used(int pid, out GameUse use)
         {
@@ -187,9 +187,9 @@ namespace Ltl
         public double GpuBusy(int pid)
         {
             var c = cards.Main(); if (c == null) return 0; if (c.Vendor == "nvidia") { Smi(pid, out var b, out _); return b ?? 0; }
-            var now = LinuxCards.Drm(pid, c).Item1; double s = (DateTime.Now - drmAt).TotalSeconds, pct = drmAt == default(DateTime) ? 0 : Math.Min(100, Math.Max(0, (now - drm) / 1e7 / s)); drm = now; drmAt = DateTime.Now; return pct;
+            var now = LinuxCards.Drm(pid, c); double s = (DateTime.Now - drmAt).TotalSeconds, pct = drmAt == default(DateTime) || drm == null ? 0 : LinuxCards.Busy(drm, now, s); drm = now; drmAt = DateTime.Now; return pct;
         }
-        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (c.Vendor != "nvidia") return LinuxCards.Drm(pid, c).Item2 ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
+        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (c.Vendor != "nvidia") return LinuxCards.Drm(pid, c).Mb ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
         Dictionary<string, (double busy, double all)> cpusBefore;
         public double[] CpuLoads()
         {

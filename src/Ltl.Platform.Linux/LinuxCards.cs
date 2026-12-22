@@ -69,28 +69,33 @@ namespace Ltl
         // What one program uses of a card. NVIDIA: nvidia-smi's process list. Others: the driver's counters in the program's own files.
         internal static double? VramMb(Card c, int pid)
         {
-            if (c.Vendor != "nvidia") return Drm(pid, c).Item2;
+            if (c.Vendor != "nvidia") return Drm(pid, c).Mb;
             var row = PmonRows(Sys.Ask("nvidia-smi", "pmon -c 1 -s m")).LastOrDefault(r => r[1] == pid.ToString()); return row != null && U.TryD(row[3], out var mb) ? mb : (double?)null;
         }
         internal static IEnumerable<string[]> PmonRows(string text) => (text ?? "").Split('\n').Where(l => !l.TrimStart().StartsWith("#")).Select(l => l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Where(r => r.Length > 4);
         // (nanoseconds its drawing engine worked for this program, MB of the card's memory it holds, MB of the PC's memory the card
         // uses for it: "shared"); a file opened twice is counted once.
-        internal static Tuple<double, double?, double?> Drm(int pid, Card c)
+        // (cycles, total: xe tells its engine's work in the card's cycles, out of the cycles that went by: then the share is the difference of the two)
+        internal sealed class Use { public double Ns, Cycles, Total; public double? Mb, Shared; }
+        // How busy the drawing engine was between two readings `s` seconds apart, in percent.
+        internal static double Busy(Use a, Use b, double s) => Math.Min(100, Math.Max(0, b.Total > a.Total ? 100 * (b.Cycles - a.Cycles) / (b.Total - a.Total) : (b.Ns - a.Ns) / 1e7 / Math.Max(0.001, s)));
+        internal static Use Drm(int pid, Card c)
         {
-            double busy = 0; double? mb = null, shared = null; var seen = new HashSet<string>(); string[] files; try { files = Directory.GetFiles($"/proc/{pid}/fdinfo"); } catch (IOException) { return Tuple.Create(0.0, mb, shared); } catch (UnauthorizedAccessException) { return Tuple.Create(0.0, mb, shared); }
+            var u = new Use(); double busy = 0; double? mb = null, shared = null; var seen = new HashSet<string>(); string[] files; try { files = Directory.GetFiles($"/proc/{pid}/fdinfo"); } catch (IOException) { return u; } catch (UnauthorizedAccessException) { return u; }
             foreach (var f in files)
             {
                 var t = Sys.Text(f); if (t == null || !t.Contains("drm-pdev:") || !t.Contains($":{c.Bus:x2}:{c.Slot:x2}.{c.Function}")) continue;
                 var one = DrmOf(t); if (one == null || !seen.Add(one.Item1)) continue;
                 busy += one.Item2; if (one.Item3 is double m) mb = (mb ?? 0) + m; if (one.Item4 is double sm) shared = (shared ?? 0) + sm;
+                if (one.Item6 > 0) { u.Cycles += one.Item5; u.Total = Math.Max(u.Total, one.Item6); }   // (the cycles that went by are the card's: the same for each file)
             }
-            return Tuple.Create(busy, mb, shared);
+            u.Ns = busy; u.Mb = mb; u.Shared = shared; return u;
         }
         // One open file of a card, as the kernel's DRM usage lines tell it (Documentation/gpu/drm-usage-stats): (its client, ns its
         // 3D engine worked, MB of the card's own memory it holds, MB of the PC's memory it holds through the card: Windows' "shared").
         // Engine and memory names differ by driver: amdgpu gfx, vram and gtt; Intel's i915 render, local0 and system0, xe its memory
         // regions alike; values are in bytes, KiB or MiB. null: not a card's file.
-        internal static Tuple<string, double, double?, double?> DrmOf(string t)
+        internal static Tuple<string, double, double?, double?, double, double> DrmOf(string t)
         {
             string client = Regex.Match(t, @"(?m)^drm-client-id:\s*(\d+)").Groups[1].Value; if (client == "") return null;
             double? num(string name, bool size)
@@ -101,7 +106,8 @@ namespace Ltl
             double ns = num("drm-engine-gfx", false) ?? num("drm-engine-render", false) ?? 0;
             var mb = num("drm-resident-vram", true) ?? num("drm-memory-vram", true) ?? num("drm-resident-local0", true) ?? num("drm-total-local0", true);
             var shared = num("drm-resident-gtt", true) ?? num("drm-memory-gtt", true) ?? num("drm-resident-system0", true) ?? num("drm-total-system0", true);
-            return Tuple.Create(client, ns, mb, shared);
+            double cycles = num("drm-cycles-rcs", false) ?? 0, total = num("drm-total-cycles-rcs", false) ?? 0;   // (xe)
+            return Tuple.Create(client, ns, mb, shared, cycles, total);
         }
 
         // The driver's readings while a game is timed, for a card nvidia-smi does not know (see CardFacts.Columns).

@@ -112,6 +112,12 @@ namespace Ltl
                 var intel = LinuxCards.DrmOf("drm-driver: i915\ndrm-client-id: 7\ndrm-pdev: 0000:00:02.0\ndrm-total-system0: 3104 KiB\ndrm-resident-local0: 2 MiB\ndrm-engine-render: 9288864723 ns\ndrm-engine-capacity-render: 1\n");
                 if (amd == null || amd.Item1 != "26" || amd.Item2 != 2989499456900 || Math.Abs((amd.Item3 ?? 0) - 136616 / 1024.0) > 0.01 || Math.Abs((amd.Item4 ?? 0) - 303036 / 1024.0) > 0.01) throw new Exception($"amdgpu read wrong: {amd}");
                 if (intel == null || intel.Item2 != 9288864723 || intel.Item3 != 2 || Math.Abs((intel.Item4 ?? 0) - 3104 / 1024.0) > 0.01) throw new Exception($"i915 read wrong: {intel}");
+                // (xe, as the kernel's documentation shows it: the engine's work in cycles, out of the cycles that went by)
+                var xe = LinuxCards.DrmOf("drm-driver: xe\ndrm-client-id: 10\ndrm-pdev: 0000:03:00.0\ndrm-total-vram0: 23992 KiB\ndrm-resident-vram0: 23992 KiB\ndrm-cycles-rcs: 28257900\ndrm-total-cycles-rcs: 7655183225\n");
+                if (xe == null || xe.Item5 != 28257900 || xe.Item6 != 7655183225) throw new Exception($"xe read wrong: {xe}");
+                var u0 = new LinuxCards.Use { Cycles = 1000, Total = 100000 }; var u1 = new LinuxCards.Use { Cycles = 31000, Total = 200000 };
+                if (Math.Abs(LinuxCards.Busy(u0, u1, 1) - 30) > 0.01) throw new Exception("xe's share of cycles worked wrong.");
+                if (Math.Abs(LinuxCards.Busy(new LinuxCards.Use { Ns = 0 }, new LinuxCards.Use { Ns = 5e8 }, 1) - 50) > 0.01) throw new Exception("busy from nanoseconds wrong.");
                 if (LinuxCards.DrmOf("pos: 0\nflags: 02\n") != null) throw new Exception("a file that is not a card's was read as one.");
                 var t0 = new DateTime(2026, 12, 21, 12, 0, 0); LinuxCards.Watts("check", 100, t0);
                 if (LinuxCards.Watts("check", 145, t0.AddSeconds(0.5)) is not double w || Math.Abs(w - 90) > 0.01) throw new Exception("watts from Intel's energy counter wrong.");
