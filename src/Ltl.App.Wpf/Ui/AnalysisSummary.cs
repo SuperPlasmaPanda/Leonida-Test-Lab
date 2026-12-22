@@ -32,13 +32,13 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             string src = Json.S(run, "source"), exe = Json.S(run, "exe") ?? "", label = Json.S(run, "label") ?? Path.GetFileName(dir);
             var p = U.Pretty(string.IsNullOrEmpty(src) ? Json.S(run, "build") : U.BuildName(src));
-            var eng = Engine.OfExe(exe); string family = eng == null ? Path.GetFileNameWithoutExtension(exe) : eng == Engine.Victory ? "VIctory" : eng.Package ?? Path.GetFileNameWithoutExtension(exe);
+            var eng = Engine.OfExe(exe); string family = eng == null ? Path.GetFileNameWithoutExtension(U.Leaf(exe)) : eng == Engine.Victory ? "VIctory" : eng.Package ?? Path.GetFileNameWithoutExtension(U.Leaf(exe));
             var top = new DockPanel();
             var v = RunVerdict(run); var pill = Pill(v[0], v[1], v[2], false, v[3]); DockPanel.SetDock(pill, Dock.Right); top.Children.Add(pill);
             var nm = new WrapPanel();
             var t = Tx(p[0], 26, TxtC, FontWeights.SemiBold); t.FontFamily = DisplayF; nm.Children.Add(t);
             if (p[1] != "") nm.Children.Add(new TextBlock { Text = p[1], FontSize = 18, Foreground = Brush(Txt2C), Margin = new Thickness(10, 7, 0, 0), FontFamily = DisplayF });
-            if (!string.IsNullOrEmpty(family)) nm.Children.Add(new Border { Margin = new Thickness(12, 9, 0, 0), VerticalAlignment = VerticalAlignment.Top, Child = Chip(family == "VIctory" ? "VIctory" : family + " based", Txt2C), ToolTip = "The program it is built on: " + Path.GetFileName(exe) });
+            if (!string.IsNullOrEmpty(family)) nm.Children.Add(new Border { Margin = new Thickness(12, 9, 0, 0), VerticalAlignment = VerticalAlignment.Top, Child = Chip(family == "VIctory" ? "VIctory" : family + " based", Txt2C), ToolTip = "The program it is built on: " + U.Leaf(exe) });
             top.Children.Add(nm); sp.Children.Add(top);
             var meta = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             Action<string, string> m = (txt, tip) => { if (string.IsNullOrEmpty(txt)) return; var x = Tx(txt, 12.5, Txt2C); x.Margin = new Thickness(0, 0, 18, 0); x.ToolTip = tip; meta.Children.Add(x); };

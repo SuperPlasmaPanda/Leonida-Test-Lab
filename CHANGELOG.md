@@ -26,6 +26,9 @@
 - Linux: pictures the Lab saves have even gaps between their letters
 - Linux: buttons and menu entries that are turned off are dimmed once, as on Windows, not twice
 - Linux: This PC no longer says GameMode is in use when its state could not be asked
+- Linux: when the NVIDIA driver does not answer once, the Lab asks again and no longer starts games on another, weaker card
+- Linux: folders in messages, reports and tool descriptions are written with /, and a Windows run's program is named without its whole path in Analysis
+- A game that never opens a window is told as that, not as stuck on a menu; the note on tests set aside says "1 test is"
 - Test copies of 3.0 call themselves 2.99.0, so their results no longer say 2.0.12
 - Linux card timer: says when the game is making shaders (the hook's "pipelines being made"), as a build with the Lab hook does
 - Linux: the Lab hook's other half with nothing in the build. The Lab's add-on goes into every game beside the card timer and, while the Lab reads in detail, times the title's recording of each render phase ("title records phase 35: g-buffer") and splits the card's time by the phase its work was recorded in, counts the game's own frames and tells menu from world, in the same block. Cost in nativ64: about 2%, inside the change from run to run. `PHASES=0` leaves it out.

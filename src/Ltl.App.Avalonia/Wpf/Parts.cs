@@ -125,7 +125,7 @@ namespace Ltl
             if (LastPress == null) return;
             DataObject.Dragged = data as DataObject ?? new DataObject(data.GetType().FullName, data);
             var t = new DataTransfer(); t.Add(DataTransferItem.Create(Own, "1"));
-            Waiting.For(Avalonia.Input.DragDrop.DoDragDropAsync(LastPress, t, allowed)); DataObject.Dragged = null;
+            try { Waiting.For(Avalonia.Input.DragDrop.DoDragDropAsync(LastPress, t, allowed)); } finally { DataObject.Dragged = null; }
         }
     }
 

@@ -411,7 +411,7 @@ namespace Ltl
                     if (File.Exists(wf)) { md.Add("```"); md.AddRange(U.Lines(wf).Take(12)); md.Add("```"); md.Add(""); }
                 }
             }
-            md.AddRange(new[] { "", $"Per run: {Path.GetFileName(Lab.Export)}\\<build>\\<run>\\ (run.md, run.json, frames.md, frametimes.png, pc-activity.png, frametimes.csv, pc-activity.csv, screenshots, game-log.txt, game-warnings.txt)." });
+            md.AddRange(new[] { "", $"Per run: {Words.Folder(Path.GetFileName(Lab.Export) + "\\<build>\\<run>\\")} (run.md, run.json, frames.md, frametimes.png, pc-activity.png, frametimes.csv, pc-activity.csv, screenshots, game-log.txt, game-warnings.txt)." });
             RunExport.WriteIndex(Path.Combine(Lab.Export, "Report.md"), string.Join("\r\n", md) + "\r\n");
         }
     }

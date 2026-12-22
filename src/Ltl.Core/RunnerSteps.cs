@@ -867,7 +867,7 @@ namespace Ltl
                         double quiet = watch.QuietFor(), dead = watch.DeadFor(); int giveUp = 300 /* quiet is strict (no CPU, disk or picture change at all), so 5 min is never a slow load */; string stuck = null;
                         if (quiet >= 60 && !moreKeys && ownKeys) { moreKeys = true; Event($"{r.Label}: the game has done nothing for a minute ({(int)secs} s): the Test Lab presses Space as well as Enter"); }
                         if (dead >= 60) stuck = $"the game froze: its window stopped answering and it used no CPU for a minute ({(int)secs} s)";
-                        else if (quiet >= giveUp) stuck = $"stuck on a menu: nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
+                        else if (quiet >= giveUp) stuck = (gw == IntPtr.Zero ? "stuck: the game never opened a window, and " : "stuck on a menu: ") + $"nothing loaded, compiled or moved for {giveUp / 60} min ({(int)secs} s)";
                         if (stuck != null) { SaveShot(pid, Lab.R(r.Label + "-shot-stuck.jpg")); watchSave(); if (stuck.StartsWith("the game froze")) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct); U.KillGame(); why = stuck; Stats.Problem(stuck.StartsWith("the game froze") ? "run froze" : "run stuck on a menu", stuck, U.BuildName(r.Tree) ?? Report.BuildName(r.Label)); Event($"{r.Label}: {stuck}; the game is closed"); break; }
                     }
                     Os.Windows.KeepAwake();   // (the PC and its screen stay awake while a game is tested: system + display required)
@@ -982,7 +982,7 @@ namespace Ltl
             if (memRows.Count > 1) facts.Memory = $"game {memGamePeak / 1024:0.0} GB committed at most; {Os.Name} {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed at most ({(memLimit > 0 ? 100 * memSysPeak / memLimit : 0):0}%)";
             // The game closed by itself before it was timed (often a crash while loading that does not come back on the
             // next try): run it once more. Not for Play, a fixed-length run or a test that is a retry already.
-            bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck on a menu") || (why.StartsWith("stopped after") && byWorld && worldSeen == null));
+            bool failedEarly = timedFrom < 0 && !r.Has("PREPARE=1") && (why.StartsWith("the game closed by itself") || why.StartsWith("the game froze") || why.StartsWith("stuck") || (why.StartsWith("stopped after") && byWorld && worldSeen == null));
             if (failedEarly && r.Has("RETRY=1")) SetAside(r, exe, why);
             if (failedEarly && !r.Has("RETRY=1"))
             {
