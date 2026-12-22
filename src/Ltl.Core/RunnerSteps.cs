@@ -1297,7 +1297,7 @@ namespace Ltl
             facts.ToolLines = U.Lines(Lab.R(r.Label + "-tools.txt")).ToArray();
             if (routeResult != null || (ms != null && ms.Length > 0))
             {
-                facts.Rejection = facts.Rejection ?? (facts.CoveredS > 1.5 ? $"another window was over the game for {U.F(facts.CoveredS.Value, "0")} s while timed: run it again with the game left in view" : null)
+                facts.Rejection = facts.Rejection ?? (facts.CoveredS > 1.5 ? $"another window was over the game for {U.F(facts.CoveredS.Value, "0")} s while timed: run it again with the game left in view" : null) ?? Frames.Unseen(facts.FrameStats)
                     ?? RunQuality.Check(ms, timedSecs, why.Contains("window title"), routeResult)
                     ?? (flightPm ? RunQuality.Check(ms, timedSecs, false, null) : null)   // (a flight timed by PresentMon: its frames checked as a deck spin's are)
                     ?? (caption ? null : RunQuality.Focus((facts.TimedSeenS ?? 0) - (facts.InFrontS ?? 0), ms, facts.ScreenHz, r.Lines.Skip(1)));   // (in the background and held at a rate not asked for)

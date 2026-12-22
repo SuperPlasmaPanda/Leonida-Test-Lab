@@ -143,6 +143,20 @@ namespace Ltl
         // can show has them come at the screen's own beat. Covered: the frame rate is still the game's, but long gaps in the recording are
         // not real stutters. (Results from before shown_per_s was kept: by the share alone.)
         public static bool Covered(object stats) => stats != null && U.D(Json.S(stats, "never_shown_pct")) >= 50 && !(Json.N(stats, "shown_per_s") >= 10);
+        // Seconds of the timed part in which the game drew on but the screen took next to none of it (under 10 of 20 or more a
+        // second): the screen went off, or the window was hidden. A frame nobody told of counts as not shown here; a file in
+        // which no frame is told of at all says nothing (0).
+        public static int UnseenS(PmTable t, string shown)
+        {
+            var made = new Dictionary<int, int>(); var seen = new Dictionary<int, int>(); double at = 0; bool told = false;
+            for (int i = 0; i < t.Count; i++)
+            {
+                at += t.N(i, "MsBetweenPresents") ?? 0; int s = (int)(at / 1000); made[s] = made.TryGetValue(s, out var m) ? m + 1 : 1;
+                if (t.N(i, shown) != null) { told = true; seen[s] = seen.TryGetValue(s, out var k) ? k + 1 : 1; }
+            }
+            return told ? made.Count(x => x.Value >= 20 && (seen.TryGetValue(x.Key, out var k) ? k : 0) < 10) : 0;
+        }
+        public static string Unseen(object stats) => Json.N(stats, "unseen_s") is double s && s >= 3 ? $"the screen showed next to none of the game's frames for {s:0} s while timed (it was off, or the game was hidden): run it again with the screen on" : null;
         // What held the fps down in one run, and the numbers that say so: { verdict, evidence }. The first that fits.
         // col gives a column of pc-activity.csv (one value a second); thread is the game's busiest thread.
         public static string[] Bottleneck(Dictionary<string, object> fr, Func<string, double[]> col, string thread, double threadPct)
@@ -188,6 +202,7 @@ namespace Ltl
             {
                 st["never_shown_pct"] = Math.Round(100.0 * Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) == null && t.S(i, untilShown) != "") / Math.Max(1, t.Count), 1);
                 st["shown_per_s"] = Math.Round(Enumerable.Range(0, t.Count).Count(i => t.N(i, untilShown) != null) / Math.Max(0.001, ms.Sum() / 1000), 1);
+                st["unseen_s"] = (double)UnseenS(t, untilShown);
                 var waits = Enumerable.Range(0, t.Count).Select(i => t.N(i, untilShown)).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(); if (waits.Length > 0) st["until_shown_ms_median"] = Math.Round(waits[waits.Length / 2], 2);
             }
             var cols = new[] { new[] { "MsCPUBusy", "cpu_busy_ms_median" }, new[] { "MsCPUWait", "cpu_wait_ms_median" }, new[] { "MsGPUBusy", "gpu_busy_ms_median" }, new[] { "MsGPUWait", "gpu_wait_ms_median" }, new[] { "MsGPULatency", "gpu_latency_ms_median" } };

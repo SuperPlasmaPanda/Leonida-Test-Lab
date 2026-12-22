@@ -55,6 +55,18 @@ namespace Ltl
                 if (s.Plot("pipelines being made") != 12) throw new Exception("plot read wrong");
             });
             step("hook: torn read", () => { if (HookReader.Parse(HookReader.Fake(3, 0)) != null) throw new Exception("a block being written was read"); });
+            step("test: seconds the screen showed nothing", () =>
+            {
+                // 40 frames a second for 10 s; from the 4th second on only one a second is shown, the others skipped or not told of
+                string f = Path.GetTempFileName();
+                try
+                {
+                    string go(Func<int, string> until) { File.WriteAllLines(f, new[] { "MsBetweenPresents,MsUntilTaken" }.Concat(Enumerable.Range(0, 400).Select(i => "25," + until(i)))); var st = Frames.Stats(f); return Json.S(st, "unseen_s") + (Frames.Unseen(st) != null ? " no" : " ok"); }
+                    string off = go(i => i < 160 || i % 40 == 0 ? "12.5" : i % 5 == 0 ? "NA" : ""), fine = go(i => "12.5"), silent = go(i => ""), blink = go(i => i < 360 ? "12.5" : "NA");
+                    if (off != "6 no" || fine != "0 ok" || silent != "0 ok" || blink != "1 ok") throw new Exception($"{off}, {fine}, {silent}, {blink}");
+                }
+                finally { File.Delete(f); }
+            });
             step("overlay: held back by", () =>
             {
                 Dictionary<string, object> shown(double never, double? perS) { var d = new Dictionary<string, object> { ["never_shown_pct"] = never }; if (perS != null) d["shown_per_s"] = perS.Value; return d; }

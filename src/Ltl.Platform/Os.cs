@@ -121,7 +121,8 @@ namespace Ltl
         void PressEnter(IntPtr window);
         void PressKey(IntPtr window, int key, int scan);
         uint LastInputTick();                // when a person last used the keyboard or mouse
-        void KeepAwake();
+        void KeepAwake(bool wake = true);   // (asked again while a game is open; wake: a screen that is off comes on too)
+        void LetSleep();                    // (the game closed)
         bool Locked();                       // the PC's lock screen is up, and keeps the keyboard from every window
         int PrimaryHz();                     // the main screen's refresh rate; 0: not told
         void FillScreen(uint pid, string screen);   // a full-screen game that the desktop opened on another screen fills this one (waits for its window)

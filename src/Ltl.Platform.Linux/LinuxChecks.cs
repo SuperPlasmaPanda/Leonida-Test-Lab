@@ -260,6 +260,7 @@ namespace Ltl
                 Must(FrameRing.Shares(default, At(2_000_000_000, 1, 1, 1)) == null && FrameRing.Shares(At(1_000_000_000, 0, 0, 0), At(2_000_000_000, 1, 1, 1, 3)) == null, "told although some work was not timed");
             });
             step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", PortalStandIn.Check);
+            step("linux: the screens stay on while a game is open", () => System.Threading.Tasks.Task.Run(StayOn.Check).GetAwaiter().GetResult());
             step("linux: the desktop is told that the tests are done", () => System.Threading.Tasks.Task.Run(Notice.Check).GetAwaiter().GetResult());
             step("linux: things move, unless the desktop says not to", () =>
             {

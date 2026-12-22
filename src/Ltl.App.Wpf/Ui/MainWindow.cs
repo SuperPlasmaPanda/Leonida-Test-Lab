@@ -202,7 +202,7 @@ namespace Ltl
         void PlayMemoryCheck()
         {
             if (playProc == null || playProc.HasExited || DateTime.Now - playMemCheck < TimeSpan.FromSeconds(10)) return;
-            playMemCheck = DateTime.Now;
+            playMemCheck = DateTime.Now; try { Os.Windows.KeepAwake(false); } catch { }   // (a controller does not count as use: without this the screens go off in the middle of a game)
             if (!Os.Pc.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
             bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
             if (!lowRam && !lowCommit) return;
@@ -250,7 +250,7 @@ namespace Ltl
             PlayRequests(); ContinueToast(); PlayMemoryCheck(); PlayPicture();
             if (playProc != null && playProc.HasExited)
             {
-                playProc = null; Runner.PlayEnded();
+                playProc = null; Runner.PlayEnded(); try { Os.Windows.LetSleep(); } catch { }
                 if (playPaused) { foreach (var f in playMoved) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, System.IO.Path.GetFileName(f))); } catch { } } playMoved.Clear(); playPaused = false; }
             }
             SafeRefresh();
