@@ -1058,6 +1058,23 @@ namespace Ltl
                     if (!(GameWatch.Replay(rd.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))[0] is double seen && seen > 0 && seen < 60)) throw new Exception("light-world: the world was not seen");
                 log.Add($"      {expect.Count + 2} recorded runs: world and settled told at the right moments");
             });
+            step("repeats named by hand (name-a, name-b, name-c) are one setup where all they ran with is the same", () =>
+            {
+                KeyValuePair<string, string> R(string label, string same) => new KeyValuePair<string, string>(label, same);
+                string Told(params KeyValuePair<string, string>[] runs) { var m = Data.HandRepeats(runs); return string.Join(",", m.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + ">" + k.Value)); }
+                var got = Told(R("nb-deck-vodka-a", "x"), R("nb-deck-vodka-b", "x"), R("nb-deck-vodka-c-r1", "x"), R("other-a", "x"), R("lone", "x"));
+                if (got != "nb-deck-vodka-a>nb-deck-vodka,nb-deck-vodka-b>nb-deck-vodka,nb-deck-vodka-c>nb-deck-vodka") throw new Exception("three repeats: " + got);
+                if (Told(R("ab-a-round1", "A"), R("ab-b-round1", "B"), R("ab-a-round2", "A"), R("ab-b-round2", "B")) != "") throw new Exception("an A/B test's two sides were made one setup");
+                if (Told(R("t-a", "x"), R("t-b", "x"), R("t-c", "y")) != "") throw new Exception("a letter name with other settings: none of them may be merged");
+                if (Told(R("t-a", "x"), R("t-b", "x"), R("t", "x")) != "") throw new Exception("a run already has the name without a letter");
+                if (Told(R("t-a", null), R("t-b", null)) != "") throw new Exception("runs that do not tell what they ran with were merged");
+                try
+                {
+                    Data.SetHandRepeats(Data.HandRepeats(new[] { R("zz-a", "x"), R("zz-b-r2", "x") }));
+                    if (Data.GroupKey("zz-a") != "zz" || Data.GroupKey("zz-b-r2") != "zz" || Data.GroupKey("zz-c") != "zz-c" || Data.GroupKey("yy-r3") != "yy") throw new Exception("GroupKey: " + Data.GroupKey("zz-a") + ", " + Data.GroupKey("zz-b-r2") + ", " + Data.GroupKey("zz-c") + ", " + Data.GroupKey("yy-r3"));
+                }
+                finally { Data.SetHandRepeats(null); }
+            });
             step("game watch", () =>
             {
                 // each state from made-up readings (20 s of them, 2 s apart)

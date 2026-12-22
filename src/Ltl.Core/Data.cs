@@ -215,7 +215,29 @@ namespace Ltl
             return Math.Sqrt(x.Sum(q => (q - m) * (q - m)) / (x.Count - 1));
         }
 
-        public static string GroupKey(string label) => Regex.Replace(label, @"(-r\d+|-round\d+)$", "");
+        // A run's setup: its name without the repeat's number. Repeats named by hand, "name-a", "name-b", "name-c", are one
+        // setup too where everything they ran with is the same (HandRepeats, told by whoever last read all the runs).
+        public static string GroupKey(string label) { var k = OwnKey(label); return handRepeats.TryGetValue(k, out var stem) ? stem : k; }
+        static string OwnKey(string label) => Regex.Replace(label, @"(-r\d+|-round\d+)$", "");
+        static volatile Dictionary<string, string> handRepeats = new Dictionary<string, string>();
+        public static void SetHandRepeats(Dictionary<string, string> map) => handRepeats = map ?? new Dictionary<string, string>();
+        // Pure. runs: each run's label and everything that must be the same for two runs to be repeats (console, build,
+        // tools, what was timed, the settings); null for a run that does not tell. Names that differ only in a last "-a",
+        // "-b" ... and are the same in all of it count as one setup, named without the letter: the board showed each as a
+        // row of its own, and a build's best row was its luckiest run, not its usual one (22 Dec 2026). An A/B test's "-a"
+        // and "-b" differ in what they ran with and stay apart.
+        public static Dictionary<string, string> HandRepeats(IEnumerable<KeyValuePair<string, string>> runs)
+        {
+            var map = new Dictionary<string, string>();
+            var named = runs.Where(r => r.Value != null).Select(r => new { Key = OwnKey(r.Key), Same = r.Value, M = Regex.Match(OwnKey(r.Key), @"^(.+)-([a-z])$") }).Where(r => r.M.Success);
+            foreach (var g in named.GroupBy(r => r.M.Groups[1].Value + "\n" + r.Same))
+                if (g.Select(r => r.Key).Distinct().Count() > 1) foreach (var r in g) map[r.Key] = r.M.Groups[1].Value;
+            // (a letter name whose settings are another's, or a plain run already named as the stem, keeps the stem free of doubt: all or none)
+            foreach (var stem in map.Values.Distinct().ToList())
+                if (named.Where(r => r.M.Groups[1].Value == stem).Select(r => r.Same).Distinct().Count() > 1 || runs.Any(r => OwnKey(r.Key) == stem))
+                    foreach (var k in map.Where(kv => kv.Value == stem).Select(kv => kv.Key).ToList()) map.Remove(k);
+            return map;
+        }
 
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
         static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)

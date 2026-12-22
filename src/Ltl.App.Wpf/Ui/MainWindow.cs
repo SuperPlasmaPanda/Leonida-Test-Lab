@@ -292,7 +292,7 @@ namespace Ltl
         // The leaderboards show one set of capture tools at a time (RunTools: "" = plain runs); Settings.txt BoardTools.
         static string BoardSet => Lab.Get("BoardTools", "");
         List<string> boardSets = new List<string>();
-        List<Row> cachedRows; long rowsStamp = long.MinValue;   // (the runs as last read, and the results they were read from)
+        List<Row> cachedRows, repeatsOf; long rowsStamp = long.MinValue;   // (the runs as last read, and the results they were read from)
 
         // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
         int refreshes; System.Diagnostics.Stopwatch rsw;
@@ -405,6 +405,17 @@ namespace Ltl
             cachedRows = rows; rowsStamp = dataStamp;
             }
             runInfo = rows.GroupBy(r0 => r0.Label).ToDictionary(gr => gr.Key, gr => gr.Last()); runsRead = true;
+            // (repeats named by hand, "name-a", "name-b": one setup where all they ran with is the same. Only names with such a
+            //  letter are read for it.)
+            if (rows != repeatsOf)
+            {
+                repeatsOf = rows; var lettered = rows.Where(r => Regex.IsMatch(r.Label, @"-[a-z](-r\d+|-round\d+)?$")).ToList();
+                Data.SetHandRepeats(Data.HandRepeats(lettered.GroupBy(r => Regex.Replace(r.Label, @"-[a-z](-r\d+|-round\d+)?$", "")).Where(g => g.Select(r => r.Label).Distinct().Count() > 1).SelectMany(g => g).Select(r =>
+                {
+                    var work = Measurement.ForRun(r.Label); var set = Setups.SettingsOf(new Setup { Labels = r.Label });
+                    return new KeyValuePair<string, string>(r.Label, work == null || set.Count == 0 ? null : string.Join("|", new[] { r.Mode, r.Build, r.Board, r.ToolSet, r.Method, work }.Concat(set.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value))));
+                })));
+            }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             Mark("  runs"); var idx = Data.Index(); Mark("  picture index");

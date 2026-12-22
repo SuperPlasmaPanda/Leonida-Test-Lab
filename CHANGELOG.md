@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Leaderboard: repeats of one setup named by hand ("name-a", "name-b", "name-c") are one row with the middle of their runs, where everything they ran with is the same. Each was a row of its own, so a build's best row was its luckiest run
 - After an update, "What's new" shows the notes of the versions in between: a number in a section's text (a file's name) was taken for its version
 - Analysis, "Settings that took effect": the frame cap of LMB 0.8.0 is read from its log, and a log that names no cap or no motion blur no longer counts as a setting that failed
 - Performance overlay: the blue CPU line in the graph is drawn over the frame time's line, in dashes, so it shows also when the CPU takes the whole frame (it lay hidden under the orange line)
