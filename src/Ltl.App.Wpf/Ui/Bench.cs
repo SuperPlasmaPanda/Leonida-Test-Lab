@@ -193,32 +193,35 @@ namespace Ltl
         static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "smooth", "lat", "ram", "vram", "bound", "runs", "fair", "chev" };
         static readonly double[] ColW = { 34, 66, -1, 88, 60, 62, 64, 54, 62, 58, 56, 60, 58, 46, 84, 28 };
         // Columns that go, in this order and one at a time, when there is no room for them all (they are in the row's tooltip).
-        static readonly string[] Spare = { "smooth", "lat", "runs", "low01" };
+        static readonly string[] Spare = { "smooth", "lat", "runs", "low01", "bound", "vram", "ram", "stut" };
+        double buildMin = 230;   // (the build's own column gives way last, so "Fair" and the arrow stay in view)
         HashSet<string> left = new HashSet<string>();
         internal static HashSet<string> LeftOut(double room, bool noise)
         {
-            var o = new HashSet<string>(); if (!noise) o.Add("noise"); double needs() => Cols.Select((c, i) => o.Contains(c) ? 0 : ColW[i] < 0 ? 230 : ColW[i]).Sum();
-            foreach (var c in Spare) if (needs() > room) o.Add(c);
+            var o = new HashSet<string>(); if (!noise) o.Add("noise");
+            foreach (var c in Spare) if (Needs(o) > room) o.Add(c);
             return o;
         }
+        internal static double Needs(HashSet<string> without) => Cols.Select((c, i) => without.Contains(c) ? 0 : ColW[i] < 0 ? 230 : ColW[i]).Sum();
         double tableRoom = 1200;
         string NotShown(BuildLine ln)
         {
             string f(double? v, string how, string unit) => v == null ? "–" : U.F(v.Value, how) + unit;
-            var say = new Dictionary<string, string> { ["low01"] = "0.1% low " + f(ln.Low01, "0.0", ""), ["smooth"] = "smooth " + f(ln.Smooth, "0", "%"), ["lat"] = "latency " + f(ln.Lat, "0", " ms"), ["runs"] = ln.Runs + (ln.Runs == 1 ? " run" : " runs") };
+            var say = new Dictionary<string, string> { ["low01"] = "0.1% low " + f(ln.Low01, "0.0", ""), ["smooth"] = "smooth " + f(ln.Smooth, "0", "%"), ["lat"] = "latency " + f(ln.Lat, "0", " ms"), ["runs"] = ln.Runs + (ln.Runs == 1 ? " run" : " runs"),
+                ["bound"] = "bound " + (string.IsNullOrEmpty(ln.Bound) ? "–" : ln.Bound), ["vram"] = "VRAM " + f(ln.Vram, "0.0", " GB"), ["ram"] = "RAM " + f(ln.Ram, "0.0", " GB"), ["stut"] = "stutters " + f(ln.Stutters, "0", "") };
             var o = say.Where(x => left.Contains(x.Key)).Select(x => x.Value).ToList(); return o.Count == 0 ? "" : "\n" + string.Join(" · ", o);
         }
         bool ColHidden(string c) => (c == "noise" && !showNoise) || left.Contains(c);
         Grid ColGrid()
         {
-            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(w < 0 ? new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star), MinWidth = 230 } : w == 0 || Cols[i] == "rank" || Cols[i] == "pic" || Cols[i] == "chev" ? new ColumnDefinition { Width = new GridLength(w) } : new ColumnDefinition { Width = new GridLength(w / 60.0, GridUnitType.Star), MinWidth = w }); }
+            var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(w < 0 ? new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star), MinWidth = buildMin } : w == 0 || Cols[i] == "rank" || Cols[i] == "pic" || Cols[i] == "chev" ? new ColumnDefinition { Width = new GridLength(w) } : new ColumnDefinition { Width = new GridLength(w / 60.0, GridUnitType.Star), MinWidth = w }); }
             return g;
         }
         bool showNoise = true;   // (the ± column only when some build has 2 or more runs of one setup)
         void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (ColHidden(col)) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
-            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); left = LeftOut(dashBeside ? 0 : tableRoom, showNoise);
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); double room = dashBeside ? (tableRoom - 24) / 2 : tableRoom; left = LeftOut(room, showNoise); buildMin = Math.Max(150, Math.Min(230, 230 - (Needs(left) - room)));
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);

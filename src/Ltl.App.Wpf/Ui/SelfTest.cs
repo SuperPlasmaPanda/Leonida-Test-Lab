@@ -51,7 +51,7 @@ namespace Ltl
             step("leaderboard columns", () =>
             {
                 string at(double room, bool noise = false) => string.Join(" ", LeftOut(room, noise).OrderBy(x => x));
-                foreach (var (room, noise, want) in new[] { (1056.0, false, "noise"), (1055.0, false, "noise smooth"), (994.0, false, "noise smooth"), (993.0, false, "lat noise smooth"), (1110.0, true, ""), (0.0, false, "lat low01 noise runs smooth") })
+                foreach (var (room, noise, want) in new[] { (1056.0, false, "noise"), (1055.0, false, "noise smooth"), (994.0, false, "noise smooth"), (993.0, false, "lat noise smooth"), (1110.0, true, ""), (828.0, false, "lat low01 noise runs smooth"), (687.0, false, "bound lat low01 noise ram runs smooth vram"), (0.0, false, "bound lat low01 noise ram runs smooth stut vram") })
                     if (at(room, noise) != want) throw new Exception($"in {room}: left out \"{at(room, noise)}\", not \"{want}\"");
             });
             step("route board", () =>

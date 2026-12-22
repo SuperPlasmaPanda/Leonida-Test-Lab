@@ -17,6 +17,7 @@
 - Linux: start times of programs and of the PC are right after the PC has slept
 - Linux: moving the mouse along a window's edge no longer uses up a little memory each time
 - Leaderboard: the heading "Median fps" and its sort arrow are shown whole; columns that do not fit go one at a time, and the row's tip tells what is left out
+- Leaderboard: in a small window "Fair" and the arrow that shows a build's runs are no longer cut off
 - Linux: pictures the Lab saves have even gaps between their letters
 - Linux: buttons and menu entries that are turned off are dimmed once, as on Windows, not twice
 - Linux: This PC no longer says GameMode is in use when its state could not be asked
