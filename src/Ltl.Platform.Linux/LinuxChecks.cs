@@ -245,6 +245,12 @@ namespace Ltl
                     ("export VICTORY_A=${VICTORY_A:-4}", "VICTORY_A=4"), (": \"${VICTORY_A:=5}\"", "VICTORY_A=5"), ("export PATH=/x MY_VICTORY_A=1", ""), ("if [ \"$VICTORY_A\" = 1 ]; then", "") })
                     Must(sets(line) == right, $"{line} was read as \"{sets(line)}\", not \"{right}\"");
             });
+            step("linux: the card's use split into drawing, compute and copying", () =>
+            {
+                FrameRing.Counts At(long t, long draw, long compute, long copy, long missed = 0) => new FrameRing.Counts { BusyAt = t, Busy = [draw, compute, copy], Missed = missed };
+                var s = FrameRing.Shares(At(1_000_000_000, 5, 0, 7), At(2_000_000_000, 900_000_005, 250_000_000, 7)); Must(s != null && Math.Abs(s[0] - 90) < 1e-6 && Math.Abs(s[1] - 25) < 1e-6 && s[2] == 0, "shares");
+                Must(FrameRing.Shares(default, At(2_000_000_000, 1, 1, 1)) == null && FrameRing.Shares(At(1_000_000_000, 0, 0, 0), At(2_000_000_000, 1, 1, 1, 3)) == null, "told although some work was not timed");
+            });
             step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", PortalStandIn.Check);
             step("linux: the desktop is told that the tests are done", Notice.Check);
             step("linux: things move, unless the desktop says not to", () =>

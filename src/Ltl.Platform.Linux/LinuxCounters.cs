@@ -69,7 +69,9 @@ namespace Ltl
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
             var disk = DiskOf(Lab.GameDir); var names = new Dictionary<int, string>(); var perThread = new Dictionary<int, List<double>>();
             long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
-            using (var smi = card?.Vendor == "nvidia" ? new NvidiaByProgram(pid) : null)
+            using (var smi = card?.Vendor == "nvidia" ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
+            {
+                var counted = ring?.Counted() ?? default;
                 for (int i = 1; i <= seconds && !stop(); i++)
                 {
                     var wait = (t0.AddSeconds(i) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
@@ -86,16 +88,19 @@ namespace Ltl
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
                     double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
                     else { var d = LinuxCards.Drm(pid, card); gpu = LinuxCards.Busy(drm0, d, s); drm0 = d; vram = d.Mb; shared = d.Shared; vramAll = LinuxCards.Reading(card).MemUsedMb; }
+                    // (from inside the game, by the Lab's own layer: each kind of engine's time, as Windows' counters tell it, and what NVIDIA's driver tells only there)
+                    var told = ring?.Counted() ?? default; var engines = FrameRing.Shares(counted, told); counted = told; if (engines != null) gpu = engines[0]; if (shared == null && told.MemoryAt > 0 && FrameRing.Now() - told.MemoryAt < 3000000000L) shared = told.InRam / 1048576.0;
                     double? shader = null; long sh1 = shaderBytes?.Invoke() ?? -1; if (sh0 >= 0 && sh1 >= 0) shader = Math.Round((sh1 - sh0) / 1048576.0 / s, 4); sh0 = sh1;
                     long m(string n) => b.Mem.GetValueOrDefault(n); double? io(ulong x, ulong y) => a.Io.Ok && b.Io.Ok ? Math.Round((y - x) / 1048576.0 / s, 2) : (double?)null;
                     int? files = null; try { files = Directory.GetFileSystemEntries($"/proc/{pid}/fd").Length; } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     string w(double? v, int digits = 1) => v == null ? "" : Math.Round(v.Value, digits).ToString(U.Inv);
                     lines.Add(string.Join(",", w((b.At - t0).TotalSeconds), w(Busy(a.Cpu["cpu"], b.Cpu["cpu"])), w(each.DefaultIfEmpty(0).Max()), "", w(ClockMhz(), 0), w(game), b.Tasks.Count, w((b.Status.GetValueOrDefault("RssAnon") + b.Status.GetValueOrDefault("VmSwap")) / 1024.0, 0), w(m("MemAvailable") / 1024.0, 0),
-                        w(gpu), "", "", w(vram, 0), w(vramAll, 0), w(shared, 0), w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
+                        w(gpu), w(engines?[2]), w(engines?[1]), w(vram, 0), w(vramAll, 0), w(shared, 0), w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
                         w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(Math.Min(100, (b.DiskBusyMs - a.DiskBusyMs) / 10.0 / s)), b.DiskQueue,
                         w(rate("pswpin")), w(rate("pswpout")), w(rate("pgmajfault")), m("SwapTotal") > 0 ? w(100.0 * (m("SwapTotal") - m("SwapFree")) / m("SwapTotal")) : "", w((m("Cached") + m("Buffers")) / 1024.0, 0), w(m("Dirty") / 1024.0, 0), b.WaitingNow, w((b.Faults - a.Faults) / s, 0), w(b.Status.GetValueOrDefault("VmHWM") / 1024.0, 0), w(shader, 4)));
                     a = b;
                 }
+            }
             File.WriteAllLines(outFile, lines);
             var stem = outFile.Replace("-telemetry.csv", ""); var busiest = perThread.Where(k => k.Value.Count > 0).OrderByDescending(k => k.Value.Average()).ToList();
             File.WriteAllLines(stem + "-threads.csv", new[] { "thread_id,name,average_pct_of_one_core,highest_pct,seconds_seen" }.Concat(busiest.Select(k => FormattableString.Invariant($"{k.Key},{Quoted(names[k.Key])},{k.Value.Average():0.0},{k.Value.Max():0.0},{k.Value.Count}"))));

@@ -58,12 +58,19 @@ All times are CLOCK_MONOTONIC in ns. The card's own clock is lined up with it tw
 | 56 | u64 | X11: the window's id |
 | 64 | Frame[16384] | frame n (counted from 0) is at n mod 16384 |
 | 1572928 | Picture | a picture of the game (below) |
+| 1572976 | Second | the game's memory and its engines' time (below) |
 
 Picture, 48 bytes: `wanted u64` (the Lab counts it up for each picture it wants), `answered u64` (the layer: the number it has answered), `state u32` (1 it is in
 `/dev/shm/LTL-picture-<pid>`, 2 this window's images cannot be copied), `width u32, height u32, format u32, colours u32` (Vulkan's numbers), `row u32` (bytes of one
 line), `bytes u64`. The layer's own thread makes a buffer, the game's next present lets the card copy the frame into it before it goes to the screen, and the thread
 fetches it: the game waits for nothing. (Asking the X server for a window's picture made nativ64 wait 60 to 180 ms.) For this a window's images are made with the
 usage "copied from" where the window allows it.
+
+Second, 64 bytes: `memoryAt i64, busyAt i64` (when each was last brought up to date; 0: never), `onCard i64, inRam i64` (bytes this program holds in the card's
+memory and in the PC's memory for the card, once a second: VK_EXT_memory_budget, which tells only the program itself; the only way to it with NVIDIA's driver),
+`busy i64[3]` (ns that its drawing, compute and copy engines worked for it since the first question: two queues of one kind at once count once), `missed u64`
+(pieces of work that were not timed: a second in which it grew has no shares). Counted while `asked` is fresh. They fill `gpu_3d_pct`, `gpu_compute_pct`,
+`gpu_copy_pct` and `game_shared_gpu_mb` in `<run>-telemetry.csv`, as Windows' counters do. Checked with the test game's own time stamps (tests/linux-game/queues.h).
 
 Frame, 96 bytes: `start i64, end i64` (the present call), `waited i64, gpu_first i64, gpu_last i64, gpu_busy i64, shown i64`, `submits u32`,
 `flags u32` (1 card times are there, 2 their begin and end are in this clock, 4 shown is there, 8 it was never shown; `flags >> 4 & 7` how the game handed it over: 1 immediate, 2 mailbox, 3 fifo, 4 fifo relaxed, 5 fifo latest ready; `flags >> 7 & 7` how the X server showed the picture before: 1 copied, 2 flipped, 4 copied though a flip was possible; 0 not told; 1024 the game tells which pictures are its own, 2048 this one is), `result i32, chain u32`, `begun i64, input i64` (when the game began the frame and read its input; 0: not told), `n u64`

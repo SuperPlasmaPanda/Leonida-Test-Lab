@@ -8,6 +8,7 @@
 //   TESTGAME_DATA_DIR, TESTGAME_CACHE_DIR (else $XDG_CACHE_HOME/testgame), TESTGAME_COMPILE_S (20), TESTGAME_LOAD_MB (card work a frame)
 //   TESTGAME_AUTOSTART=1: it does not wait for Enter, for checks without the Lab.
 //   TESTGAME_WIDTH, TESTGAME_HEIGHT, TESTGAME_FULLSCREEN=1: its window. TESTGAME_PRESENT: 0 at once, 1 the newest picture only, 2 V-sync.
+//   TESTGAME_QUEUES, TESTGAME_RAM_MB: known work on the card's other engines, and PC memory held for it (queues.h).
 //   TESTGAME_PASSES=1: its world is drawn as a real game's frame is, in passes (passes.h, with settings of its own).
 // `testgame prepare-shaders` makes the shader cache with no window, as a build's warm-up does, and tells how far it is.
 //   TESTGAME_CRASH_S: it aborts this long after it started. TESTGAME_GAME_DIR is only named, as every build's is.
@@ -126,6 +127,7 @@ static void hook_frame(bool making, bool world, double cpuMs)
 
 // ---- the picture: blocks of colour, still on the start screen, moving in the world ----
 #include "passes.h"
+#include "queues.h"
 static uint32_t mix(uint32_t x) { x ^= x >> 16; x *= 0x45d9f3bu; x ^= x >> 16; x *= 0x45d9f3bu; return x ^ (x >> 16); }
 #define SHADES 24
 static void draw(VkCommandBuffer c, int w, int h, uint32_t step)
@@ -168,15 +170,16 @@ int main(int argc, char **argv)
     for (uint32_t i = 0; wanted && i < n; i++) { vkGetPhysicalDeviceProperties(gpus[i], &props); if (strstr(props.deviceName, wanted)) { gpu = gpus[i]; break; } if (i == n - 1) { fprintf(stderr, "no card named %s\n", wanted); return 3; } }
     vkGetPhysicalDeviceProperties(gpu, &props); printf("card: %s (%u offered)\n", props.deviceName, n);
     VkQueueFamilyProperties fams[16]; n = 16; vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, fams); uint32_t fam = 0; while (fam < n && !(fams[fam].queueFlags & VK_QUEUE_GRAPHICS_BIT)) fam++;
+    int beside = setting("TESTGAME_QUEUES", 0); if (beside && !side_families(fams, n)) { printf("this card has no engines beside the drawing one\n"); beside = 0; }
     float one = 1; VkDevice dev; VkQueue q; bool passes = setting("TESTGAME_PASSES", 0), rays = false;
     if (passes) { static VkExtensionProperties has[1024]; uint32_t k = 1024; vkEnumerateDeviceExtensionProperties(gpu, 0, &k, has); for (uint32_t i = 0; i < k; i++) if (!strcmp(has[i].extensionName, "VK_KHR_acceleration_structure")) rays = true; }
     int real = setting("TESTGAME_REAL", 0); const char *dev_ext[6] = { "VK_KHR_swapchain" }; uint32_t exts = 1;
     if (rays) dev_ext[exts++] = "VK_KHR_acceleration_structure", dev_ext[exts++] = "VK_KHR_deferred_host_operations";
     if (real) dev_ext[exts++] = "VK_NV_low_latency2";
-    VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .accelerationStructure = 1 }; VkPhysicalDeviceVulkan12Features f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, rays ? &fas : 0, .bufferDeviceAddress = 1 };
-    VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, passes ? &f12 : 0, .dynamicRendering = 1, .synchronization2 = 1 };
-    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &(VkDeviceQueueCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, .enabledExtensionCount = exts, .ppEnabledExtensionNames = dev_ext, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){ .shaderInt64 = passes } }, 0, &dev));
-    vkGetDeviceQueue(dev, fam, 0, &q);
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .accelerationStructure = 1 }; VkPhysicalDeviceVulkan12Features f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, rays ? &fas : 0, .bufferDeviceAddress = passes, .hostQueryReset = beside != 0 };
+    VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, passes || beside ? &f12 : 0, .dynamicRendering = 1, .synchronization2 = 1 };
+    VK(vkCreateDevice(gpu, &(VkDeviceCreateInfo){ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = beside ? 3 : 1, .pQueueCreateInfos = (VkDeviceQueueCreateInfo[]){ { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = fam, .queueCount = 1, .pQueuePriorities = &one }, { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = side[0].family, .queueCount = 1, .pQueuePriorities = &one }, { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = side[1].family, .queueCount = 1, .pQueuePriorities = &one } }, .enabledExtensionCount = exts, .ppEnabledExtensionNames = dev_ext, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){ .shaderInt64 = passes } }, 0, &dev));
+    vkGetDeviceQueue(dev, fam, 0, &q); if (beside) side_make(gpu, dev, beside * 1048576ull); if (setting("TESTGAME_RAM_MB", 0)) side_memory(gpu, dev, setting("TESTGAME_RAM_MB", 0) * 1048576ull, true);
     PFN_vkSetLatencyMarkerNV mark = real ? (PFN_vkSetLatencyMarkerNV)vkGetDeviceProcAddr(dev, "vkSetLatencyMarkerNV") : 0;
 #define MARK(what) if (mark && total % real == 0) mark(dev, chain, &(VkSetLatencyMarkerInfoNV){ VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV, 0, total / real, VK_LATENCY_MARKER_##what##_NV })
     VkCommandPool pool; VK(vkCreateCommandPool(dev, &(VkCommandPoolCreateInfo){ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = fam }, 0, &pool));
@@ -243,6 +246,7 @@ int main(int argc, char **argv)
         if (!flat || !world) draw(cmd[f], w, h, world ? 1 + (uint32_t)((now() - began) * 4) : 0); vkCmdEndRendering(cmd[f]);
         b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; b.dstStageMask = VK_PIPELINE_STAGE_2_NONE; b.dstAccessMask = 0; b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; vkCmdPipelineBarrier2(cmd[f], &d);
         VK(vkEndCommandBuffer(cmd[f])); VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        if (beside && world) side_frame(dev, f);
         VK(vkQueueSubmit(q, 1, &(VkSubmitInfo){ VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &got[f], .pWaitDstStageMask = &stage, .commandBufferCount = 1, .pCommandBuffers = &cmd[f], .signalSemaphoreCount = 1, .pSignalSemaphores = &drawn[at] }, fence[f]));
         MARK(PRESENT_START); double cpuMs = (now() - work0) * 1000; r = vkQueuePresentKHR(q, &(VkPresentInfoKHR){ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &drawn[at], .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &at });
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) rebuild = true; else VK(r);

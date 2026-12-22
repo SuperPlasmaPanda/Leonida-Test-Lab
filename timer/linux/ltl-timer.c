@@ -28,8 +28,11 @@ enum { FRAMES = 16384, HAS_CARD = 1, SAME_CLOCK = 2, HAS_SHOWN = 4, NEVER_SHOWN 
 typedef struct { int64_t start, end, waited, gpu_first, gpu_last, gpu_busy, shown; uint32_t submits; _Atomic uint32_t flags; int32_t result; uint32_t chain; int64_t begun, input; _Atomic uint64_t n; } Frame;   // (begun, input: when the game began this frame and read its input for it, if it says so)
 // A picture of the game: the Lab counts wanted up, the layer answers with the same number in answered. state: 1 there, 2 this window's pictures cannot be copied.
 typedef struct { _Atomic uint64_t wanted, answered; uint32_t state, width, height, format, colours, row; uint64_t bytes; } Picture;
-typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; Picture picture; } Block;
-_Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64 && sizeof(Picture) == 48, "SPEC.md");
+// What only a program itself is told, or can add up: counted on while the Lab asks for card times. memoryAt: when the two were read (0: never).
+enum { DRAWING, COMPUTE, COPYING, KINDS };
+typedef struct { _Atomic int64_t memoryAt, busyAt, onCard, inRam, busy[KINDS]; _Atomic uint64_t missed; } Second;
+typedef struct { char magic[8]; uint32_t version, pid; _Atomic uint64_t written, resolved; _Atomic int64_t asked; uint32_t surface, width, height, shows; uint64_t window; Frame frame[FRAMES]; Picture picture; Second second; } Block;
+_Static_assert(sizeof(Frame) == 96 && offsetof(Block, frame) == 64 && sizeof(Picture) == 48 && sizeof(Second) == 64, "SPEC.md");
 static Block *block; static char blockName[64], pictureName[64];
 static pthread_once_t blockOnce = PTHREAD_ONCE_INIT;
 static void block_make(void)
@@ -49,11 +52,11 @@ static bool asked(void) { return block && now() - atomic_load_explicit(&block->a
 typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *connection; union { uint64_t xlib; uint32_t xcb; void *wayland; } window; } SurfaceInfo;
 typedef VkResult (VKAPI_PTR *PFN_surface)(VkInstance, const SurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *);
 enum { ON_X11 = 1, ON_WAYLAND = 2 };
-typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCan; PFN_vkGetPhysicalDeviceMemoryProperties memoryOf; } Instance;
+typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCan; PFN_vkGetPhysicalDeviceMemoryProperties memoryOf; PFN_vkGetPhysicalDeviceMemoryProperties2 memoryNow; } Instance;
 enum { SLOTS = 2048, WAITING = 1024, SPANS = 512 };
 typedef struct { int64_t from, to; } Span;
 // Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them.
-typedef struct { uint32_t family; _Atomic bool wanted, ready; bool bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; } Family;
+typedef struct { uint32_t family; _Atomic bool wanted, ready; bool bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; int kind; int64_t until; } Family;   // (kind, until: what its engine does, and up to when its work is added up)
 // The pictures of one window (a swapchain) and when the desktop showed them. An id is a present's number in this swapchain, from 1.
 typedef struct { _Atomic uint64_t id; uint64_t frame; } Asked;
 enum { CHAINS = 8, SHOWN = 1024, SHOWN_ROOM = SHOWN - 64, SHOWN_WAIT = 250000000 };
@@ -85,7 +88,7 @@ typedef struct
     PFN_vkSetLatencyMarkerNV marker; Mark marks[MARKS]; _Atomic uint64_t newest, handing; uint64_t lastGame; int64_t lastGameAt;   // (newest: the game's frame begun last; handing: the one it said it hands over now, plus 1)
     PFN_vkGetSwapchainImagesKHR images; PFN_vkCreateBuffer createBuffer; PFN_vkDestroyBuffer destroyBuffer; PFN_vkGetBufferMemoryRequirements bufferNeeds; PFN_vkAllocateMemory allocateMemory; PFN_vkFreeMemory freeMemory; PFN_vkBindBufferMemory bind; PFN_vkMapMemory map;
     PFN_vkCreateSemaphore createSemaphore; PFN_vkDestroySemaphore destroySemaphore; PFN_vkCreateFence createFence; PFN_vkDestroyFence destroyFence; PFN_vkGetFenceStatus fenceIs; PFN_vkCmdPipelineBarrier barrier; PFN_vkCmdCopyImageToBuffer copy; Shot shot; _Atomic uint32_t presents; _Atomic uint64_t presented;   // (presents: the queue family that hands frames over, plus 1; presented: the swapchain it does that with)
-    uint32_t families; uint32_t validBits[16]; Family *family[16]; pthread_mutex_t lock;
+    bool budget; int64_t memoryAt; uint32_t families; uint32_t validBits[16]; Family *family[16]; pthread_mutex_t lock;
     _Atomic uint64_t frame, finished; Pending *pending; pthread_t reader; _Atomic bool stop; bool reading; double offset; int64_t alignedAt;   // (offset: this PC's clock minus the card's, ns)
 } Device;
 typedef struct { VkQueue it; Device *device; uint32_t family; } Queue;
@@ -119,11 +122,11 @@ static void family_make(Device *d, Family *f)
 static int slot_take(Device *d, uint32_t family, uint64_t frame)
 {
     Pending *p = &d->pending[frame % WAITING]; int got = -1;
-    Family *f = d->family[family]; if (!atomic_load(&f->ready)) { atomic_store(&p->incomplete, true); return -1; }
+    Family *f = d->family[family]; if (!atomic_load(&f->ready)) { atomic_store(&p->incomplete, true); atomic_fetch_add(&block->second.missed, 1); return -1; }
     pthread_mutex_lock(&d->lock);
     if (!f->bad && f->head - atomic_load(&f->tail) < SLOTS) { got = f->head % SLOTS; f->frame[got] = frame; atomic_fetch_add(&p->open, 1); atomic_store(&f->used[got], 1); f->head++; }
     pthread_mutex_unlock(&d->lock);
-    if (got < 0 && !f->bad) atomic_store(&p->incomplete, true); return got;
+    if (got < 0) { atomic_fetch_add(&block->second.missed, 1); if (!f->bad) atomic_store(&p->incomplete, true); } return got;
 }
 static bool timing(Device *d) { return d->stamps && asked() && atomic_load(&d->frame) - atomic_load(&d->finished) < WAITING - 8; }
 
@@ -295,6 +298,16 @@ static bool shot_take(Device *d, VkQueue queue, uint32_t family, const VkPresent
 }
 
 // Reads the stamps as they come in, on a thread of its own, so that the game's threads never wait for them.
+// The memory this program holds, once a second: on the card, and in the PC's memory for the card (VK_EXT_memory_budget: only the
+// program itself is told; NVIDIA's driver tells it nowhere else).
+static void memory_read(Device *d)
+{
+    if (!d->budget || !atomic_load(&d->presents) || now() - d->memoryAt < 1000000000ll) return; d->memoryAt = now();
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT use = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT }; VkPhysicalDeviceMemoryProperties2 all = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &use };
+    d->instance->memoryNow(d->card, &all); int64_t card = 0, ram = 0;
+    for (uint32_t i = 0; i < all.memoryProperties.memoryHeapCount; i++) *(all.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ? &card : &ram) += use.heapUsage[i];
+    atomic_store(&block->second.onCard, card); atomic_store(&block->second.inRam, ram); atomic_store(&block->second.memoryAt, now());
+}
 static void *reader(void *x)
 {
     Device *d = x; pthread_setname_np(pthread_self(), "ltl-timer");
@@ -308,6 +321,8 @@ static void *reader(void *x)
             {
                 int k = s % SLOTS; if (atomic_load(&f->used[k]) != 1) continue; uint64_t t[4]; if (d->results(d->it, f->pool, k * 2, 2, sizeof t, t, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) < 0 || !t[1] || !t[3]) continue;
                 Pending *p = &d->pending[f->frame[k] % WAITING]; double from = (double)(t[0] & f->mask) * d->period + d->offset, to = (double)(t[2] & f->mask) * d->period + d->offset;
+                // (each engine's own time: work of two queues of one kind at once counts once, as one engine's does)
+                if (to >= from) { int64_t a = (int64_t)from > f->until ? (int64_t)from : f->until; if ((int64_t)to > a) { atomic_fetch_add(&block->second.busy[f->kind], (int64_t)to - a); f->until = (int64_t)to; } } else atomic_fetch_add(&block->second.missed, 1);
                 if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
                 d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], 2); atomic_fetch_sub(&p->open, 1);
             }
@@ -317,6 +332,7 @@ static void *reader(void *x)
         for (uint64_t k = atomic_load(&d->finished); k < atomic_load(&d->frame); k++) { Pending *p = &d->pending[k % WAITING]; if (!atomic_load(&p->handed) || atomic_load(&p->open) > 0) break;
             if (p->showing && !atomic_load(&p->shown) && now() - p->handedAt < SHOWN_WAIT) break;   // (a frame nobody showed, behind another window for one, may never be told)
             frame_finish(d, p); atomic_store(&d->finished, k + 1); }
+        if (!idle) { atomic_store(&block->second.busyAt, now()); memory_read(d); }
         shot_step(d); usleep(idle && atomic_load(&d->shot.state) == P_IDLE ? 20000 : 1000);
     }
     return 0;
@@ -468,7 +484,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createInstance(const VkInstanceCreateInfo 
     VkInstanceCreateInfo mine = *info; if (window && !there) { names[count] = "VK_KHR_get_surface_capabilities2"; mine.enabledExtensionCount = count + 1; mine.ppEnabledExtensionNames = names; }
     VkLayerInstanceLink *below = link->u.pLayerInfo; VkResult r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(&mine, a, out);
     if (r == VK_ERROR_EXTENSION_NOT_PRESENT && mine.enabledExtensionCount > count) { link->u.pLayerInfo = below; r = ((PFN_vkCreateInstance)next(0, "vkCreateInstance"))(info, a, out); } if (r) return r;
-    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR"), window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : 0, window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") : 0, (PFN_vkGetPhysicalDeviceMemoryProperties)next(*out, "vkGetPhysicalDeviceMemoryProperties") }; pthread_mutex_unlock(&tables);
+    pthread_mutex_lock(&tables); int i = 0; while (i < 16 && instances[i].key) i++; if (i < 16) instances[i] = (Instance){ key_of(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance"), (PFN_surface)next(*out, "vkCreateXlibSurfaceKHR"), (PFN_surface)next(*out, "vkCreateXcbSurfaceKHR"), (PFN_surface)next(*out, "vkCreateWaylandSurfaceKHR"), window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : 0, window ? (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)next(*out, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") : 0, (PFN_vkGetPhysicalDeviceMemoryProperties)next(*out, "vkGetPhysicalDeviceMemoryProperties"), (PFN_vkGetPhysicalDeviceMemoryProperties2)(next(*out, "vkGetPhysicalDeviceMemoryProperties2KHR") ?: next(*out, "vkGetPhysicalDeviceMemoryProperties2")) }; pthread_mutex_unlock(&tables);
     if (i == 16) { SAY("too many Vulkan instances"); return VK_ERROR_INITIALIZATION_FAILED; } return r;
 }
 static VKAPI_ATTR void VKAPI_CALL destroyInstance(VkInstance it, const VkAllocationCallbacks *a) { if (!it) return; Instance *i = instance_of(it); PFN_vkDestroyInstance destroy = i->destroy; i->key = 0; destroy(it, a); }
@@ -482,7 +498,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     // What the stamps need beside what the game asked for: queries reset by the program, and the card's clock lined up with this PC's.
     uint32_t n = 0; PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)nextI(in->it, "vkEnumerateDeviceExtensionProperties"); list(card, 0, &n, 0); VkExtensionProperties *has = calloc(n + 1, sizeof *has); list(card, 0, &n, has);
     const char *names[info->enabledExtensionCount + 6]; uint32_t count = info->enabledExtensionCount; for (uint32_t i = 0; i < count; i++) names[i] = info->ppEnabledExtensionNames[i];
-    bool reset = false, timing = false, id2 = false; const char *clock = 0; for (uint32_t i = 0; i < n; i++) { if (!strcmp(has[i].extensionName, "VK_EXT_host_query_reset")) reset = true; if (!strcmp(has[i].extensionName, "VK_EXT_present_timing")) timing = true; if (!strcmp(has[i].extensionName, "VK_KHR_present_id2")) id2 = true; if (!strcmp(has[i].extensionName, "VK_KHR_calibrated_timestamps")) clock = "KHR"; if (!clock && !strcmp(has[i].extensionName, "VK_EXT_calibrated_timestamps")) clock = "EXT"; } free(has);
+    bool reset = false, timing = false, id2 = false; const char *clock = 0; bool budget = false; for (uint32_t i = 0; i < n; i++) { if (!strcmp(has[i].extensionName, "VK_EXT_memory_budget")) budget = true; if (!strcmp(has[i].extensionName, "VK_EXT_host_query_reset")) reset = true; if (!strcmp(has[i].extensionName, "VK_EXT_present_timing")) timing = true; if (!strcmp(has[i].extensionName, "VK_KHR_present_id2")) id2 = true; if (!strcmp(has[i].extensionName, "VK_KHR_calibrated_timestamps")) clock = "KHR"; if (!clock && !strcmp(has[i].extensionName, "VK_EXT_calibrated_timestamps")) clock = "EXT"; } free(has);
     // When frames are shown: only for a game that draws in a window, and that does not ask for it itself.
     bool draws = false; for (uint32_t i = 0; i < count; i++) { if (!strcmp(names[i], "VK_KHR_swapchain")) draws = true; if (!strcmp(names[i], "VK_EXT_present_timing") || !strcmp(names[i], "VK_KHR_present_id2")) timing = false; }
     PFN_vkGetPhysicalDeviceFeatures2 can = (PFN_vkGetPhysicalDeviceFeatures2)nextI(in->it, "vkGetPhysicalDeviceFeatures2"); if (!can) can = (PFN_vkGetPhysicalDeviceFeatures2)nextI(in->it, "vkGetPhysicalDeviceFeatures2KHR");
@@ -497,7 +513,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     if (shows) { idOn.pNext = (void *)mine.pNext; mine.pNext = &timingOn; }
     VkResult r = ((PFN_vkCreateDevice)nextI(in->it, "vkCreateDevice"))(card, &mine, a, out); if (game) *game = was; if (r) return r;
 
-    Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; d->instance = in; d->shows = shows; pthread_mutex_init(&d->lock, 0); pthread_mutex_init(&d->chains, 0);
+    Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; d->instance = in; d->shows = shows; d->budget = budget && in->memoryNow; pthread_mutex_init(&d->lock, 0); pthread_mutex_init(&d->chains, 0);
 #define GET(field, name) d->field = (void *)nextD(*out, name)
     GET(destroy, "vkDestroyDevice"); GET(getQueue, "vkGetDeviceQueue"); GET(getQueue2, "vkGetDeviceQueue2"); GET(submit, "vkQueueSubmit"); GET(submit2, "vkQueueSubmit2"); if (!d->submit2) GET(submit2, "vkQueueSubmit2KHR"); GET(present, "vkQueuePresentKHR"); GET(swapchain, "vkCreateSwapchainKHR"); GET(destroySwapchain, "vkDestroySwapchainKHR");
     if (shows) { GET(timingRoom, "vkSetSwapchainPresentTimingQueueSizeEXT"); GET(timingClocks, "vkGetSwapchainTimeDomainPropertiesEXT"); GET(timings, "vkGetPastPresentationTimingEXT"); d->shows = d->timingRoom && d->timingClocks && d->timings; }
@@ -512,7 +528,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     pthread_once(&blockOnce, block_make); d->stamps = block && reset && d->reset && setLoader && d->period > 0;
     if (d->stamps)
     {
-        d->pending = calloc(WAITING, sizeof(Pending)); for (uint32_t i = 0; i < d->families; i++) { d->validBits[i] = fam[i].timestampValidBits; d->family[i] = calloc(1, sizeof(Family)); d->family[i]->family = i; }
+        d->pending = calloc(WAITING, sizeof(Pending)); for (uint32_t i = 0; i < d->families; i++) { d->validBits[i] = fam[i].timestampValidBits; d->family[i] = calloc(1, sizeof(Family)); d->family[i]->family = i; d->family[i]->kind = fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT ? DRAWING : fam[i].queueFlags & VK_QUEUE_COMPUTE_BIT ? COMPUTE : COPYING; }
         align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); d->stamps = d->reading;
     }
     else { d->shows = false; SAY("the card's work is not timed: %s", !block ? "no shared memory" : "the driver has no queries that a program can reset"); }

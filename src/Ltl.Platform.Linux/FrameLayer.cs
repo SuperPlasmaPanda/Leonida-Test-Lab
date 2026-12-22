@@ -125,7 +125,7 @@ namespace Ltl
     // The layer's shared memory (timer/linux/SPEC.md).
     sealed class FrameRing : IDisposable
     {
-        public const int Frames = 16384, FrameSize = 96, Head = 64, Picture = Head + Frames * FrameSize, Size = Picture + 48;
+        public const int Frames = 16384, FrameSize = 96, Head = 64, Picture = Head + Frames * FrameSize, Second = Picture + 48, Size = Second + 64;
         public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown, Begun, Input, Person, Click; public bool GameTells, NewFrame;   // (the last four: from a game with NVIDIA Reflex)
         public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
         // Who tells when a frame of this window is shown: 0 nobody, 256 the X server, else the graphics driver.
@@ -148,6 +148,16 @@ namespace Ltl
             FileStream f; try { f = new FileStream(FileOf(pid), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete); } catch (IOException) { return null; }
             if (f.Length < Size) { f.Dispose(); return null; }
             var r = new FrameRing(f); var magic = new byte[8]; r.v.ReadArray(0, magic, 0, 8); if (System.Text.Encoding.ASCII.GetString(magic) == "LTLFRAM1" && r.v.ReadInt32(8) == 1) return r; r.Dispose(); return null;
+        }
+        // What only the game itself is told, or its layer adds up: the memory it holds, and the time each kind of engine worked for it.
+        public struct Counts { public long MemoryAt, BusyAt, OnCard, InRam; public long[] Busy; public long Missed; }
+        public Counts Counted() => new Counts { MemoryAt = v.ReadInt64(Second), BusyAt = v.ReadInt64(Second + 8), OnCard = v.ReadInt64(Second + 16), InRam = v.ReadInt64(Second + 24), Busy = [v.ReadInt64(Second + 32), v.ReadInt64(Second + 40), v.ReadInt64(Second + 48)], Missed = v.ReadInt64(Second + 56) };
+        // The share of the time that drawing, compute and copying took between two readings, in percent; null: some work between them was not timed.
+        public static double[] Shares(Counts a, Counts b) => a.Busy == null || b.Busy == null || b.BusyAt <= a.BusyAt || a.BusyAt == 0 || a.Missed != b.Missed ? null : a.Busy.Zip(b.Busy, (x, y) => Math.Min(100, Math.Max(0, 100.0 * (y - x) / (b.BusyAt - a.BusyAt)))).ToArray();
+        // The one of a game's programs that hands over frames.
+        public static FrameRing OfGame(int pid)
+        {
+            var start = LinuxStart.Of(pid); foreach (var p in start == null ? new List<int> { pid } : start.Programs()) { var r = Open(p); if (r != null && r.Written > 0) return r; r?.Dispose(); } return null;
         }
         // CLOCK_MONOTONIC in ns: what .NET's Stopwatch counts on Linux.
         public static long Now() => (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
