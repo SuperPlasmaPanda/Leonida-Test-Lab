@@ -70,7 +70,7 @@ namespace Ltl
             string t0 = null, t1 = null; var tl = U.Lines(Lab.R(label + "-timed.txt"));
             if (DateTime.TryParse(U.Key(tl, "start_utc"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var ts)) { t0 = ts.ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); t1 = ts.AddSeconds(U.D(U.Key(tl, "seconds"), 30)).ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); }
             var keep = new List<string>(); var f = Path.Combine(dir, "game-log.txt");
-            var want = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|upscaler=""|Ray Reconstruction|ray_reconstruction|host pads: connected|on DLSS's picture|frame generation: on| start: .*switches=");
+            var want = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|upscaler=""|Ray Reconstruction|ray_reconstruction|host pads: connected|on DLSS's picture|frame generation: on| start: .*switches=|frame interval: applied ");
             // (a frame report "N without a host pipeline (M being made)" counts when N or M is not 0)
             var shaderRx = new Regex(@"shader translated|pipeline: make|making=[1-9]|\b[1-9]\d* without a host pipeline|without a host pipeline \([1-9]|made [1-9][\d.]* that a draw");
             if (File.Exists(f))
@@ -100,8 +100,10 @@ namespace Ltl
             // frame cap
             var cap = F(@"^frame rate\s+.*?made (\d+)"); var cap2 = F(@"^frame rate\s+.*?(\d+) frames a second"); string aCap = A("FRAME_RATE");
             // (a Beer build names no number when nothing holds its frames: "frame pacing Off: no frame-rate cap")
-            string gotCap = cap.Success ? cap.Groups[1].Value : F(@"^frame rate\s+.*?\bno frame-rate cap\b").Success ? "unlimited" : cap2.Success ? cap2.Groups[1].Value : "";
-            rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : Community.NoCap(aCap) ? "Uncapped" : aCap + " fps", Got = gotCap == "" ? "Not in the log" : Community.NoCap(gotCap) ? "Uncapped" : gotCap + " fps", State = aCap == null ? "info" : aCap == gotCap || Community.NoCap(aCap) && Community.NoCap(gotCap) ? "ok" : "bad", Tip = "The fps the game is held to" });
+            // (LMB 0.8.0 has no "frame rate" line: "frame interval: applied startup LARP_FRAME_RATE setting fps=30 interval=33.333ms")
+            var cap3 = F(@"frame interval: applied .*?\bfps=(\d+)");
+            string gotCap = cap.Success ? cap.Groups[1].Value : F(@"^frame rate\s+.*?\bno frame-rate cap\b").Success ? "unlimited" : cap2.Success ? cap2.Groups[1].Value : cap3.Success ? cap3.Groups[1].Value : "";
+            rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : Community.NoCap(aCap) ? "Uncapped" : aCap + " fps", Got = gotCap == "" ? "Not in the log" : Community.NoCap(gotCap) ? "Uncapped" : gotCap + " fps", State = aCap == null || gotCap == "" ? "info" : aCap == gotCap || Community.NoCap(aCap) && Community.NoCap(gotCap) ? "ok" : "bad", Tip = "The fps the game is held to" });   // (a log that names no cap says nothing against it)
             // frame generation: generated frames count in PresentMon's fps
             var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"DLSS frame generation: on, (\d+) generated");
             string gotFg = fg.Success ? $"On, {fg.Groups[1].Value} ({int.Parse(fg.Groups[2].Value) + 1}x)" : fgOn.Success ? $"On ({int.Parse(fgOn.Groups[1].Value) + 1}x)" : fgOff ? "Off" : "Not in the log";
@@ -110,7 +112,7 @@ namespace Ltl
             // motion blur
             var mb = F(@"ours put in: .*?motion_blur (on|off)"); var mb2 = F(@"(?:options set|title's own values): .*?motion_blur=(on|off)"); string aMb = A("MOTION_BLUR");
             string gotMb = mb.Success ? mb.Groups[1].Value : mb2.Success ? mb2.Groups[1].Value : "";
-            rows.Add(new Took { Name = "Motion blur", Asked = aMb, Got = gotMb == "" ? "Not in the log" : char.ToUpper(gotMb[0]) + gotMb.Substring(1), State = aMb == null ? "info" : Regex.IsMatch(aMb, "^(on|1)$", RegexOptions.IgnoreCase) == (gotMb == "on") ? "ok" : "bad" });
+            rows.Add(new Took { Name = "Motion blur", Asked = aMb, Got = gotMb == "" ? "Not in the log" : char.ToUpper(gotMb[0]) + gotMb.Substring(1), State = aMb == null || gotMb == "" ? "info" : Regex.IsMatch(aMb, "^(on|1)$", RegexOptions.IgnoreCase) == (gotMb == "on") ? "ok" : "bad" });
             // controller: a benchmark runs with none
             var pad = F(@"host pads: connected: (.+?) slot=");
             rows.Add(new Took { Name = "Controller", Asked = A("DUALSENSE") == "0" ? "DualSense off" : null, Got = pad.Success ? pad.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : "None", State = pad.Success ? "warn" : "ok", Tip = "A controller reaching the game can move the view during the timing" });

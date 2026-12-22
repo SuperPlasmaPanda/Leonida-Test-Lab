@@ -2,6 +2,8 @@
 
 ## Unreleased: warm-ups and update marks
 
+- After an update, "What's new" shows the notes of the versions in between: a number in a section's text (a file's name) was taken for its version
+- Analysis, "Settings that took effect": the frame cap of LMB 0.8.0 is read from its log, and a log that names no cap or no motion blur no longer counts as a setting that failed
 - Performance overlay: the blue CPU line in the graph is drawn over the frame time's line, in dashes, so it shows also when the CPU takes the whole frame (it lay hidden under the orange line)
 - A frame cap of 1000 or more is called Uncapped wherever a run's settings are shown or compared (it is how a build without "unlimited" is run with no cap). Lower caps keep their number
 - Runs of LMB, VODKA and Beer are no longer marked "Not at standard settings" or "?" for frame generation or the picture shape: frame generation off is read from the build's own settings line, and the ultrawide add-on asked off is confirmed by a log without its line

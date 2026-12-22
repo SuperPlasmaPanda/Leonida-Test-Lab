@@ -49,6 +49,15 @@ namespace Ltl
             var ui = new MainUi();
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("What's new: a section's version is the one in its heading, not a number in its text", () =>
+            {
+                var notes = "# Notes\n\n## Unreleased: first\n- a\n\n## Unreleased: second\n- see migrate-2.0.13-x.sql\n\n## 2.0.12 (hotfix)\n- b\n\n## 2.0.11\n- c\n";
+                string Heads(string from, string version) => string.Join("|", NotesFor(notes, from, version).Select(p => p.Split('\n')[0]));
+                if (Heads("2.0.12", "2.99.0") != "") throw new Exception("after an update from 2.0.12, with no newer version's section: " + Heads("2.0.12", "2.99.0"));
+                if (Heads("2.0.11", "2.99.0") != "## 2.0.12 (hotfix)") throw new Exception("after an update from 2.0.11: " + Heads("2.0.11", "2.99.0"));
+                if (Heads(null, "2.99.0") != "## Unreleased: first") throw new Exception("asked for, before the release: " + Heads(null, "2.99.0"));
+                if (Heads(null, "2.0.12") != "## 2.0.12 (hotfix)") throw new Exception("asked for, 2.0.12: " + Heads(null, "2.0.12"));
+            });
             OwnLook(step, ui);   // (the checks of what only this system's windows have: WindowsLook.cs)
             step("Events: a run that was timed shows as done, in either shape of the runner's last line, and a flight too", () =>
             {
@@ -76,6 +85,14 @@ namespace Ltl
                         var took = SettingsTook(dir, label, out _, out _);
                         var cap = took.First(t => t.Name == "Frame cap"); var got = cap.Asked + "|" + cap.Got + "|" + cap.State;
                         if (got != "Uncapped|Uncapped|ok") throw new Exception($"{pre}: {got} (expected Uncapped|Uncapped|ok)");
+                        // (a cap as LMB 0.8.0's log tells it; a log that names no cap or no motion blur says nothing against what was asked)
+                        File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=30", pre + "_MOTION_BLUR=1" });
+                        var before = File.ReadAllLines(Path.Combine(dir, "game-log.txt"));
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { "2026-12-21T03:19:31.114689Z  INFO larp_gpu::frame: frame interval: applied startup LARP_FRAME_RATE setting fps=30 interval=33.333ms" });
+                        cap = SettingsTook(dir, label, out _, out _).First(t => t.Name == "Frame cap"); if (cap.Got + "|" + cap.State != "30 fps|ok") throw new Exception($"{pre}: a cap told as 'frame interval: applied': {cap.Got}|{cap.State}");
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { "nothing of it" });
+                        foreach (var t in SettingsTook(dir, label, out _, out _).Where(t => t.Name == "Frame cap" || t.Name == "Motion blur")) if (t.Got + "|" + t.State != "Not in the log|info") throw new Exception($"{pre}: {t.Name} asked, the log silent: {t.Got}|{t.State}");
+                        File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=1000", pre + "_VSYNC=0", pre + "_FRAME_PACING=off" }); File.WriteAllLines(Path.Combine(dir, "game-log.txt"), before);
                         var size = took.First(t => t.Name == "Resolution"); got = (size.Asked ?? "null") + "|" + size.Got + "|" + size.State; var want = "null|" + (pre == "LARP" ? "3840\u00D72160" : "Not in the log") + "|info";
                         if (got != want) throw new Exception($"{pre}: resolution {got} (expected {want})");
                     }

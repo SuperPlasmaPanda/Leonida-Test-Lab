@@ -2,6 +2,7 @@
 //   Shows each step while it happens: checking, downloading (MB and %), verifying, installing, restarting.
 //   Only the Test Lab's own files are replaced (its program, its notes, Data\App); builds, results and settings stay.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -96,14 +97,23 @@ namespace Ltl
             var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md");
             // (asked for by a click: never nothing. After an update, with nothing to tell, no window.)
             if (!File.Exists(f)) { if (from == null) Box("The patch notes (CHANGELOG.md) are not beside the Test Lab's program.", "What's new"); return; }
-            var text = File.ReadAllText(f).Replace("\r", ""); var parts = System.Text.RegularExpressions.Regex.Split(text, @"(?m)^(?=## )");
+            var keep = NotesFor(File.ReadAllText(f), from, Report.Version);
+            if (keep.Count == 0) { if (from == null) Box("The patch notes have nothing on version " + Report.Version + ".", "What's new"); return; }
+            ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
+        }
+        // The sections of the patch notes to show: after an update from version "from" those of every newer version, on a
+        // click (from null) this version's own.
+        internal static List<string> NotesFor(string notes, string from, string version)
+        {
+            var parts = System.Text.RegularExpressions.Regex.Split(notes.Replace("\r", ""), @"(?m)^(?=## )");
             Version fv = null; if (from != null) Version.TryParse(from, out fv);
-            var keep = parts.Where(p => { var m = System.Text.RegularExpressions.Regex.Match(p, @"^## \D*(\d+(\.\d+){1,3})"); if (!m.Success) return false; Version v; return Version.TryParse(m.Groups[1].Value, out v) && (fv != null ? v > fv : m.Groups[1].Value == Report.Version); })
+            // (the version in the heading's own line: read past the line's end, a number in the text below, a file's name, was taken
+            //  for the section's version, and an "Unreleased" section came up after an update, 22 Dec 2026)
+            var keep = parts.Where(p => { var m = System.Text.RegularExpressions.Regex.Match(p, @"^## [^\d\n]*(\d+(\.\d+){1,3})"); if (!m.Success) return false; Version v; return Version.TryParse(m.Groups[1].Value, out v) && (fv != null ? v > fv : m.Groups[1].Value == version); })
                 .GroupBy(p => p.Split('\n')[0].Trim()).Select(g => g.First()).ToList();   // (a version written twice is shown once)
             // (a version before its release has no section of its own yet: its notes are the newest section, "Unreleased")
             if (keep.Count == 0 && from == null) keep = parts.Where(p => p.StartsWith("## ")).Take(1).ToList();
-            if (keep.Count == 0) { if (from == null) Box("The patch notes have nothing on version " + Report.Version + ".", "What's new"); return; }
-            ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
+            return keep;
         }
         void UpdateDot()
         {
