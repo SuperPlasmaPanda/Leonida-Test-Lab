@@ -63,6 +63,17 @@ namespace Ltl
                 if (OverlayMath.HeldBackBy(33, 30, 15) != "CPU") throw new Exception("CPU-bound frame not named");
                 if (OverlayMath.HeldBackBy(16.7, 8, 9) != "the frame limit") throw new Exception("capped frame not named");
             });
+            step("overlay: frame generation, stutter causes, a panel that fits", () =>
+            {
+                // (39 a second on both counts; a quarter of a second with a long frame in it held 5)
+                if (OverlayMath.FramesAdded(false, 5, 250, 39, 1000) != null) throw new Exception("a quarter of a second was enough to say");
+                if (OverlayMath.FramesAdded(false, 190, 5000, 195, 5000) != false) throw new Exception("frame generation where there is none");
+                if (OverlayMath.FramesAdded(false, 195, 5000, 390, 5000) != true || OverlayMath.FramesAdded(true, 0, 0, 0, 0) != true) throw new Exception("frame generation not seen");
+                var c = string.Join("|", OverlayMath.Causes("16 shaders built (0.0 s across threads), 134 MB video memory made, submit took 18 ms (841 ms)")); if (c != "Shaders built|New video memory|Slow submit to the card") throw new Exception("causes: " + c);
+                if (OverlayMath.Causes("nothing on the card's side: the game's own CPU work (60 ms)").Single() != "The game's own CPU work") throw new Exception("CPU cause");
+                foreach (var high in new[] { 600, 720, 768, 1080, 1200, 1440 }) { double top = Math.Max(12, high * 0.112), room = high - top - Math.Max(12, high * 0.03); if (top + 1100 * OverlayMath.Fit(1100, room) > high) throw new Exception("runs off a picture " + high + " high"); }
+                if (OverlayMath.Fit(500, 800) != 1) throw new Exception("shrunk for nothing");
+            });
             step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
             {
                 var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");

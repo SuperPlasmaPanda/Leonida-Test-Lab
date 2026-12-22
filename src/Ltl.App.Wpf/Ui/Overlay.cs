@@ -269,7 +269,7 @@ namespace Ltl
             HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             int stutterTotal = 0, stutterSeen = 0;
-            var stutters = new List<KeyValuePair<DateTime, string>>(); var added = new List<LiveFrames.F>();
+            var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
             var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
             void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
@@ -287,8 +287,10 @@ namespace Ltl
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = Mode == "detailed" ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
+                    var tnew = hook != null && hook.Outside ? s2 : null;
                     if (hook != null && hook.Outside) tsnap = snap;
-                    else if (hook != null) { if (timer == null && DateTime.UtcNow > hookTry.AddSeconds(-4)) timer = HookReader.OpenTimer(pid); if (timer != null) { timer.Passive = true; var ts = timer.Read(); if (ts != null) tsnap = ts; } }
+                    else if (hook != null) { if (timer == null && DateTime.UtcNow > hookTry.AddSeconds(-4)) timer = HookReader.OpenTimer(pid); if (timer != null) { timer.Passive = true; var ts = timer.Read(); if (ts != null) tsnap = tnew = ts; } }
+                    if (tnew != null) { handed.Enqueue(tnew); while (handed.Count > 0 && handed.Sum(h => h.PeriodMs) - handed.Peek().PeriodMs >= 5000) handed.Dequeue(); }
                     // Twice a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk
                     // (the settings once a second).
                     if (DateTime.UtcNow > slowAt)
@@ -431,9 +433,8 @@ namespace Ltl
                             t.Add("H|What the game asks of the card|");
                             if (P("render size") > 0 && P("output size") > 0) t.Add($"R|Render \u2192 output|{P("render size"):0}x{P("render size", 1):0} \u2192 {P("output size"):0}x{P("output size", 1):0} ({100 * P("render size") / P("output size"):0}%)");
                             bool rt = P("ray tracing", 1) > 0 || P("ray tracing") > 0;
-                            double handed = tsnap.PeriodMs > 0 ? tsnap.Presents * 1000.0 / tsnap.PeriodMs : 0, shownFps = sec.Count > 0 ? sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)) : 0;
-                            bool fg = sec.Any(f => f.Generated) || (handed > 0 && shownFps > handed * 1.6);
-                            t.Add("R|Ray tracing, frame generation|" + (rt ? "on" : "off") + ", " + (handed > 0 && shownFps > 0 ? (fg ? "on" : "off") : "?"));
+                            var s5 = live.Last(5000).ToList(); var fg = OverlayMath.FramesAdded(s5.Any(f => f.Generated), handed.Sum(h => h.Presents), handed.Sum(h => h.PeriodMs), s5.Count, s5.Sum(f => f.Ms));
+                            t.Add("R|Ray tracing, frame generation|" + (rt ? "on" : "off") + ", " + (fg == null ? "?" : fg.Value ? "on" : "off"));
                             var kinds = tsnap.Entries.Where(x => x.Kind == HookReader.PlotValue && x.Name.StartsWith("video memory: ") && x.Name != "video memory: pools" && x.A >= 16).OrderByDescending(x => x.A).Select(x => $"{x.Name.Substring(14)} {x.A / 1024:0.0}").ToList();
                             foreach (var k in kinds.Take(3)) { int sp = k.LastIndexOf(' '); t.Add($"R|Video memory, {k.Substring(0, sp)}|{k.Substring(sp + 1)} GB"); }
                             float made = P("memory made"); if (made >= 1) t.Add($"R|Video memory added|{made:0} MB/s");
@@ -465,10 +466,10 @@ namespace Ltl
                         // rows in every build (CardNames), adding up to the card's busy time.
                         double cardBusy = sec.Count > 0 ? sec.Average(f => f.Gpu) : 0; if (double.IsNaN(cardBusy)) cardBusy = 0;
                         var rows = snap == null ? null : CardNames.Breakdown(snap.Entries, cardBusy);
-                        if (rows != null && rows.Count > 0 && rows.Any(r => r.Kind != "other") && Show("cardtime"))
+                        if (rows != null && rows.Count > 0 && rows.Any(r => r.Kind != "other" && r.Ms >= 0.05) && Show("cardtime"))
                         {
                             t.Add("H|Card time per frame|");
-                            var shown = rows.Where(r => r.Kind != "other").Take(5).ToList();
+                            var shown = rows.Where(r => r.Kind != "other" && r.Ms >= 0.05).Take(5).ToList();   // (a row that would say 0.0 ms tells nothing)
                             foreach (var r in shown) t.Add($"R|{r.Name}" + (r.Top != null ? $"  \u00B7  {r.Top}" : "") + $"|{r.Ms:0.0} ms");
                             double rest = rows.Except(shown).Sum(r => r.Ms);
                             if (rest > 0.05) t.Add($"R|Everything else|{rest:0.0} ms");
@@ -478,10 +479,9 @@ namespace Ltl
                             t.Add($"H|Stutters|{stutters.Count} in 5 min, {stutterTotal} total");
                             // By kind (shaders built, video memory made, present took ...), the most often first: each stutter's own
                             // numbers differ, so grouping the whole text would list every stutter once.
-                            var causes = stutters.SelectMany(x => x.Value.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
-                                    .Select(p => System.Text.RegularExpressions.Regex.Replace(p, @"\([^)]*\)|\d[\d.,]*\s*(ms|MB|GB|s)?\b", "").Replace("  ", " ").Trim()).Where(p => p != "").Distinct())
-                                .GroupBy(k => k).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Count()}\u00D7 {g.Key}");
-                            t.Add("W|" + string.Join(" \u00B7 ", causes) + $"|{(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
+                            // A stutter often has two causes, so the counts may add up to more than there were: "9 of 14".
+                            foreach (var g in stutters.SelectMany(x => OverlayMath.Causes(x.Value)).GroupBy(k => k).OrderByDescending(g => g.Count()).Take(3)) t.Add($"R|{g.Key}|{g.Count()} of {stutters.Count}|w");
+                            t.Add($"R|Last one|{(DateTime.UtcNow - stutters[stutters.Count - 1].Key).TotalSeconds:0} s ago");
                         }
                     }
                     text = t.ToArray();

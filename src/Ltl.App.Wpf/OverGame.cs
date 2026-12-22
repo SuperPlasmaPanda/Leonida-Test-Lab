@@ -64,12 +64,12 @@ namespace Ltl
             if (keyOn) { UnregisterHotKey(Handle, HotId); keyOn = false; }
             else if (OverlayKey.Parse(Lab.Get("OverlayKey", "~"), out var mods, out var vk)) keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk);
         }
-        // The overlay's panel, and how high it may be: a higher one is shrunk (to six tenths at most).
+        // The overlay's panel, and how high it may be: a higher one is shrunk.
         public UIElement Body(FrameworkElement panel) => body = panel;
         public void Fit(double room)
         {
             body.LayoutTransform = Transform.Identity; body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double need = body.DesiredSize.Height, f = need > room && room > 100 ? Math.Max(0.6, room / need) : 1;
+            double f = OverlayMath.Fit(body.DesiredSize.Height, room);
             body.LayoutTransform = f < 1 ? new ScaleTransform(f, f) : Transform.Identity;
         }
         public void Raise() => SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (topmost; no move, size or focus)

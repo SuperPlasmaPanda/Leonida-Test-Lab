@@ -54,6 +54,21 @@ namespace Ltl
             return "CPU stall";
         }
 
+        // Whether frames are made beside the game's own: told by the frames themselves, or more on the screen than the game
+        // handed over. Both counts over the same few seconds: the card timer counts a quarter of a second at a time, and one
+        // long frame in it looked like frame generation. Null: not enough read yet.
+        public static bool? FramesAdded(bool told, double handedFrames, double handedMs, double shownFrames, double shownMs) =>
+            told ? true : handedMs < 2000 || shownMs < 1000 || handedFrames <= 0 ? (bool?)null : shownFrames / shownMs > 1.6 * handedFrames / handedMs;
+
+        // A stutter's causes in plain words, each once: "134 MB video memory made, submit took 18 ms" is two.
+        public static List<string> Causes(string why) => (why ?? "").Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => System.Text.RegularExpressions.Regex.Replace(p, @"\([^)]*\)|\d[\d.,]*\s*(ms|MB|GB|s)?\b", "").Replace("  ", " ").Trim()).Where(p => p != "")
+            .Select(p => p.Contains("shader") && p.Contains("built") ? "Shaders built" : p.Contains("video memory made") ? "New video memory" : p.Contains("submit took") ? "Slow submit to the card" : p.Contains("present took") ? "Slow present"
+                : p.Contains("game's own CPU work") ? "The game's own CPU work" : p.Contains("waited") ? "Waiting for the card" : char.ToUpperInvariant(p[0]) + p.Substring(1)).Distinct().ToList();
+
+        // How much a panel this high is shrunk to fit the room under the game's bars: whole wherever it can be, never cut off.
+        public static double Fit(double need, double room) => need > room && room > 100 ? room / need : 1;
+
         // 1% low as benchmarks count it: 1000 over the 99th percentile frame time.
         public static double Low1(IList<double> ms) => Low(ms, 0.99, 10);
         // 0.1% low the same way (1000 over the 99.9th percentile), once there are enough frames for it to mean something.

@@ -3,6 +3,8 @@
 ## Unreleased: warm-ups and update marks
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
+- The performance overlay no longer says frame generation is on after a stutter, lists the causes of stutters one per row in plain words, leaves out rows that say 0.0 ms, and always fits the picture. On Linux its letters are smoothed as on Windows
+- nativ64 on Linux opens full screen on the main screen from Play
 - Play settings say how to show the performance overlay in a game, with the key you use. What the key chose is for that game alone: the next one starts as Settings says (off, unless you changed it)
 - The icons are the same on Windows and Linux too: drawn from Microsoft's open Fluent icons, and carried in the program
 - Linux: the game's own share of the card's drawing, compute and copying, and its card memory in PC RAM, are measured on NVIDIA cards too, in every timed run and without costing fps
