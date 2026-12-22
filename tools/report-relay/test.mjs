@@ -65,6 +65,8 @@ const many = [...Array(50)].map(() => row("aaaaaaaaaaaaaaaa", 90));
 const pcs = pcRows([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc", 31)]);
 assert.equal(pcs.length, 3, "one row per PC");
 assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs only");
+assert.equal(pcs.find(p => p.pc === "aaaaaaaa").all.length, 20, "every run of the PC's row is listed");
+assert.deepEqual(Object.keys(pcs[1].all[0]).sort(), ["at", "cpu_busy_ms", "fps_median", "gpu_busy_ms", "lab_version", "low_01", "low_1"], "a listed run carries its numbers only");
 const board = groupBoard(pcs);
 assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
 assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
