@@ -903,17 +903,19 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (timerDll != null) { psi.EnvironmentVariables["LTL_TIMER_LOG"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-timer.log")); psi.EnvironmentVariables["LTL_GPU_CRASH"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-gpu-crash.txt")); }
             U.FastGpu(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
-            try { playProc = Process.Start(psi); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
-            if (timerDll != null) { bool put = false; try { put = LabProc.LoadInto(playProc.Id, timerDll); } catch { } lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
+            // (the timer goes in on the game's own first thread, before its code runs: LabProc.StartHeld)
+            var ansi = new Regex(@"\x1b\[[0-9;]*m"); bool put = false;
+            Action<string> said = log == null ? null : new Action<string>(l => { lock (gate) { try { log.WriteLine(ansi.Replace(l, "")); } catch { } } });
+            // (the lock is held over the start, so this line comes before the game's own)
+            try { lock (gate) { playProc = LabProc.StartHeld(psi, timerDll, said, out put); if (timerDll != null) log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } }
+            catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
             if (log != null)
             {
-                var p = playProc; var name = k.Name; var ansi = new Regex(@"\x1b\[[0-9;]*m");
-                DataReceivedEventHandler line = (s2, e2) => { if (e2.Data != null) lock (gate) { try { log.WriteLine(ansi.Replace(e2.Data, "")); } catch { } } };
-                p.OutputDataReceived += line; p.ErrorDataReceived += line; p.EnableRaisingEvents = true;
+                var p = playProc; var name = k.Name;
                 p.Exited += (s2, e2) =>
                 {
                     try
@@ -928,7 +930,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     }
                     catch { }
                 };
-                try { p.BeginOutputReadLine(); p.BeginErrorReadLine(); } catch { }
+                p.EnableRaisingEvents = true;   // (after Exited is set: a game that ended at once is told of too)
             }
         }
         // Does the game's program know this setting? (its name is in the file)
