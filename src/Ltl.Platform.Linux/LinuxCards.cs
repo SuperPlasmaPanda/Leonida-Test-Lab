@@ -12,11 +12,15 @@ namespace Ltl
 {
     public sealed class LinuxCards : ICards
     {
-        List<Card> cards; readonly object once = new object();
+        List<Card> cards; DateTime cardsAt; readonly object once = new object();
         public string NvidiaSmi => Sys.Program("nvidia-smi");
 
-        // The most video memory first.
-        public List<Card> All() { lock (once) return cards ?? (cards = Read().OrderByDescending(c => c.VramMb).ToList()); }
+        // The most video memory first. An NVIDIA card whose driver did not answer this time (busy, or the PC only just started) is asked
+        // again after a while: kept without its memory it would stand behind any other card, and games would start on that one.
+        public List<Card> All() { lock (once) { if (cards == null || Unanswered(cards) && (DateTime.UtcNow - cardsAt).TotalSeconds > 20) { cards = InOrder(Read()); cardsAt = DateTime.UtcNow; } return cards; } }
+        internal static bool Unanswered(List<Card> all) => all.Any(c => c.Vendor == "nvidia" && c.VramMb <= 0 && c.Driver == "nvidia");
+        // (one that did not answer comes first: its driver is NVIDIA's own, which no card of the processor's has)
+        internal static List<Card> InOrder(List<Card> all) => all.OrderByDescending(c => Unanswered(new List<Card> { c })).ThenByDescending(c => c.VramMb).ToList();
         static string Device(Card c) => c.Pnp;   // (its folder in /sys)
 
         List<Card> Read()

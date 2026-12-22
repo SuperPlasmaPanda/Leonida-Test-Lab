@@ -1,5 +1,6 @@
 // Linux's own part of `ltl selftest`: what can be checked without a game.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -113,6 +114,12 @@ namespace Ltl
             {
                 foreach (var heavy in new[] { false, true }) foreach (var (text, face) in SkiaCanvas.Pieces("1% low ± 3 → 5 ≈ ▲ ▼ · – °", heavy)) Must(text.EnumerateRunes().All(r => face.ContainsGlyph(r.Value)), $"\"{text}\" has no picture in {face.FamilyName}");
                 Must(SkiaCanvas.Pieces("Median fps", false).Single().Face.FamilyName.StartsWith("LTL Sans"), "charts do not use the Lab's own letters");
+            });
+            step("linux: a card whose driver did not answer once is not put last", () =>
+            {
+                Card amd = new Card { Name = "old", Vendor = "amd", Driver = "amdgpu", VramMb = 2048 }, silent = new Card { Name = "new", Vendor = "nvidia", Driver = "nvidia" }, told = new Card { Name = "new", Vendor = "nvidia", Driver = "620.73.04", VramMb = 16303 }, free = new Card { Name = "free driver", Vendor = "nvidia", Driver = "nouveau" };
+                List<Card> of(params Card[] c) => LinuxCards.InOrder(c.ToList());
+                Must(of(amd, silent)[0] == silent && LinuxCards.Unanswered(of(amd, silent)) && of(amd, told)[0] == told && !LinuxCards.Unanswered(of(amd, told)) && of(amd, free)[0] == amd && !LinuxCards.Unanswered(of(amd, free)), "the order of the cards");
             });
             step("linux: GameMode's answers", () =>
             {
