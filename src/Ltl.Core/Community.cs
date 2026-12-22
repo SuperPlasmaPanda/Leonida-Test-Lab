@@ -362,6 +362,9 @@ namespace Ltl
             foreach (var r in pcRows) { var v = PcValue(r, k); if (v == null) continue; double n = Math.Max(1, Json.N(r, "runs") ?? 1); sum += v.Value * n; w += n; }
             return w > 0 ? sum / w : (double?)null;
         }
+        // A number to its tenth as it is written ("0.0", what the website's toFixed(1) gives): 32.85 is 32.9. Math.Round would
+        // give 32.8 there (it rounds a half to the even tenth), and the Lab and the website would differ by 0.1.
+        public static double Tenth(double v) => double.IsNaN(v) || double.IsInfinity(v) ? v : double.Parse(v.ToString("0.0", U.Inv), U.Inv);
         // PC rows (one per PC and setup) -> one row per setup, fastest first: the average of every run in it, as the website
         // shows it (Max, 22 Dec 2026; it was the middle PC). RAM stays the middle PC's.
         // (unconfirmed rows: a new outlier the relay holds until a second PC comes near it; never counted)
@@ -372,9 +375,9 @@ namespace Ltl
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);
                 x.Key["changes"] = ChangesOf(g.First());
                 x.RunList = g.SelectMany(RunsOf).ToList(); var f = x.RunList.Select(r => r.Fps).ToList();
-                x.Fps = Math.Round(RunAverage(g, "fps_median") ?? 0, 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
-                x.Low1 = Math.Round(RunAverage(g, "low_1") ?? 0, 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
-                x.LimitedBy = LimitedBy(RunAverage(g, "cpu_busy_ms"), RunAverage(g, "gpu_busy_ms")); x.Low01 = Math.Round(RunAverage(g, "low_01") ?? double.NaN, 1);
+                x.Fps = Tenth(RunAverage(g, "fps_median") ?? 0); x.FpsMin = f.Min(); x.FpsMax = f.Max();
+                x.Low1 = Tenth(RunAverage(g, "low_1") ?? 0); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
+                x.LimitedBy = LimitedBy(RunAverage(g, "cpu_busy_ms"), RunAverage(g, "gpu_busy_ms")); x.Low01 = Tenth(RunAverage(g, "low_01") ?? double.NaN);
                 // (the Lab versions the PCs measured with, newest first)
                 x.LabVersions = string.Join(", ", g.Select(r => Json.S(r, "lab_version")).Where(v => !string.IsNullOrEmpty(v)).Distinct().OrderByDescending(v => Version.TryParse(Regex.Replace(v, @"[^\d.].*$", ""), out var pv) ? pv : new Version(0, 0)));
                 return x;

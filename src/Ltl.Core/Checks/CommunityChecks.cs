@@ -266,6 +266,9 @@ namespace Ltl
                 var g = Community.Group(new object[] { pc("a", 36.3, run(36.3, "2026-12-22T13:16:00Z"), run(36.1, "2026-12-22T13:13:00Z"), run(36.8, "2026-12-22T13:10:00Z")), pc("b", 30.0, run(30.0, "2026-12-21T09:00:00Z")) });
                 if (g.Count != 1 || g[0].Runs != 4 || g[0].Pcs != 2 || g[0].Fps != 34.8 || g[0].Low1 != 24.8 || g[0].FpsMin != 30 || g[0].FpsMax != 36.8) throw new Exception($"four runs: {g[0].Fps} fps, low {g[0].Low1}, {g[0].FpsMin} to {g[0].FpsMax}, {g[0].Runs} runs");
                 if (g[0].RunList.Count != 4 || g[0].RunList[0].Fps != 36.3 || g[0].RunList[0].Pc != "a" || g[0].RunList[3].Pc != "b" || g[0].LimitedBy != "GPU") throw new Exception("the row's run list: " + string.Join(", ", g[0].RunList.Select(x => x.Pc + " " + x.Fps)));
+                // (a tenth is rounded as the website's toFixed does it: 33.7 and 32 are 32.85, shown as 32.9, not 32.8)
+                var half = Community.Group(new object[] { pc("e", 32.9, run(33.7, "2026-12-20T10:00:00Z"), run(32.0, "2026-12-20T09:00:00Z")) });
+                if (half[0].Fps != 32.9) throw new Exception("32.85 fps is shown as " + half[0].Fps.ToString(U.Inv));
                 // (a feed with no run lists: each PC's own number stands for its runs, as the website falls back)
                 var old = pc("c", 40.0); old["runs"] = 3.0; var o = Community.Group(new object[] { old, pc("d", 20.0) });
                 if (o[0].Fps != 35 || o[0].RunList.Count != 2 || o[0].RunList.First(x => x.Pc == "c").Of != 3) throw new Exception($"no lists: {o[0].Fps} fps, {o[0].RunList.Count} lines");
