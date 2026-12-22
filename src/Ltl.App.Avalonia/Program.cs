@@ -41,6 +41,7 @@ namespace Ltl
             ScrollViewer.VerticalScrollBarVisibilityProperty.OverrideDefaultValue<ScrollViewer>(ScrollBarVisibility.Visible);
             // (no tips in a window that waits for a dialog)
             ToolTip.ToolTipOpeningEvent.AddClassHandler<UIElement>((c, e) => e.Cancel |= Window.GetWindow(c) is { } w && w.OwnedWindows.Any(o => o.IsDialog));
+            WholePixels.Use(); WholePixels.Lines();
             Look.Ready();
         }
     }

@@ -103,7 +103,7 @@ namespace Ltl
 
         // The self-checks of this system's own parts.
         public static void Regression(Action<string, Action> step) => LinuxChecks.Run(step);
-        public static void Checks(Action<string, Action> step, List<string> log) => LinuxChecks.Run(step);
+        public static void Checks(Action<string, Action> step, List<string> log) { LinuxChecks.Run(step); WholePixels.Check(step); }
     }
 
     static class FolderPick { public static string Ask(Window owner, string title, string from = null) => Shell.PickFolder(owner, title, from); }

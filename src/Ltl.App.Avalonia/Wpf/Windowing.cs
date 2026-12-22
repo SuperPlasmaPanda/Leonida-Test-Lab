@@ -45,6 +45,7 @@ namespace Ltl
 
         public LabWindow()
         {
+            WholePixels.Scale = RenderScaling; ScalingChanged += (s, e) => WholePixels.Scale = RenderScaling;
             AddHandler(PointerPressedEvent, Pressed, RoutingStrategies.Tunnel);
             AddHandler(PointerPressedEvent, Caption, RoutingStrategies.Bubble);
             AddHandler(PointerMovedEvent, (s, e) => { Mouse.Pointer = e.Pointer; Keyboard.Now = e.KeyModifiers; EdgeCursor(e); }, RoutingStrategies.Tunnel);

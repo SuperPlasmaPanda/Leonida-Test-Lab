@@ -101,7 +101,7 @@ namespace Ltl
         TextBlock Tx(string s, double size, Brush b, FontWeight? w = null)
         {
             var x = new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
-            Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); return x;
+            Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); Paint.FreeText(x); return x;
         }
         UIElement Pair(UIElement l, UIElement r, double top)
         {

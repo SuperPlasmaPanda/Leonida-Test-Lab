@@ -54,6 +54,8 @@ namespace Ltl
         public static Geometry Rounded(double width, double height, double radius) => new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
         // Made bigger by zoom, its top left corner moved to (x, y).
         public static Transform Zoomed(double zoom, double x, double y) => new MatrixTransform(zoom, 0, 0, zoom, x, y);
+        // A text drawn at any size, not on whole points: WPF does so wherever the window does not ask for Display text (the Linux app has to be told).
+        public static void FreeText(TextBlock t) { }
         // How wide a line of text is, spaces at its end counted.
         public static double TextWidth(string text, Typeface face, double size, Visual on) =>
             new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, Brushes.White, VisualTreeHelper.GetDpi(on).PixelsPerDip).WidthIncludingTrailingWhitespace;

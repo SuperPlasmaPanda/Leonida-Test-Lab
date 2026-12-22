@@ -13,6 +13,8 @@
     <LangVersion>14.0</LangVersion>
     <RootNamespace>Ltl</RootNamespace>
     <AssemblyName>leonida-test-lab</AssemblyName>
+    <!-- (the text shaper, which Avalonia lets a program replace but calls unstable: Wpf/WholePixels.cs) -->
+    <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- a test copy (-p:TestCopy=true) says "LTL TEST COPY" in its title bar; build-linux.sh never sets it -->
     <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
