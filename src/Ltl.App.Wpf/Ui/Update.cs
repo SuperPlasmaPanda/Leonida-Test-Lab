@@ -168,6 +168,7 @@ namespace Ltl
                 try
                 {
                     step(0, null);
+                    if (Report.TestCopy) { end("This is a test copy: it is not updated.", true); return; }
                     if (Runner.Current != null) { end("A benchmark is running. Update when it is over.", false); return; }
                     var j = Json.Parse(Net.Get("https://api.github.com/repos/" + Updates.Repo + "/releases/latest"));
                     var tm = System.Text.RegularExpressions.Regex.Match(Json.S(j, "tag_name") ?? "", @"\d+(\.\d+){1,3}");

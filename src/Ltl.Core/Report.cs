@@ -63,6 +63,9 @@ namespace Ltl
     public static class Report
     {
         public const string Version = "2.99.0";   // (3.0 before its release: older than 3.0.0, so its testers are offered that; the relay takes plain numbers alone)
+        // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
+        // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
+        public static bool TestCopy;
         // Where updates are looked for (owner/name on GitHub).
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");

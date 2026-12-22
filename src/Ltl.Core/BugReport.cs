@@ -138,7 +138,8 @@ namespace Ltl
         public static bool Capped(string file) => !IsUser(file) && SentToday() >= MaxPerDay;
         // Posts what waits in the outbox. Returns how many were sent.
         // (https only; plain http only to this PC itself, for a relay tested locally)
-        public static bool RelayOk(string url) => url.StartsWith("https://") || Regex.IsMatch(url, @"^http://(127\.0\.0\.1|localhost)(:\d+)?/");
+        // (a test copy sends nothing: reports, runs and stats all ask here first)
+        public static bool RelayOk(string url) => url.StartsWith("https://") && !Report.TestCopy || Regex.IsMatch(url, @"^http://(127\.0\.0\.1|localhost)(:\d+)?/");
         static readonly object sendGate = new object();
         public static int SendPending()
         {

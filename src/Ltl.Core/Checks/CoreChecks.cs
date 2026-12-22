@@ -35,6 +35,16 @@ namespace Ltl
                 }
                 finally { try { Directory.Delete(dir, true); } catch { } }
             });
+            step("a test copy sends nothing and finds no update", () =>
+            {
+                bool was = Report.TestCopy;
+                try
+                {
+                    Report.TestCopy = true; if (BugReport.RelayOk(BugReport.DefaultRelay) || Updates.NewerVersion(out _) != null) throw new Exception("it would");
+                    Report.TestCopy = false; if (!BugReport.RelayOk(BugReport.DefaultRelay)) throw new Exception("a real one could not send");
+                }
+                finally { Report.TestCopy = was; }
+            });
             step("a file handed to one page of this PC's browser, once", HandOver.Check);
             step("hook: parse", () =>
             {

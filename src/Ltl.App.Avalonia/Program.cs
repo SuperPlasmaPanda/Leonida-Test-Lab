@@ -51,6 +51,9 @@ namespace Ltl
         [STAThread]
         static int Main(string[] args)
         {
+#if TESTCOPY
+            Report.TestCopy = true;
+#endif
             Os.Use(new LinuxPlatform()); LabScreen.Now = new WindowScreen(); NotOnThisSystem.Told = Diagnostics.Missing;
             string folder = null;
             if (args.Length > 1 && args[0] == "--lab") { folder = Path.GetFullPath(args[1]); args = args.Skip(2).ToArray(); if (!Directory.Exists(folder)) { Console.Error.WriteLine("There is no folder " + folder); return 1; } }
@@ -65,7 +68,7 @@ namespace Ltl
             int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
             // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
             // (one per person: a "session" on Linux is one terminal or one start from the menu, not the desktop)
-            using (var m = new System.Threading.Mutex(true, "LeonidaTestLab.Window" + Environment.GetEnvironmentVariable("LTL_PREVIEW"), new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool mine))
+            using (var m = new System.Threading.Mutex(true, "LeonidaTestLab.Window" + (Report.TestCopy ? ".TestCopy" : "") + Environment.GetEnvironmentVariable("LTL_PREVIEW"), new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool mine))
             {
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }

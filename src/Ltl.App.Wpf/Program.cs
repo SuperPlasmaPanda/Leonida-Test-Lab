@@ -12,6 +12,9 @@ namespace Ltl
         [STAThread]
         static int Main(string[] args)
         {
+#if TESTCOPY
+            Report.TestCopy = true;
+#endif
             Os.Use(new WindowsPlatform()); LabScreen.Now = new WindowScreen(); NotOnThisSystem.Told = Diagnostics.Missing;
             // (a folder that cannot be written, such as one inside Program Files, or a results folder on a drive that is gone)
             try { Lab.Init(); }
@@ -23,7 +26,7 @@ namespace Ltl
             if (args.Length > 0 && args[0] == "agent") { Native.ToConsole(); return Agent.Main(args.Skip(1).ToArray()); }
             int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
             // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
-            using (var m = new System.Threading.Mutex(true, "Local\\LeonidaTestLab.Window" + Environment.GetEnvironmentVariable("LTL_PREVIEW"), out bool mine))
+            using (var m = new System.Threading.Mutex(true, "Local\\LeonidaTestLab.Window" + (Report.TestCopy ? ".TestCopy" : "") + Environment.GetEnvironmentVariable("LTL_PREVIEW"), out bool mine))
             {
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
