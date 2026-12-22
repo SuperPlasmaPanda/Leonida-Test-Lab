@@ -120,9 +120,15 @@ namespace Ltl
         {
             if (state == 'R') return "running";
             if (state == 'D') return where.Contains("page") || where.Contains("fault") || where.Contains("swap") ? "memory" : "inside_windows";   // (inside the system: a disk or a driver)
-            if (where.Contains("futex")) return "lock";
-            if (where.Contains("eventfd") || where.Contains("pipe") || where.Contains("poll")) return "signal";
-            if (where.Contains("nanosleep")) return "sleeping";
+            bool In(params string[] names) { foreach (var n in names) if (where.Contains(n)) return true; return false; }
+            if (where == "" || where == "0") return "running";   // (it woke between the two looks: the kernel names no place for a thread that is awake)
+            if (In("futex")) return "lock";   // (locks and conditions alike, as in Windows' own group)
+            if (In("cqring_wait", "wq_worker", "worker_thread")) return "idle_no_work";   // (a worker whose queue is empty: io_uring's)
+            if (In("unix_stream", "unix_dgram", "skb_wait", "wait_for_more_packets", "sk_wait", "tcp_recv", "mq_timed")) return "another_program";   // (an answer on a line to another program: the desktop, the sound server)
+            if (In("userfault", "folio", "page_", "migration", "mmap_lock")) return "memory";
+            if (In("dma_fence", "syncobj", "drm_", "nvidia", "nvkms", "nv_", "os_acquire", "rm_", "uvm_", "amdgpu", "i915", "xe_")) return "inside_windows";   // (a graphics driver)
+            if (In("eventfd", "pipe", "poll", "do_wait", "sigtimedwait", "sigwait", "do_select")) return "signal";
+            if (In("nanosleep", "pause")) return "sleeping";
             return "other";
         }
         static void Waits(int pid, int seconds, string outFile, Func<bool> stop)

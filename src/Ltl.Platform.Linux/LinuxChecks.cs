@@ -245,6 +245,12 @@ namespace Ltl
                     ("export VICTORY_A=${VICTORY_A:-4}", "VICTORY_A=4"), (": \"${VICTORY_A:=5}\"", "VICTORY_A=5"), ("export PATH=/x MY_VICTORY_A=1", ""), ("if [ \"$VICTORY_A\" = 1 ]; then", "") })
                     Must(sets(line) == right, $"{line} was read as \"{sets(line)}\", not \"{right}\"");
             });
+            step("linux: what threads wait for, in Windows' groups", () =>
+            {
+                foreach (var (state, where, group) in new[] { ('R', "", "running"), ('S', "0", "running"), ('S', "futex_wait_queue", "lock"), ('S', "do_epoll_wait", "signal"), ('S', "poll_schedule_timeout.constprop.0", "signal"), ('S', "hrtimer_nanosleep", "sleeping"), ('S', "io_cqring_wait", "idle_no_work"),
+                    ('S', "unix_stream_read_generic", "another_program"), ('S', "drm_syncobj_array_wait_timeout", "inside_windows"), ('S', "folio_wait_bit_common", "memory"), ('D', "swap_readahead", "memory"), ('D', "io_schedule", "inside_windows"), ('S', "something_new", "other") })
+                    Must(LinuxGameCounters.Group(state, where) == group, $"{state} {where}: {LinuxGameCounters.Group(state, where)}, not {group}");
+            });
             step("linux: the card's use split into drawing, compute and copying", () =>
             {
                 FrameRing.Counts At(long t, long draw, long compute, long copy, long missed = 0) => new FrameRing.Counts { BusyAt = t, Busy = [draw, compute, copy], Missed = missed };
