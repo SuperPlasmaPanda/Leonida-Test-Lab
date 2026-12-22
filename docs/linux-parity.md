@@ -169,7 +169,7 @@ same code on both systems.
 | Redo when shaders were made; retry after an early close; set aside | shared code | same code | Lab | done | checked 2026-12-21: closed early, run again, set aside after two; shaders made while timed: not counted, run again, kept the second time |
 | Stuck and frozen games ended | window answers? CPU | no new frames; CPU | Lab | done | a frozen game is closed after a minute and run once more: checked 2026-12-21. A game that stays in its menu is timed after 4 minutes by the shared rule, seen to be a menu and not counted: checked. The 5-minute "stuck on a menu" rule is shared code, only reached in camera flights: not tried. Whether a window answers is asked with X11's own ping; for a native Wayland game the rule for a game that does nothing applies. 22 Dec 2026: a game that never opens a window is closed after 5 minutes and told as that; one that is missing is told at once |
 | Pictures every few seconds | Windows Graphics Capture | X11, or the desktop's capture of one window | Lab | done | also while covered; 60 ms, no fps lost (checked) |
-| Keeps the PC awake | SetThreadExecutionState | systemd-inhibit | Linux or driver | done |  |
+| Keeps the PC awake | SetThreadExecutionState | org.freedesktop.ScreenSaver Inhibit and systemd-inhibit; during Play too, on both | Linux or driver | done |  |
 | Window title readings (draws, ms/frame) | window title | X11, or the desktop's window list | Lab | done |  |
 
 ## Frame timing (PresentMon numbers)
