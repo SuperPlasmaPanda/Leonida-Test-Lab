@@ -183,4 +183,8 @@ assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "beos" }] }, s
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { "a/b": 1 } }] }, scrub), "bad data key");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { x: { y: 1 } } }] }, scrub), "bad x");
 assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1 to 50 events");
+// (the row that is stored says the system too: without it the database files a Linux Lab's stats under Windows)
+{ let sql = "", put; const sdb = { prepare: q => { sql = q; return { bind: (...v) => (put = v) }; }, batch: async () => {} };
+  assert.equal((await post("/stats", { schema: 1, events: [{ ...st, system: "linux" }] }, { RESULTS_DB: sdb })).status, 200);
+  assert.equal(put[sql.match(/\(([^)]*)\)/)[1].split(",").indexOf("system")], "linux", "the system of a stats event was not stored"); }
 console.log("stats ok");

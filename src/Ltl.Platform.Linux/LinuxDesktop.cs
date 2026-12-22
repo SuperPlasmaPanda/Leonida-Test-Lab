@@ -47,25 +47,43 @@ namespace Ltl
         }
         // The Lab among the person's programs: a taskbar on Linux knows a window's name and picture only from there. Gone from the
         // menus by itself when the program is (TryExec).
-        internal static void InMenu(string program) { Icon(); Entry(Path.Combine(Data(), "applications", Name + ".desktop"), "Leonida Test Lab", program, "", "Plays and measures builds"); }
+        // guest: a copy that is not the person's own Lab. Without any entry COSMIC shows its default picture for the window.
+        internal static void InMenu(string program, bool guest)
+        {
+            Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (guest && Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
+            Entry(file, "Leonida Test Lab", program, "", "Plays and measures builds", guest);
+        }
+        // Does the entry belong to another Lab that is still there? (one whose program is gone is free: desktops skip it)
+        internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\"); return p != null && p != program && there(p); }
         const string Name = "leonida-test-lab";
         static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Environment.GetEnvironmentVariable("HOME"), ".local/share") : d; }
-        static void Entry(string file, string name, string program, string arguments, string about)
+        static void Entry(string file, string name, string program, string arguments, string about, bool hidden = false)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string plain(string s) => s.Replace("\\", "\\\\").Replace("\n", " ");
-            var text = $"[Desktop Entry]\nType=Application\nName={plain(name)}\nComment={plain(about)}\nExec={plain(("\"" + program + "\" " + arguments).Trim().Replace("%", "%%"))}\nTryExec={plain(program)}\nPath={plain(Path.GetDirectoryName(program))}\nIcon={Name}\n{(arguments == "" ? "StartupWMClass=" + Name + "\n" : "")}Terminal=false\n";
+            var text = $"[Desktop Entry]\nType=Application\nName={plain(name)}\nComment={plain(about)}\nExec={plain(("\"" + program + "\" " + arguments).Trim().Replace("%", "%%"))}\nTryExec={plain(program)}\nPath={plain(Path.GetDirectoryName(program))}\nIcon={Name}\n{(arguments == "" ? "StartupWMClass=" + Name + "\n" : "")}Terminal=false\n{(hidden ? "NoDisplay=true\n" : "")}";
             if (File.Exists(file) && File.ReadAllText(file) == text) return;
             File.WriteAllText(file, text);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead);   // (desktops only start one that may be run)
         }
-        // The program's own icon (ltl.ico, the largest picture in it: a PNG), where desktops look for one by name.
+        // The program's own icon (ltl.ico: a PNG for each size), where desktops look for one by name.
         static void Icon()
         {
-            var file = Path.Combine(Data(), "icons/hicolor/256x256/apps", Name + ".png"); if (File.Exists(file)) return;
             using var s = System.Reflection.Assembly.GetEntryAssembly()?.GetManifestResourceStream("Ltl.ltl.ico"); if (s == null) return;   // (the command line has none)
-            var ico = new byte[s.Length]; s.ReadExactly(ico); int last = 6 + 16 * (BitConverter.ToUInt16(ico, 4) - 1), size = BitConverter.ToInt32(ico, last + 8), at = BitConverter.ToInt32(ico, last + 12);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file, ico.AsSpan(at, size).ToArray());
+            var ico = new byte[s.Length]; s.ReadExactly(ico);
+            foreach (var (size, png) in Pictures(ico))
+            {
+                var file = Path.Combine(Data(), $"icons/hicolor/{size}x{size}/apps", Name + ".png"); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(png)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file, png);
+            }
+        }
+        internal static IEnumerable<(int Size, byte[] Png)> Pictures(byte[] ico)
+        {
+            for (int i = 0, n = BitConverter.ToUInt16(ico, 4); i < n; i++)
+            {
+                int e = 6 + 16 * i, size = ico[e] == 0 ? 256 : ico[e], len = BitConverter.ToInt32(ico, e + 8), at = BitConverter.ToInt32(ico, e + 12);
+                if (new[] { 16, 24, 32, 48, 64, 128, 256 }.Contains(size) && ico[at] == 0x89 && ico[at + 1] == 'P') yield return (size, ico.AsSpan(at, len).ToArray());
+            }
         }
         // Does the person want things to move? Asked of the desktop's portal: its reduced motion (Portal 1.21 and later), else the
         // older switch that GNOME, COSMIC and others keep. A desktop that knows neither: yes, as Windows by default.

@@ -24,13 +24,13 @@ namespace Ltl
         // The menus and drop-downs that are open: each is a window of its own, and none of the application's.
         static readonly HashSet<Avalonia.Controls.Primitives.Popup> popups = new();
         public static IEnumerable<AvaloniaObject> OpenMenus() => popups.Where(p => p.IsOpen && p.Child is { IsVisible: true }).Select(p => (AvaloniaObject)p.Child).ToList();
-        // The taskbar's name and picture for the windows: from the Lab's place among the person's programs. Not for a preview copy, nor
-        // for a program that is only tried on another Lab folder.
+        // The taskbar's name and picture for the windows: from the Lab's place among the person's programs. A preview copy, or a program
+        // that is only tried on another Lab folder, never takes that place: it adds one that no menu lists, when there is none.
         static bool tagged;
         public static void Tag(Window w)
         {
-            var program = Environment.ProcessPath; if (tagged || Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/')) return;
-            tagged = true; LinuxDesktop.InMenu(program);
+            var program = Environment.ProcessPath; if (tagged) return;
+            tagged = true; LinuxDesktop.InMenu(program, Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/'));
         }
         public static void Flash(Window w) => X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
         // What a window that restarts itself starts the program with: the same Lab folder, and to wait until this one is closed.

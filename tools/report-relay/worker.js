@@ -145,7 +145,7 @@ async function postStats(req, env) {
     if (n + v.length > STATS_PER_DAY) return json({ ok: false, error: "too many stats today" }, 429);
     await env.REPORTS_KV.put(key, String(n + v.length), { expirationTtl: 86400 });
   }
-  const received = new Date().toISOString(), cols = ["received", "pc", "kind", "lab_version", "build_name", "build_version", "gpu", "gpu_maker", "vram_gb", "driver", "cpu", "cpu_threads", "ram_gb", "data"];
+  const received = new Date().toISOString(), cols = ["received", "pc", "kind", "lab_version", "build_name", "build_version", "gpu", "gpu_maker", "vram_gb", "driver", "cpu", "cpu_threads", "ram_gb", "system", "data"];
   const stmt = env.RESULTS_DB.prepare(`INSERT INTO stats (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`);
   const rows = [];
   for (const e of v) { const row = { received, pc: await sha("pc|" + (env.SALT || "ltl") + "|" + e.lab_id), ...e }; rows.push(stmt.bind(...cols.map(k => row[k]))); }
