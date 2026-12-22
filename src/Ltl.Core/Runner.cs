@@ -248,6 +248,14 @@ namespace Ltl
 
         static void Err(string s) => U.Log(Lab.R("runner-errors.txt"), DateTime.Now.ToString("s") + " " + s);
         public static void Event(string text) => U.Log(Lab.R("runner-events.txt"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}");
+        // A run's last line in the events: "done: label (how it ended, mm:ss in all)".
+        // (a timed run's result is itself "done (how, mm:ss in all)": its inside is what the line says. The whole of it went in
+        //  from 2.x until 22 Dec 2026, "done: label (done (...))", and the Events window read every such run as failed.)
+        public static string DoneLine(string label, string result)
+        {
+            var m = Regex.Match(result ?? "", @"^done \((.*)\)$");
+            return "done: " + label + " (" + (m.Success ? m.Groups[1].Value : result) + ")";
+        }
         static void Check() { if (stop) throw new StopRunner(); }
         static void Sleep(int ms) { var end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Check(); Thread.Sleep((int)Math.Min(200, Math.Max(1, (end - DateTime.Now).TotalMilliseconds))); } }
         static void StopChildren()
@@ -459,7 +467,7 @@ namespace Ltl
                         if (!stop) r.Progress("Writing the results", 99);
                         RunRecovery.Publish(facts);
                         run.Retire();
-                        Event("done: " + facts.Label + " (" + facts.Result + ")");
+                        Event(DoneLine(facts.Label, facts.Result));
                     }
                     catch (StopRunner) { throw; }
                     catch (Exception e)

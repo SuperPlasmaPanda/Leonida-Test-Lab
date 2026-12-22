@@ -75,7 +75,12 @@ namespace Ltl
                 var s = Regex.Match(x, @"^started: (\S+)$");
                 if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }
                 var d = Regex.Match(x, @"^done: (\S+) \((.*)\)$");
-                if (d.Success && byLabel.TryGetValue(d.Groups[1].Value, out var rd) && rd.Result == null) { rd.End = t; rd.Result = d.Groups[2].Value; rd.Lines.Add(l); rd.Steps.Add(Tuple.Create(t, "Done")); continue; }
+                if (d.Success && byLabel.TryGetValue(d.Groups[1].Value, out var rd) && rd.Result == null)
+                {
+                    // (events written from 2.x until 22 Dec 2026 hold the result whole: "done: label (done (how, mm:ss in all))")
+                    var whole = Regex.Match(d.Groups[2].Value, @"^done \((.*)\)$");
+                    rd.End = t; rd.Result = whole.Success ? whole.Groups[1].Value : d.Groups[2].Value; rd.Lines.Add(l); rd.Steps.Add(Tuple.Create(t, "Done")); continue;
+                }
                 var o = Regex.Match(x, @"^([\w.+-]+): (.*)$");
                 if (o.Success && byLabel.TryGetValue(o.Groups[1].Value, out var ro) && ro.Result == null)
                 {
@@ -103,7 +108,7 @@ namespace Ltl
             Func<string, string> cap = s => s.Length > 0 ? char.ToUpper(s[0]) + s.Substring(1) : s;
             if (res.StartsWith("skipped")) { r.Status = "Skipped"; r.Color = Txt2C; r.Icon = "\uE893"; }
             else if (res.StartsWith("not counted")) { r.Status = "Rejected"; r.Color = WarnC; r.Icon = "\uE7BA"; r.Reason = cap(res.Substring(res.IndexOf(':') + 1).Trim()); }
-            else if (res.StartsWith("external:") || res.StartsWith("stopped with")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }
+            else if (res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (timed on the deck, an older untimed run, a camera flight flown to its end)
             else { r.Status = "Failed"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = cap(Regex.Replace(res, @",? \d+:\d\d in all$", "")); }
         }
         // Build name, version and the run's numbers (results folder, then the results list).

@@ -52,6 +52,17 @@ namespace Ltl
                 var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));
                 if (!(menus[MenuItem.SeparatorStyleKey] is Style)) throw new Exception("Menus.xaml has no style under MenuItem.SeparatorStyleKey: menus draw Windows' own bright line");
             });
+            step("Events: a run that was timed shows as done, in either shape of the runner's last line, and a flight too", () =>
+            {
+                var lines = new[] { "[2026-12-22 11:03:00] started: a-r1", "[2026-12-22 11:06:06] done: a-r1 (done (external: timed by PresentMon from 117 s, 02:22 in all))",
+                    "[2026-12-22 11:07:00] started: b-r1", "[2026-12-22 11:09:00] done: b-r1 (external: timed by PresentMon from 85 s, 01:48 in all)",
+                    "[2026-12-22 11:10:00] started: c-r1", "[2026-12-22 11:12:40] done: c-r1 (done (bench route: finished: 1 zones, 1967 frames in 67.0 s, 29.4 fps average, 1% low 14.0 fps, 02:40 in all))",
+                    "[2026-12-22 11:13:00] started: d-r1", "[2026-12-22 11:13:09] done: d-r1 (done (the game closed by itself after 8 s, 00:09 in all))" };
+                var runs = EventRuns(lines, new List<string>()); foreach (var r in runs) Classify(r, false);
+                string of(string label) { var r = runs.First(x => x.Label == label); return r.Status + "|" + r.Total + "|" + r.Reason; }
+                foreach (var (label, want) in new[] { ("a-r1", "Done|02:22|"), ("b-r1", "Done|01:48|"), ("c-r1", "Done|02:40|"), ("d-r1", "Failed|00:09|The game closed by itself after 8 s") })
+                    if (of(label) != want) throw new Exception($"{label}: {of(label)} (expected {want})");
+            });
             step("tips and menus name the Lab's own font (each is a window of its own and takes none from the Lab's)", () =>
             {
                 var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));

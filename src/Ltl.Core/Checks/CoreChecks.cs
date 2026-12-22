@@ -1017,6 +1017,12 @@ namespace Ltl
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
                 Directory.Delete(rdir, true);
             });
+            step("a run's last line in the events says how it ended once (not \"done (done (...))\")", () =>
+            {
+                var l = Runner.DoneLine("a-r1", "done (external: timed by PresentMon from 117 s, 02:22 in all)");
+                if (l != "done: a-r1 (external: timed by PresentMon from 117 s, 02:22 in all)") throw new Exception(l);
+                if (Runner.DoneLine("b", "not run: no game") != "done: b (not run: no game)") throw new Exception(Runner.DoneLine("b", "not run: no game"));
+            });
         }
 
         // What the runner decides a game is doing, and whether it is making shaders: in both the regression checks and the self test.
