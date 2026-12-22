@@ -458,7 +458,7 @@ namespace Ltl
                     double gap = b.Med - refMed0; bool vsRef = refMed0 > 0 && m == refMode0 && !isRef;
                     items.Add(new BoardRow
                     {
-                        Tools = b.ToolSet, Rank = i, RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = Shown(b.Key), Fps = U.F(b.Med, "0.0"),
+                        Tools = b.ToolSet, Rank = i, SystemGlyph = SystemGlyph(SavedResult.SystemOfRuns(string.Join("|", b.Labels))), SystemTip = SystemTip(SavedResult.SystemOfRuns(string.Join("|", b.Labels))), RankColor = Brush(i == 1 ? "#FFD24A" : i == 2 ? "#D5D8E0" : i == 3 ? "#CD8A4B" : "#877D98"), Name = Shown(b.Key), Fps = U.F(b.Med, "0.0"),
                         RefVisible = isRef ? Visibility.Visible : Visibility.Collapsed, BarStar = new GridLength(Math.Max(0.02, b.Med / Math.Max(top, 0.1)), GridUnitType.Star), RestStar = new GridLength(Math.Max(0, 1 - b.Med / Math.Max(top, 0.1)), GridUnitType.Star), BarOpacity = i == 1 ? 0.22 : 0.16,
                         Detail = (archived ? "archived · " : "") + (note != "" ? note : b.Build + (b.Method != "PresentMon" ? " · " + b.Method : "")), RunsText = b.N + (b.N == 1 ? " run" : " runs"), Dots = dots, Tick = ax(b.Med) - 1, NoiseText = b.Sd != null ? "±" + U.F(b.Sd.Value, "0.0") : "–",
                         VsRef = vsRef ? (100 * gap / refMed0).ToString("+0;-0;0", U.Inv) + "%" : "", VsRefColor = Brush(Math.Abs(gap) < Math.Max(b.Sd ?? typicalNoise, typicalNoise) ? "#877D98" : gap > 0 ? "#4FD1C5" : "#FF8A8A"), DetailColor = Brush(note != "" ? "#B9A4DE" : "#A39AB3"), Note = note, Archived = archived, Dim = archived ? 0.45 : 1.0,

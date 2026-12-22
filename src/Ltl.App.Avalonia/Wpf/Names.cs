@@ -127,6 +127,7 @@ global using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 global using Line = Avalonia.Controls.Shapes.Line;
 global using Polyline = Avalonia.Controls.Shapes.Polyline;
 global using Polygon = Avalonia.Controls.Shapes.Polygon;
+global using ShapePath = Avalonia.Controls.Shapes.Path;
 global using ImageSource = Avalonia.Media.Imaging.Bitmap;
 global using BitmapSource = Avalonia.Media.Imaging.Bitmap;
 

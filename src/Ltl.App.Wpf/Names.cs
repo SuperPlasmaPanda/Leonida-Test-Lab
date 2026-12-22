@@ -18,6 +18,7 @@ global using Polygon = System.Windows.Shapes.Polygon;
 global using Polyline = System.Windows.Shapes.Polyline;
 global using Popup = System.Windows.Controls.Primitives.Popup;
 global using Rectangle = System.Windows.Shapes.Rectangle;
+global using ShapePath = System.Windows.Shapes.Path;
 global using Run = System.Windows.Documents.Run;
 global using ToolTipService = System.Windows.Controls.ToolTipService;
 global using Typography = System.Windows.Documents.Typography;

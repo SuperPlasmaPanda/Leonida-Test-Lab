@@ -9,10 +9,10 @@ text = doc.read_text()
 core = {f.name: f.read_text(errors="replace") for f in (root / "src/Ltl.Core").glob("*.cs")}
 
 rows = [[c.strip() for c in line.strip("| ").split(" | ")] for line in text.splitlines() if line.startswith("| ") and not line.startswith("| Feature")]
-status = {"done": 0, "in progress": 0, "not started": 0}
+status = {"done": 0, "in progress": 0, "not started": 0, "not counted": 0}   # (not counted: no hardware to test on, on either system)
 other = 0
 for row in rows:
-    words = [c for c in row if re.fullmatch(r"(done|in progress|not started)( · not 1:1)?", c)]
+    words = [c for c in row if re.fullmatch(r"(done|in progress|not started|not counted)( · not 1:1)?", c)]
     if len(words) != 1:
         sys.exit(f"no single status in the row: {' | '.join(row)}")
     status[words[0].split(" · ")[0]] += 1
@@ -33,7 +33,7 @@ missing = [f"agent command {c}" for c in sorted(commands) if f"`{c}`" not in tex
 missing += [f"queue key {k}" for k in sorted(keys) if k not in words]
 missing += [f"analysis part {p}" for p in sorted(parts) if f"| {p.replace('|', '/')} |" not in text]
 
-line = (f"**{len(rows)} rows: {status['done']} done, {status['in progress']} in progress, {status['not started']} not started. "
+line = (f"**{len(rows)} rows: {status['done']} done, {status['in progress']} in progress, {status['not started']} not started, {status['not counted']} not counted. "
         f"{other} cannot be exactly the same.**")
 if "--write" in sys.argv:
     text = re.sub(r"(?m)^\*\*\d+ rows: .*\*\*$", line, text)

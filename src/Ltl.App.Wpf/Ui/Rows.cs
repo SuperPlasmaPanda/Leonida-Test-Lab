@@ -16,6 +16,7 @@ namespace Ltl
         public bool IsA { get => isA; set { if (isA != value) { isA = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("IsA")); } } }
         public bool IsB { get => isB; set { if (isB != value) { isB = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("IsB")); } } }
         public int Rank { get; set; } public Brush RankColor { get; set; }
+        public Geometry SystemGlyph { get; set; } public string SystemTip { get; set; }   // (the system its runs ran on: MainUi.SystemMark)
         public string Detail { get; set; } public string Tip { get; set; } public double Bar { get; set; } public Brush BarColor { get; set; }
         public string Picture { get; set; } public Visibility PicVisible { get; set; }
         ImageSource thumb; bool asked;

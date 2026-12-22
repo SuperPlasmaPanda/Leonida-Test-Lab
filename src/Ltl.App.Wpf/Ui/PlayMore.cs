@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace Ltl
 {
-    public class PlaySession { public string Build; public DateTime Start; public int Secs, Code; public string End; public bool Ok => PlayRecord.NormalEnd(Code); }
+    public class PlaySession { public string Build, System; public DateTime Start; public int Secs, Code; public string End; public bool Ok => PlayRecord.NormalEnd(Code); }
 
     public partial class MainUi
     {
@@ -25,7 +25,9 @@ namespace Ltl
             try
             {
                 var f = SessionsFile; bool fresh = !File.Exists(f);
-                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end\r\n" : "") + string.Join(",", new[] { build, start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";") }) + "\r\n");
+                // (3.0: a column for the system; a file from before gets it in its first line, its old sessions count as Windows ones)
+                if (!fresh) { var all = File.ReadAllText(f); int nl = all.IndexOf('\n'); var head = (nl < 0 ? all : all.Substring(0, nl)).TrimEnd('\r'); if (!head.EndsWith(",system")) File.WriteAllText(f, head + ",system" + (nl < 0 ? "\r\n" : all.Substring(nl).StartsWith("\n") && nl > 0 && all[nl - 1] == '\r' ? "\r" + all.Substring(nl) : all.Substring(nl))); }
+                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end,system\r\n" : "") + string.Join(",", new[] { build, start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";"), Community.OwnSystem }) + "\r\n");
             }
             catch { }
         }
@@ -40,7 +42,7 @@ namespace Ltl
                 foreach (var r in U.Csv(f))
                 {
                     DateTime.TryParse(r.Get("start"), out var st); int.TryParse(r.Get("seconds"), out var s); int.TryParse(r.Get("exit_code"), out var c);
-                    list.Add(new PlaySession { Build = r.Get("build"), Start = st, Secs = s, Code = c, End = r.Get("end") });
+                    list.Add(new PlaySession { Build = r.Get("build"), System = r.Get("system") is { Length: > 0 } sy ? sy : "windows", Start = st, Secs = s, Code = c, End = r.Get("end") });
                 }
             }
             catch { }
@@ -113,7 +115,7 @@ namespace Ltl
                     playMeta.Inlines.Add(new Run($"Last played {Ago(last.Start)}  ·  {Dur(mine.Sum(s => s.Secs))} in all  ·  "));
                     if (!last.Ok) playMeta.Inlines.Add(new Run($"crashed after {last.Secs / 60}:{last.Secs % 60:00} last time") { Foreground = Brush(BadC), FontWeight = FontWeights.SemiBold });
                     else { int run = mine.TakeWhile(s => s.Ok).Count(); playMeta.Inlines.Add(new Run(run == 1 ? "closed normally last time" : $"stable, {run} sessions") { Foreground = Brush(GoodC) }); }
-                    playMeta.ToolTip = "Sessions started with Play:\n" + string.Join("\n", mine.Take(8).Select(s => $"{s.Start:d MMM HH:mm}   {Dur(s.Secs)}   {(s.Ok ? "closed normally" : s.End)}"));
+                    playMeta.ToolTip = "Sessions started with Play:\n" + string.Join("\n", mine.Take(8).Select(s => $"{s.Start:d MMM HH:mm}   {(s.System == "linux" ? "Linux" : "Windows")}   {Dur(s.Secs)}   {(s.Ok ? "closed normally" : s.End)}"));
                 }
                 // the check before Play (never blocks it)
                 var warn = PreLaunch(k); playWarn.Text = warn.Count == 0 ? "" : "⚠ " + string.Join("  ·  ", warn.Select(w => w.Item1));

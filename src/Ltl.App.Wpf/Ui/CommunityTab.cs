@@ -113,6 +113,7 @@ namespace Ltl
                 grid.RowDefinitions.Add(new RowDefinition()); ri++;
                 bool you = mineKeys.Contains(SetupKey(r.Key));
                 cell(0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version") + (you ? "  · you" : ""), you ? AccC : TxtC, true);
+                { var last = (FrameworkElement)grid.Children[grid.Children.Count - 1]; grid.Children.Remove(last); var sm = SystemMark(Community.SystemOf(r.Key)); var nl = new DockPanel { Margin = ((TextBlock)last).Margin }; ((TextBlock)last).Margin = new Thickness(0); DockPanel.SetDock(sm, Dock.Left); nl.Children.Add(sm); nl.Children.Add(last); Grid.SetRow(nl, ri); Grid.SetColumn(nl, 0); grid.Children.Add(nl); }
                 if (Community.ChangesText(r.Key) is string changed) ChangesMark(grid, ri, changed);
                 cell(1, Json.S(r.Key, "gpu")); cell(2, Json.S(r.Key, "cpu"));
                 cell(3, double.IsNaN(r.Ram) ? "" : r.Ram.ToString("0", U.Inv), Txt2C);

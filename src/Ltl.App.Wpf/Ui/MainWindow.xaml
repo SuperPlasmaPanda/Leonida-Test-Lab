@@ -307,6 +307,7 @@
           <DockPanel>
             <Border DockPanel.Dock="Right" Visibility="{Binding RefVisible}" CornerRadius="5" Padding="6,0,6,1" Margin="6,0,0,0" Background="#3A2E1E" VerticalAlignment="Center" ToolTip="The reference: the result to beat">
               <TextBlock Text="REF" FontSize="9" FontWeight="Bold" Foreground="#FFB36B"/></Border>
+            <Path DockPanel.Dock="Left" Data="{Binding SystemGlyph}" ToolTip="{Binding SystemTip}" Fill="#877D98" Stretch="Uniform" Width="11" Height="11" Margin="0,0,5,0" VerticalAlignment="Center"/>
             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"/>
           </DockPanel>
           <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailColor}" FontSize="11" TextTrimming="CharacterEllipsis"/>

@@ -23,6 +23,18 @@ namespace Ltl
             return string.Equals(Json.S(data, "label"), label, StringComparison.OrdinalIgnoreCase) ? data : null;
         }
 
+        // The system a run ran on, "linux" or "windows", from the PC facts kept with it (a run from before 3.0, or one with no report: Windows).
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> systems = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public static string SystemOfRun(string label) => string.IsNullOrEmpty(label) ? "windows" : systems.GetOrAdd(label, l => SystemOfPc(Json.At(ReadReport(l), "pc")));
+        public static string SystemOfPc(object pc)
+        {
+            if (pc == null) return "windows";
+            string os = Json.S(pc, "os") ?? ""; if (os.Equals("Linux", StringComparison.OrdinalIgnoreCase)) return "linux"; if (os.StartsWith("Windows", StringComparison.OrdinalIgnoreCase)) return "windows";
+            return string.IsNullOrEmpty(Json.S(pc, "windows")) && !string.IsNullOrEmpty(Json.S(pc, "system")) ? "linux" : "windows";
+        }
+        // The system of the newest of a setup's runs (labels as a leaderboard keeps them, "a|b|c").
+        public static string SystemOfRuns(string labels) => SystemOfRun((labels ?? "").Split('|').LastOrDefault(l => l != ""));
+
         internal static Dictionary<string, object> StatsFor(string label, Func<Dictionary<string, object>> legacy)
         {
             var report = ReadReport(label);

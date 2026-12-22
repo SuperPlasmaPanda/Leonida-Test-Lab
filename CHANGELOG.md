@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Every run shows the system it ran on: a small Windows or Linux mark beside its build on the leaderboards, the Benchmark page, Compare, Recent tests, the Community tab and the website's board. Play sessions keep their system too (old ones count as Windows)
 - The relay of the 3.0 Labs goes online with one command: tools/report-relay/put-online.sh (tests, the database's 3.0 column if missing, deploy)
 - Linux: how busy an Intel Arc card on the xe driver is, from its cycle counters
 - Linux: a recording opens with nothing installed. Without Hotspot, the Lab writes the game's samples beside it as text in perf script's layout (0.4 million samples at most) and opens Firefox' profiler, a web page that reads the file in the browser and sends nothing

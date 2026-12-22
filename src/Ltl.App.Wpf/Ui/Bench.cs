@@ -305,7 +305,7 @@ namespace Ltl
             var p = U.Pretty(ln.Build); var nt = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), TextTrimming = TextTrimming.CharacterEllipsis };
             if (mark != null) nt.Inlines.Add(new Run((isA ? "A" : isB ? "B" : "C") + "  ") { Foreground = Brush(mark), FontWeight = FontWeights.Bold });
             nt.Inlines.Add(new Run(p[0]) { FontWeight = FontWeights.SemiBold }); if (p[1] != "") nt.Inlines.Add(new Run("  " + p[1]) { Foreground = Brush(Txt3C), FontSize = 11 });
-            name.Children.Add(nt);
+            var nameLine = new DockPanel(); var sm = SystemMark(SavedResult.SystemOfRuns(ln.Best?.Labels)); DockPanel.SetDock(sm, Dock.Left); nameLine.Children.Add(sm); nameLine.Children.Add(nt); name.Children.Add(nameLine);
             // (one line: a chip that does not fit whole is left off, never cut)
             var chips = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0), Height = 19, ClipToBounds = true };
             chips.Children.Add(Tx(Shown(b.Key), 11, Txt3C)); ((TextBlock)chips.Children[0]).Margin = new Thickness(0, 0, 8, 0);
@@ -482,7 +482,7 @@ namespace Ltl
                 runInfo.TryGetValue(last, out var ri); var name = U.Pretty(ri?.Build ?? Report.BuildName(last))[0];
                 var g = new Grid { Height = 24 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.Children.Add(Num(t == DateTime.MinValue ? "" : t.ToString("HH:mm", U.Inv), 11, Txt3C)); ((TextBlock)g.Children[0]).HorizontalAlignment = HorizontalAlignment.Left;
-                var nm = Tx(name, 13, r.Mode == "S" ? "#C6A7FF" : TxtC); nm.Opacity = r.Dim; Grid.SetColumn(nm, 1); g.Children.Add(nm);
+                var nm = Tx(name, 13, r.Mode == "S" ? "#C6A7FF" : TxtC); nm.Opacity = r.Dim; var nmLine = new DockPanel(); var sm = SystemMark(SavedResult.SystemOfRun(last), 10); DockPanel.SetDock(sm, Dock.Left); nmLine.Children.Add(sm); nmLine.Children.Add(nm); Grid.SetColumn(nmLine, 1); g.Children.Add(nmLine);
                 var f = Num(r.Fps, 13, TxtC, FontWeights.SemiBold); f.Opacity = r.Dim; f.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(f, 2); g.Children.Add(f);
                 var tip = Shown(last) + (r.Mode == "S" ? " · Series S" : "") + (string.IsNullOrEmpty(r.Why) ? "" : "\n" + r.Why) + (firstRow && !string.IsNullOrEmpty(sayBlock.Text) && !sayBlock.Text.StartsWith("Pick a build") ? "\n" + sayBlock.Text : "") + "\nClick: the test's page";
                 var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 0, 4, 0), ToolTip = tip };
@@ -527,7 +527,8 @@ namespace Ltl
                 else
                 {
                     var p = U.Pretty(x.Item1.Build); var n = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), TextTrimming = TextTrimming.CharacterEllipsis };
-                    n.Inlines.Add(new Run(x.Item2 + "  ") { Foreground = Brush(x.Item3), FontWeight = FontWeights.Bold }); n.Inlines.Add(new Run(p[0]) { FontWeight = FontWeights.SemiBold }); st.Children.Add(n);
+                    n.Inlines.Add(new Run(x.Item2 + "  ") { Foreground = Brush(x.Item3), FontWeight = FontWeights.Bold }); n.Inlines.Add(new Run(p[0]) { FontWeight = FontWeights.SemiBold });
+                    var nl = new DockPanel(); var sm = SystemMark(SavedResult.SystemOfRuns(x.Item1.Labels)); DockPanel.SetDock(sm, Dock.Left); nl.Children.Add(sm); nl.Children.Add(n); st.Children.Add(nl);
                     st.Children.Add(Tx(Shown(x.Item1.Key) + " · " + x.Item1.Runs + (x.Item1.Runs == 1 ? " run" : " runs"), 11, Txt3C));
                     var f = new TextBlock { Margin = new Thickness(0, 4, 0, 0) }; Typography.SetNumeralAlignment(f, FontNumeralAlignment.Tabular);
                     f.Inlines.Add(new Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);

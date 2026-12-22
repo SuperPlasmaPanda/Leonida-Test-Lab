@@ -16,6 +16,15 @@ namespace Ltl
 {
     public partial class MainUi
     {
+        // The system a run ran on, as a small mark beside its build: Windows' four panes, Linux' penguin (drawn here, in the
+        // Lab's quiet grey: neither is in the icon font). The same marks are on the website's board (site/index.html).
+        internal static readonly Geometry WindowsGlyph = Geometry.Parse("M0,0 H7.3 V7.3 H0 Z M8.7,0 H16 V7.3 H8.7 Z M0,8.7 H7.3 V16 H0 Z M8.7,8.7 H16 V16 H8.7 Z");
+        internal static readonly Geometry LinuxGlyph = Geometry.Parse("F0 M8,0.4 C5.7,0.4 4.7,2.4 4.8,4.9 C4.9,6.2 4.3,7.2 3.4,8.6 C2.3,10.3 1.9,12.1 2.8,13.5 L1.5,15.1 L5.3,15.6 C6.3,15.9 9.7,15.9 10.7,15.6 L14.5,15.1 L13.2,13.5 C14.1,12.1 13.7,10.3 12.6,8.6 C11.7,7.2 11.1,6.2 11.2,4.9 C11.3,2.4 10.3,0.4 8,0.4 Z M8,6.8 C6.5,6.8 5.4,9.1 5.4,11.2 C5.4,13.1 6.5,14.3 8,14.3 C9.5,14.3 10.6,13.1 10.6,11.2 C10.6,9.1 9.5,6.8 8,6.8 Z M6.7,2.7 C6.2,2.7 5.9,3.2 5.9,3.7 C5.9,4.2 6.2,4.6 6.7,4.6 C7.2,4.6 7.5,4.2 7.5,3.7 C7.5,3.2 7.2,2.7 6.7,2.7 Z M9.3,2.7 C8.8,2.7 8.5,3.2 8.5,3.7 C8.5,4.2 8.8,4.6 9.3,4.6 C9.8,4.6 10.1,4.2 10.1,3.7 C10.1,3.2 9.8,2.7 9.3,2.7 Z");
+        internal static Geometry SystemGlyph(string system) => system == "linux" ? LinuxGlyph : WindowsGlyph;
+        internal static string SystemTip(string system) => system == "linux" ? "Ran on Linux" : "Ran on Windows";
+        internal static FrameworkElement SystemMark(string system, double size = 11) =>
+            new ShapePath { Data = SystemGlyph(system), Fill = Brush("#877D98"), Stretch = Stretch.Uniform, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0), ToolTip = SystemTip(system) };
+
         static bool Motion => SystemParameters.ClientAreaAnimation;
         static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
