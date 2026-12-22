@@ -94,6 +94,17 @@ namespace Ltl
                 }
             });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
+            step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>
+            {
+                var pw = (Button)ui.win.FindName("PlayWarm"); var vis = pw.Visibility; var tag = pw.Tag; var sig = ui.playMoreSig;
+                try
+                {
+                    pw.Visibility = Visibility.Visible; pw.Tag = "the-build-picked-before"; ui.playMoreSig = null;
+                    ui.FillPlayMore(null, "selftest-results-only-1.0");
+                    if (pw.Visibility == Visibility.Visible) throw new Exception("Warm up still shows, for " + pw.Tag);
+                }
+                finally { pw.Visibility = vis; pw.Tag = tag; ui.playMoreSig = null; }
+            });
             step("leaderboard columns", () =>
             {
                 string at(double room, bool noise = false) => string.Join(" ", LeftOut(room, noise).OrderBy(x => x));

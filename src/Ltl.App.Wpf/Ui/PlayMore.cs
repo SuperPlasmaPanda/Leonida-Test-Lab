@@ -102,6 +102,7 @@ namespace Ltl
             try
             {
                 EnsurePlayMore();
+                if (k == null) PlayWarmFill(null, build);   // (no build on this PC to warm: the button must not stay from the one picked before)
                 if (build == null) { playMeta.Visibility = playWarn.Visibility = playTools.Visibility = playNote.Visibility = Visibility.Collapsed; return; }
                 var mine = Sessions().Where(s => s.Build == build || s.Build == k?.Name).OrderByDescending(s => s.Start).ToList();
                 var sig = build + "|" + mine.Count + "|" + (DateTime.UtcNow.Ticks / TimeSpan.FromSeconds(20).Ticks) + "|" + shaderSize + "|" + warming + "|" + warmStep + "|" + updateNote;
@@ -163,8 +164,8 @@ namespace Ltl
         void PlayWarmFill(KnownBuild k, string build)
         {
             if (!(win.FindName("PlayWarm") is Button pw)) return;
-            bool can = WarmCmd(k.Exe, () => win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }))) != null;
-            bool mineNow = warming == build; var at = Lab.Get("ShaderWarm:" + build, "");
+            bool can = k != null && WarmCmd(k.Exe, () => win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }))) != null;
+            bool mineNow = build != null && warming == build; var at = Lab.Get("ShaderWarm:" + build, "");
             pw.Visibility = can || mineNow ? Visibility.Visible : Visibility.Collapsed; pw.Tag = build; pw.IsEnabled = warming == null || mineNow;
             ((TextBlock)win.FindName("PlayWarmText")).Text = mineNow ? "Stop" : "Warm up";
             ((TextBlock)win.FindName("PlayWarmIcon")).Text = mineNow ? "\uE71A" : "\uE9F5";
