@@ -20,6 +20,15 @@
   body { margin:0; background:var(--bg); color:var(--t1); font:14px/1.55 var(--font); font-variant-numeric: tabular-nums; }
   a { color: var(--t1); text-decoration-color: var(--t3); text-underline-offset: 3px; }
   a:hover { text-decoration-color: var(--acc); }
+/* the * after a build that ran with settings changed from its defaults, and its little list */
+svg.sys { width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; fill: #877D98; }
+details.chg { display: inline-block; position: relative; margin-left: 3px; vertical-align: baseline; }
+details.chg > summary { list-style: none; cursor: pointer; color: var(--acc); font-weight: 700; padding: 0 4px; border-radius: 4px; }
+details.chg > summary::-webkit-details-marker { display: none; }
+details.chg > summary:hover, details.chg[open] > summary { background: var(--raised); }
+details.chg > div { position: absolute; left: 0; top: 100%; z-index: 4; min-width: 240px; max-width: 340px; margin-top: 4px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--t2); font-weight: 400; white-space: normal; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+details.chg > div b { color: var(--t1); font-weight: 600; }
+details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 
@@ -91,6 +100,7 @@
   table.board td.fps { color: var(--acc); font-weight:600; font-size: 15px; }
   table.board td.b a { font-weight: 600; text-decoration: none; }
   table.board td a { text-decoration: none; }
+  table.board td.n { white-space: nowrap; }
   table.board td a:hover { text-decoration: underline; }
   table.board tr.dim td { color: var(--t3); }
   .pill { display:inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 5px; background: var(--raised); }
@@ -138,6 +148,7 @@
   <nav class="main" aria-label="Pages">
     <a href="#/">Find my PC</a><a href="#/board">Leaderboard</a><a href="#/builds">Builds</a><a href="#/compare">Compare</a><a href="#/how">How we test</a>
   </nav>
+  <div class="seg" id="sys" role="group" aria-label="System" title="Linux and Windows results are never on one board: they are measured in different places"><button data-sys="windows">Windows</button><button data-sys="linux">Linux</button></div>
   <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest">Download the Lab</a>
 </div></header>
 
@@ -152,10 +163,21 @@
 "use strict";
 // Data: GET /board on the Lab's relay (tools/report-relay): one row per PC and setup, that PC's middle run.
 // Everything shown is the MIDDLE PC of a group, never the best; a "faster" claim is made only on PCs that ran both.
-const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board";
+const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board?systems=all";   // (without ?systems=all: the Windows rows alone, for Labs before 3.0)
 const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
-const PICTURE = ["test", "save_fingerprint", "width", "height", "dlss_mode", "rr"];
-let ROWS = [], MADE = null;
+const PICTURE = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr"];
+const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
+let ROWS = [], MADE = null, ALL = [];
+// The system whose board is shown: Linux and Windows results are never on one board (Windows measures with PresentMon, Linux
+// with the Lab's own Vulkan layer). A row with no system is from a Lab before 3.0, which ran on Windows alone.
+let SYS = localStorage.getItem("ltl-system") === "linux" ? "linux" : "windows";
+const systemOf = r => r.system || "windows";
+function showSystem() {
+  ROWS = ALL.filter(r => systemOf(r) === SYS);
+  document.querySelectorAll("#sys button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sys === SYS)));
+}
+document.querySelectorAll("#sys button").forEach(b => b.addEventListener("click", () => { SYS = b.dataset.sys; localStorage.setItem("ltl-system", SYS); showSystem(); route(); }));
+showSystem();
 
 // ---------- helpers (text always goes in as text, never as markup) ----------
 function h(tag, attrs, ...kids) {
@@ -171,7 +193,23 @@ const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinit
 const f1 = x => x == null ? "–" : x.toFixed(1);
 const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
 const buildOf = r => `${r.build_name} ${r.build_version}`;
-const picOf = r => `${r.height}p DLSS ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
+// What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
+const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ");
+// The * after a build name: a button (keyboard and touch) that opens the list of changed settings. Text only, never markup.
+const changesMark = r => !(r.changes && r.changes.length) ? null :
+  h("details", { class: "chg" },
+    h("summary", { title: "Changed from the build's defaults", "aria-label": "Changed from the build's defaults" }, "*"),
+    h("div", {}, h("b", {}, "Changed from the build's defaults:"),
+      h("ul", {}, r.changes.map(x => h("li", {}, `${x.setting} = ${x.value}` + (x.why ? `, ${x.why}` : ""))))));
+// The system a row ran on, as the Lab marks it: Windows' four panes or Linux' penguin (the same shapes as MainUi.SystemMark).
+const SYS_PATH = { windows: "M0,0 H7.3 V7.3 H0 Z M8.7,0 H16 V7.3 H8.7 Z M0,8.7 H7.3 V16 H0 Z M8.7,8.7 H16 V16 H8.7 Z", linux: "M8,0.4 C5.7,0.4 4.7,2.4 4.8,4.9 C4.9,6.2 4.3,7.2 3.4,8.6 C2.3,10.3 1.9,12.1 2.8,13.5 L1.5,15.1 L5.3,15.6 C6.3,15.9 9.7,15.9 10.7,15.6 L14.5,15.1 L13.2,13.5 C14.1,12.1 13.7,10.3 12.6,8.6 C11.7,7.2 11.1,6.2 11.2,4.9 C11.3,2.4 10.3,0.4 8,0.4 Z M8,6.8 C6.5,6.8 5.4,9.1 5.4,11.2 C5.4,13.1 6.5,14.3 8,14.3 C9.5,14.3 10.6,13.1 10.6,11.2 C10.6,9.1 9.5,6.8 8,6.8 Z M6.7,2.7 C6.2,2.7 5.9,3.2 5.9,3.7 C5.9,4.2 6.2,4.6 6.7,4.6 C7.2,4.6 7.5,4.2 7.5,3.7 C7.5,3.2 7.2,2.7 6.7,2.7 Z M9.3,2.7 C8.8,2.7 8.5,3.2 8.5,3.7 C8.5,4.2 8.8,4.6 9.3,4.6 C9.8,4.6 10.1,4.2 10.1,3.7 C10.1,3.2 9.8,2.7 9.3,2.7 Z" };
+function sysMark(r) {
+  const s = systemOf(r), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(svg.namespaceURI, "path"), t = document.createElementNS(svg.namespaceURI, "title");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("class", "sys"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", s === "linux" ? "Linux" : "Windows");
+  p.setAttribute("d", SYS_PATH[s] || SYS_PATH.windows); p.setAttribute("fill-rule", "evenodd"); t.textContent = s === "linux" ? "Ran on Linux" : "Ran on Windows"; svg.append(t, p); return svg;
+}
+const buildLink = r => [sysMark(r), link(["build", r.build_name], buildOf(r)), changesMark(r)];
+const picOf = r => `${r.height}p ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const LIMIT_TIP = { CPU: "The processor was busy longer than the graphics card each frame: a faster card won't help this build here.", GPU: "The graphics card was busy longer than the processor each frame.", both: "The processor and the graphics card were busy about the same." };
@@ -182,12 +220,14 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // PC rows -> one row per build + card + processor + picture: the middle PC of each (the relay's groupBoard, the Lab's Community.Group)
 function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PICTURE]) {
   const by = new Map();
-  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keys.map(x => r[x]).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  // (a row with changed settings is never grouped with its build's base runs)
+  for (const r of rows.filter(x => !x.unconfirmed)) { const k = keys.map(x => r[x]).concat(keys.includes("build_name") ? [chKey(r)] : []).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
   return [...by.values()].map(g => {
     const f = g.map(x => x.fps_median);
     const c = median(g.map(x => x.cpu_busy_ms)), gg = median(g.map(x => x.gpu_busy_ms));
     return { ...g[0], rows: g, pcs: g.length, fps: median(f), low_1: median(g.map(x => x.low_1)), low_01: median(g.map(x => x.low_01)), ram: median(g.map(x => x.ram_gb)),
-      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(c, gg), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)) };
+      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(c, gg), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
+      ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
 }
 
@@ -247,18 +287,18 @@ function findFor(gpu, cpu) {
     // per build: its most-run picture setup, the middle PC
     const best = group(rows, ["build_name", "build_version", ...PICTURE]).sort((a, b) => b.pcs - a.pcs);
     const seen = new Set(), list = [];
-    for (const g of best) if (!seen.has(buildOf(g))) { seen.add(buildOf(g)); list.push(g); }
+    for (const g of best) if (!seen.has(buildOf(g) + chKey(g))) { seen.add(buildOf(g) + chKey(g)); list.push(g); }
     list.sort((a, b) => b.fps - a.fps);
     const top = list[0], max = top.fps;
     return [h("div", { class: "answer" },
       h("div", { class: "best" },
         h("div", {}, h("span", { class: "num" }, f1(top.fps)), h("span", { class: "unit" }, "fps")),
-        h("div", { class: "name" }, link(["build", top.build_name], buildOf(top))),
+        h("div", { class: "name" }, buildLink(top)),
         h("div", { class: "why" }, `${picOf(top)} · middle of ${plural(top.pcs, "PC")}`, top.limited ? [" · held back by ", pill(top.limited)] : "")),
       h("div", {},
         h("p", { class: "basis" }, `${basis}, Deck spin:`),
         h("div", { class: "bars" }, list.slice(0, 10).map((g, i) => h("div", { class: "bar" + (i === 0 ? " top" : "") },
-          link(["build", g.build_name], buildOf(g)),
+          h("span", {}, buildLink(g)),
           h("div", { class: "track", title: `${picOf(g)}, ${plural(g.pcs, "PC")}` }, h("div", { class: "fill", style: `width:${Math.max(4, g.fps / max * 100)}%` })),
           h("span", { class: "v" }, f1(g.fps))))),
         h("p", { class: "meta" }, "Each bar is the middle PC for that build. Builds with few PCs move as more people share.")))];
@@ -270,25 +310,33 @@ function findFor(gpu, cpu) {
 const COLS = [
   ["build", "Build", r => buildOf(r)], ["gpu", "Graphics card", r => r.gpu], ["cpu", "Processor", r => r.cpu], ["ram", "RAM", r => r.ram, "n"],
   ["pic", "Picture", r => picOf(r)], ["fps", "FPS", r => r.fps, "n"], ["low", "1% low", r => r.low_1, "n"], ["low01", "0.1% low", r => r.low_01, "n"],
-  ["limited", "Held back by", r => r.limited || ""], ["pcs", "PCs", r => r.pcs, "n"], ["range", "Range", r => r.max - r.min, "n"]];
+  ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest tester", r => r.max - r.min, "n"]];
+const TIPS = { pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
+  low01: "The slowest 0.1% of frames, as fps.", limited: "Whether the processor or the graphics card was busy longer each frame." };
+const CELLS = {
+  build: r => h("td", { class: "b" }, buildLink(r)),
+  gpu: r => h("td", { "data-l": "" }, link(["gpu", r.gpu], r.gpu)),
+  cpu: r => h("td", { "data-l": "" }, link(["cpu", r.cpu], r.cpu)),
+  ram: r => h("td", { class: "n hide-sm" }, r.ram == null ? "–" : Math.round(r.ram) + " GB"),
+  pic: r => h("td", { class: "t2", "data-l": "" }, picOf(r)),
+  fps: r => h("td", { class: "n fps" }, f1(r.fps)),
+  low: r => h("td", { class: "n", "data-l": "1% low" }, f1(r.low_1)),
+  low01: r => h("td", { class: "n hide-sm" }, f1(r.low_01)),
+  limited: r => h("td", { "data-l": "Held back by" }, pill(r.limited)),
+  pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
+  ltl: r => h("td", { class: "t2 hide-sm", title: r.ltl.length > 1 ? "Lab versions: " + r.ltl.join(", ") : null }, r.ltl.length ? r.ltl[0] + (r.ltl.length > 1 ? ` +${r.ltl.length - 1}` : "") : "–"),
+  range: r => h("td", { class: "n t2 hide-sm" }, r.pcs > 1 ? `${f1(r.min)}–${f1(r.max)}` : "") };
+// Columns with nothing in them on this page are left out (no range with one PC a row).
+function shownCols(groups) {
+  if (!groups.length) return COLS;
+  return COLS.filter(([k]) => k === "range" ? groups.some(g => g.pcs > 1) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
+}
 function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort } = {}) {
-  const head = h("tr", {}, COLS.map(([k, label, , cls]) => {
-    const th = h("th", { class: (cls || "") + (["low01", "range", "ram"].includes(k) ? " hide-sm" : ""), "aria-sort": sortable && sort === k ? (desc ? "descending" : "ascending") : null }, sortable ? h("button", { onclick: () => onSort(k) }, label + (sort === k ? (desc ? " ↓" : " ↑") : "")) : label);
-    return th;
-  }));
-  const body = h("tbody", {}, groups.map(r => h("tr", {},
-    h("td", { class: "b" }, link(["build", r.build_name], buildOf(r))),
-    h("td", { "data-l": "" }, link(["gpu", r.gpu], r.gpu)),
-    h("td", { "data-l": "" }, link(["cpu", r.cpu], r.cpu)),
-    h("td", { class: "n hide-sm" }, r.ram == null ? "–" : Math.round(r.ram) + " GB"),
-    h("td", { class: "t2", "data-l": "" }, picOf(r)),
-    h("td", { class: "n fps" }, f1(r.fps)),
-    h("td", { class: "n", "data-l": "1% low" }, f1(r.low_1)),
-    h("td", { class: "n hide-sm" }, f1(r.low_01)),
-    h("td", { "data-l": "Held back by" }, pill(r.limited)),
-    h("td", { class: "n", "data-l": "PCs", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
-    h("td", { class: "n t2 hide-sm" }, r.pcs > 1 ? `${f1(r.min)}–${f1(r.max)}` : ""))));
-  if (!groups.length) body.append(h("tr", {}, h("td", { colspan: COLS.length, class: "empty" }, "No results for this choice.")));
+  const cols = shownCols(groups);
+  const head = h("tr", {}, cols.map(([k, label, , cls]) =>
+    h("th", { class: (cls || "") + (["low01", "range", "ram", "ltl"].includes(k) ? " hide-sm" : ""), title: TIPS[k] || null, "aria-sort": sortable && sort === k ? (desc ? "descending" : "ascending") : null }, sortable ? h("button", { onclick: () => onSort(k) }, label + (sort === k ? (desc ? " ↓" : " ↑") : "")) : label)));
+  const body = h("tbody", {}, groups.map(r => h("tr", {}, cols.map(([k]) => CELLS[k](r)))));
+  if (!groups.length) body.append(h("tr", {}, h("td", { colspan: cols.length, class: "empty" }, "No results for this choice.")));
   return h("table", { class: "board" }, h("thead", {}, head), body);
 }
 function sorted(groups, sort, desc) {
@@ -305,7 +353,7 @@ function board(view, _, query) {
     const groups = group(rows).filter(g => !st.limited || g.limited === st.limited);
     const waiting = rows.filter(r => r.unconfirmed);
     out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "low01", "pcs", "ram"].includes(k); } draw(); } }),
-      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the middle PC.`),
+      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the middle tester.`),
       ...(waiting.length ? [h("h3", {}, "Waiting for a second PC"),
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
@@ -439,15 +487,16 @@ function how(view) {
       item("The middle result", "Each PC's own middle run is taken first, then the middle PC of a group. One PC running a build fifty times still counts once, and one odd result can't move the number."),
       item("Held back by", "PresentMon measures how long the processor and the graphics card were busy each frame. The one busy over 15% longer held the PC back. On a build held back by the processor, a faster card won't help."),
       item("Checked for tampering", "The Lab is open source, so nothing can stop every fake, but a fake can't move the board. Each result sends its frame times, and the summary is worked out again from them. The fps, lows and busy times have to fit each other. A result much faster than every other PC with the same card and build waits until a second PC gets close to it. Each PC counts once, and the board shows the middle PC."),
+      item("Linux and Windows apart", "Windows results are measured with PresentMon, Linux results with the Lab's own Vulkan layer inside the game. The two are never on one board: the switch at the top picks which one you see."),
       item("Faster means on the same PC", "Version to version and Compare only count PCs that ran both builds at the same picture setting. Under 2% is called the same: that's within run-to-run noise."),
-      item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver and Windows version, the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
+      item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver, the system (Windows and its version, or Linux and its name and version), the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
       item("Join in", ["Download the Lab, then turn on Settings > Share my benchmark results and tick Community test when you run a test. ", h("a", { href: "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest" }, "Download the Lab")]) ));
 }
 
 window.addEventListener("hashchange", route);
 fetch(BOARD).then(r => r.json()).then(j => {
   if (!j.ok) throw new Error(j.error || "no board");
-  ROWS = j.rows || []; MADE = j.made;
+  ALL = j.rows || []; MADE = j.made; showSystem();
   document.getElementById("made").textContent = `Community results from the Leonida Test Lab. Updated ${new Date(MADE).toLocaleString()}, every 5 minutes.`;
   route();
 }).catch(() => {
