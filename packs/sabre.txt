@@ -1,0 +1,25 @@
+# Build pack: Sabre (Linux). Format: see packs/README.md.
+name=sabre
+shown=Sabre
+system=linux
+platform=xbox
+exe=sabre-linux-run
+package=
+env=SABRE_
+console=0
+victory_kin=0
+run=--timeout 0 --data "{game}" "{gamefile}"
+settings=run.sh --game-dir "{game}" --print-env
+prepare=--prepare
+save=SABRE_SAVE_DIR
+test=SABRE_PAD=off
+test=SABRE_VKX_ADAPTIVE_RES=off
+test=SABRE_WINDOW_SIZE={SABRE_VKX_RESOLUTION}
+shape_size=SABRE_VKX_RESOLUTION
+keys=masks
+flight=SABRE_BENCH_DIR SABRE_CHEATS=1
+uncapped=SABRE_VKX_FRAME_RATE=240
+uncapped=SABRE_VKX_VSYNC=off
+detect=exe:sabre-linux-run
+needs=
+note=Sabre runs the Xbox Series files natively on Linux, built on nativ64 with its own Vulkan renderer (vkx). It needs NVIDIA's driver and full Resizable BAR. Add its unpacked .tar.zst folder: the Test Lab starts its program with the settings chosen in its launcher.

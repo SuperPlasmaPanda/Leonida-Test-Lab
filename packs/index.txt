@@ -124,3 +124,15 @@ uncapped=NATIV64_VKX_VSYNC=off
 detect=exe:nativ64-run
 needs=
 note=nativ64 runs the Xbox Series files natively on Linux, with its own Vulkan renderer. Add its AppImage: the Test Lab unpacks it and starts its program with the settings chosen in its launcher. Its first start makes about 19,500 shaders.
+
+name=sabre
+shown=Sabre
+exe=sabre-linux-run
+env=SABRE_
+save=SABRE_SAVE_DIR
+test=SABRE_PAD=off
+flight=SABRE_BENCH_DIR SABRE_CHEATS=1
+uncapped=SABRE_VKX_FRAME_RATE=240
+uncapped=SABRE_VKX_VSYNC=off
+detect=exe:sabre-linux-run
+note=Sabre runs the Xbox Series files natively on Linux, built on nativ64 with its own Vulkan renderer (vkx). It needs NVIDIA's driver and full Resizable BAR.
