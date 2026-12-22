@@ -229,12 +229,20 @@ namespace Ltl
         // every setup of each board, older versions too (the cards' "+2.0 fps vs 1.0.7"); filled with the boards
         internal readonly Dictionary<string, List<Tuple<string, double>>> boardEvery = new Dictionary<string, List<Tuple<string, double>>>();
         static readonly Dictionary<string, string> familyNames = new Dictionary<string, string> { ["larp"] = "Larp forks", ["darner"] = "Darner", ["victory"] = "VIctory", [""] = "Other" };
+        // The order of the Play page's cards. They come in as the fps order has them: benchmarked builds best first, then the ones
+        // never benchmarked. By name and by newest (a build never benchmarked counts from when it was added) every card is sorted,
+        // and a pinned one is first whether it was benchmarked or not.
+        internal static List<string> CardOrder(string sort, ICollection<string> pins, IList<(string Build, bool Fresh, DateTime When)> cards)
+        {
+            var all = cards.ToList();
+            if (sort == "name") all = all.OrderBy(c => U.Pretty(c.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (sort == "new") all = all.OrderByDescending(c => c.When).ToList();
+            return all.Where(c => pins.Contains(c.Build)).Concat(all.Where(c => !pins.Contains(c.Build))).Select(c => c.Build).ToList();
+        }
         void FillBuildCards(List<BoardRow> rows)
         {
             var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => (r.Labels ?? "").Split('|').Where(l => l != "").Select(FileTime).DefaultIfEmpty(DateTime.MinValue).Max()) }).OrderByDescending(x => x.Best.Med).ToList();
             Mark("   card groups"); var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
-            var pins = Pins(); if (libSort == "name") groups = groups.OrderBy(g => U.Pretty(g.Build)[0], StringComparer.OrdinalIgnoreCase).ToList(); else if (libSort == "new") groups = groups.OrderByDescending(g => g.Newest).ToList();
-            groups = groups.Where(g => pins.Contains(g.Build)).Concat(groups.Where(g => !pins.Contains(g.Build))).ToList();
+            var pins = Pins();
             // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
             var known = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>();
             var fresh = known.Where(b => b.New && !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir))).ToList();
@@ -263,6 +271,8 @@ namespace Ltl
                 + ";" + string.Join(";", fresh.Select(b => b.Name + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0);
             Mark("   card sig"); if (sig == cardsSig) return; cardsSig = sig;
             ((RadioButton)win.FindName(list ? "LibList" : "LibGrid")).IsChecked = true;
+            DateTime added(KnownBuild b) { try { return Directory.GetCreationTime(b.Dir); } catch { return DateTime.MinValue; } }
+            var order = CardOrder(libSort, pins, groups.Select(g => (g.Build, false, g.Newest)).Concat(fresh.Select(b => (b.Name, true, added(b)))).ToList());
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
             {
                 int i = rank[g.Build]; var p = U.Pretty(g.Build); var k = kOf[g.Build]; var label = NewestTimed(g.Best);
@@ -300,7 +310,7 @@ namespace Ltl
                 c.Fps = ""; c.FpsUnit = ""; c.LowText = "Not benchmarked yet"; c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
                 c.Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play, right-click for more";
                 return c;
-            })).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
+            })).OrderBy(c => order.IndexOf(c.Build)).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
             Mark("   card items");
             LayoutCards();
         }

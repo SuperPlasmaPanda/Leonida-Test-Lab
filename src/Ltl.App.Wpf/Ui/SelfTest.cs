@@ -105,6 +105,16 @@ namespace Ltl
                 }
                 finally { pw.Visibility = vis; pw.Tag = tag; ui.playMoreSig = null; }
             });
+            step("Play page: by name, by newest and pinned, a build never benchmarked is sorted with the others (it was always left last)", () =>
+            {
+                var d = new DateTime(2026, 12, 1);
+                var cards = new List<(string Build, bool Fresh, DateTime When)> { ("vodka-0.9.0", false, d.AddDays(3)), ("lmb-0.7.0", false, d.AddDays(1)), ("beer-0.13.2", true, d.AddDays(5)), ("lmb-0.8.0", true, d.AddDays(2)) };
+                void same(string what, List<string> got, string want) { if (string.Join(" ", got) != want) throw new Exception($"{what}: {string.Join(" ", got)}, not {want}"); }
+                same("by fps", MainUi.CardOrder("fps", new string[0], cards), "vodka-0.9.0 lmb-0.7.0 beer-0.13.2 lmb-0.8.0");
+                same("by name", MainUi.CardOrder("name", new string[0], cards), "beer-0.13.2 lmb-0.7.0 lmb-0.8.0 vodka-0.9.0");
+                same("by newest", MainUi.CardOrder("new", new string[0], cards), "beer-0.13.2 vodka-0.9.0 lmb-0.8.0 lmb-0.7.0");
+                same("pinned", MainUi.CardOrder("fps", new[] { "lmb-0.8.0" }, cards), "lmb-0.8.0 vodka-0.9.0 lmb-0.7.0 beer-0.13.2");
+            });
             step("leaderboard columns", () =>
             {
                 string at(double room, bool noise = false) => string.Join(" ", LeftOut(room, noise).OrderBy(x => x));
