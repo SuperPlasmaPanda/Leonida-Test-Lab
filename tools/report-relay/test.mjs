@@ -109,6 +109,9 @@ console.log("routes: all good");
 
 // ---------- tampering ----------
 import { checkHist, vet } from "./results.js";
+import { forClient } from "./results.js";
+// (an old Lab asks for /board alone: it gets the Windows rows only; ?systems=all gets both)
+{ const both = [{ system: "windows" }, { system: "linux" }, {}]; assert.equal(forClient(both, "https://x/board").length, 2, "an old Lab was sent Linux rows"); assert.equal(forClient(both, "https://x/board?systems=all").length, 3); }
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
 assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
 // a camera flight is timed by PresentMon too: it needs its frame times, and they must give its summary

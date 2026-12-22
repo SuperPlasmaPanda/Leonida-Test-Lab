@@ -302,7 +302,7 @@ namespace Ltl
             var keep = Path.Combine(Dir, "board.json"); when = null;
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create(Relay("board")); req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
+                var req = (HttpWebRequest)WebRequest.Create(Relay("board?systems=all")); req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                 string text; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) text = rd.ReadToEnd();
                 var o = Json.Parse(text); if (Json.B(o, "ok")) { Directory.CreateDirectory(Dir); U.Write(keep, text); when = "now"; return Ours(Json.At(o, "rows")); }
             }

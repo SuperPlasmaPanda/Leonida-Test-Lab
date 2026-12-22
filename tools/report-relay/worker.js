@@ -6,7 +6,7 @@
 // of its own, labelled user-bug or user-request, with their recent logs folded under it.
 // The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
-import { validateResult, pcRows, vet, RESULTS_PER_DAY } from "./results.js";
+import { validateResult, pcRows, vet, forClient, RESULTS_PER_DAY } from "./results.js";
 import { validateStats, STATS_PER_DAY } from "./stats.js";
 
 const MAX_BYTES = 64 * 1024;
@@ -160,7 +160,7 @@ async function getBoard(req, env, ctx) {
   const hit = cache && await cache.match(req); if (hit) return hit;
   const { results } = await env.RESULTS_DB.prepare("SELECT * FROM results ORDER BY id DESC LIMIT 20000").all();
   const hidden = env.REPORTS_KV ? JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]") : [];
-  const res = json({ ok: true, made: new Date().toISOString(), rows: vet(pcRows(results || []), hidden) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
+  const res = json({ ok: true, made: new Date().toISOString(), rows: forClient(vet(pcRows(results || []), hidden), req.url) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
   if (cache && ctx) ctx.waitUntil(cache.put(req, res.clone()));
   return res;
 }

@@ -159,6 +159,12 @@ export function pcRows(rows) {
 // other PCs with the same card, build and picture setting, with no other PC near it (within 10%), is "unconfirmed" until one is.
 // The website and the Lab show unconfirmed rows apart and never count them.
 export const OUTLIER = 1.35;
+// What a client is sent of the board: a Lab before 3.0, and any client that does not ask for every system, knows no Linux
+// rows and would put them on its Windows board, so it gets the Windows ones alone. A 3.0 Lab and the website ask with ?systems=all.
+export function forClient(rows, url) {
+  return new URL(url).searchParams.get("systems") === "all" ? rows : rows.filter(r => (r.system ?? "windows") === "windows");
+}
+
 export function vet(rows, hidden = []) {
   const shown = rows.filter(r => !hidden.includes(r.pc));
   const peerKey = r => ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
