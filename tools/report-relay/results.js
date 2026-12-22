@@ -151,6 +151,8 @@ export function pcRows(rows) {
     for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : k === "upscaler" ? f[k] ?? "dlss" : k === "system" ? f[k] ?? "windows" : f[k];
     row.changes = changesOf(f);   // (the same for every run of the row: they are part of its key)
     for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
+    // every one of those runs, newest first: the website opens a row to show them (numbers only, nothing more about the PC)
+    row.all = g.map(x => ({ at: x.received, lab_version: x.lab_version, fps_median: r2(x.fps_median), low_1: r2(x.low_1), low_01: r2(x.low_01), cpu_busy_ms: r2(x.cpu_busy_ms), gpu_busy_ms: r2(x.gpu_busy_ms) }));
     return row;
   });
 }
