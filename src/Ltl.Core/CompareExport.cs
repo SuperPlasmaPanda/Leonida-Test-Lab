@@ -76,9 +76,9 @@ namespace Ltl
             T("game memory MB", r => Te(r, "game_ram_mb"), false), T("free memory MB", r => Te(r, "ram_free_mb"), true), T("GPU 3D use %", r => Te(r, "gpu_3d_pct"), null), T("game video memory MB", r => Te(r, "game_vram_mb"), null),
             T("Card power W", r => Te(r, "nvidia_power.draw"), null), T("Card temperature °C", r => Te(r, "nvidia_temperature.gpu"), null), T("Card clock MHz", r => Te(r, "nvidia_clocks.current.graphics"), null) };
         static Tuple<string, Func<RunNums, double?>, bool?> T(string n, Func<RunNums, double?> g, bool? hi) => Tuple.Create(n, g, hi);
-        // The middle of a test's runs, as the leaderboard and the Compare grid take it (U.Median: with an even number of
-        // runs, the mean of the two middle ones); null when no run has the number. (Frame-level percentiles are separate.)
-        public static double? Mid(Side s, Func<RunNums, double?> g) { var v = s.Runs.Select(g).Where(x => x != null).Select(x => x.Value).ToList(); return v.Count > 0 ? U.Median(v) : (double?)null; }
+        // A test's number from its runs, as the leaderboard and the Compare grid take it (Data.OfRuns: their average, every
+        // run once); null when no run has the number. (Frame-level percentiles are separate.)
+        public static double? Mid(Side s, Func<RunNums, double?> g) { var v = s.Runs.Select(g).Where(x => x != null).Select(x => x.Value).ToList(); return v.Count > 0 ? Data.OfRuns(v) : (double?)null; }
         // One row: A, B, the difference in %, which is better ("" under 2%, when neither is good or bad, or when the two
         // are not like for like: comparable false).
         public static string[] Row(Side a, Side b, Tuple<string, Func<RunNums, double?>, bool?> d, bool comparable = true)

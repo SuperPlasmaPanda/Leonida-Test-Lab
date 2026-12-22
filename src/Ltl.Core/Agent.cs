@@ -185,7 +185,7 @@ namespace Ltl
             rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
             return new Setup { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
-                Samples = rows.Select(r => r.Fps).ToArray(), Med = U.Median(rows.Select(r => r.Fps)), Fps = U.F(U.Median(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
+                Samples = rows.Select(r => r.Fps).ToArray(), Med = Data.OfRuns(rows.Select(r => r.Fps)), Fps = U.F(Data.OfRuns(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
         }
         static string SetupSpec(string n)
         {
@@ -280,8 +280,8 @@ namespace Ltl
                     ["board"] = g.Key.Board, ["console"] = g.Key.Console,
                     ["setups"] = g.Select(x => x.Row).GroupBy(r => new { r.Build, r.Setup }).Select(s => new D
                     {
-                        ["build"] = s.Key.Build, ["setup"] = s.Key.Setup, ["median_fps"] = U.Median(s.Select(r => r.Fps)),
-                        ["low"] = U.Median(s.Select(r => r.Low.Value)), ["runs"] = s.Count(), ["labels"] = s.Select(r => r.Label).ToArray()
+                        ["build"] = s.Key.Build, ["setup"] = s.Key.Setup, ["median_fps"] = Data.OfRuns(s.Select(r => r.Fps)),
+                        ["low"] = Data.OfRuns(s.Select(r => r.Low.Value)), ["runs"] = s.Count(), ["labels"] = s.Select(r => r.Label).ToArray()
                     }).OrderByDescending(s => (double)s["median_fps"]).ToArray()
                 }).ToArray();
             });
@@ -302,8 +302,8 @@ namespace Ltl
                     o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.ToolSet + "|" + r.Setup).Select(g =>
                     {
                         var lo = g.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
-                        return new D { ["setup"] = g.First().Setup, ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["median_fps"] = Math.Round(U.Median(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
-                            ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(U.Median(lo), 2) : null, ["runs"] = g.Count(), ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
+                        return new D { ["setup"] = g.First().Setup, ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["median_fps"] = Math.Round(Data.OfRuns(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
+                            ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(Data.OfRuns(lo), 2) : null, ["runs"] = g.Count(), ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
                             ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.First().Setup, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.First().Setup) };
                     }).Where(d => (all || !(bool)d["archived"]) && (find == null || ((string)d["setup"] + " " + d["build"] + " " + d["note"]).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).OrderByDescending(d => (double)d["median_fps"]).Take(lim).ToList();
                 }

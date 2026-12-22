@@ -32,10 +32,12 @@ namespace Ltl
         // ---------- data ----------
         static List<string> Timed(BoardRow r) => (r?.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).ToList();
         static double? StatOf(RunFrames f, string k) => f?.Stats != null && f.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v, U.Inv) : (double?)null;
-        double? SetupStat(BoardRow r, string k)
+        double? SetupStat(BoardRow r, string k) => RunsStat(Timed(r), k);
+        // a number of the runs' frame records, as a row shows it: the average of the runs that have it
+        static double? RunsStat(IEnumerable<string> labels, string k)
         {
-            var v = Timed(r).Select(Data.FramesOf).Select(f => StatOf(f, k)).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
-            return v.Length == 0 ? (double?)null : U.Median(v);
+            var v = labels.Select(Data.FramesOf).Select(f => StatOf(f, k)).Where(x => x != null).Select(x => x.Value).ToArray();
+            return v.Length == 0 ? (double?)null : Data.OfRuns(v);
         }
         // ± : half the gap between the fastest and slowest timed run of a setup (2 runs or more)
         double? Spread(BoardRow r)
@@ -271,7 +273,7 @@ namespace Ltl
             // header row (click: sort)
             var hg = ColGrid(); hg.Height = 28; DockPanel.SetDock(hg, Dock.Top);
             var hb = new Border { Child = hg, BorderBrush = Brush(LineC), BorderThickness = new Thickness(0, 0, 0, 1), ToolTip = "Click a row: A, then B · Ctrl-click: C · right-click: more · click a heading: sort" }; DockPanel.SetDock(hb, Dock.Top);
-            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "MEDIAN FPS", "fps", "Median fps: the middle frame of the timed seconds (its best setup)"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("ram", "RAM", "ram", "The game's RAM while timed, GB (median of its runs)"), Tuple.Create("vram", "VRAM", "vram", "The game's video memory while timed, GB (median of its runs). Amber: the card is nearly full"), Tuple.Create("smooth", "SMOOTH", "smooth", "Frames within ±10% of the median frame time: higher is steadier (its best setup)"), Tuple.Create("lat", "LATENCY", "lat", "PC latency in ms (approx where input is not measured): from the game handing over a frame until it is on screen. Lower is better"), Tuple.Create("bound", "BOUND", "bound", "What holds it back: GPU (the card is busy almost all of each frame), CPU (the card waits for work) or mixed"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
+            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "MEDIAN FPS", "fps", "Median fps of a run: the middle frame of its timed seconds. A build's row shows the average of all its runs: open the row to see each one"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames (the average of its runs)"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames (the average of its runs)"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run (the average of its runs)"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("ram", "RAM", "ram", "The game's RAM while timed, GB (median of its runs)"), Tuple.Create("vram", "VRAM", "vram", "The game's video memory while timed, GB (median of its runs). Amber: the card is nearly full"), Tuple.Create("smooth", "SMOOTH", "smooth", "Frames within ±10% of the median frame time: higher is steadier (its best setup)"), Tuple.Create("lat", "LATENCY", "lat", "PC latency in ms (approx where input is not measured): from the game handing over a frame until it is on screen. Lower is better"), Tuple.Create("bound", "BOUND", "bound", "What holds it back: GPU (the card is busy almost all of each frame), CPU (the card waits for work) or mixed"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
             {
                 var key = c.Item3; bool on = benchSort == key && c.Item1 != "rank";
                 var t = c.Item1 == "build" || c.Item1 == "rank" ? Tx(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold) : Num(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold);
@@ -281,11 +283,15 @@ namespace Ltl
                 Put(hg, hit, c.Item1);
             }
             dock.Children.Add(hb);
-            // one line per build: its best setup's numbers
+            // one line per build: the average of every counted run of the build on this board, each run once (the row opens
+            // to the runs); memory, latency and what bounds it stay those of its best setup
             var lines = board.GroupBy(b => b.Build).Select(gr =>
             {
                 var best = gr.OrderByDescending(b => b.Med).First();
-                var ln = new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = best.Med, Low = U.TryD(best.Low, out var lw) ? lw : 0, Low01 = SetupStat(best, "fps_01pct_low"), Stutters = SetupStat(best, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = Spread(best) ?? best.Noise, NoiseKnown = Spread(best) != null || best.NoiseKnown };
+                var runs = gr.SelectMany(Timed).Distinct().ToList(); var known = runs.Select(l => runInfo.TryGetValue(l, out var ri) ? ri : null).Where(ri => ri != null).ToList();
+                var fpsAll = known.Select(ri => ri.Fps).ToList(); var lowAll = known.Where(ri => ri.Low != null).Select(ri => ri.Low.Value).ToList();
+                double? spread = fpsAll.Count >= 2 ? (fpsAll.Max() - fpsAll.Min()) / 2 : (double?)null;
+                var ln = new BuildLine { Build = gr.Key, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = fpsAll.Count > 0 ? Data.OfRuns(fpsAll) : best.Med, Low = lowAll.Count > 0 ? Data.OfRuns(lowAll) : U.TryD(best.Low, out var lw) ? lw : 0, Low01 = RunsStat(runs, "fps_01pct_low"), Stutters = RunsStat(runs, "stutters"), Runs = gr.Sum(b => b.Runs), Noise = spread ?? best.Noise, NoiseKnown = spread != null || best.NoiseKnown };
                 var mem = SetupMem(best); ln.Ram = mem.Item1; ln.Vram = mem.Item2; ln.Spill = mem.Item3; var mr = MiddleRun(best); var dmr = mr != null ? DeepView.DeepOf(mr) : null; ln.Lat = dmr?.LatencyMs; ln.Smooth = dmr?.SmoothPct; ln.Bound = mr == null ? null : BoundOfRun(mr, out ln.BoundPct);
                 return ln;
             }).OrderByDescending(x => x.Fps).ToList();
@@ -337,7 +343,7 @@ namespace Ltl
             fp.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = Brush(ln.Rank == 1 ? AccC : "#4A3F5E"), Width = Math.Max(4, 50 * ln.Fps / Math.Max(top, 0.1)), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 0, 0) });
             Put(g, fp, "fps");
             Func<string, TextBlock> cell = s => { var t = Num(s, 13, Txt2C); t.Margin = new Thickness(0, 0, 8, 0); return t; };
-            Put(g, cell(b.Low), "low"); Put(g, cell(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : Pending()), "low01");
+            Put(g, cell(ln.Low > 0 ? U.F(ln.Low, "0.0") : b.Low), "low"); Put(g, cell(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : Pending()), "low01");
             var st = Num(ln.Stutters != null ? U.F(ln.Stutters.Value, "0") : Pending(), 13, ln.Stutters > 20 ? WarnC : Txt2C); st.Margin = new Thickness(0, 0, 8, 0); Put(g, st, "stut");
             var nz = Num(ln.NoiseKnown ? "±" + U.F(ln.Noise, "0.0") : "–", 13, Txt3C); nz.Margin = new Thickness(0, 0, 8, 0); nz.ToolTip = ln.NoiseKnown ? "Its runs differ by about this much" : "One run: how much it varies isn't known yet"; Put(g, nz, "noise");
             var mm = MemOf(MiddleRun(b));

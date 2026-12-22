@@ -438,7 +438,7 @@ namespace Ltl
                 .Select(g =>
                 {
                     var lows = g.Where(x => x.Low != null).Select(x => x.Low.Value).ToList(); var methods = g.Select(x => x.Method).Distinct().ToList(); var first = g.First();
-                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? U.Median(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, Key = Data.GroupKey(first.Label), first.Build, Med = U.Median(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
+                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? Data.OfRuns(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, Key = Data.GroupKey(first.Label), first.Build, Med = Data.OfRuns(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Labels = g.Select(x => x.Label).ToList() };
                 }).ToList();
             Mark("  board groups");
             // Noise: how much a setup's own runs differ; the usual of all setups stands in for one with a single run.
@@ -494,7 +494,7 @@ namespace Ltl
             }
             var recent = groups.Skip(Math.Max(0, groups.Count - 30)).Select(g =>
             {
-                var r = g[g.Count - 1]; double fps = U.Median(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
+                var r = g[g.Count - 1]; double fps = Data.OfRuns(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
                     Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, "warm|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",

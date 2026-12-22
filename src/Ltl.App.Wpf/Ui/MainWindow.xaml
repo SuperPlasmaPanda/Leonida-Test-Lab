@@ -312,7 +312,7 @@
           </DockPanel>
           <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailColor}" FontSize="11" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <Border Grid.Column="3" Visibility="{DynamicResource ChipVis}" CornerRadius="5" Padding="6,1,6,2" Margin="0,0,10,0" Background="#262032" VerticalAlignment="Center" ToolTip="How many runs were measured: the fps is the middle one">
+        <Border Grid.Column="3" Visibility="{DynamicResource ChipVis}" CornerRadius="5" Padding="6,1,6,2" Margin="0,0,10,0" Background="#262032" VerticalAlignment="Center" ToolTip="How many runs were measured: the fps is their average">
           <TextBlock Text="{Binding RunsText}" FontSize="10" FontWeight="SemiBold" Foreground="#ADA4BC"/></Border>
         <Grid Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTip="In Compare as A or B (click the row to take it out)">
           <Border Width="20" Height="20" CornerRadius="10" Background="#F2709C" Margin="0,0,8,0">
@@ -746,7 +746,7 @@
     <!-- recent results -->
     <Border x:Name="RecentCard" Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
       <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22"><TextBlock Style="{StaticResource H}" Text="RECENT TESTS" VerticalAlignment="Center" Margin="0" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (the middle fps, and from the lowest to the highest run)"/></DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22"><TextBlock Style="{StaticResource H}" Text="RECENT TESTS" VerticalAlignment="Center" Margin="0" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (their average fps, and from the lowest to the highest run)"/></DockPanel>
         <ListView x:Name="Recent">
           <ListView.ItemTemplate><DataTemplate>
             <Grid Opacity="{Binding Dim}"><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>

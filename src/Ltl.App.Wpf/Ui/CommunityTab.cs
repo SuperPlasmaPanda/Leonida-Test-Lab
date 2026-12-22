@@ -77,7 +77,7 @@ namespace Ltl
             // you against PCs like yours: the exact card + processor pair, else the same processor, else the same card (said plainly)
             foreach (var g in commMine.Where(m => Same(m, "test", commTest)).GroupBy(SetupKey))
             {
-                var f = g.First(); double myFps = Community.Median(g.Select(m => Json.N(m, "fps_median") ?? 0));
+                var f = g.First(); double myFps = Data.OfRuns(g.Select(m => Json.N(m, "fps_median") ?? 0));   // (your runs as your own board shows them: their average)
                 bool sameRun(object r) => new[] { "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "build_name", "build_version" }.All(k => (Json.S(r, k) ?? (k == "upscaler" ? "dlss" : "")) == (Json.S(f, k) ?? (k == "upscaler" ? "dlss" : "")));
                 var pool = inTest.Where(sameRun).ToList();
                 string like = "with your card and processor"; var peers = pool.Where(r => Same(r, "gpu", commGpu) && Same(r, "cpu", commCpu)).ToList();

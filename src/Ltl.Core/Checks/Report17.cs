@@ -29,6 +29,9 @@ namespace Ltl
                 r = CompareExport.Row(Side(29, 30, 31), Side(35, 36, 37), fpsRow);
                 if (r[1] != "30.00" || r[2] != "36.00" || r[4] != "B") throw new Exception("odd runs: " + string.Join(" | ", r));
                 if (CompareExport.Mid(new CompareExport.Side(), fpsRow.Item2) != null) throw new Exception("no runs gave a number");
+                // (22 Dec 2026: a setup shows the average of its runs, every run once, and no longer the middle one)
+                if (CompareExport.Mid(Side(30, 40, 80), fpsRow.Item2) != 50) throw new Exception("30, 40 and 80 read as " + CompareExport.Mid(Side(30, 40, 80), fpsRow.Item2) + ", not their average 50");
+                if (Data.OfRuns(new[] { 33.4 }) != 33.4 || !double.IsNaN(Data.OfRuns(new double[0])) || Math.Abs(Data.OfRuns(new[] { 36.3, 36.4, 36.8 }) - 36.5) > 1e-9) throw new Exception("Data.OfRuns: one run is itself, none is no number, three are their average");
             });
             step("report #17: tests that are not like for like get no 'better'", () =>
             {

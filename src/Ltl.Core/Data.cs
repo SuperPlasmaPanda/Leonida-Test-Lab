@@ -215,6 +215,10 @@ namespace Ltl
             return Math.Sqrt(x.Sum(q => (q - m) * (q - m)) / (x.Count - 1));
         }
 
+        // What a setup, or a build's row on the board, shows for its runs: the plain average, every counted run once (Max,
+        // 22 Dec 2026: "the fps stats be an average of every run", the row opens to the runs themselves). It was the middle
+        // run. NaN for no runs. One place, so the board, Compare, its export and the agent's lists cannot disagree.
+        public static double OfRuns(IEnumerable<double> runs) { var v = runs.ToList(); return v.Count == 0 ? double.NaN : v.Average(); }
         // A run's setup: its name without the repeat's number. Repeats named by hand, "name-a", "name-b", "name-c", are one
         // setup too where everything they ran with is the same (HandRepeats, told by whoever last read all the runs).
         public static string GroupKey(string label) { var k = OwnKey(label); return handRepeats.TryGetValue(k, out var stem) ? stem : k; }
