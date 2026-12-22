@@ -47,6 +47,11 @@ namespace Ltl
             var ui = new MainUi();
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("the lines between a menu's entries are the Lab's own (a menu takes them by the menu's key, not by their kind)", () =>
+            {
+                var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));
+                if (!(menus[MenuItem.SeparatorStyleKey] is Style)) throw new Exception("Menus.xaml has no style under MenuItem.SeparatorStyleKey: menus draw Windows' own bright line");
+            });
             step("tips and menus name the Lab's own font (each is a window of its own and takes none from the Lab's)", () =>
             {
                 var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));

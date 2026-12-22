@@ -19,7 +19,8 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style TargetType="Separator">
+  <!-- (a menu looks its separators up by this key, never by their kind: without the key it draws Windows' own bright line) -->
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
     <Setter Property="OverridesDefaultStyle" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
