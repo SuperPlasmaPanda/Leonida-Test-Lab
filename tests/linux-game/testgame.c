@@ -17,6 +17,8 @@
 //   It says how many controllers reach it.
 //   TESTGAME_REAL=n: it tells the driver of its frames as a game with NVIDIA Reflex does, but only of every n-th picture, as if a
 //   frame generator had made the others (NVIDIA cards only).
+//   It reads 7952987A/settings.ini in its data folder, as builds do ("key = value", sections and comments passed over), says each option
+//   it found and keeps to one of them: frame_rate, frames a second.
 //   TESTGAME_CARD: words of the card's name it draws on (else the first card it is told of).
 // on-windows.h makes the same program for Windows, so that both systems can be compared with one test (build.sh --windows).
 // SDL3 has no headers on this PC, so the few functions used are declared here. SDL_VIDEO_DRIVER picks x11 or wayland.
@@ -62,6 +64,15 @@ static const char padding[1200000] = "TESTGAME_GAME_DIR";   // (a build is a big
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static int setting(const char *name, int otherwise) { const char *v = getenv(name); return v && *v ? atoi(v) : otherwise; }
+
+// ---- the settings file beside the saves ----
+static int frameRate;
+static void settings_read(const char *data)
+{
+    char f[1000], line[400], key[100], value[200]; snprintf(f, sizeof f, "%s/7952987A/settings.ini", data ? data : "."); FILE *in = data ? fopen(f, "r") : 0; if (!in) { printf("settings: none\n"); return; }
+    while (fgets(line, sizeof line, in)) if (line[strspn(line, " \t")] != ';' && sscanf(line, " %99[^= \t] = %199[^\r\n]", key, value) == 2) { printf("settings: %s=%s\n", key, value); if (!strcmp(key, "frame_rate")) frameRate = atoi(value); }
+    fclose(in);
+}
 
 // ---- "compiling" ----
 static volatile bool compiled, stopWork; static bool prepare; static char cache[900]; static int compileSeconds;
@@ -144,6 +155,7 @@ int main(int argc, char **argv)
     if (prepare) { compileSeconds = setting("TESTGAME_COMPILE_S", 10); compile(0); return 0; }
     compileSeconds = setting("TESTGAME_COMPILE_S", 20); int crash = setting("TESTGAME_CRASH_S", 0); VkDeviceSize load = setting("TESTGAME_LOAD_MB", 1500) * 1048576ull;
     printf("testgame: game %s, saves %s\n", argv[2], getenv("TESTGAME_DATA_DIR") ? getenv("TESTGAME_DATA_DIR") : "(none given)");
+    settings_read(getenv("TESTGAME_DATA_DIR"));
 
     if (!SDL_Init(0x20)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
     SDL_Window *win = SDL_CreateWindow("Test game", setting("TESTGAME_WIDTH", 1280), setting("TESTGAME_HEIGHT", 720), 0x10000000 /* Vulkan */ | (setting("TESTGAME_FULLSCREEN", 0) ? 1 : 0)); if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 3; }
@@ -235,6 +247,7 @@ int main(int argc, char **argv)
         MARK(PRESENT_START); double cpuMs = (now() - work0) * 1000; r = vkQueuePresentKHR(q, &(VkPresentInfoKHR){ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &drawn[at], .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &at });
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) rebuild = true; else VK(r);
         hook_frame(started && !compiled, world, cpuMs); frames++; total++; if (!world) usleep(15000);   // (the start screen is no work for the card)
+        static double due; if (frameRate > 0) { double left = due - now(); if (left > 0) usleep((useconds_t)(left * 1e6)); due = (left > -.1 ? due : now()) + 1. / frameRate; }
         double t = now();
         if (t - second >= 1) { struct timespec utc; clock_gettime(CLOCK_REALTIME, &utc); printf("frames %d in %.4f s, utc %lld.%03ld\n", frames, t - second, (long long)utc.tv_sec, (long)(utc.tv_nsec / 1000000)); second = t; frames = 0; }
     }
