@@ -50,6 +50,7 @@ namespace Ltl
         sealed class Recording { public string Label; public Thread Watch; public volatile bool Stop; }
         // The overlay's: every frame from now on, until LiveEnd or the game ends.
         const string LiveLabel = "live";
+        // (the layer keeps the last frames in memory all the time: the half minute before is there at once, with the average and the lows)
         // (asked as the game starts: its frame timer is there from its first picture on, which may take minutes)
         public static string Live(int pid)
         {
@@ -57,7 +58,7 @@ namespace Ltl
             {
                 if (now != null && now.Watch.IsAlive) { if (now.Label != LiveLabel) return "error: a benchmark's frame timing is running"; End(); }
                 string csv = Lab.R(LiveLabel + "-presentmon.csv"), done = Lab.R(LiveLabel + "-presentmon.done"); File.Delete(csv); File.Delete(done); var r = new Recording { Label = LiveLabel };
-                r.Watch = new Thread(() => { FrameRing ring = null; while (!r.Stop && Os.Processes.Alive(pid) && (ring = FrameRing.Open(pid)) == null) Thread.Sleep(250); if (ring != null) Record(r, ring, pid, 7 * 24 * 3600, false, csv, done); }) { IsBackground = true, Name = "frame timer, live" };
+                r.Watch = new Thread(() => { FrameRing ring = null; while (!r.Stop && Os.Processes.Alive(pid) && (ring = FrameRing.Open(pid)) == null) Thread.Sleep(250); if (ring != null) Record(r, ring, pid, 7 * 24 * 3600, false, csv, done, 30); }) { IsBackground = true, Name = "frame timer, live" };
                 now = r; r.Watch.Start(); return "ok";
             }
         }
@@ -78,7 +79,7 @@ namespace Ltl
         // Ended before its time (a camera flight that is over, a run skipped).
         public static string End() { Recording r; lock (one) r = now; if (r == null || !r.Watch.IsAlive) return "error: nothing is being timed"; r.Stop = true; return r.Watch.Join(15000) ? "ok" : "error: the frame timer's file did not come"; }
 
-        static void Record(Recording r, FrameRing ring, int pid, int seconds, bool qpc, string csv, string done)
+        static void Record(Recording r, FrameRing ring, int pid, int seconds, bool qpc, string csv, string done, int before_s = 0)
         {
             string outcome;
             try
@@ -87,7 +88,7 @@ namespace Ltl
                 {
                     long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
-                    ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; ring.StartAt(start, ref n);
+                    ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; start -= before_s * 1000000000L; ring.StartAt(start, ref n);
                     FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0, begunBefore = 0; (long Any, long Click) unseen = default; bool tells = false;
                     // A frame's time on the screen ends with the next shown one: rows wait for it (never longer than a second).
                     var held = new Queue<(string row, FrameRing.Frame before, FrameRing.Frame f)>();

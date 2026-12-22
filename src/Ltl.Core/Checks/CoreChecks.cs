@@ -74,6 +74,16 @@ namespace Ltl
                 foreach (var high in new[] { 600, 720, 768, 1080, 1200, 1440 }) { double top = Math.Max(12, high * 0.112), room = high - top - Math.Max(12, high * 0.03); if (top + 1100 * OverlayMath.Fit(1100, room) > high) throw new Exception("runs off a picture " + high + " high"); }
                 if (OverlayMath.Fit(500, 800) != 1) throw new Exception("shrunk for nothing");
             });
+            step("overlay: rows and card passes that hold still", () =>
+            {
+                var o = new OverlayLines(); o.Begin(); o.Row("A", null, always: true); o.Row("B", null); if (string.Join(";", o.All) != "R|A|\u2013||") throw new Exception("first: " + string.Join(";", o.All));
+                o.Begin(); o.Row("B", "5", "w"); o.Begin(); o.Row("B", null, "w", none: "none"); o.Empty(2); if (string.Join(";", o.All) != "R|B|none||;E;E") throw new Exception("a row that had a number did not stay: " + string.Join(";", o.All));
+                var order = new SteadyOrder(); string Of(double a, double b) => string.Join("", order.Of(new Dictionary<string, double> { ["a"] = a, ["b"] = b }));
+                if (Of(2, 1.9) != "ab" || Of(1.9, 2) != "ab" || Of(1.5, 2) != "ba" || Of(2, 1.9) != "ba") throw new Exception("two equal ones swap places");
+                HookSnapshot snap(float ms) => HookReader.Parse(HookReader.Fake(2, 1, new HookEntry { Name = "phase 47: ray-traced directional shadows", A = ms, Kind = HookReader.Phase }));
+                var split = new CardSplit(); if (split.Now(5, 10) != null) throw new Exception("times before any were read"); split.Add(snap(4)); split.Add(snap(6));
+                var now = split.Now(5, 8).Value; if (now.Top.Count != 1 || Math.Abs(now.Top[0].Ms - 5) > 1e-3 || Math.Abs(now.Left - 3) > 1e-3) throw new Exception($"mean {now.Top[0].Ms}, left {now.Left}");
+            });
             step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
             {
                 var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");

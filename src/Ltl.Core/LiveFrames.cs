@@ -80,6 +80,56 @@ namespace Ltl
         }
     }
 
+    // Names by how much each has (a card pass's time, a kind of video memory), in an order that holds still: one passes the one
+    // above it only when it is clearly more, so two that are about equal do not swap places at every reading.
+    sealed class SteadyOrder
+    {
+        readonly List<string> order = new List<string>();
+        public List<string> Of(Dictionary<string, double> now)
+        {
+            order.RemoveAll(n => !now.ContainsKey(n)); order.AddRange(now.Where(x => !order.Contains(x.Key)).OrderByDescending(x => x.Value).Select(x => x.Key).ToList());
+            for (int i = 1; i < order.Count; i++) for (int j = i; j > 0 && now[order[j]] > now[order[j - 1]] * 1.15 + 0.02; j--) (order[j], order[j - 1]) = (order[j - 1], order[j]);
+            return order.ToList();
+        }
+    }
+
+    // The card's time by pass for the overlay: the mean of the last two seconds, in a steady order.
+    sealed class CardSplit
+    {
+        readonly Queue<List<CardNames.Row>> last = new Queue<List<CardNames.Row>>(); readonly SteadyOrder steady = new SteadyOrder();
+        public void Add(HookSnapshot s) { var r = CardNames.Breakdown(s.Entries, 0); if (r.Count == 0) return; last.Enqueue(r); while (last.Count > 8) last.Dequeue(); }
+        public void Clear() => last.Clear();
+        // The heaviest ones (never one that would say 0.0 ms), then what is left of the card's busy time.
+        public (List<(string Name, double Ms)> Top, double Left)? Now(int most, double busyMs)
+        {
+            if (last.Count == 0) return null;
+            var by = last.SelectMany(x => x).GroupBy(r => r.Name).ToDictionary(g => g.Key, g => g.ToList()); var ms = by.ToDictionary(x => x.Key, x => x.Value.Sum(r => r.Ms) / last.Count);
+            string Top(List<CardNames.Row> l)
+            {
+                var p = l.SelectMany(r => r.Pieces).GroupBy(x => x.Key).OrderByDescending(g => g.Sum(x => x.Value)).FirstOrDefault(); if (p != null) return "mostly " + p.Key.ToLowerInvariant();
+                return l.Where(r => r.Top != null).GroupBy(r => r.Top).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+            }
+            var top = steady.Of(ms).Where(n => ms[n] >= 0.05).Take(most).ToList();
+            return (top.Select(n => (n + (Top(by[n]) is string t ? "  \u00B7  " + t : ""), ms[n])).ToList(), Math.Max(0, Math.Max(busyMs, ms.Values.Sum()) - top.Sum(n => ms[n])));
+        }
+    }
+
+    // The overlay's lines (what each means: Ui\Overlay.cs). A row stays once it has been there, with a dash while it has no number,
+    // so the panel keeps its size while it is read.
+    sealed class OverlayLines
+    {
+        public const string None = "\u2013"; readonly HashSet<string> seen = new HashSet<string>(); public List<string> All = new List<string>();
+        public void Begin() => All = new List<string>();
+        public void Add(string line) => All.Add(line);
+        // value null: no number now. always: there from the start; else from its first number on.
+        public void Row(string name, string value, string mark = "", string spark = "", bool always = false, string none = null)
+        {
+            if (value == null && !always && !seen.Contains(name)) return; seen.Add(name);
+            All.Add($"R|{name}|{value ?? none ?? None}|{(value == null ? "" : mark)}|{spark}");
+        }
+        public void Empty(int rows) { for (int i = 0; i < rows; i++) All.Add("E"); }
+    }
+
     // PresentMon's live file, read as it grows.
     sealed class LiveFrames
     {
