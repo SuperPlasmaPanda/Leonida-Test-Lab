@@ -4,7 +4,8 @@
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
 - At 4:3 the performance overlay starts below the health and stamina bars also in builds that leave the bars where a 16:9 picture has them. At 16:9 it is where it was.
-- Bug reports take out every kind of short IPv6 network address (one kind was left in).
+- Bug reports take out every kind of short IPv6 network address (one kind was left in). A file name with spaces is now taken out whole.
+- A bug report names the build you last played or tested, not the one picked in the window.
 - The performance overlay no longer counts frames as shown when the desktop did not confirm them in time, and marks the number red when fewer than half of the frames reach the screen.
 - The performance overlay keeps its size while it is open: rows stay in place, with a dash while they have no number, instead of coming and going. It opens with its numbers in it.
 - The performance overlay no longer says frame generation is on after a stutter, lists the causes of stutters one per row in plain words, leaves out rows that say 0.0 ms, and always fits the picture. On Linux its letters are smoothed as on Windows

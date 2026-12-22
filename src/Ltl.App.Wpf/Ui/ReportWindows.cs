@@ -80,7 +80,7 @@ namespace Ltl
         {
             if (bugForm != null) { bugForm.Activate(); return; }
             var w = LabFrame("Report a bug or request", 560, 0, false); bugForm = w; w.Closed += (s, e) => bugForm = null;
-            var build = playPick; var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
+            var (build, exe, played) = BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
             var sp = new StackPanel { Margin = new Thickness(24) };
 
             // Bug | Request
@@ -89,7 +89,7 @@ namespace Ltl
             var isBug = segBtn("Bug", "\uEBE8"); var isReq = segBtn("Request", "\uE82F"); isBug.IsChecked = true;
             var segBox = new Border { Background = Brush("#211B2B"), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, Child = seg };
             var top = new DockPanel(); top.Children.Add(segBox);
-            if (pretty != null) { var about = Meta($"About {pretty[0]} {pretty[1]}".Trim()); about.VerticalAlignment = VerticalAlignment.Center; about.HorizontalAlignment = HorizontalAlignment.Right; about.ToolTip = "The build picked in the window"; top.Children.Add(about); }
+            if (pretty != null) { var about = Meta($"About {pretty[0]} {pretty[1]}".Trim()); about.VerticalAlignment = VerticalAlignment.Center; about.HorizontalAlignment = HorizontalAlignment.Right; about.ToolTip = "The build last played or tested"; top.Children.Add(about); }
             sp.Children.Add(top);
 
             var titleLbl = Gap(Caps("Title"), 24); var (titleBox, title) = Field("", BugReport.TitleMax);
@@ -101,7 +101,7 @@ namespace Ltl
             var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
             var logsMark = Glyph("\uE73E", 14, GoodC);
             var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
+            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null && played ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
             var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
             logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
             sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));
@@ -127,7 +127,7 @@ namespace Ltl
             kind(); ready();
 
             bool withLogs() => isBug.IsChecked == true || logsOn.IsChecked == true;
-            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, null, withLogs() ? BugReport.RecentLogs(build, Trail()) : null);
+            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? BugReport.RecentLogs(build, Trail()) : null);
             peek.Click += (s, e) => ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { make() });
             cancel.Click += (s, e) => w.Close();
             send.Click += (s, e) =>

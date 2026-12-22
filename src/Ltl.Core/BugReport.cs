@@ -33,11 +33,13 @@ namespace Ltl
         static readonly object gate = new object();
 
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
-        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*", RegexOptions.Compiled);
+        // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
+        const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
+        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/Max's games/a.log).
         const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
-        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*", RegexOptions.Compiled);
+        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
         static readonly Regex linuxDump = new Regex(@"\bcore\._[^\s""'/]+", RegexOptions.Compiled);   // (a dump kept by apport is named after its program's whole path)
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
@@ -215,6 +217,26 @@ namespace Ltl
             }
             catch (Exception e) { Diagnostics.Log("bug report logs", e); }
             return o;
+        }
+        // The build that was really used last, played or tested, and its program: what the person's own report is about. Not the
+        // one picked in the window, which may never have run. Null when there is none.
+        public static (string Build, string Exe, bool Played) LastUsed()
+        {
+            try
+            {
+                FileInfo newest(string dir, string what, SearchOption deep) => !Directory.Exists(dir) ? null : new DirectoryInfo(dir).EnumerateFiles(what, deep).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault(f => what != "*.log" || Regex.IsMatch(f.Name, @"-\d{8}-\d{6}\.log$"));
+                var play = newest(Lab.R("play"), "*.log", SearchOption.TopDirectoryOnly); var run = newest(Lab.Export, "run.json", SearchOption.AllDirectories);
+                if (play != null && (run == null || play.LastWriteTimeUtc >= run.LastWriteTimeUtc))
+                {
+                    string exe = null; using (var fs = new FileStream(play.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var rd = new StreamReader(fs)) { rd.ReadLine(); var l = rd.ReadLine() ?? ""; if (l.StartsWith("Program: ")) exe = l.Substring(9).Trim(); }
+                    // (the program and its arguments on one line: the longest start of it that is a file)
+                    while (!string.IsNullOrEmpty(exe) && !File.Exists(exe)) { int i = exe.LastIndexOf(' '); exe = i < 0 ? null : exe.Substring(0, i); }
+                    return (Regex.Replace(play.Name, @"-\d{8}-\d{6}\.log$", ""), exe, true);
+                }
+                if (run != null) { var r = Json.Parse(U.Read(run.FullName)); return (Json.S(r, "build"), Json.S(r, "exe"), false); }
+            }
+            catch (Exception e) { Diagnostics.Log("bug report build", e); }
+            return (null, null, false);
         }
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
         {

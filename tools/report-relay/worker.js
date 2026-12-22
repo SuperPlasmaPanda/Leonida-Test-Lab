@@ -21,8 +21,8 @@ export const limitOf = kind => USER.includes(kind) ? "user" : "auto";
 export function scrub(s) {
   if (typeof s !== "string") return s;
   return s
-    .replace(/(?:\b[A-Za-z]:|\\\\[^\\\s"']+)[\\/][^\s"'<>|,;:()\[\]]*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+[\\/][^\s"'<>|,;:()\[\]]*)*/g, "<path>")
-    .replace(/\/(?:Users|home)\/[^\s"'/]+[^\s"']*/g, "<path>")
+    .replace(/(?:\b[A-Za-z]:|\\\\[^\\\s"']+)[\\/][^\s"'<>|,;:()\[\]]*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+[\\/][^\s"'<>|,;:()\[\]]*)*(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?/g, "<path>")
+    .replace(/\/(?:Users|home)\/[^\s"'/]+(?:[^\s"',;]|'(?=\w))*(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?/g, "<path>")
     .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<email>")
     .replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, "<mac>")
     .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])/g, "<ip>")
@@ -74,7 +74,7 @@ export function body(r) {
     `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
     ...quiet(r.message).split(/\r?\n/).map(l => "> " + l), "",
     "| | |", "|---|---|",
-    ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)} (files ${cell(r.build_fingerprint)}) |`] : []),
+    ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`] : []),
     `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
     `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`, "",
     ...(r.logs || []).flatMap(l => [`<details><summary>${cell(l.name).replace(/</g, "&lt;")}</summary>`, "", "```", quiet(l.text), "```", "</details>", ""]),
@@ -84,7 +84,7 @@ export function body(r) {
     `Automatic ${r.kind} report from the Leonida Test Lab.`, "",
     "| | |", "|---|---|",
     `| Check | ${cell(r.check)} |`, `| Asked | ${cell(r.asked)} |`, `| The log says | ${cell(r.log_says)} |`,
-    `| Build | ${cell(r.build_name)} ${cell(r.build_version)} (files ${cell(r.build_fingerprint)}) |`,
+    `| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`,
     `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
     `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
     ...(r.note ? [`| Note | ${cell(r.note)} |`] : []), "",
