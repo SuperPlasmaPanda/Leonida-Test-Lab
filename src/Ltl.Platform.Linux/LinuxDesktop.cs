@@ -53,6 +53,8 @@ namespace Ltl
             Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (guest && Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
             Entry(file, "Leonida Test Lab", program, "", "Plays and measures builds", guest);
         }
+        // The desktop's services know a program by an entry whose name has a dot in it: a second one, in no menu.
+        internal static void ForPortals(string program) { try { Icon(); Entry(Path.Combine(Data(), "applications", PortalShortcut.AppId + ".desktop"), "Leonida Test Lab", program, "", "Plays and measures builds", true); } catch (Exception ex) { Runner.Event("overlay: the Test Lab's entry for the desktop's services could not be written: " + ex.Message); } }
         // Does the entry belong to another Lab that is still there? (one whose program is gone is free: desktops skip it)
         internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\"); return p != null && p != program && there(p); }
         const string Name = "leonida-test-lab";

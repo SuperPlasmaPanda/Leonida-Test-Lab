@@ -8,6 +8,8 @@
     <ProjectReference Include="..\Ltl.Core\Ltl.Core.csproj" />
     <!-- pictures and charts: the drawing library the Linux screens (Avalonia) use as well, in the version they ask for -->
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <!-- talking with the desktop's services (PortalShortcut.cs): the library Avalonia uses for it, in the version it asks for -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
     <!-- the Lab's frame timer for Linux (timer/linux/build.sh makes it), carried inside the Lab's program -->
     <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />

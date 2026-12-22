@@ -245,6 +245,8 @@ namespace Ltl
                     ("export VICTORY_A=${VICTORY_A:-4}", "VICTORY_A=4"), (": \"${VICTORY_A:=5}\"", "VICTORY_A=5"), ("export PATH=/x MY_VICTORY_A=1", ""), ("if [ \"$VICTORY_A\" = 1 ]; then", "") })
                     Must(sets(line) == right, $"{line} was read as \"{sets(line)}\", not \"{right}\"");
             });
+            step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", PortalStandIn.Check);
+            step("linux: the desktop is told that the tests are done", Notice.Check);
             step("linux: things move, unless the desktop says not to", () =>
             {
                 Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");

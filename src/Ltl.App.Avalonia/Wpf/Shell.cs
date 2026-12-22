@@ -32,7 +32,12 @@ namespace Ltl
             var program = Environment.ProcessPath; if (tagged) return;
             tagged = true; LinuxDesktop.InMenu(program, Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/'));
         }
-        public static void Flash(Window w) => X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        public static void Flash(Window w)
+        {
+            X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero); if (!CosmicShortcut.Here || Environment.GetEnvironmentVariable("LTL_PREVIEW") != null) return;
+            // (COSMIC shows that wish nowhere: Notice.cs)
+            _ = Task.Run(async () => { try { await Notice.Show("Tests done", "The Test Lab has finished its queue.", () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (w.WindowState == Avalonia.Controls.WindowState.Minimized) w.WindowState = Avalonia.Controls.WindowState.Normal; w.Activate(); })); } catch (Exception ex) { Runner.Event("the desktop took no notification: " + ex.Message); } });
+        }
         // What a window that restarts itself starts the program with: the same Lab folder, and to wait until this one is closed.
         public static string RestartWith => "--lab \"" + Lab.Root + "\" --wait";
         // Whether a file is a Test Lab for Linux, and its version, without running it. A Linux program has no version block to read:

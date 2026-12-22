@@ -30,7 +30,7 @@ namespace Ltl
         // whether what has it is on another screen.
         public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen; public double X, Y, Width, Height; }
 
-        readonly IntPtr d, root, own; readonly int pid; readonly Action pressed; Thread listener; volatile bool listening; bool told;
+        readonly IntPtr d, root, own; readonly int pid; readonly Action pressed; Thread listener; volatile bool listening, heard, gone; bool told, asked; PortalShortcut portal;   // (heard: the desktop's service has the key all the time; it is for the overlay only while the game has the keyboard)
         public LinuxOverGame(IntPtr ownWindow, int pid, Action pressed)
         {
             own = ownWindow; this.pid = pid; this.pressed = pressed; d = XOpenDisplay(null); if (d == IntPtr.Zero) throw LinuxPlatform.Not("the overlay over the game without X11 (this desktop runs no Xwayland)");
@@ -58,13 +58,22 @@ namespace Ltl
         // mods, vk: Windows' numbers for them (OverlayKey): 1 Alt, 2 Ctrl, 4 Shift, 8 the Windows key.
         public void Key(bool on, uint mods, uint vk)
         {
-            if (on == listening) return;
+            if (!on) heard = false; if (on == listening) return;
             if (!on) { listening = false; listener?.Join(500); return; }
             if (FrameRing.SurfaceOf(pid)?.Kind == FrameRing.Wayland)
             {
                 // (on COSMIC, a shortcut of the desktop's own for as long as the game has the keyboard: CosmicShortcut.cs)
                 if (CosmicShortcut.Here) { listening = true; listener = new Thread(() => ListenCosmic(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start(); return; }
-                if (!told) Runner.Event("overlay: its key does not work in this game: the game draws with Wayland, and this desktop lets no other program take a key there (on COSMIC the Test Lab makes it a shortcut of the desktop's). Settings, \"Overlay while playing\", turns it on"); told = true; return;
+                // (KDE, GNOME and others: the standard service for it. Asked for once: the desktop may put a question to the person)
+                heard = true; if (asked) return; asked = true;
+                // (on a thread of its own: a desktop may start its service only now)
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    if (!PortalShortcut.Here()) { Runner.Event("overlay: its key does not work in this game: the game draws with Wayland, and this desktop lets no other program take a key there (on COSMIC the Test Lab makes it a shortcut of the desktop's; KDE and GNOME 48 have a service for it). Settings, \"Overlay while playing\", turns it on"); return; }
+                    LinuxDesktop.ForPortals(Environment.ProcessPath);
+                    portal = PortalShortcut.Ask(mods, vk, () => { if (heard) pressed(); }, (why, keys) => Runner.Event(why == null ? $"overlay: its key works in this Wayland game through the desktop's service for shortcuts ({keys})" : "overlay: its key does not work in this game: " + why + ". Settings, \"Overlay while playing\", turns the overlay on"));
+                    if (gone) portal.Dispose();
+                }); return;
             }
             listening = true; listener = new Thread(() => Listen(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start();
         }
@@ -104,7 +113,7 @@ namespace Ltl
             }
             finally { var gone = CosmicShortcut.Set(false); if (gone != null) Runner.Event("overlay: its key's COSMIC shortcut could not be taken out: " + gone); }
         }
-        public void Dispose() { listening = false; listener?.Join(500); XCloseDisplay(d); }
+        public void Dispose() { gone = true; heard = listening = false; portal?.Dispose(); listener?.Join(500); XCloseDisplay(d); }
     }
 
     // A window's picture on the desktop, in X11's pixels.
