@@ -33,7 +33,7 @@ namespace Ltl
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
                 Lab.MoveIntoData(); Engine.WriteList();
                 // (started: the version an update replaced is not needed any more)
-                MainUi.ForgetOld();
+                MainUi.ForgetOld(); MainUi.ForgetDownload();
                 new MainUi().Run();
             }
             return 0;

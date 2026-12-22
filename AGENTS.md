@@ -474,6 +474,12 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 - Paths in `Ltl.Core`: folders as separate parts of `Path.Combine`, and `Paths` for anything else; a path read from a result may be the other system's.
 
 Windows: build with `build.cmd`; the result is `src\bin\Lab\Leonida Test Lab.exe`, one file with .NET inside.
+
+The Windows download of a release is packed by `tools/pack-windows` alone (how: the top of its `Pack.cs`), never by hand. The
+`Leonida Test Lab.exe` in it is a small starter (`src/Ltl.Starter`) and the program travels in `Data/App/Program`: the Update button
+of a Test Lab before 3.0 refuses anything else. The packer checks that, and `pack-windows check <zip>` checks a finished one. It must
+be the release's only `.zip`.
+
 Linux: `dotnet publish src/Ltl.Cli -c Release` (one file with .NET inside), then `src/bin/ltl/ltl selftest` (exit code 0, ends with ALL OK). It builds the Windows program too: `dotnet publish src/Ltl.App.Wpf -c Release`.
 After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK).
 The self test replays real recorded runs (`tests\recordings`) through the decisions in `GameWatch.cs`: a change to how the world, compiling or a stuck game is told must keep them passing.

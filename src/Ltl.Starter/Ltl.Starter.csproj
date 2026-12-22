@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The "Leonida Test Lab.exe" of the Windows download: see Starter.cs. .NET Framework 4.8 (part of Windows), because the
+       Update button of a Lab before 3.0 takes nothing else. Its name and version must stay the Lab's own. -->
+  <PropertyGroup>
+    <BaseOutputPath>..\bin\</BaseOutputPath>
+    <OutputPath>..\bin\Starter\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Leonida Test Lab</AssemblyName>
+    <AssemblyTitle>Leonida Test Lab starter</AssemblyTitle>
+    <ApplicationIcon>..\Ltl.App.Wpf\ltl.ico</ApplicationIcon>
+    <ApplicationManifest>..\Ltl.App.Wpf\app.manifest</ApplicationManifest>
+    <GenerateSupportedRuntime>true</GenerateSupportedRuntime>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

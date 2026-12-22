@@ -187,7 +187,8 @@ namespace Ltl
         BoardRow ShowPlayView(List<BoardRow> rows, string m)
         {
             var live = rows.Where(r => !r.Archived).ToList();
-            if (!playPicked || playPick == null || (!live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
+            bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read. A picked build with no result yet stays picked)
+            if (!playPicked || playPick == null || (!loading && !live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
                 playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
             Mark("   pick"); var k = playPick == null ? null : FindBuild(playPick); Mark("   find build");
             // (the BUILD menu shows the build the panel shows, also before a card is clicked)
@@ -195,7 +196,6 @@ namespace Ltl
             Mark("   menu"); var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             var pretty = U.Pretty(playPick ?? "");
-            bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read)
             TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.Shown()} in the game shows live readings";
             TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
@@ -210,7 +210,7 @@ namespace Ltl
                 stat.Inlines.Add(new Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
             var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
-            if (playPick != null && k == null) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
+            if (playPick != null && k == null && !loading) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
             // the picture: the newest deck picture of any of its runs, else its own colours with its name

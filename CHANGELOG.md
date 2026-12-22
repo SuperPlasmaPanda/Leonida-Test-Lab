@@ -10,6 +10,9 @@ The Test Lab now runs on Linux as well as Windows, with the same window, tests a
 - Community board: a row is the average of every run in it, as on the website
 - Benchmark page: "Community results" opens the community leaderboard on the web
 - Share picture: a camera flight is said to be timed on a camera flight, not on the deck, and several runs are called their average
+- The Update button of a 2.0 Test Lab takes 3.0. An update that was cut off is finished at the next start, or the version before is put back, and says so
+- The download an update came from (about 150 MB) is deleted once the new version runs
+- Play: a build you picked that has no benchmark yet is still the picked one after a restart
 - Reading a card recording with a long stretch of missing times is a little faster (request #32); every reading keeps its time
 - Leaderboard: repeats of one setup named by hand ("name-a", "name-b", "name-c") are one row with the average of their runs, where everything they ran with is the same. Each was a row of its own, so a build's best row was its luckiest run
 - After an update, "What's new" shows the notes of the versions in between: a number in a section's text (a file's name) was taken for its version

@@ -1,8 +1,10 @@
 # Builds the camera-flight benchmark and puts what the Test Lab needs in <Into>\RouteBench (Into = a Test Lab's Data\App):
 #   ltl-route-bench.dll, the routes, VISE's game profiles (script-host\profiles) and VISE's licence.
 # Used for releases and by the GitHub build; needs Rust (stable, MSVC) and Visual Studio's C++ build tools.
-param([Parameter(Mandatory = $true)][string]$Into, [string]$TargetDir = (Join-Path $PSScriptRoot 'target'))
+param([Parameter(Mandatory = $true)][string]$Into, [string]$TargetDir)
 $ErrorActionPreference = 'Stop'
+# (here, not as the parameter's default: Windows PowerShell 5.1 has no $PSScriptRoot yet while it reads param())
+if (-not $TargetDir) { $TargetDir = Join-Path $PSScriptRoot 'target' }
 # (cargo writes its progress to stderr: Windows PowerShell 5.1 would take that for an error under 'Stop')
 function Invoke-Cargo { $ErrorActionPreference = 'Continue'; & cargo @args 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE -ne 0) { throw "cargo $($args[0]) failed" } }
 $env:CARGO_TARGET_DIR = $TargetDir

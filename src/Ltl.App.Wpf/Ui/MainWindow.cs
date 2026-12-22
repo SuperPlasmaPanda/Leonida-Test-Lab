@@ -1174,6 +1174,11 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         {
             try { foreach (var o in Directory.GetFiles(Path.GetDirectoryName(ProgramPath), Path.GetFileNameWithoutExtension(ProgramPath) + ".old-*" + Path.GetExtension(ProgramPath))) try { File.Delete(o); } catch { } } catch { }
         }
+        // Deletes the download an update came from (about 150 MB). At start alone: a swap still copies from it.
+        internal static void ForgetDownload()
+        {
+            try { foreach (var o in new[] { "files", "update.zip", "update.tar.gz" }.Select(n => Path.Combine(Lab.Cache, "LabUpdate", n))) if (Directory.Exists(o)) Directory.Delete(o, true); else File.Delete(o); } catch { }
+        }
         // Puts it back: the program kept as .old-* takes its name again (an install that could not finish).
         internal static void UnswapProgram(string old)
         {

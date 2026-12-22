@@ -73,7 +73,7 @@ namespace Ltl
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
-                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld();
+                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld(); MainUi.ForgetDownload();
                 new MainUi().Run();
             }
             return 0;

@@ -14,6 +14,9 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build Release (0 warnings)
         run: dotnet publish src/Ltl.App.Wpf -c Release /p:TreatWarningsAsErrors=true
+      # (the small "Leonida Test Lab.exe" of the Windows download; tools/pack-windows puts it, the program and the rest into the release's .zip)
+      - name: Build the starter
+        run: dotnet build src/Ltl.Starter -c Release
       - name: Run isolated regression checks
         shell: pwsh
         run: ./tests/regression.ps1
