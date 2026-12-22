@@ -108,7 +108,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   table.board td.n { white-space: nowrap; }
   table.board td a:hover { text-decoration: underline; }
   table.board tr.dim td { color: var(--t3); }
-  /* a row opens to show every run behind its middle number */
+  /* a row opens to show every run behind its average */
   table.board tr.grp { cursor: pointer; }
   table.board tr.grp:hover td { background: rgba(255,255,255,.02); }
   table.board tr.grp td.b { position: relative; padding-left: 24px; }
@@ -191,8 +191,8 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
 
 <script>
 "use strict";
-// Data: GET /board on the Lab's relay (tools/report-relay): one row per PC and setup, that PC's middle run, with every run in "all".
-// Everything shown is the MIDDLE PC of a group, never the best; a "faster" claim is made only on PCs that ran both.
+// Data: GET /board on the Lab's relay (tools/report-relay): one row per PC and setup, that PC's runs in "all".
+// Everything shown is the AVERAGE of every run of a group (each run counts once), never the best; a "faster" claim is made only on PCs that ran both.
 const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board?systems=all";   // (without ?systems=all: the Windows rows alone, for Labs before 3.0)
 const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
 const PICTURE = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr"];
@@ -254,21 +254,21 @@ const pill = l => l ? h("span", { class: "pill " + l, title: LIMIT_TIP[l] }, l =
 const link = (path, text) => h("a", { href: "#/" + path.map(encodeURIComponent).join("/") }, text);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-// PC rows -> one row per build + card + processor + picture: the middle PC of each (the relay's groupBoard, the Lab's Community.Group)
+// PC rows -> one row per build + card + processor + picture: the average of every run in it (a PC's number is already the average of its runs)
 function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PICTURE]) {
   const by = new Map();
   // (a row with changed settings is never grouped with its build's base runs)
   for (const r of rows.filter(x => !x.unconfirmed)) { const k = keys.map(x => r[x]).concat(keys.includes("build_name") ? [chKey(r)] : []).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(r); }
   return [...by.values()].map(g => {
-    const f = g.map(x => x.fps_median);
-    const c = median(g.map(x => x.cpu_busy_ms)), gg = median(g.map(x => x.gpu_busy_ms));
-    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + (x.runs || 1), 0), pcs: g.length, fps: median(f), low_1: median(g.map(x => x.low_1)), low_01: median(g.map(x => x.low_01)), ram: median(g.map(x => x.ram_gb)),
-      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(c, gg), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
+    const n = x => x.runs || 1, avg = k => { const v = g.filter(x => typeof x[k] === "number"), w = v.reduce((a, x) => a + n(x), 0); return w ? v.reduce((a, x) => a + x[k] * n(x), 0) / w : null; };
+    const f = runsOf({ rows: g }).map(x => x.fps_median);
+    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: g.length, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
+      min: Math.min(...f), max: Math.max(...f), limited: limitedBy(avg("cpu_busy_ms"), avg("gpu_busy_ms")), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
       ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
 }
 
-// Every run behind a row, oldest first. A relay that lists no runs yet gives each PC's middle run instead (of: how many it stands for).
+// Every run behind a row, oldest first. A relay that lists no runs yet gives each PC's own number instead (of: how many it stands for).
 const runsOf = g => g.rows.flatMap(r => (r.all || [{ at: r.last, lab_version: r.lab_version, fps_median: r.fps_median, low_1: r.low_1, low_01: r.low_01, cpu_busy_ms: r.cpu_busy_ms, gpu_busy_ms: r.gpu_busy_ms, of: r.runs || 1 }]).map(x => ({ ...x, pc: r.pc })))
   .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 const OPENED = new Set();   // the rows that are open (kept while the page is sorted or filtered)
@@ -329,7 +329,7 @@ function findFor(gpu, cpu) {
   for (const [ok, basis] of tries) {
     const rows = ROWS.filter(r => ok(r) && r.test === "deck-spin");
     if (!rows.length) continue;
-    // per build: its most-run picture setup, the middle PC
+    // per build: its most-run picture setup, the average of its runs
     const best = group(rows, ["build_name", "build_version", ...PICTURE]).sort((a, b) => b.pcs - a.pcs);
     const seen = new Set(), list = [];
     for (const g of best) if (!seen.has(buildOf(g) + chKey(g))) { seen.add(buildOf(g) + chKey(g)); list.push(g); }
@@ -339,14 +339,14 @@ function findFor(gpu, cpu) {
       h("div", { class: "best" },
         h("div", {}, h("span", { class: "num" }, f1(top.fps)), h("span", { class: "unit" }, "fps")),
         h("div", { class: "name" }, buildLink(top)),
-        h("div", { class: "why" }, `${picOf(top)} · middle of ${plural(top.pcs, "PC")}`, top.limited ? [" · held back by ", pill(top.limited)] : "")),
+        h("div", { class: "why" }, `${picOf(top)} · average of ${plural(top.runs, "run")}`, top.limited ? [" · held back by ", pill(top.limited)] : "")),
       h("div", {},
         h("p", { class: "basis" }, `${basis}, Deck spin:`),
         h("div", { class: "bars" }, list.slice(0, 10).map((g, i) => h("div", { class: "bar" + (i === 0 ? " top" : "") },
           h("span", {}, buildLink(g)),
-          h("div", { class: "track", title: `${picOf(g)}, ${plural(g.pcs, "PC")}` }, h("div", { class: "fill", style: `width:${Math.max(4, g.fps / max * 100)}%` })),
+          h("div", { class: "track", title: `${picOf(g)}, ${plural(g.runs, "run")}` }, h("div", { class: "fill", style: `width:${Math.max(4, g.fps / max * 100)}%` })),
           h("span", { class: "v" }, f1(g.fps))))),
-        h("p", { class: "meta" }, "Each bar is the middle PC for that build. Builds with few PCs move as more people share.")))];
+        h("p", { class: "meta" }, "Each bar is the average of every run of that build. Builds with few runs move as more people share.")))];
   }
   return [h("p", { class: "empty" }, ROWS.length ? "Nobody with this card or processor has shared a result yet." : "No results yet. Be the first: in the Lab, turn on Settings > Share my benchmark results, then Run a test > Community test.")];
 }
@@ -355,8 +355,8 @@ function findFor(gpu, cpu) {
 const COLS = [
   ["build", "Build", r => buildOf(r)], ["gpu", "Graphics card", r => r.gpu], ["cpu", "Processor", r => r.cpu], ["ram", "RAM", r => r.ram, "n"],
   ["pic", "Picture", r => picOf(r)], ["fps", "FPS", r => r.fps, "n"], ["low", "1% low", r => r.low_1, "n"], ["low01", "0.1% low", r => r.low_01, "n"],
-  ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["runs", "Runs", r => r.runs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest tester", r => r.max - r.min, "n"]];
-const TIPS = { runs: "How many timed runs are behind this row. Open the row to see each one.", pcs: "How many people (different PCs) sent results for this row. The numbers are the middle tester's.", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest tester in this row (shown once 2 or more people sent it).",
+  ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["runs", "Runs", r => r.runs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest run", r => r.max - r.min, "n"]];
+const TIPS = { runs: "How many timed runs are behind this row. Open the row to see each one.", pcs: "How many people (different PCs) sent results for this row. ", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest run in this row (shown once it has 2 or more runs).",
   low01: "The slowest 0.1% of frames, as fps.", limited: "Whether the processor or the graphics card was busy longer each frame." };
 const CELLS = {
   build: r => h("td", { class: "b" }, buildLink(r)),
@@ -371,10 +371,10 @@ const CELLS = {
   pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
   runs: r => h("td", { class: "n", "data-l": "Runs" }, r.runs),
   ltl: r => h("td", { class: "t2 hide-sm", title: r.ltl.length > 1 ? "Lab versions: " + r.ltl.join(", ") : null }, r.ltl.length ? r.ltl[0] + (r.ltl.length > 1 ? ` +${r.ltl.length - 1}` : "") : "–"),
-  range: r => h("td", { class: "n t2 hide-sm" }, r.pcs > 1 ? `${f1(r.min)}–${f1(r.max)}` : "") };
+  range: r => h("td", { class: "n t2 hide-sm" }, r.max > r.min ? `${f1(r.min)}–${f1(r.max)}` : "") };
 // One run of an open row, under the same columns: its own numbers, nothing repeated from the row above.
 const RUN_CELLS = {
-  build: (x, i, g) => h("td", { class: "b", colspan: 5 }, x.of > 1 ? `Middle of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : "")),
+  build: (x, i, g) => h("td", { class: "b", colspan: 5 }, x.of > 1 ? `Average of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : "")),
   fps: x => h("td", { class: "n fps" }, f1(x.fps_median)),
   low: x => h("td", { class: "n", "data-l": "1% low" }, f1(x.low_1)),
   low01: x => h("td", { class: "n hide-sm" }, f1(x.low_01)),
@@ -397,7 +397,7 @@ function groupRow(g, cols) {
 // Columns with nothing in them on this page are left out (no range with one PC a row).
 function shownCols(groups) {
   if (!groups.length) return COLS;
-  return COLS.filter(([k]) => k === "range" ? groups.some(g => g.pcs > 1) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
+  return COLS.filter(([k]) => k === "range" ? groups.some(g => g.max > g.min) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
 }
 function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort } = {}) {
   const cols = shownCols(groups);
@@ -421,7 +421,7 @@ function board(view, _, query) {
     const groups = group(rows).filter(g => !st.limited || g.limited === st.limited);
     const waiting = rows.filter(r => r.unconfirmed);
     out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "low01", "pcs", "runs", "ram"].includes(k); } draw(); } }),
-      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the middle result. Click a row to see every run behind it.`),
+      h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the average of every run in the row. Click a row to see every run behind it.`),
       ...(waiting.length ? [h("h3", {}, "Waiting for a second PC"),
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
@@ -557,9 +557,9 @@ function how(view) {
       item("The same test everywhere", "Every run starts from the same save and is timed with Intel PresentMon at the same spot: the camera turns on the deck of Jason's house (Deck spin), or flies a set route over the city (Camera flight). Results from a different save are never mixed in."),
       item("No frame cap", "Community tests run with the frame cap off and V-sync off, so a fast PC isn't held at 60. If a run's frames still sit at one rate (a cap, V-sync or a screen's refresh limit), it is not shared."),
       item("Only fair runs", "The Lab checks the game's own log: the settings it asked for (DLSS mode, ray reconstruction, cap, motion blur) must show there. Warm-ups, runs the Lab rejected, and runs with frame generation are never shared."),
-      item("The middle result", "Each PC's own middle run is taken first, then the middle PC of a group. One PC running a build fifty times still counts once, and one odd result can't move the number. One run is enough to be on the board, and every run is still there to see: click a row on the leaderboard to open it."),
+      item("The average of every run", "A row's fps and lows are the plain average of every run in it, and each run counts once. One run is enough to be on the board. Click a row on the leaderboard to open it and see each run. A PC's newest 20 runs of a setup count."),
       item("Held back by", "PresentMon measures how long the processor and the graphics card were busy each frame. The one busy over 15% longer held the PC back. On a build held back by the processor, a faster card won't help."),
-      item("Checked for tampering", "The Lab is open source, so nothing can stop every fake, but a fake can't move the board. Each result sends its frame times, and the summary is worked out again from them. The fps, lows and busy times have to fit each other. A result much faster than every other PC with the same card and build waits until a second PC gets close to it. Each PC counts once, and the board shows the middle PC."),
+      item("Checked for tampering", "The Lab is open source, so nothing can stop every fake, but a fake is hard to make. Each result sends its frame times, and the summary is worked out again from them. The fps, lows and busy times have to fit each other. A result much faster than every other PC with the same card and build waits until a second PC gets close to it."),
       item("Linux and Windows apart", "Windows results are measured with PresentMon, Linux results with the Lab's own Vulkan layer inside the game. The two are never on one board: the System choice picks which one you see."),
       item("Faster means on the same PC", "Version to version and Compare only count PCs that ran both builds at the same picture setting. Under 2% is called the same: that's within run-to-run noise."),
       item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver, the system (Windows and its version, or Linux and its name and version), the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
@@ -569,7 +569,10 @@ function how(view) {
 window.addEventListener("hashchange", route);
 fetch(BOARD).then(r => r.json()).then(j => {
   if (!j.ok) throw new Error(j.error || "no board");
-  ALL = j.rows || []; MADE = j.made; showSystem();
+  ALL = j.rows || []; MADE = j.made;
+  // a PC's own number is the average of its runs (the relay sends its middle run beside them)
+  for (const r of ALL) if (r.all && r.all.length) for (const k of ["fps_median", "low_1", "low_01", "cpu_busy_ms", "gpu_busy_ms"]) { const v = r.all.map(x => x[k]).filter(x => typeof x === "number"); if (v.length) r[k] = v.reduce((a, x) => a + x, 0) / v.length; }
+  showSystem();
   document.getElementById("made").textContent = `Community results from the Leonida Test Lab. Updated ${new Date(MADE).toLocaleString()}, every 5 minutes.`;
   route();
 }).catch(() => {
