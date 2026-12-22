@@ -911,6 +911,26 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             try { lock (gate) { playProc = Os.Processes.StartPlay(psi, timerDll, said); if (timerDll != null) log?.WriteLine("Card timer: " + (Os.Processes.LoadQueued ? "put into the game" : "could not be put into the game")); } }
             catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             if (fill != null) { var gamePid = (uint)playProc.Id; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen(gamePid, fill); } catch { } }); }   // (on the main screen, also where the desktop opened it on another)
+            // A game the Lab starts while it is not the window in front (an agent's Play request, a shortcut's --play) opens
+            // behind the window in front: Windows lets only the program in front put a new window there. Its first window
+            // is brought to the front once. (A click on Play needs nothing: the Lab is in front then.)
+            if (Os.Windows.FrontProcess() != (uint)Environment.ProcessId)
+            {
+                var game = playProc;
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        for (int i = 0; i < 240 && !game.HasExited; i++)
+                        {
+                            var w = Os.Windows.Largest((uint)game.Id);
+                            if (w != IntPtr.Zero) { if (Os.Windows.FrontProcess() != (uint)game.Id) Os.Windows.GiveFocus(w); break; }
+                            System.Threading.Thread.Sleep(500);
+                        }
+                    }
+                    catch { }
+                });
+            }
             playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
