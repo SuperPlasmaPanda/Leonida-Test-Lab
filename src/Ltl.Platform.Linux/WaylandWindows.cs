@@ -131,6 +131,20 @@ namespace Ltl
             var manager = Need("zcosmic_toplevel_manager_v1", 1, "bringing a window forward"); lock (w.Lock) { if (x.Closed) return; w.Send(manager, 2, x.Cosmic, Need("wl_seat", 5, "bringing a window forward")); } w.Sync();
         }
 
+        // A full-screen window fills another screen. It must leave full screen first: COSMIC leaves one where it is otherwise.
+        public bool FillScreen(Window x, string screen)
+        {
+            var manager = Bind("zcosmic_toplevel_manager_v1", 1, null); if (manager == 0) return false;
+            lock (w.Lock)
+            {
+                var s = screens.FirstOrDefault(y => y.Value.Name == screen); if (x.Closed || s.Key == 0) return false;
+                w.Send(manager, 8, x.Cosmic);
+            }
+            w.Sync(); Thread.Sleep(300);
+            lock (w.Lock) { var s = screens.FirstOrDefault(y => y.Value.Name == screen); if (x.Closed || s.Key == 0) return false; w.Send(manager, 7, x.Cosmic, s.Key); }
+            w.Sync(); return true;
+        }
+
         // ---- keys ----
         // Keys by their numbers in Linux; the desktop is told once what each one means.
         static readonly Dictionary<int, (int code, string sym)> KeyOf = MakeKeys();

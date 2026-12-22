@@ -81,6 +81,7 @@ namespace Ltl
         public uint LastInputTick() => ZWin.LastInputTick();
         public bool Locked() => false;   // (Windows is not asked: its runs are as they were)
         public void KeepAwake() => ZWin.SetThreadExecutionState(3);   // (system and display required)
+        public void FillScreen(uint pid, string screen) { }   // (asked for Linux build packs only: play)
         public int PrimaryHz() => Screens.PrimaryHz();
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error) => Shots.Save(pid, path, withoutOverlay, say, error);
     }

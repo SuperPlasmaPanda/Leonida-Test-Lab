@@ -33,13 +33,13 @@ namespace Ltl
         // The pack's settings for Play, where neither the build nor the person sets them (play): a build that opens in a small
         // window by itself fills the main screen, as the Windows builds do. {main_screen}, {main_screen_sdl}: that screen's name.
         public string[] InPlay = new string[0];
-        public IEnumerable<(string Name, string Value)> PlaySettings(Func<string> mainScreen)
+        public IEnumerable<(string Name, string Value, string Screen)> PlaySettings(Func<string> mainScreen)
         {
             foreach (var d in InPlay)
             {
-                var kv = d.Split(new[] { '=' }, 2); var v = kv[1];
-                if (v.Contains("{main_screen")) { var s = mainScreen?.Invoke(); if (string.IsNullOrEmpty(s)) continue; v = v.Replace("{main_screen}", s).Replace("{main_screen_sdl}", v.Contains("_sdl}") ? Os.Desktop.ScreenSdlName(s) : ""); }
-                yield return (kv[0], v);
+                var kv = d.Split(new[] { '=' }, 2); var v = kv[1]; string on = null;
+                if (v.Contains("{main_screen")) { var s = mainScreen?.Invoke(); if (string.IsNullOrEmpty(s)) continue; on = s; v = v.Replace("{main_screen}", s).Replace("{main_screen_sdl}", v.Contains("_sdl}") ? Os.Desktop.ScreenSdlName(s) : ""); }
+                yield return (kv[0], v, on);
             }
         }
         public static string MainScreen() { var s = Os.Desktop.ScreenSize(); return s.Width > 0 ? Os.Desktop.ScreenOfSize(s.Width, s.Height) : null; }

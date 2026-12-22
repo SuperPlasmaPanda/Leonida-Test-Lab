@@ -882,7 +882,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             { Box($"Your save could not be given to {k.Name}, which keeps saves in its own layout: {noSave}", "Play"); return; }
             if (eng.Save != "" && psi.EnvironmentVariables.ContainsKey("VICTORY_DATA_DIR")) psi.EnvironmentVariables[eng.Save] = psi.EnvironmentVariables["VICTORY_DATA_DIR"];   // (the save picked for Play, under the name this kind of build knows)
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (!psi.EnvironmentVariables.ContainsKey(dv[0])) psi.EnvironmentVariables[dv[0]] = dv[1]; }
-            foreach (var (name, value) in eng.PlaySettings(Engine.MainScreen)) if (!psi.EnvironmentVariables.ContainsKey(name)) psi.EnvironmentVariables[name] = value;   // (full screen on the main screen, where the build does not do that itself)
+            string fill = null; foreach (var (name, value, screen) in eng.PlaySettings(Engine.MainScreen)) if (!psi.EnvironmentVariables.ContainsKey(name)) { psi.EnvironmentVariables[name] = value; fill = screen ?? fill; }   // (full screen on the main screen, where the build does not do that itself)
             foreach (var key in Engine.OwnPanelSwitches(psi.FileName)) psi.EnvironmentVariables[key] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
             // Picture shape (PictureShape.cs): 4:3 or wider through the build's built-in ultrawide add-on
             string shapeNote = null; try { shapeNote = ApplyShape(k, eng, psi, PlayOverrides(k.Name)); } catch (Exception ex) { shapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
@@ -907,6 +907,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             try { playProc = Os.Processes.StartPlay(psi, timerDll); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             if (timerDll != null) { bool put = Os.Processes.LoadQueued; lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
+            if (fill != null) { var gamePid = (uint)playProc.Id; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen(gamePid, fill); } catch { } }); }   // (on the main screen, also where the desktop opened it on another)
             playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;

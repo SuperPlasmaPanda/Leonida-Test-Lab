@@ -100,6 +100,17 @@ namespace Ltl
             var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });   // (its own output: it would keep the Lab's open for 90 s)
             before?.Dispose();   // (the earlier one ends by itself)
         }
+        // COSMIC opens a full-screen window on the screen in use (where the Lab is), whichever screen the game asked for.
+        public void FillScreen(uint pid, string screen)
+        {
+            for (int i = 0, seen = 0; i < 240 && Os.Processes.Alive((int)pid); i++)
+            {
+                System.Threading.Thread.Sleep(250); var w = Largest(pid); if (w == IntPtr.Zero || ++seen < 4) continue;   // (a second for it to become full screen)
+                if ((ShownOn(w) ?? "").StartsWith(screen + ",")) return;
+                var o = OnWayland(w) ?? InDesktopList(w).FirstOrDefault(); if (o == null || !o.Fullscreen) { if (seen > 40) return; continue; }   // (a window of its own size is the person's choice)
+                if (!Desktop.FillScreen(o, screen)) return; System.Threading.Thread.Sleep(2000); if (seen > 12) return;
+            }
+        }
         public int PrimaryHz() => (int)Math.Round(XScreens.Main()?.Hz ?? 0);
 
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error)
