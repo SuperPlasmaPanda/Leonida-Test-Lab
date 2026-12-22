@@ -234,6 +234,7 @@ namespace Ltl
         (int Width, int Height) ScreenSize();                       // the main screen, in pixels, now; 0 x 0: not told
         HashSet<(int Width, int Height)> ScreenSizes();             // every size it can be set to
         string ScreenOfSize(int width, int height);                 // the name of a screen that is exactly this large now (the main one first); null: none, or not told
+        string ScreenSdlName(string name);                          // the same screen as SDL names it to games: with its size in inches (DP-2 27"); the name itself when that is not told
         List<string> CardNames();                                   // the real graphics cards, as the system names them
         double? CardMemoryGb(string name);                          // that card's own memory; null: not told
         void Shortcut(string name, string program, string arguments, string about);   // an icon on the desktop

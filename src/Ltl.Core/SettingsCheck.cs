@@ -236,7 +236,8 @@ namespace Ltl
             return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat(uncapped ?? new string[0]).Concat(pack ?? new string[0]).ToList();
         }
         // The part of a log a check reads: its first 5000 lines and its last 400.
-        public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole : whole.Take(5000).Concat(whole.Skip(whole.Length - 400)).ToArray();
+        public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole
+            : whole.Take(5000).Concat(whole.Skip(5000).Take(whole.Length - 5400).Where(l => l.Length < 1000 && Regex.IsMatch(l, Upscale.AtWork)).Take(4)).Concat(whole.Skip(whole.Length - 400)).ToArray();   // (and the upscaler's own first lines: it starts with the world, which can be far into the log)
         static string Val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
 
         // Pure: every rule against the log. Ok: false when any asked setting shows it didn't apply, true when all asked ones show,

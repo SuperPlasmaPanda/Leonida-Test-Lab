@@ -7,7 +7,7 @@ namespace Ltl
     sealed class OverGame : IDisposable
     {
         readonly Window w; readonly LinuxOverGame over; Viewbox holder; UIElement body;
-        public OverGame(Window w, int pid, Action pressed) { this.w = w; w.UseLayoutRounding = false; over = new LinuxOverGame(Handle, pid, pressed); }
+        public OverGame(Window w, int pid, Action pressed) { this.w = w; w.UseLayoutRounding = false; Avalonia.Media.TextOptions.SetTextHintingMode(w, Avalonia.Media.TextHintingMode.None); over = new LinuxOverGame(Handle, pid, pressed); }
         public IntPtr Handle => w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         public double Scale => Application.Screens.Primary?.Scaling ?? 1;
         public Sight None => default;

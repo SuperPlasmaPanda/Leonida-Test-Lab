@@ -13,6 +13,9 @@ namespace Ltl
         public void OpenText(string file) => U.Open(file);   // (and its own text editor)
 
         public (int Width, int Height) ScreenSize() { var s = XScreens.Main(); return s == null ? (0, 0) : (s.Width, s.Height); }
+        // (SDL under X11: the output's name and its diagonal, rounded, with an inch mark. A game that is asked for "DVI-I-1" alone finds none: nativ64, 21 Dec 2026)
+        public string ScreenSdlName(string name) => XScreens.All().FirstOrDefault(s => s.Name == name) is { Mm.Width: > 0 } s ? SdlName(name, s.Mm.Width, s.Mm.Height) : name;
+        internal static string SdlName(string name, int widthMm, int heightMm) => name + " " + (int)(Math.Sqrt((double)widthMm * widthMm + (double)heightMm * heightMm) / 25.4 + 0.5) + "\"";
         public string ScreenOfSize(int width, int height) => XScreens.All().Where(s => s.Width == width && s.Height == height).OrderByDescending(s => s.Primary).FirstOrDefault()?.Name;
         public HashSet<(int Width, int Height)> ScreenSizes()
         {

@@ -173,6 +173,7 @@ namespace Ltl
                 var x = Packs.Parse(text + "test=MYGAME_PAD=off\ntest=MYGAME_WINDOW={MYGAME_SIZE}\nshape_size=MYGAME_SIZE\nexact_screen=MYGAME_FULL=1 MYGAME_ON={screen}\n");
                 string onScreen(string size) => string.Join(" ", x.TestSettings(n => n == "MYGAME_SIZE" ? size : null, s => s == "2560x1440" ? "DP-4" : null).Select(z => z.Name + "=" + z.Value));
                 Must(onScreen("2560x1440") == "MYGAME_FULL=1 MYGAME_ON=DP-4 MYGAME_PAD=off" && onScreen("1920x1080") == "MYGAME_PAD=off MYGAME_WINDOW=1920x1080", "a picture as large as a screen has to fill it: " + onScreen("2560x1440"));
+                Must(LinuxDesktop.SdlName("DP-2", 600, 340) == "DP-2 27\"" && LinuxDesktop.SdlName("DVI-I-1", 410, 310) == "DVI-I-1 20\"", "a screen's name as SDL gives it to games");
                 var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
             });
             step("linux: the overlay's key as a COSMIC shortcut, the person's own shortcuts kept", () =>

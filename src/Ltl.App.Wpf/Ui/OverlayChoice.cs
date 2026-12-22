@@ -10,9 +10,9 @@ namespace Ltl
     public partial class MainUi
     {
         Overlay overlay;
-        public static string OverlayMode => Lab.Get("Overlay", "off");
+        public static string OverlayMode => OverlayModes.Of("Overlay", "off");
         // Over benchmark runs: on (detailed) unless turned off; it reads only what the run records anyway.
-        public static string BenchOverlayMode => Lab.Get("BenchOverlay", "detailed");
+        public static string BenchOverlayMode => OverlayModes.Of("BenchOverlay", "detailed");
 
         // Play started: the overlay's (hidden) window and its key, for as long as the game runs.
         void OverlayStart(Process game, string bench = null) { try { overlay?.Close(); overlay = new Overlay(game, bench); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }

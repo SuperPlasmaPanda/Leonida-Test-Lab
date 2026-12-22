@@ -22,7 +22,7 @@ namespace Ltl
         public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run, Func<string, string> screenOf = null)
         {
             var size = ExactScreen != null && ShapeSize != null ? run(ShapeSize) : null; var screen = string.IsNullOrEmpty(size) ? null : screenOf?.Invoke(size);
-            if (screen != null) foreach (var d in ExactScreen.Split(' ')) { var kv = d.Split(new[] { '=' }, 2); yield return (kv[0], kv[1].Replace("{screen}", screen)); }
+            if (screen != null) foreach (var d in ExactScreen.Split(' ')) { var kv = d.Split(new[] { '=' }, 2); yield return (kv[0], kv[1].Replace("{screen}", screen).Replace("{screen_sdl}", kv[1].Contains("{screen_sdl}") ? Os.Desktop.ScreenSdlName(screen) : "")); }
             foreach (var d in InTests)
             {
                 if (screen != null && d.EndsWith("={" + ShapeSize + "}")) continue;

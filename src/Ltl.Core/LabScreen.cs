@@ -23,12 +23,20 @@ namespace Ltl
     {
         public bool Open => false;
         public bool AskPack(Engine e) => false;
-        public string BenchOverlayMode => Lab.Get("BenchOverlay", "detailed");
+        public string BenchOverlayMode => OverlayModes.Of("BenchOverlay", "detailed");
         public void BenchOverlayOn(int pid, string label) { }
         public void BenchOverlayOff() { }
         public IntPtr OverlayWindow => IntPtr.Zero;
         public void WithoutOverlay(Action take) => take();
         public bool OnItsThread => false;
         public void Later(Action redraw) { }
+    }
+
+    // The overlay's modes in Settings.txt. A value that is none of them (BenchOverlay=1) is the default, never a panel with
+    // most of it missing.
+    static class OverlayModes
+    {
+        public static string Of(string key, string otherwise) => Pick(Lab.Get(key, otherwise), otherwise);
+        internal static string Pick(string set, string otherwise) { set = (set ?? "").Trim().ToLowerInvariant(); return set == "off" || set == "small" || set == "detailed" ? set : set == "0" ? "off" : otherwise; }
     }
 }

@@ -96,6 +96,7 @@ namespace Ltl
                     "I +0029.166537 f2842   gfx_submit/439494          gpu.dlss_status        what=rr_live render=1712x960 max=1712x960 output=2560x1440 rr_preset=0" }).ToArray();
                 var full = SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=2560x1440", "NATIV64_VKX_UPSCALER_SCALE=0.6667" }, live);
                 if (full.Items.First(i => i.Name == "Picture size").Ok != true || full.Items.First(i => i.Name == "Upscaler mode").Ok != true || full.Upscaler.OutW != 2560 || full.Upscaler.OutH != 1440 || full.Upscaler.Changed != null) throw new Exception("a 2560x1440 picture shown in a smaller window was not told: " + full.Why + " " + full.Upscaler.OutW + " " + full.Upscaler.Changed);
+                var far = SettingsCheck.Window(Enumerable.Repeat("x", 9000).Concat(live).Concat(Enumerable.Repeat("x", 900)).ToArray()); if (!far.Any(l => l.Contains("what=rr_live")) || far.Length > 5410) throw new Exception("the upscaler's line in the middle of a long log was cut away");
                 if (SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=1712x960" }, live).Items.First(i => i.Name == "Picture size").Ok != false) throw new Exception("the size before the upscaler was taken for the picture's");
                 foreach (var l in new[] { "HOOK=2", "DEEP=1", "CARDTIMES=1", "FLIGHT=lab" }) if (RunValid.Why(RunOf(33), Check(), 60, new[] { "TIMED=44", l }) == null) throw new Exception(l + " was counted");
                 if (RunValid.Why(RunOf(33), Check(), 60, new[] { "HOOK=0", "TIMER=0", "DEEP=0" }) != null) throw new Exception("a run without the tools was refused");
@@ -129,6 +130,7 @@ namespace Ltl
                 if (!SettingsCheck.Run(asked, new[] { "x" }, of(35, 35)).Why.Contains("not confirmed")) throw new Exception("it does not say what is not confirmed");
                 if (SettingsCheck.Run(asked, new[] { "I x what=fg_active mode=2x multiplier=2x" }).Items.First(i => i.Name == "Frame generation").Ok != false) throw new Exception("frame generation on in the log was missed");
             });
+            step("overlay: a setting that is no mode is the default one", () => { foreach (var (set, want) in new[] { ("1", "detailed"), ("", "detailed"), ("0", "off"), ("Off", "off"), ("small", "small"), ("detailed", "detailed") }) if (OverlayModes.Pick(set, "detailed") != want) throw new Exception($"\"{set}\" gave {OverlayModes.Pick(set, "detailed")}, not {want}"); });
             step("community: only Community tests go out on their own", () =>
             {
                 // (every timed benchmark has the no-cap line now: a Community test is the run with COMMUNITY=1, run.json "community")

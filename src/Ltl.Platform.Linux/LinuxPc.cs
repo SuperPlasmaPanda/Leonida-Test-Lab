@@ -126,7 +126,7 @@ namespace Ltl
         }
     }
 
-    sealed class XScreen { public string Name; public int X, Y, Width, Height; public double Hz; public bool Primary; }
+    sealed class XScreen { public string Name; public int X, Y, Width, Height; public double Hz; public bool Primary; public (int Width, int Height) Mm; }
     // The screens as programs under X11 see them, a game among them.
     static class XScreens
     {
@@ -138,7 +138,7 @@ namespace Ltl
             foreach (var line in (Sys.Ask("xrandr", "--current") ?? "").Split('\n'))
             {
                 var m = Regex.Match(line, @"^(\S+) connected (primary )?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)");
-                if (m.Success) { l.Add(now = new XScreen { Name = m.Groups[1].Value, Primary = m.Groups[2].Success, Width = int.Parse(m.Groups[3].Value), Height = int.Parse(m.Groups[4].Value), X = int.Parse(m.Groups[5].Value), Y = int.Parse(m.Groups[6].Value) }); continue; }
+                if (m.Success) { var mm = Regex.Match(line, @"(\d+)mm x (\d+)mm"); l.Add(now = new XScreen { Mm = mm.Success ? (int.Parse(mm.Groups[1].Value), int.Parse(mm.Groups[2].Value)) : default, Name = m.Groups[1].Value, Primary = m.Groups[2].Success, Width = int.Parse(m.Groups[3].Value), Height = int.Parse(m.Groups[4].Value), X = int.Parse(m.Groups[5].Value), Y = int.Parse(m.Groups[6].Value) }); continue; }
                 var hz = Regex.Match(line, @"^\s+\d+x\d+\S*\s.*?([\d.]+)\*"); if (hz.Success && now != null && now.Hz == 0) now.Hz = double.Parse(hz.Groups[1].Value, CultureInfo.InvariantCulture);
             }
             return l;

@@ -552,6 +552,7 @@ namespace Ltl
             {
                 if (secs > timingStart + timedSecs) return;
                 double dt = focusAt < 0 ? 0 : Math.Min(5, secs - focusAt); focusAt = secs;
+                if (facts.ShownOn == null) try { facts.ShownOn = Os.Windows.ShownOn(Os.Windows.Largest((uint)pid)); if (facts.ShownOn != null) Event($"{r.Label}: shown on {facts.ShownOn}"); } catch { }
                 facts.TimedSeenS = (facts.TimedSeenS ?? 0) + dt;
                 if (Os.Windows.FrontProcess() == (uint)pid) facts.InFrontS = (facts.InFrontS ?? 0) + dt;
                 else if (dt > 0) try { if (Os.Windows.Over(Os.Windows.Front(), Os.Windows.Largest((uint)pid))) facts.CoveredS = (facts.CoveredS ?? 0) + dt; } catch { }
