@@ -428,7 +428,7 @@ namespace Ltl
                             double onTime = some ? 100.0 * s10.Count(f => Math.Abs(f.Ms - medMs) <= Math.Max(2, medMs * 0.1)) / s10.Count : 100;
                             o.Row("Evenly paced", some ? $"{onTime:0}%, worst {ms[ms.Count - 1]:0} ms" : null, onTime < 60 ? "b" : onTime < 80 ? "w" : "", always: true);
                             double ae = Avg(s10.Select(f => Math.Abs(f.AnimErr))); o.Row("Animation error", ae > 0 ? Num(ae, " ms") : null);
-                            double lat = Avg(s10.Select(f => f.Latency)); o.Row("Input latency", lat > 0 ? $"{lat:0} ms" : null, lat > 100 ? "b" : lat > 60 ? "w" : "");
+                            double lat = Avg(s10.Select(f => f.Latency)); o.Row("Input latency", lat > 0 ? $"{lat:0} ms" : null, lat > 100 ? "b" : lat > 60 ? "w" : "", always: true);
                             double scr10 = Avg(s10.Select(f => f.ToScreen)); o.Row("Present to screen", double.IsNaN(scr10) ? null : $"{scr10:0} ms");
                             var pm = live.PresentMode; string how = pm == "X11: Flip" ? "without a copy" : pm == "X11: Copy" ? "copied" : pm.Contains("Independent Flip") ? "direct" : pm.Contains("Composed") ? "via compositor" : pm;
                             o.Row("Presented", how != "" ? how + (live.Sync == "" ? "" : $", V-Sync {(live.Sync == "0" ? "off" : "on")}") : null, always: true);
