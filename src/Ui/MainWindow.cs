@@ -53,7 +53,7 @@ namespace Ltl
         readonly Dictionary<string, string> filters = new Dictionary<string, string> { ["S"] = "", ["X"] = "" }; bool showArchived; double typicalNoise = 0.5;
         IEnumerable<BoardRow> AllRows() => new[] { "BoardS", "BoardX" }.SelectMany(n => (E<ItemsControl>(n).ItemsSource as IEnumerable<BoardRow>) ?? new BoardRow[0]);
 
-        T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) ? e as T : null;
+        T E<T>(string n) where T : class => ui.TryGetValue(n, out var e) && e != null ? e as T : win.FindName(n) as T;   // (a control missing from the list below is still found: PlayKeyHint was, and the main page stayed blank)
         TextBlock TB(string n) => E<TextBlock>(n);
         internal static Brush Brush(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
         static Brush Grad(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 0.0); g.Freeze(); return g; }

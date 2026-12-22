@@ -13,7 +13,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        class Dlg { public Window W; public Dictionary<string, FrameworkElement> F = new Dictionary<string, FrameworkElement>(); public T Get<T>(string n) where T : class => F.TryGetValue(n, out var e) ? e as T : null; }
+        class Dlg { public Window W; public Dictionary<string, FrameworkElement> F = new Dictionary<string, FrameworkElement>(); public T Get<T>(string n) where T : class => F.TryGetValue(n, out var e) && e != null ? e as T : W.FindName(n) as T; }   // (not only the names given to OpenDialog: CommunityRun was forgotten there, and Run a test failed)
         Dlg OpenDialog(string title, string bodyRes, string[] names)
         {
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("{BODY}", Res(bodyRes));
