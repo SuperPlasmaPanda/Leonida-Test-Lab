@@ -172,6 +172,9 @@ namespace Ltl
             foreach (var l in log)
             {
                 if (!Regex.IsMatch(l, Ctx, RegexOptions.IgnoreCase)) continue;
+                // (the game's list of what its settings file holds, "settings.ini: 15 of 131 options set: upscaler=dlss, upscaler_mode=quality,
+                //  ray_reconstruction=on": what was saved, not what ran; a game with no DLSS files lists the same)
+                if (Regex.IsMatch(l, @"\boptions set:")) continue;
                 var m = sizes.Match(l); var o = m.Success ? null : sizesOut.Match(l);
                 if (o != null && o.Success) m = o;   // (groups 2,3: the render size and 5,6: the shown size, or the other way round)
                 int rh = m == o ? 6 : 3, sh = m == o ? 3 : 6, sw = m == o ? 2 : 5;

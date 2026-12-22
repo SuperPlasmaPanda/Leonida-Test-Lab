@@ -195,6 +195,10 @@ namespace Ltl
                     if (u?.Rr != true || u.Preset != "F") throw new Exception($"RR {u?.Rr}, preset {u?.Preset} from: " + string.Join(" / ", log));
                 }
                 if (Upscale.Read(new[] { "INFO dlss: made render=1707x960 output=2560x1440 preset=K ray_reconstruction=false" })?.Rr != false) throw new Exception("plain DLSS read as RR");
+                // (the list of what the settings file holds is what was saved, not what ran: Beer 0.13.2 with no DLSS files, 22 Dec 2026, was read as DLSS Quality with Ray Reconstruction)
+                var none = Upscale.Read(new[] { "settings       E:\\x\\7952987A\\settings.ini: 15 of 131 options set: hdr=off, upscaler=dlss, upscaler_mode=quality, upscaler_sharpening=0.2, ray_reconstruction=on, frame_generation=2x, frame_generator=dlss, reflex=on",
+                    "dlss           DLSS not there: DLSS is not available (SuperSampling.Available Some(0), FeatureInitResult Some(-1160773628); model folder none: BEER_DLSS_PATH unset)", "dlss           not used: none of DLSS, FSR and XeSS is there" });
+                if (none == null || none.Rr == true || none.Mode != null || none.Kind != null || none.NoDlss == null) throw new Exception($"saved settings read as the upscaler at work: mode {none?.Mode}, kind {none?.Kind}, RR {none?.Rr}, DLSS missing {none?.NoDlss != null}");
             });
             step("community: frames held at one rate are found", () =>
             {
