@@ -30,9 +30,12 @@ namespace Ltl
         // Some builds slow themselves down then (LarpMoreBetter's background_fps: 30 fps, 20 Dec 2026). A run is refused
         // only when both hold: the game was not in front for more than 2 s of the timing, and its frames were held at a
         // rate the test did not ask for (not a frame cap of its lines, not the screen's refresh). Frames sorted or not.
-        internal static string Focus(double notInFrontS, double[] frameMs, double refreshHz, System.Collections.Generic.IEnumerable<string> lines)
+        // (ownCaps: a warm-up, which keeps the build's own caps on purpose. The game is in the background in every test, and
+        //  VODKA 0.9's warm-ups ran at the title's own 30 fps: each was told "not counted: ... a build's own cap for a window
+        //  in the background", which it was not, 22 Dec 2026.)
+        internal static string Focus(double notInFrontS, double[] frameMs, double refreshHz, System.Collections.Generic.IEnumerable<string> lines, bool ownCaps = false)
         {
-            if (notInFrontS <= 2 || frameMs == null || frameMs.Length < 30) return null;
+            if (ownCaps || notInFrontS <= 2 || frameMs == null || frameMs.Length < 30) return null;
             var sorted = frameMs.OrderBy(m => m).ToArray(); double fps = 1000 / sorted[sorted.Length / 2];
             var held = Community.Pinned(fps, sorted, 0);
             if (held == null) return null;

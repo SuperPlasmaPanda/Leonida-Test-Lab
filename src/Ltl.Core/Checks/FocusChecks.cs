@@ -18,6 +18,10 @@ namespace Ltl
                 var why = RunQuality.Focus(60, Frames(33.33), 60, asked60);
                 if (why == null || !why.Contains("held at 30 fps")) throw new Exception("why: " + why);
             });
+            step("focus: a warm-up at the build's own 30 fps is not told it was held in the background", () =>
+            {
+                if (RunQuality.Focus(42, Frames(33.33), 60, new[] { "LARP_UPSCALER=dlss" }, ownCaps: true) is string w) throw new Exception(w);
+            });
             step("focus: in front all the time: not refused", () =>
             {
                 if (RunQuality.Focus(0, Frames(33.33), 60, asked60) is string w) throw new Exception(w);
