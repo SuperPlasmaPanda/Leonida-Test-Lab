@@ -63,6 +63,23 @@ namespace Ltl
                 foreach (var (label, want) in new[] { ("a-r1", "Done|02:22|"), ("b-r1", "Done|01:48|"), ("c-r1", "Done|02:40|"), ("d-r1", "Failed|00:09|The game closed by itself after 8 s") })
                     if (of(label) != want) throw new Exception($"{label}: {of(label)} (expected {want})");
             });
+            step("Analysis: the frame cap the Lab itself lifted shows as asked, and a Beer log's own no-cap line is read", () =>
+            {
+                foreach (var (pre, line) in new[] { ("LARP", "frame rate     the title's settings held a cap of 30 frames a second: made 1000 (LARP_FRAME_RATE)"), ("BEER", "frame rate     frame pacing Off: no frame-rate cap (the title's put at 300); frame_rate applies with BEER_FRAME_PACING=cap") })
+                {
+                    string label = "st-took-" + pre.ToLowerInvariant(), dir = Lab.R(label + "-dir"); Directory.CreateDirectory(dir);
+                    try
+                    {
+                        File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { "WHY=a test", "TIMED=20", "EXTERNAL=world:30" });
+                        File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=1000", pre + "_VSYNC=0", pre + "_FRAME_PACING=off" });
+                        File.WriteAllLines(Lab.R(label + "-pack-settings.txt"), new[] { pre + "_FRAME_RATE=60", pre + "_MOTION_BLUR=0" });   // (a pack's line never goes over the Lab's own)
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { line });
+                        var cap = SettingsTook(dir, label, out _, out _).First(t => t.Name == "Frame cap"); var got = cap.Asked + "|" + cap.Got + "|" + cap.State;
+                        if (got != "Uncapped|Uncapped|ok") throw new Exception($"{pre}: {got} (expected Uncapped|Uncapped|ok)");
+                    }
+                    finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
+                }
+            });
             step("tips and menus name the Lab's own font (each is a window of its own and takes none from the Lab's)", () =>
             {
                 var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));

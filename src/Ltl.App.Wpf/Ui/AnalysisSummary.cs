@@ -61,7 +61,10 @@ namespace Ltl
         {
             hitches = 0; shaders = 0; var rows = new List<Took>();
             var ask = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var l in U.Lines(Lab.R(label + "-switches.txt"))) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !l.StartsWith("#")) ask[kv[0].Trim()] = kv[1].Trim(); }
+            // (what the game was given, as the settings check takes it: the test's lines, the Lab's own no-cap lines over them,
+            //  then the build pack's test settings for the names still left out)
+            foreach (var (file, over) in new[] { ("-switches.txt", true), ("-uncapped.txt", true), ("-pack-settings.txt", false) })
+                foreach (var l in U.Lines(Lab.R(label + file))) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !l.StartsWith("#") && (over || !ask.ContainsKey(kv[0].Trim()))) ask[kv[0].Trim()] = kv[1].Trim(); }
             Func<string, string> A = suf => ask.Where(k => Regex.IsMatch(k.Key, @"^[A-Z0-9]+_" + suf + "$")).Select(k => k.Value).FirstOrDefault();
             // the timed seconds, in the log's own clock (UTC)
             string t0 = null, t1 = null; var tl = U.Lines(Lab.R(label + "-timed.txt"));
@@ -95,7 +98,8 @@ namespace Ltl
             rows.Add(new Took { Name = "Ray Reconstruction", Asked = aRR == null ? null : aRROn ? "On" : "Off", Got = rrOn ? "On" : "Off", State = aRR == null ? "info" : aRROn == rrOn ? "ok" : "bad", Tip = "DLSS Ray Reconstruction in place of the game's own denoisers" });
             // frame cap
             var cap = F(@"^frame rate\s+.*?made (\d+)"); var cap2 = F(@"^frame rate\s+.*?(\d+) frames a second"); string aCap = A("FRAME_RATE");
-            string gotCap = cap.Success ? cap.Groups[1].Value : cap2.Success ? cap2.Groups[1].Value : "";
+            // (a Beer build names no number when nothing holds its frames: "frame pacing Off: no frame-rate cap")
+            string gotCap = cap.Success ? cap.Groups[1].Value : F(@"^frame rate\s+.*?\bno frame-rate cap\b").Success ? "unlimited" : cap2.Success ? cap2.Groups[1].Value : "";
             rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : Community.NoCap(aCap) ? "Uncapped" : aCap + " fps", Got = gotCap == "" ? "Not in the log" : Community.NoCap(gotCap) ? "Uncapped" : gotCap + " fps", State = aCap == null ? "info" : aCap == gotCap || Community.NoCap(aCap) && Community.NoCap(gotCap) ? "ok" : "bad", Tip = "The fps the game is held to" });
             // frame generation: generated frames count in PresentMon's fps
             var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"DLSS frame generation: on, (\d+) generated");
