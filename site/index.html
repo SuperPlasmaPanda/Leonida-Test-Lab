@@ -92,7 +92,9 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .syspick { width: 180px; }
   .seg { display:inline-flex; background: var(--raised); border-radius: 9px; padding: 2px; }
   .seg button { border:0; background: transparent; color: var(--t2); font: 13px var(--font); padding: 6px 12px; border-radius: 7px; cursor:pointer; }
-  .seg button[aria-pressed="true"] { background: var(--line); color: var(--t1); }
+  .seg button[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); font-weight: 600; }
+  /* which test the rows below are from: the two tests' numbers can be a few tenths apart, so the table alone doesn't show a switch */
+  .showing { margin: 0 0 6px; color: var(--t2); } .showing b { color: var(--t1); font-size: 16px; font-weight: 600; }
 
   /* the leaderboard table (DESIGN.md: hairlines between rows, numbers right-aligned) */
   table.board { width:100%; border-collapse: collapse; }
@@ -195,6 +197,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
 // Everything shown is the AVERAGE of every run of a group (each run counts once), never the best; a "faster" claim is made only on PCs that ran both.
 const BOARD = "https://ltl-report-relay.leonida-test-lab.workers.dev/board?systems=all";   // (without ?systems=all: the Windows rows alone, for Labs before 3.0)
 const TESTS = { "deck-spin": "Deck spin", "camera-flight": "Camera flight" };
+const TEST_IS = { "deck-spin": "the camera turns on the deck of Jason's house", "camera-flight": "the camera flies a set route over the city" };
 const PICTURE = ["test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr"];
 const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
 let ROWS = [], MADE = null, ALL = [];
@@ -420,7 +423,7 @@ function board(view, _, query) {
     const rows = ROWS.filter(r => r.test === st.test && (!st.gpu || r.gpu === st.gpu) && (!st.cpu || r.cpu === st.cpu) && (!st.build || buildOf(r) === st.build) && (!st.pic || picOf(r) === st.pic));
     const groups = group(rows).filter(g => !st.limited || g.limited === st.limited);
     const waiting = rows.filter(r => r.unconfirmed);
-    out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "low01", "pcs", "runs", "ram"].includes(k); } draw(); } }),
+    out.replaceChildren(h("p", { class: "showing", "aria-live": "polite" }, h("b", {}, TESTS[st.test] + " results"), ` · ${TEST_IS[st.test]}`), boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "low01", "pcs", "runs", "ram"].includes(k); } draw(); } }),
       h("p", { class: "note" }, `${plural(groups.length, "setup")}. One row per build, graphics card, processor and picture setting; each number is the average of every run in the row. Click a row to see every run behind it.`),
       ...(waiting.length ? [h("h3", {}, "Waiting for a second PC"),
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
