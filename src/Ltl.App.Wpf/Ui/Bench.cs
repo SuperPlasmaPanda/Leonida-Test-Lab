@@ -261,6 +261,9 @@ namespace Ltl
             }
             head.Children.Add(new Border { Background = Brush("#211B2B"), CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Height = 32,
                 Margin = new Thickness(16, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = kinds });
+            // (the community board is the website: the way to it from the page that makes its results)
+            var site = Flat("Community results", "\uE774", () => U.Open(CommunitySite), "How builds run on other PCs: the community leaderboard on the web, " + CommunitySite + "\nYour own fair runs go there when Settings > Share my benchmark results is on");
+            DockPanel.SetDock(site, Dock.Right); head.Children.Insert(1, site);
             if (BaselineWatch.Setup != "")
             {
                 var watch = Flat("Baseline watch", "\uE7BA", () => ShowLabText("Baseline watch", () =>
