@@ -58,6 +58,17 @@ namespace Ltl
                 if (Heads(null, "2.99.0") != "## Unreleased: first") throw new Exception("asked for, before the release: " + Heads(null, "2.99.0"));
                 if (Heads(null, "2.0.12") != "## 2.0.12 (hotfix)") throw new Exception("asked for, 2.0.12: " + Heads(null, "2.0.12"));
             });
+            step("What's new: an update from 2.0.12 to this version shows this version's notes, the real ones when they are beside the program", () =>
+            {
+                var notes = "# Notes\n\n## 3.0.0\n\nNew.\n- a\n\n### Intel Arc cards\n- see migrate-2.0.13-x.sql\n\n## 2.0.12 (hotfix)\n- b\n";
+                string Heads(string text, string from) => string.Join("|", NotesFor(text, from, "3.0.0").Select(p => p.Split('\n')[0]));
+                if (Heads(notes, "2.0.12") != "## 3.0.0" || Heads(notes, null) != "## 3.0.0" || !NotesFor(notes, "2.0.12", "3.0.0")[0].Contains("### Intel Arc cards")) throw new Exception("3.0.0 after 2.0.12: " + Heads(notes, "2.0.12"));
+                // (the notes that ship: this version has one section, named by its number, and no section is left "Unreleased")
+                var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md"); if (!File.Exists(f)) return;
+                var real = File.ReadAllText(f); var shown = NotesFor(real, "2.0.12", Report.Version);
+                if (shown.Count != 1 || !shown[0].StartsWith("## " + Report.Version)) throw new Exception($"CHANGELOG.md after an update from 2.0.12 to {Report.Version}: {shown.Count} sections" + (shown.Count > 0 ? ", the first " + shown[0].Split('\n')[0] : ""));
+                if (System.Text.RegularExpressions.Regex.IsMatch(real.Replace("\r", ""), @"(?m)^## Unreleased")) throw new Exception("CHANGELOG.md still has an Unreleased section");
+            });
             OwnLook(step, ui);   // (the checks of what only this system's windows have: WindowsLook.cs)
             step("Events: a run that was timed shows as done, in either shape of the runner's last line, and a flight too", () =>
             {

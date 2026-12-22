@@ -1,9 +1,13 @@
 # Changes
 
-## Unreleased: warm-ups and update marks
+## 3.0.0
+
+The Test Lab now runs on Linux as well as Windows, with the same window, tests and results on both. Everything new and fixed since 2.0.12:
 
 - Linux: a benchmark's game is on the screen its test names. The desktop opened it beside the Test Lab's window, and only Play moved it
-- x
+- Leaderboard: a build's row shows the average of every run in it, each run counted once, and opens to show each run. One run shows its own numbers. A setup run more than once is its runs' average in Recent tests, comparisons and exports too (it was the middle run)
+- Leaderboard: a row's number of runs opens the row to every run, as its arrow does
+- Community board: a row is the average of every run in it, as on the website
 - Leaderboard: repeats of one setup named by hand ("name-a", "name-b", "name-c") are one row with the average of their runs, where everything they ran with is the same. Each was a row of its own, so a build's best row was its luckiest run
 - After an update, "What's new" shows the notes of the versions in between: a number in a section's text (a file's name) was taken for its version
 - Analysis, "Settings that took effect": the frame cap of LMB 0.8.0 is read from its log, and a log that names no cap or no motion blur no longer counts as a setting that failed
@@ -58,7 +62,6 @@
 - Linux: when the NVIDIA driver does not answer once, the Lab asks again and no longer starts games on another, weaker card
 - Linux: folders in messages, reports and tool descriptions are written with /, and a Windows run's program is named without its whole path in Analysis
 - A game that never opens a window is told as that, not as stuck on a menu; the note on tests set aside says "1 test is"
-- Test copies of 3.0 call themselves 2.99.0, so their results no longer say 2.0.12
 - Linux card timer: says when the game is making shaders (the hook's "pipelines being made"), as a build with the Lab hook does
 - Linux: the Lab hook's other half with nothing in the build. The Lab's add-on goes into every game beside the card timer and, while the Lab reads in detail, times the title's recording of each render phase ("title records phase 35: g-buffer") and splits the card's time by the phase its work was recorded in, counts the game's own frames and tells menu from world, in the same block. Cost in nativ64: about 2%, inside the change from run to run. `PHASES=0` leaves it out.
 
@@ -102,7 +105,7 @@
 - One burst of memory going to the page file is no longer called "short of RAM": it has to go on for some seconds.
 - The update mark of a build reads releases on Forgejo sites (git.gtahub.st, codeberg.org) as well as on GitHub.
 
-## Unreleased: Intel Arc cards
+### Intel Arc cards
 
 Intel graphics cards get the same treatment as NVIDIA and AMD cards. Built and checked without an Intel card (see the self test); the card readings still need a run on a real Arc card.
 
