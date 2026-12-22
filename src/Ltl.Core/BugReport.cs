@@ -233,11 +233,13 @@ namespace Ltl
                     while (!string.IsNullOrEmpty(exe) && !File.Exists(exe)) { int i = exe.LastIndexOf(' '); exe = i < 0 ? null : exe.Substring(0, i); }
                     return (Regex.Replace(play.Name, @"-\d{8}-\d{6}\.log$", ""), exe, true);
                 }
-                if (run != null) { var r = Json.Parse(U.Read(run.FullName)); return (Json.S(r, "build"), Json.S(r, "exe"), false); }
+                // (a run's "build" is its results folder, the test's name; the build it ran is "benchmark_build")
+                if (run != null) { var r = Json.Parse(U.Read(run.FullName)); return (UsedBuild(r), Json.S(r, "exe"), false); }
             }
             catch (Exception e) { Diagnostics.Log("bug report build", e); }
             return (null, null, false);
         }
+        internal static string UsedBuild(object run) { var b = Json.S(run, "benchmark_build"); return string.IsNullOrEmpty(b) ? Json.S(run, "build") : b; }
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
         {
             var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);

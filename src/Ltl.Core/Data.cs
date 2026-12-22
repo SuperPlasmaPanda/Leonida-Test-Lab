@@ -223,8 +223,8 @@ namespace Ltl
         {
             var list = new List<KnownBuild>();
             var dir = Lab.R("launchers");
-            if (!Directory.Exists(dir)) return list;
-            foreach (var f in Directory.GetFiles(dir, "*.txt"))
+            // (a fresh Lab has no launchers folder until its first run: the builds put into Builds by hand are still listed below)
+            foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir, "*.txt") : new string[0])
             {
                 var c = U.Lines(f); if (c.Length < 4) continue;
                 var exe = c[1]; var d = c[3].TrimEnd('\\', '/');

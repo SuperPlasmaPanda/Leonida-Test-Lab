@@ -104,10 +104,13 @@ namespace Ltl
                 var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
                 if (row == null) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch { }
                 if (env == "") return null;
+                // (the VI-Ultrawide add-on built into a fork: its program names the add-on's options file and its own switch,
+                //  <PREFIX>ULTRAWIDE. So Play's Picture shape needs no pack for VODKA, Beer, Tequila or the next one.)
+                string wide = ExeWords.Has(fi.FullName, "uw-options.ini") && ExeWords.Has(fi.FullName, env + "ULTRAWIDE") ? env + "ULTRAWIDE" : null;
                 lock (kin)
                 {
-                    if (!kin.TryGetValue(fi.Name + "|" + env, out var e))
-                        kin[fi.Name + "|" + env] = e = new Engine { Name = Path.GetFileNameWithoutExtension(fi.Name).ToLowerInvariant(), Shown = Path.GetFileNameWithoutExtension(fi.Name), Exe = fi.Name, Exes = new[] { fi.Name }, Env = env, Console = true, VictoryKin = true, Run = Victory.Run, Note = "A VIctory fork, recognised from its program (" + env + " settings)" };
+                    if (!kin.TryGetValue(fi.Name + "|" + env + "|" + wide, out var e))
+                        kin[fi.Name + "|" + env + "|" + wide] = e = new Engine { Ultrawide = wide, Name = Path.GetFileNameWithoutExtension(fi.Name).ToLowerInvariant(), Shown = Path.GetFileNameWithoutExtension(fi.Name), Exe = fi.Name, Exes = new[] { fi.Name }, Env = env, Console = true, VictoryKin = true, Run = Victory.Run, Note = "A VIctory fork, recognised from its program (" + env + " settings)" };
                     return e;
                 }
             }

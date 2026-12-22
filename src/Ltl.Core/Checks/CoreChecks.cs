@@ -203,6 +203,12 @@ namespace Ltl
                 if (n == 0) throw new Exception("no saved reports were built in");
                 if (bad.Count > 0) throw new Exception(string.Join("; ", bad));
             });
+            step("bug report: a tested build is named by the build, not by its test", () =>
+            {
+                var run = (Dictionary<string, object>)Json.Parse(@"{""build"":""nb41-vodka090rc2"",""benchmark_build"":""vodka-0.9.0-rc.2""}");
+                if (BugReport.UsedBuild(run) != "vodka-0.9.0-rc.2") throw new Exception("named " + BugReport.UsedBuild(run));
+                if (BugReport.UsedBuild(Json.Parse(@"{""build"":""old-run""}")) != "old-run") throw new Exception("a run from before the build was recorded lost its name");
+            });
             step("bug report cap: automatic only", () =>
             {
                 Directory.CreateDirectory(BugReport.Sent);
@@ -832,6 +838,29 @@ namespace Ltl
             {
                 Func<string, string> pre = t => Engine.PrefixIn(System.Text.Encoding.ASCII.GetBytes(t));
                 if (pre("x\0ZZTOP_GAME_DIR\0y ZZTOP_GAME_DIR --execute NOPE_GAME_DIR") != "ZZTOP_" || pre("ZZTOP_GAME_DIR") != "" || pre("--execute MY_ZZTOP_GAME_DIRS") != "") throw new Exception("a fork's settings prefix is not read from its program");
+            });
+            step("fork recognised: its built-in ultrawide add-on, with no pack", () =>
+            {
+                // (a program of this system: an .exe on Windows, an ELF program elsewhere; 1 MB at least, as Probe asks)
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-fork-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    Func<string, string, Engine> made = (name, words) =>
+                    {
+                        var b = new byte[(1 << 20) + 4096]; b[0] = 0x7F; b[1] = (byte)'E'; b[2] = (byte)'L'; b[3] = (byte)'F'; b[16] = 2;
+                        var t = System.Text.Encoding.ASCII.GetBytes(words); Array.Copy(t, 0, b, 4096, t.Length);
+                        var f = Path.Combine(dir, name + (Os.Name == "Linux" ? "" : ".exe")); File.WriteAllBytes(f, b);
+                        // (on the window's thread a program's words are read in the background and the page drawn again: here they are read first)
+                        ExeWords.Has(f, "uw-options.ini", true); ExeWords.Has(f, "ZZTOP_ULTRAWIDE", true); return Engine.Probe(f);
+                    };
+                    var with = made("zztop", "run --execute\0ZZTOP_GAME_DIR\0ignored.ZZTOP_ULTRAWIDEultrawide on\0ultrawide\\uw-options.ini\0");
+                    if (with == null || with.Env != "ZZTOP_") throw new Exception("the fork was not recognised");
+                    if (with.Ultrawide != "ZZTOP_ULTRAWIDE") throw new Exception("its ultrawide switch was not found: " + (with.Ultrawide ?? "none"));
+                    // (a switch of another kind with the same start, as LMB's LARP_ULTRAWIDE_LETTERBOX, and no options file: no add-on)
+                    var without = made("zzbox", "run --execute\0ZZTOP_GAME_DIR\0ZZTOP_NO_LETTERBOXZZTOP_ULTRAWIDE_LETTERBOX\0");
+                    if (without == null || without.Ultrawide != null) throw new Exception("a fork without the add-on was given its switch");
+                }
+                finally { try { Directory.Delete(dir, true); } catch { } }
             });
             step("crash causes", () =>
             {

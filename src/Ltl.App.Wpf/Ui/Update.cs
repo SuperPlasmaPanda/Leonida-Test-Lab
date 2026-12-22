@@ -93,12 +93,16 @@ namespace Ltl
         // The Test Lab's own CHANGELOG.md (beside the program): the sections newer than "from" (or this version's alone)
         void LabNotes(string from = null)
         {
-            var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md"); if (!File.Exists(f)) return;
+            var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md");
+            // (asked for by a click: never nothing. After an update, with nothing to tell, no window.)
+            if (!File.Exists(f)) { if (from == null) Box("The patch notes (CHANGELOG.md) are not beside the Test Lab's program.", "What's new"); return; }
             var text = File.ReadAllText(f).Replace("\r", ""); var parts = System.Text.RegularExpressions.Regex.Split(text, @"(?m)^(?=## )");
             Version fv = null; if (from != null) Version.TryParse(from, out fv);
             var keep = parts.Where(p => { var m = System.Text.RegularExpressions.Regex.Match(p, @"^## \D*(\d+(\.\d+){1,3})"); if (!m.Success) return false; Version v; return Version.TryParse(m.Groups[1].Value, out v) && (fv != null ? v > fv : m.Groups[1].Value == Report.Version); })
                 .GroupBy(p => p.Split('\n')[0].Trim()).Select(g => g.First()).ToList();   // (a version written twice is shown once)
-            if (keep.Count == 0) return;
+            // (a version before its release has no section of its own yet: its notes are the newest section, "Unreleased")
+            if (keep.Count == 0 && from == null) keep = parts.Where(p => p.StartsWith("## ")).Take(1).ToList();
+            if (keep.Count == 0) { if (from == null) Box("The patch notes have nothing on version " + Report.Version + ".", "What's new"); return; }
             ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
         }
         void UpdateDot()

@@ -2,6 +2,13 @@
 
 ## Unreleased: warm-ups and update marks
 
+- A frame cap of 1000 or more is called Uncapped wherever a run's settings are shown or compared (it is how a build without "unlimited" is run with no cap). Lower caps keep their number
+- Runs of LMB, VODKA and Beer are no longer marked "Not at standard settings" or "?" for frame generation or the picture shape: frame generation off is read from the build's own settings line, and the ultrawide add-on asked off is confirmed by a log without its line
+- A build put into the Builds folder by hand shows in Play on a new Test Lab at once, not only after the first run
+- "What's new in this version" always opens: a version before its release shows the newest notes, and it says so when there are none
+- The bug form names the build a test ran, not the test
+- The version beside a build's name on the big Play picture can be read on a bright picture
+- Play's Picture shape (4:3 and wider) is offered for any build with the VI-Ultrawide add-on built in, such as Beer, without a build pack: the Test Lab reads it from the build's program
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
 - At 4:3 the performance overlay starts below the health and stamina bars also in builds that leave the bars where a 16:9 picture has them. At 16:9 it is where it was.
 - Bug reports take out every kind of short IPv6 network address (one kind was left in). A file name with spaces is now taken out whole.
