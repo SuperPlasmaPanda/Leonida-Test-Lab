@@ -42,7 +42,7 @@ namespace Ltl
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
-        static readonly Regex ipv6 = new Regex(@"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])|(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4})?(?![\w:])", RegexOptions.Compiled);
+        static readonly Regex ipv6 = new Regex(@"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])|(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4})?(?![\w:])|(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6}(?![\w:])", RegexOptions.Compiled);
         static readonly Regex mac = new Regex(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", RegexOptions.Compiled);
         static readonly Regex sid = new Regex(@"\bS-1-\d+(-\d+){2,}\b", RegexOptions.Compiled);
         static readonly Regex keepName = new Regex(@"^[\w.+-]{1,60}\.(dll|exe|ini|log|txt|json|cmd|bat|ps1|pdb|sys|toml|cfg|csv|so(?:\.\d+)*)$", RegexOptions.IgnoreCase);

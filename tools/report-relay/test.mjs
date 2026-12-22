@@ -2,8 +2,8 @@
 import { scrub, validate, title, body, PER_DAY, limitOf } from "./worker.js";
 import assert from "node:assert/strict";
 
-const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\settings.ini from C:\\Users\\max\\x.dll at 192.168.1.20 mac 00:1A:2B:3C:4D:5E max@example.com /Users/max/a S-1-5-21-1-2-3 build 2.14.16.0 driver 32.0.15.6614 at 05:08:26");
-for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
+const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\settings.ini from C:\\Users\\max\\x.dll at 192.168.1.20 and fe80::1ff:fe23:4567:890a mac 00:1A:2B:3C:4D:5E max@example.com /Users/max/a S-1-5-21-1-2-3 build 2.14.16.0 driver 32.0.15.6614 at 05:08:26");
+for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "fe80", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
 assert(s.includes("32.0.15.6614") && s.includes("05:08:26"), "a version or a time was taken for an address: " + s);
 
 const ok = { schema: 1, kind: "settings", fingerprint: "0123456789abcdef", lab_id: "fedcba9876543210", lab_version: "2.0.8", check: "DLSS mode", build: "bandaid-0.0.4", build_name: "bandaid", build_version: "0.0.4", asked: "LARP_UPSCALER_SCALE=0.58", log_says: "mode quality", proof: ["render=1708x960 output=2560x1440 in E:\\Games\\x"] };
