@@ -27,6 +27,29 @@ namespace Ltl
                 if (NvHeapSetting.Target(NvHeapSetting.Kind.Bit, 0x12) != 0x40000012 || NvHeapSetting.Target(NvHeapSetting.Kind.Size, 0x40000000) != 0x80000000)
                     throw new Exception("Value written wrong.");
             });
+            // Play's start: held, a DLL given on the game's own first thread, then let run, with its output, settings and exit code.
+            step("play: started held, DLL on its first thread", () =>
+            {
+                var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"); var said = new List<string>();
+                var psi = new ProcessStartInfo(cmd, "/c echo out %LTL_HELD%& echo err 1>&2& set /p x=& exit 7") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetTempPath() };
+                psi.EnvironmentVariables["LTL_HELD"] = "yes \u00e9";
+                using (var p = LabProc.StartHeld(psi, "winmm.dll", l => { lock (said) said.Add(l.Trim()); }, out bool loaded))
+                {
+                    if (!p.WaitForExit(15000)) { p.Kill(); throw new Exception("did not end"); }
+                    if (p.ExitCode != 7) throw new Exception("exit code " + p.ExitCode);
+                    if (!loaded) throw new Exception("the DLL was not queued");
+                    for (int i = 0; i < 50; i++) { lock (said) if (said.Count >= 2) break; System.Threading.Thread.Sleep(50); }
+                    lock (said) if (!said.Any(l => l.StartsWith("out yes")) || !said.Contains("err")) throw new Exception("output read wrong: " + string.Join(" | ", said));
+                }
+                psi.Arguments = "/c ping -n 4 127.0.0.1";
+                using (var p = LabProc.StartHeld(psi, "winmm.dll", l => { }, out _))
+                {
+                    try { System.Threading.Thread.Sleep(700); p.Refresh(); if (!p.Modules.Cast<ProcessModule>().Any(m => m.ModuleName.Equals("winmm.dll", StringComparison.OrdinalIgnoreCase))) throw new Exception("the DLL is not in the program"); }
+                    finally { try { p.Kill(); } catch { } }
+                }
+                bool failed = false; try { LabProc.StartHeld(new ProcessStartInfo(Path.Combine(Path.GetTempPath(), "ltl-none.exe")) { UseShellExecute = false }, null, null, out _); } catch (System.ComponentModel.Win32Exception) { failed = true; }
+                if (!failed) throw new Exception("a missing program did not say so");
+            });
             step("tracked capture exit code", () =>
             {
                 var stem = Lab.R("selftest-capture-" + Guid.NewGuid().ToString("N"));

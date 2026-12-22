@@ -33,25 +33,48 @@ namespace Ltl
             var load = GetProcAddress(GetModuleHandleW("kernel32.dll"), "LoadLibraryW");
             return load != IntPtr.Zero && QueueUserAPC(load, thread, at) != 0;
         }
-        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateRemoteThread(IntPtr process, IntPtr attrs, UIntPtr stack, IntPtr start, IntPtr arg, uint flags, out uint id);
-        [DllImport("kernel32.dll", EntryPoint = "OpenProcess")] static extern IntPtr OpenProc(int access, bool inherit, int pid);
-        // A DLL loaded into a game that is already running (Play starts it itself): right after its start, long before it
-        // makes its graphics device, so the card timer still sees it.
-        public static bool LoadInto(int pid, string dll)
+        // The game Play starts: held at its first instruction, given `dll` (the card timer; null: none) on its own first thread,
+        // then let run. Never on a thread put in from outside: that thread is then the first to run in the game, a build whose
+        // memory allocator remembers its first thread as the main one (mimalloc, in VODKA 0.9.0) remembers that one, it ends,
+        // and the game crashes when Windows gives its address to a new thread (22 Dec 2026).
+        // line: gets each line the game writes, if the start asks for its output (RedirectStandardOutput); from two threads.
+        public static System.Diagnostics.Process StartHeld(System.Diagnostics.ProcessStartInfo psi, string dll, Action<string> line, out bool loaded)
         {
-            var h = OpenProc(0x043A, false, pid);   // (create thread, query, VM operation, VM write, VM read)
-            if (h == IntPtr.Zero) return false;
+            loaded = false; bool piped = psi.RedirectStandardOutput && line != null;
+            System.IO.Pipes.AnonymousPipeServerStream o = null, e = null; IntPtr nul = IntPtr.Zero, env = IntPtr.Zero;
             try
             {
-                var bytes = Encoding.Unicode.GetBytes(dll + "\0");
-                var at = VirtualAllocEx(h, IntPtr.Zero, (UIntPtr)bytes.Length, 0x3000, 0x04);
-                if (at == IntPtr.Zero || !WriteProcessMemory(h, at, bytes, (UIntPtr)bytes.Length, out _)) return false;
-                var load = GetProcAddress(GetModuleHandleW("kernel32.dll"), "LoadLibraryW");
-                var t = load == IntPtr.Zero ? IntPtr.Zero : CreateRemoteThread(h, IntPtr.Zero, UIntPtr.Zero, load, at, 0, out _);
-                if (t == IntPtr.Zero) return false;
-                CloseHandle(t); return true;
+                var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si);
+                if (piped)
+                {
+                    o = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, System.IO.HandleInheritability.Inheritable);
+                    e = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, System.IO.HandleInheritability.Inheritable);
+                    nul = Open("NUL", false);
+                    si.dwFlags = 0x100; si.hStdInput = nul; si.hStdOutput = o.ClientSafePipeHandle.DangerousGetHandle(); si.hStdError = e.ClientSafePipeHandle.DangerousGetHandle();
+                }
+                var vars = new System.Collections.Generic.SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var kv in psi.Environment) vars[kv.Key] = kv.Value;
+                var sb = new StringBuilder(); foreach (var kv in vars) sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\0'); sb.Append('\0');
+                env = Marshal.StringToHGlobalUni(sb.ToString());
+                // (0x4 held, 0x400 the settings are Unicode, 0x08000000 no console window)
+                if (!CreateProcessW(null, new StringBuilder("\"" + psi.FileName + "\" " + psi.Arguments), IntPtr.Zero, IntPtr.Zero, piped, 0x404u | (psi.CreateNoWindow ? 0x08000000u : 0u), env, string.IsNullOrEmpty(psi.WorkingDirectory) ? null : psi.WorkingDirectory, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                System.Diagnostics.Process p;
+                try
+                {
+                    p = System.Diagnostics.Process.GetProcessById(pi.dwProcessId); var held = p.Handle;   // (opened while it is held: its exit code can be read later)
+                    if (dll != null) loaded = QueueLoad(pi.hProcess, pi.hThread, dll);
+                }
+                finally { ResumeThread(pi.hThread); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }   // (it always runs on)
+                if (piped) { o.DisposeLocalCopyOfClientHandle(); e.DisposeLocalCopyOfClientHandle(); Lines(o, line); Lines(e, line); o = e = null; }
+                return p;
             }
-            finally { CloseHandle(h); }
+            finally { o?.Dispose(); e?.Dispose(); if (nul != IntPtr.Zero) CloseHandle(nul); if (env != IntPtr.Zero) Marshal.FreeHGlobal(env); }
+        }
+        static void Lines(System.IO.Stream from, Action<string> line)
+        {
+            new System.Threading.Thread(() =>
+            {
+                try { using (var r = new System.IO.StreamReader(from, new UTF8Encoding(false))) for (string l; (l = r.ReadLine()) != null;) line(l); } catch { }
+            }) { IsBackground = true, Name = "game output" }.Start();
         }
         static IntPtr Open(string path, bool write)
         {

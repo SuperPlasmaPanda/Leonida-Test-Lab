@@ -60,10 +60,13 @@ namespace Ltl
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
-        public static Process Play(ProcessStartInfo psi, string load)
+        public static Process Play(ProcessStartInfo psi, string load, Action<string> line = null)
         {
             var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName, load);
-            var p = Process.Start(psi); KeepDump(p.Id); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
+            var p = new Process { StartInfo = psi }; bool read = line != null && psi.RedirectStandardOutput;
+            if (read) { DataReceivedEventHandler got = (s, e) => { if (e.Data != null) line(e.Data); }; p.OutputDataReceived += got; p.ErrorDataReceived += got; }
+            p.Start(); if (read) { p.BeginOutputReadLine(); if (psi.RedirectStandardError) p.BeginErrorReadLine(); }
+            KeepDump(p.Id); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };

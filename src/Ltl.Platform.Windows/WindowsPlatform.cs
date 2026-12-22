@@ -29,9 +29,10 @@ namespace Ltl
         public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.Start(exe, args, dir, outFile, errFile, env, own, load);
         public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => LabProc.StartTracked(exe, args, dir, outFile, errFile, env, own, load);
         public int StartScript(string file, string dir, string outFile, string errFile, string env) => Start(System.IO.Path.Combine(Environment.GetEnvironmentVariable("windir"), "System32", "cmd.exe"), $"/c \"\"{file}\"\"", dir, outFile, errFile, env, own: true);
-        public Process StartPlay(ProcessStartInfo game, string load = null)
+        // (held at its first instruction, the library queued on its own first thread, then let run: LabProc.StartHeld)
+        public Process StartPlay(ProcessStartInfo game, string load = null, Action<string> line = null)
         {
-            var p = Process.Start(game); if (load != null) { LabProc.LoadQueued = false; try { LabProc.LoadQueued = LabProc.LoadInto(p.Id, load); } catch { } } return p;
+            LabProc.LoadQueued = false; var p = LabProc.StartHeld(game, load, line, out bool put); LabProc.LoadQueued = put; return p;
         }
         public bool LoadQueued => LabProc.LoadQueued;
         // The DLL (timer\cardtimer.cpp) in Data\App, shipped with the Lab (the repo's app\ltl-cardtimer.dll), or beside the Lab.

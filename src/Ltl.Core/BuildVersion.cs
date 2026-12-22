@@ -1,4 +1,4 @@
-// Versions of one build: "vodka-0.6.3" and "vodka-0.7.0" are the same build, the second newer. Read from the build's
+﻿// Versions of one build: "vodka-0.6.3" and "vodka-0.7.0" are the same build, the second newer. Read from the build's
 // folder name (a name, then a version of numbers and dots, "rc" allowed), the same for any build.
 // Newest means released last, not the highest number: a build whose numbering starts again ("bandaid-1.0.7", then the
 // restarted "bandaid-0.0.4") is ordered by when each version came out. The number decides only when the two dates are

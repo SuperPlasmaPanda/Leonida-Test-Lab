@@ -25,7 +25,7 @@ namespace Ltl
             var first = File.ReadLines(file).FirstOrDefault() ?? ""; var by = first.StartsWith("#!") ? first.Substring(2).Trim() : "/bin/sh"; int gap = by.IndexOf(' ');
             return Start(gap < 0 ? by : by.Substring(0, gap), (gap < 0 ? "" : by.Substring(gap + 1) + " ") + U.Quote(file), dir, outFile, errFile, env, own: true);
         }
-        public Process StartPlay(ProcessStartInfo game, string load = null) { var p = LinuxStart.Play(game, load); LoadQueued = load != null; return p; }
+        public Process StartPlay(ProcessStartInfo game, string load = null, Action<string> line = null) { var p = LinuxStart.Play(game, load, line); LoadQueued = load != null; return p; }
         public bool LoadQueued { get; private set; }
         public string CardTimer() => FrameLayer.UnpackedCardTimer();
         public string FlightHost() => FrameLayer.UnpackedFlight();

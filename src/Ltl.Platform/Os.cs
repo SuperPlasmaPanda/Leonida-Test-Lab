@@ -77,7 +77,11 @@ namespace Ltl
         IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null);
         int StartScript(string file, string dir, string outFile, string errFile, string env);   // a build's own start file (.cmd, .bat; .sh on Linux), as a player's click starts it; it counts as the Lab's own
         // A game started for playing: what the caller set up, and what this system adds for its games.
-        Process StartPlay(ProcessStartInfo game, string load = null);
+        // load goes in before any code of the game runs, never on a thread put in from outside (Windows: a build whose memory
+        // allocator takes its first thread for the main one crashed when that thread ended; VODKA 0.9.0-rc.2, 22 Dec 2026).
+        // line: gets each line the game writes, where the start asks for its output (RedirectStandardOutput); from two threads.
+        // The start reads the output itself: the caller does not begin reading it.
+        Process StartPlay(ProcessStartInfo game, string load = null, Action<string> line = null);
         bool LoadQueued { get; }             // whether the last start's library went in
         string FlightHost();                 // the Lab's camera flight for builds with no script host of their own, where it is a library put into the game by its environment (Linux: libltl-flight.so, by LD_PRELOAD); null: none (on Windows it is ltl-route-bench.dll, put beside the game)
         string CardTimer();                  // the Lab's card timer, for load: it times the card's work in any build and writes it where the Lab hook would (LTL-timer-<pid>, read by HookReader); null: not there
