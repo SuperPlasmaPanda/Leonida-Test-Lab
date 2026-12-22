@@ -40,6 +40,8 @@ namespace Ltl
     public static class Words
     {
         static bool Linux => Os.Name == "Linux";
+        // A folder as this system writes it, in a text for people ("Data\\Tools").
+        public static string Folder(string windows) => Linux ? windows.Replace('\\', '/') : windows;
         public static string PageFile => SystemWords.Here.PageFile;
         public static string FolderWindow => Linux ? "the file manager" : "File Explorer";
         public static string PlayProgram => Linux ? "victory" : "victory.exe";   // (a build's program, as an example)

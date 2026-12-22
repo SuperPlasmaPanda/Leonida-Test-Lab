@@ -48,11 +48,11 @@ namespace Ltl
         static bool OnLinux => Os.Name == "Linux";
         static void Add(string name, string desc, string[] props, string[] required, Func<object, object> run)
         {
-            var t = new Tool { Name = name, Desc = desc, Required = required ?? new string[0], Run = run };
+            var t = new Tool { Name = name, Desc = Words.Folder(desc), Required = required ?? new string[0], Run = run };
             // props: "name:type:description"
             foreach (var p in props ?? new string[0])
             {
-                var x = p.Split(new[] { ':' }, 3);
+                var x = Words.Folder(p).Split(new[] { ':' }, 3);
                 if (x[1] == "strings") t.Props[x[0]] = new D { ["type"] = "array", ["items"] = new D { ["type"] = "string" }, ["description"] = x[2] };
                 else if (x[1] == "map") t.Props[x[0]] = new D { ["type"] = "object", ["additionalProperties"] = new D { ["type"] = "string" }, ["description"] = x[2] };
                 else t.Props[x[0]] = new D { ["type"] = x[1], ["description"] = x[2] };

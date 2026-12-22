@@ -479,7 +479,7 @@ namespace Ltl
                     if (!same) continue;
                     Directory.CreateDirectory(dir); File.Move(f, Data.FreePath(dir, Path.GetFileName(f))); n++;
                 }
-                Event($"{r.Label}: this build failed twice before it was timed ({why}). " + (n > 0 ? $"Its {n} other queued test{(n == 1 ? "" : "s")} are set aside (in queue-held\\set-aside), and the queue goes on" : "It has no other queued tests"));
+                Event($"{r.Label}: this build failed twice before it was timed ({why}). " + (n > 0 ? $"Its {n} other queued test{(n == 1 ? "" : "s")} are set aside (in {Words.Folder("queue-held\\set-aside")}), and the queue goes on" : "It has no other queued tests"));
             }
             catch (Exception e) { Err($"{r.Label}: the build's other queued tests could not be set aside: {e.Message}"); }
         }

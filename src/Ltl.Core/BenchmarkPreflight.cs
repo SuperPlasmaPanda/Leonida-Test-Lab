@@ -60,7 +60,7 @@ namespace Ltl
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
                     if (string.IsNullOrEmpty(Engine.OfTree(tree, exe: exe).Flight) && (RouteBench.Host() == null || !RouteBench.HasProfiles()))
-                        result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from Data\\App\\RouteBench. This route needs a build with its own script host or a compatible VISE plugin.");
+                        result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from " + Words.Folder("Data\\App\\RouteBench") + ". This route needs a build with its own script host or a compatible VISE plugin.");
                 }
                 var saveEntry = SaveEntry(save);
                 if (!File.Exists(saveEntry) && !Directory.Exists(saveEntry))

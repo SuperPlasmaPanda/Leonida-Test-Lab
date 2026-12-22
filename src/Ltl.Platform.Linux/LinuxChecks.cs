@@ -121,6 +121,7 @@ namespace Ltl
                 List<Card> of(params Card[] c) => LinuxCards.InOrder(c.ToList());
                 Must(of(amd, silent)[0] == silent && LinuxCards.Unanswered(of(amd, silent)) && of(amd, told)[0] == told && !LinuxCards.Unanswered(of(amd, told)) && of(amd, free)[0] == amd && !LinuxCards.Unanswered(of(amd, free)), "the order of the cards");
             });
+            step("linux: folders are named with / in texts", () => Must(Words.Folder("queue-held\\set-aside") == "queue-held/set-aside", Words.Folder("queue-held\\set-aside")));
             step("linux: GameMode's answers", () =>
             {
                 foreach (var (said, want) in new[] { (null, "not installed"), ("gamemode is inactive", "installed, not in use now"), ("gamemode is active", "in use now"), ("GameMode ERROR: Could not connect to bus", "installed, not told whether it is in use") })

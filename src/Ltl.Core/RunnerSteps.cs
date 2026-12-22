@@ -1028,7 +1028,7 @@ namespace Ltl
                 {
                     if (!r.Has("PACK_OK=1") && !Packs.Approved(want.Name) && !LabScreen.Now.AskPack(want))
                     { r.Done($"not run: this is a {want.Shown} build, which needs its build pack, and that was not agreed to (agree when asked, or add PACK_OK=1 to the test)"); return null; }
-                    try { if (Packs.Install(want.Name) == null) throw new Exception("the pack file could not be read"); Packs.Approve(want.Name); Event($"{r.Label}: got the build pack for {want.Shown} (Data\\App\\packs\\{want.Name}.txt)"); }
+                    try { if (Packs.Install(want.Name) == null) throw new Exception("the pack file could not be read"); Packs.Approve(want.Name); Event($"{r.Label}: got the build pack for {want.Shown} ({Words.Folder("Data\\App\\packs\\")}{want.Name}.txt)"); }
                     catch (Exception e) { r.Done($"not run: the build pack for {want.Shown} could not be downloaded ({e.Message})"); return null; }
                 }
             }

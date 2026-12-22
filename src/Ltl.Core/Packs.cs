@@ -158,7 +158,7 @@ namespace Ltl
                     var from = Path.Combine(dir, name + ".github");
                     var was = File.Exists(from) ? File.ReadAllText(from).Trim() : null;
                     if (was != null && was != Hash(mine))
-                    { say($"build pack {name}: edited on this PC, so it is not replaced by GitHub's copy (delete packs\\{name}.github to let it be)"); continue; }
+                    { say($"build pack {name}: edited on this PC, so it is not replaced by GitHub's copy (delete {Words.Folder("packs\\")}{name}.github to let it be)"); continue; }
                     try { theirs = get(name); }
                     catch (System.Net.WebException e) when (e.Response == null) { say($"build packs: GitHub could not be reached, none was checked ({e.Message})"); break; }   // (no network: one line, not one a pack)
                     catch (Exception e) { say($"build pack {name}: GitHub's copy could not be read, the one on this PC stays ({e.Message})"); continue; }
@@ -168,7 +168,7 @@ namespace Ltl
                     var old = Path.Combine(dir, "old"); Directory.CreateDirectory(old);
                     File.Copy(file, Path.Combine(old, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), true);
                     Put(dir, name, theirs); changed = true;
-                    say($"build pack {name}: updated from GitHub ({Lines(mine, theirs)}); the one before is in packs\\old");
+                    say($"build pack {name}: updated from GitHub ({Lines(mine, theirs)}); the one before is in {Words.Folder("packs\\old")}");
                 }
                 try { File.WriteAllText(stamp, DateTime.Now.ToString("s")); } catch { }
                 return changed;

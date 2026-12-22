@@ -167,7 +167,7 @@ namespace Ltl
                     if (routeBox.SelectedIndex < 0 && routeBox.Items.Count > 0)
                         routeBox.SelectedItem = routeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(it => (string)it.Tag == Lab.Get("LastRoute", "virage-downtown-60s")) ?? routeBox.Items[0];
                     var rt = (routeBox.SelectedItem as ComboBoxItem)?.Tag as string;
-                    if (rt == null) { err.Text = "No camera flight route is on this PC (Data\\App\\RouteBench has none)."; testDeck.IsChecked = true; return; }
+                    if (rt == null) { err.Text = "No camera flight route is on this PC (" + Words.Folder("Data\\App\\RouteBench") + " has none)."; testDeck.IsChecked = true; return; }
                     SetWprOption("ROUTE", rt);
                 }
                 else SetWprOption("ROUTE", null);
