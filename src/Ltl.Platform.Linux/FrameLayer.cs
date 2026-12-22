@@ -83,15 +83,15 @@ namespace Ltl
             string outcome;
             try
             {
-                using (ring) using (var w = new StreamWriter(new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
+                using (ring) using (var person = ring.OnX11 ? InputTimes.Start(() => Os.Windows.FrontProcess() == (uint)pid) : null) using (var w = new StreamWriter(new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
                 {
                     long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
                     ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; ring.StartAt(start, ref n);
-                    FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0, begunBefore = 0; bool tells = false;
+                    FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0, begunBefore = 0; (long Any, long Click) unseen = default; bool tells = false;
                     // A frame's time on the screen ends with the next shown one: rows wait for it (never longer than a second).
                     var held = new Queue<(string row, FrameRing.Frame before, FrameRing.Frame f)>();
-                    void Out(long until, long shownNext) { while (held.Count > 0 && held.Peek().f.Start < until) { var h = held.Dequeue(); w.WriteLine(h.row + PresentMonRows.Shown(h.before, h.f, shownBefore, shownNext, shownBy, tells)); if (h.f.HasShown) shownBefore = h.f.Shown; } }
+                    void Out(long until, long shownNext) { while (held.Count > 0 && held.Peek().f.Start < until) { var h = held.Dequeue(); PresentMonRows.Carry(ref h.f, ref unseen); w.WriteLine(h.row + PresentMonRows.Shown(h.before, h.f, shownBefore, shownNext, shownBy, tells) + (person == null ? "" : PresentMonRows.Person(h.f))); if (h.f.HasShown) shownBefore = h.f.Shown; } }
                     while (more)
                     {
                         Thread.Sleep(50); bool alive = Os.Processes.Alive(pid); long clock = FrameRing.Now(); if (r.Stop && clock < stop) stop = clock;
@@ -102,9 +102,10 @@ namespace Ltl
                         {
                             var got = ring.Read(n++, out var f); if (!got) { lost++; have = false; continue; }
                             if (f.Start > stop) { more = false; break; }
+                            if (person != null && have) (f.Person, f.Click) = person.Until(f.Begun > 0 ? f.Begun : before.End);
                             if (have && f.Start >= start) 
                             {
-                                if (!headed) { shownBy = ring.ShownBy; tells = f.GameTells; w.WriteLine(PresentMonRows.Head(qpc, shownBy, x, tells)); headed = true; }
+                                if (!headed) { shownBy = ring.ShownBy; tells = f.GameTells; w.WriteLine(PresentMonRows.Head(qpc, shownBy, x, tells) + (person == null ? "" : PresentMonRows.PersonHead(shownBy))); headed = true; }
                                 var row = PresentMonRows.Row(program, pid, before, f, start, qpc, x) + (tells ? PresentMonRows.Told(f, begunBefore) : ""); written++; if (f.Begun > 0) begunBefore = f.Begun;
                                 if (shownBy == 0) w.WriteLine(row); else { if (f.HasShown) Out(f.Start, f.Shown); held.Enqueue((row, before, f)); }
                             }
@@ -125,7 +126,7 @@ namespace Ltl
     sealed class FrameRing : IDisposable
     {
         public const int Frames = 16384, FrameSize = 96, Head = 64, Picture = Head + Frames * FrameSize, Size = Picture + 48;
-        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown, Begun, Input; public bool GameTells, NewFrame;   // (the last four: from a game with NVIDIA Reflex)
+        public struct Frame { public long Start, End, Waited, CardFirst, CardLast, CardBusy, Shown, Begun, Input, Person, Click; public bool GameTells, NewFrame;   // (the last four: from a game with NVIDIA Reflex)
         public bool HasCard, SameClock, HasShown, NeverShown; public int Handed, Way; }
         // Who tells when a frame of this window is shown: 0 nobody, 256 the X server, else the graphics driver.
         public const int ByX = 256; public int ShownBy => v.ReadInt32(52); public bool OnX11 => v.ReadInt32(40) == X11;
@@ -211,6 +212,15 @@ namespace Ltl
             long since = f.Input > 0 ? f.Input : f.Begun; string pc = !tells ? "" : since > 0 && f.HasShown ? "," + Ms(f.Shown - since) : ",NA";   // (from the frame's input, or its start, to the screen)
             if (!f.HasShown) { var no = f.NeverShown ? ",NA" : ","; return pc + no + no + no + (x ? "" : no); }   // (NA: never on the screen; empty: not told)
             return pc + $",{Ms(f.Shown - f.Start)},{(shownBefore > 0 ? Ms(f.Shown - shownBefore) : "NA")},{(shownNext > 0 ? Ms(shownNext - f.Shown) : "NA")}" + (x ? "" : "," + Ms(f.Shown - before.End));
+        }
+        // A person's input until the frame it went into was shown (NA: none went into it). Under X11 until the desktop took the frame, by names of their own.
+        public static string PersonHead(int shownBy) => shownBy == 0 ? "" : shownBy == FrameRing.ByX ? ",MsAllInputUntilTaken,MsClickUntilTaken" : ",MsAllInputToPhotonLatency,MsClickToPhotonLatency";
+        public static string Person(in FrameRing.Frame f) { long shown = f.HasShown ? f.Shown : 0; string To(long from) => from > 0 && shown > from ? "," + ((shown - from) / 1e6).ToString("0.0000", U.Inv) : ",NA"; return To(f.Person) + To(f.Click); }
+        // Input that went into a frame that never reached the screen is seen with the next one that does (unless that has its own), as PresentMon counts it.
+        public static void Carry(ref FrameRing.Frame f, ref (long Any, long Click) unseen)
+        {
+            if (f.HasShown) { if (f.Person == 0) f.Person = unseen.Any; if (f.Click == 0) f.Click = unseen.Click; unseen = default; }
+            else { if (f.Person > 0) unseen.Any = f.Person; if (f.Click > 0) unseen.Click = f.Click; }
         }
         public static string Row(string program, int pid, in FrameRing.Frame before, in FrameRing.Frame f, long start, bool qpc, bool x)
         {

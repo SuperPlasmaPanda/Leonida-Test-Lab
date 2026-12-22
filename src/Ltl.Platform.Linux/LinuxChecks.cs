@@ -93,6 +93,12 @@ namespace Ltl
                 b.GameTells = b.NewFrame = true; b.Begun = 1003000000; b.Input = 1005000000; row = PresentMonRows.Told(b, 995000000) + PresentMonRows.Shown(a, b, 1008000000, 1028000000, 4, true); Must(row == ",Application,8.0000,15.0000,10.0000,12.0000,8.0000,18.0000", "told by the game: " + row);
                 row = PresentMonRows.Told(new FrameRing.Frame { GameTells = true }, 995000000); Must(row == ",frame generator,NA", "a generated frame: " + row);
                 Must(PresentMonRows.Head(false, 4, false, true).EndsWith(",FrameType,MsBetweenSimulationStart,MsPCLatency,MsUntilDisplayed,MsBetweenDisplayChange,DisplayedTime,DisplayLatency"), "the names of what the game tells");
+                // (a person's input: the earliest since the frame before was begun, each used once; the server's 32-bit clock, also past its turn)
+                var came = new System.Collections.Generic.List<(long, bool)> { (100, false), (200, true), (300, true), (900, false) }; Must(InputTimes.Take(came, 500) == (100, 200) && came.Count == 1 && InputTimes.Take(came, 500) == (0, 0) && InputTimes.Take(came, 900) == (900, 0), "input given to the wrong frame");
+                Must(InputTimes.AtOf(5000, 5010500000) == 5000000000 && InputTimes.AtOf(uint.MaxValue, (4294967296L + 9) * 1000000) == 4294967295L * 1000000 && InputTimes.AtOf(5000, 9000000000) == null && InputTimes.AtOf(5001, 5000000000) == 5000000000, "an input's time read wrong");
+                (long, long) kept = default; var gone = new FrameRing.Frame { NeverShown = true, Person = 7, Click = 8 }; PresentMonRows.Carry(ref gone, ref kept); var next = new FrameRing.Frame { HasShown = true, Click = 9 }; PresentMonRows.Carry(ref next, ref kept);
+                Must(next.Person == 7 && next.Click == 9 && kept == default, "input of a frame never shown lost");
+                b.Person = 1006000000; b.Click = 0; Must(PresentMonRows.Person(b) == ",14.0000,NA" && PresentMonRows.Person(new FrameRing.Frame { Person = 5 }) == ",NA,NA" && PresentMonRows.PersonHead(4).Split(',').Length == 3 && PresentMonRows.PersonHead(0) == "", "a person's input until the screen");
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
             });
             step("linux: what a program lacks, told from the loader's list", () =>
