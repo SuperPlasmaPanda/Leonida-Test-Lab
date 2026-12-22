@@ -310,7 +310,8 @@ namespace Ltl
                 var dir = Path.Combine(Path.GetTempPath(), "ltl-packcheck-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
                 try
                 {
-                    string Pack(string extra) => "name=zz-test\nexe=zz-test\nsystem=" + Os.Name.ToLowerInvariant() + "\nenv=ZZ_\n" + extra;
+                    // (a pack names its programs as its system does: with .exe on Windows. Without it this check's own pack was no pack there.)
+                    string Pack(string extra) => "name=zz-test\nexe=zz-test" + (Os.Name == "Linux" ? "" : ".exe") + "\nsystem=" + Os.Name.ToLowerInvariant() + "\nenv=ZZ_\n" + extra;
                     var said = new List<string>(); var gh = new Dictionary<string, string> { ["zz-test"] = Pack("shape_size=ZZ_RES\n"), ["zz-other"] = Pack("") };
                     File.WriteAllText(Path.Combine(dir, "zz-test.txt"), Pack(""));        // (from before the refresh: no .github beside it)
                     File.WriteAllText(Path.Combine(dir, "zz-other.txt"), Pack(""));       // (not agreed to: left alone)

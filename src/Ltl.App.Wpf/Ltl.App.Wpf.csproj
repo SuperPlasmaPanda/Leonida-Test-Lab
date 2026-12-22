@@ -36,4 +36,14 @@
     <None Include="..\Ltl.App.Avalonia\Fonts\FluentIcons-LICENSE.txt" Link="font-licenses\FluentIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <ProjectReference Include="..\Ltl.Platform.Windows\Ltl.Platform.Windows.csproj" />
   </ItemGroup>
+  <!-- The fonts above are packed into the program only when a file among them is newer than the last pack: a font added to this
+       list with an older date was left out without a word, and every text fell back to Segoe UI (22 Dec 2026). So the list
+       itself is kept, and a change of it packs them again. -->
+  <Target Name="LtlResourceList" BeforeTargets="MainResourcesGeneration">
+    <WriteLinesToFile File="$(IntermediateOutputPath)ltl-resources.txt" Lines="@(Resource->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="LtlFreshResources" BeforeTargets="MainResourcesGeneration" DependsOnTargets="LtlResourceList" Inputs="$(IntermediateOutputPath)ltl-resources.txt" Outputs="$(IntermediateOutputPath)ltl-resources.done">
+    <Delete Files="$(IntermediateOutputPath)$(AssemblyName).g.resources" />
+    <Touch Files="$(IntermediateOutputPath)ltl-resources.done" AlwaysCreate="true" />
+  </Target>
 </Project>
