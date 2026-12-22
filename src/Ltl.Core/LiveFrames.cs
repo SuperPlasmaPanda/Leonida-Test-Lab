@@ -146,7 +146,7 @@ namespace Ltl
     // PresentMon's live file, read as it grows.
     sealed class LiveFrames
     {
-        public struct F { public double T, Ms, Cpu, Gpu, ToScreen, Shown, Latency, CpuWait, GpuWait, AnimErr; public bool Dropped, Generated; }
+        public struct F { public double T, Ms, Cpu, Gpu, ToScreen, Shown, Latency, CpuWait, GpuWait, AnimErr; public bool Dropped, Generated, Told; }   // (Told: whether it was shown is known, one way or the other)
         readonly string path; long pos; string partial = ""; Encoding enc = Encoding.UTF8; double tScale = 1; int iT = -1, iMs = -1, iCpu = -1, iGpu = -1, iShow = -1, iTaken = -1, iDisp = -1, iLat = -1, iCw = -1, iGw = -1, iAe = -1, iType = -1, iMode = -1, iSync = -1, iTear = -1;
         // How the frames reach the screen, from the last frame read: PresentMon's present mode, sync interval and tearing.
         public string PresentMode = "", Sync = "", Tearing = "";
@@ -183,7 +183,7 @@ namespace Ltl
                     string S(int i) => i >= 0 && i < c.Length ? c[i] : "";
                     var f = new F { T = N(iT) * tScale, Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
                     if (!(f.Ms > 0)) continue;
-                    int iSeen = iShow >= 0 ? iShow : iTaken; f.Dropped = iSeen >= 0 && iSeen < c.Length && c[iSeen] == "NA";   // (never reached the screen: PresentMon writes NA)
+                    int iSeen = iShow >= 0 ? iShow : iTaken; f.Dropped = iSeen >= 0 && iSeen < c.Length && c[iSeen] == "NA"; f.Told = iSeen >= 0 && iSeen < c.Length && c[iSeen] != "";   // (never reached the screen: PresentMon writes NA)
                     var ty = S(iType); f.Generated = ty != "" && ty != "Application" && ty != "NotSet" && ty != "NA";
                     if (S(iMode) != "") PresentMode = S(iMode); if (S(iSync) != "") Sync = S(iSync); if (S(iTear) != "") Tearing = S(iTear);
                     Frames.Add(f); added?.Add(f);
@@ -191,6 +191,15 @@ namespace Ltl
             }
             if (Frames.Count > 0) { var cut = Frames[Frames.Count - 1].T - 60000; int drop = Frames.FindIndex(x => x.T >= cut); if (drop > 0) Frames.RemoveRange(0, drop); }
             return true;
+        }
+        // Frames that reached the screen, per second, and how many were made in that time; null: nobody tells. The frames before the
+        // first one that was told are left out (nobody listened yet). One untold after that was not on the screen in time: the
+        // frame timer waits 0.25 s for the answer. It is never counted as shown.
+        public (double Shown, double Made)? OnScreen(double ms)
+        {
+            int first = Frames.FindIndex(x => x.Told); if (first < 0) return null; double from = Math.Max(Frames[first].T, Frames[Frames.Count - 1].T - ms);
+            var l = Frames.Where(x => x.T >= from).ToList(); double span = l.Sum(x => x.Ms); if (l.Count <= 5 || span <= 0) return null;
+            return (l.Count(x => x.Told && !x.Dropped) * 1000 / span, l.Count * 1000 / span);
         }
         public IEnumerable<F> Last(double ms) { if (Frames.Count == 0) return Enumerable.Empty<F>(); var from = Frames[Frames.Count - 1].T - ms; return Frames.Where(x => x.T >= from); }
     }

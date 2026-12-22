@@ -96,6 +96,24 @@ namespace Ltl
                 var split = new CardSplit(); if (split.Now(5, 10) != null) throw new Exception("times before any were read"); split.Add(snap(4)); split.Add(snap(6));
                 var now = split.Now(5, 8).Value; if (now.Top.Count != 1 || Math.Abs(now.Top[0].Ms - 5) > 1e-3 || Math.Abs(now.Left - 3) > 1e-3) throw new Exception($"mean {now.Top[0].Ms}, left {now.Left}");
             });
+            step("overlay: frames shown per second, never counted when nobody told", () =>
+            {
+                string Shown(Func<int, string> cell, bool tells = true)
+                {
+                    var f = Path.GetTempFileName();
+                    try
+                    {
+                        File.WriteAllText(f, "TimeInMs,MsBetweenPresents" + (tells ? ",MsUntilTaken" : "") + "\n" + string.Concat(Enumerable.Range(0, 800).Select(i => $"{i * 25},25" + (tells ? "," + cell(i) : "") + "\n")));
+                        var lf = new LiveFrames(f); lf.Update(null); return lf.OnScreen(10000) is { } n ? $"{n.Shown:0} of {n.Made:0}" : "not told";
+                    }
+                    finally { File.Delete(f); }
+                }
+                void Is(string got, string want) { if (got != want) throw new Exception($"{got}, not {want}"); }
+                Is(Shown(i => "16.5"), "40 of 40"); Is(Shown(i => i % 4 == 0 ? "NA" : "16.5"), "30 of 40");
+                Is(Shown(i => i % 40 == 0 ? "16.5" : i % 5 == 0 ? "NA" : ""), "1 of 40");   // (the desktop takes one picture a second: seen on Linux with the screens asleep)
+                Is(Shown(i => i < 600 ? "" : "16.5"), "40 of 40");   // (listening began 5 s ago)
+                Is(Shown(i => ""), "not told"); Is(Shown(i => "", false), "not told");
+            });
             step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
             {
                 var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");

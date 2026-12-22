@@ -418,8 +418,8 @@ namespace Ltl
                         if (Show("screen"))
                         {
                             t.Add("H|On the screen|last 10 s"); bool some = s10.Count > 5;
-                            double span = Math.Max(1, s10.Sum(f => f.Ms)); int dropped = s10.Count(f => f.Dropped), gen = s10.Count(f => f.Generated);
-                            o.Row("Frames shown per second", some ? $"{(s10.Count - dropped) * 1000 / span:0}" : null, always: true);
+                            int dropped = s10.Count(f => f.Dropped), gen = s10.Count(f => f.Generated);
+                            var on = live.OnScreen(10000); o.Row("Frames shown per second", on is { } n ? $"{n.Shown:0}" : null, on is { } m && m.Shown < m.Made * 0.5 ? "b" : "", always: true);
                             o.Row("Frames never shown", some && dropped > 0 ? $"{dropped}" : null, dropped > s10.Count * 0.05 ? "w" : "", none: "none");
                             o.Row("Generated frames", some && gen > 0 ? $"{100.0 * gen / s10.Count:0}%" : null, none: "none");
                             var ms = s10.Select(f => f.Ms).OrderBy(v => v).ToList(); double medMs = some ? ms[ms.Count / 2] : 0;
