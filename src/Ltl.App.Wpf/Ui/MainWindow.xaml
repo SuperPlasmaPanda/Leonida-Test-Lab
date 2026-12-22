@@ -91,7 +91,7 @@
     </Style>
     <Style TargetType="ToolTip">
       <Setter Property="Background" Value="#241E2E"/><Setter Property="Foreground" Value="#D9CFE3"/><Setter Property="BorderBrush" Value="#3A3048"/>
-      <Setter Property="Padding" Value="9,6"/><Setter Property="MaxWidth" Value="420"/>
+      <Setter Property="Padding" Value="9,6"/><Setter Property="MaxWidth" Value="420"/><Setter Property="FontFamily" Value="{FONT}"/>
       <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ContextMenu">

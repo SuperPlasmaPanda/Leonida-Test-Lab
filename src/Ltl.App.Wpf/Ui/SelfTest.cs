@@ -47,6 +47,15 @@ namespace Ltl
             var ui = new MainUi();
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("tips and menus name the Lab's own font (each is a window of its own and takes none from the Lab's)", () =>
+            {
+                var menus = (ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"));
+                foreach (var (what, st) in new[] { ("a tip on the main window", ui.win.Resources[typeof(ToolTip)] as Style), ("a tip elsewhere", menus[typeof(ToolTip)] as Style), ("a menu", menus[typeof(ContextMenu)] as Style) })
+                {
+                    var f = st?.Setters.OfType<Setter>().FirstOrDefault(x => x.Property == Control.FontFamilyProperty)?.Value as FontFamily;
+                    if (f == null || !f.Source.Contains("LTL Sans")) throw new Exception(what + " names " + (f?.Source ?? "no font"));
+                }
+            });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("leaderboard columns", () =>
             {

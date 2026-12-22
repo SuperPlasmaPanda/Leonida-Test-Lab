@@ -791,7 +791,7 @@ namespace Ltl
         {
             var body = new StackPanel { Margin = new Thickness(16) };
             var dialog = new Window { Title = "Diagnostic bundle", Owner = win, Width = 760, Height = 620,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = body, Background = Brush(RaisedC) };
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = body, Background = Brush(RaisedC), FontFamily = LabFont.Family };
             var filter = new CheckBox { Content = "Filter paths, URLs and common credentials", IsChecked = true, Foreground = Brush(TxtC) };
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush(TxtC), Margin = new Thickness(0, 8, 0, 8) };
             var preview = new TextBox { Height = 420, IsReadOnly = true, AcceptsReturn = true, FontFamily = new FontFamily("Consolas"),

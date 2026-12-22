@@ -115,6 +115,7 @@
   <Style TargetType="ToolTip">
     <Setter Property="OverridesDefaultStyle" Value="True"/>
     <Setter Property="Foreground" Value="#EEE8F2"/>
+    <Setter Property="FontFamily" Value="{FONT}"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="Template">
       <Setter.Value>
