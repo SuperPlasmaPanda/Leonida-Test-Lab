@@ -153,16 +153,17 @@ namespace Ltl
         public class Part { public string Category = "", Title, Text; public List<string> Table = new List<string>(); public string Chart; public ChartSpec Spec; }
         // The categories the parts are grouped in (the window's left column, analysis.json, the get_analysis tool), in order.
         public static readonly string[] Categories = { "Summary", "Frames", "CPU", "Memory and disk", "Graphics card", "Inside the frame", "Picture", "Problems", "Tracy", "Setup" };
-        static string CategoryOf(string title)
+        internal static string CategoryOf(string title)
         {
             Func<string[], bool> any = a => a.Any(x => title.StartsWith(x, StringComparison.OrdinalIgnoreCase));
             if (any(new[] { "Summary", "Top findings" })) return "Summary";
             if (any(new[] { "Tracy" })) return "Tracy";
-            if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm" })) return "Frames";
+            if (any(new[] { "Frames", "Frame times", "fps second", "Where the frame's time goes", "The worst frames", "How the frames were shown", "Frame pacing", "Frame time by camera", "Hitch autopsy", "The same views twice", "What the stutter time", "Frame anatomy", "Frame delivery", "Stutter rhythm", "Stutters and what happened" })) return "Frames";
             if (any(new[] { "CPU,", "CPU counters", "The game's threads", "What the game's threads", "Where the CPU time went", "Why the card went hungry", "Whose code", "Who the game's threads", "Who took the CPU", "Slowest code", "Threads woken by a timer", "Busiest locks" })) return "CPU";
-            if (any(new[] { "Memory", "Disk", "Shader cache" })) return "Memory and disk";
-            if (any(new[] { "Graphics card", "NVIDIA" })) return "Graphics card";
-            if (any(new[] { "Where a frame goes", "Data moved", "Against the fastest", "Shaders being", "Shaders compiled", "Slowest shaders", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
+            if (any(new[] { "The graphics card crashed" })) return "Problems";
+            if (any(new[] { "Memory", "Disk", "Shader cache", "Files the game read" })) return "Memory and disk";
+            if (any(new[] { "Graphics card", "NVIDIA", "Where the card's time goes", "The card's time by", "What the card was given" })) return "Graphics card";   // (the last three: the Lab's card timer)
+            if (any(new[] { "Where a frame goes", "Data moved", "Upload traffic", "Against the fastest", "Shaders being", "Shaders compiled", "Slowest shaders", "How the run got", "Loading breakdown", "Everything the build" })) return "Inside the frame";
             if (any(new[] { "The picture" })) return "Picture";
             if (any(new[] { "Why it closed", "The build's warnings", "Shortcuts the build" })) return "Problems";
             return "Setup";

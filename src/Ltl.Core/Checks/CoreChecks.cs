@@ -1017,6 +1017,14 @@ namespace Ltl
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
                 Directory.Delete(rdir, true);
             });
+            step("analysis: the card timer's parts, the upload traffic, the files read and a card crash each have their category (what has none lands in Setup)", () =>
+            {
+                foreach (var (title, want) in new[] { ("Where the card's time goes (the Lab's card timer)", "Graphics card"), ("Where the card's time goes, pass by pass", "Graphics card"), ("The card's time by the game's own passes (Lab hook)", "Graphics card"),
+                    ("What the card was given (Lab's card timer)", "Graphics card"), ("Stutters and what happened in them (Lab's card timer)", "Frames"), ("Upload traffic: data loaded while timed", "Inside the frame"),
+                    ("Files the game read", "Memory and disk"), ("The graphics card crashed", "Problems"), ("Where the frame's time goes (PresentMon)", "Frames"), ("Graphics card counters", "Graphics card"),
+                    ("How it was started", "Setup"), ("This PC at the time", "Setup"), ("Loading and the shader cache", "Setup"), ("Windows settings that matter", "Setup"), ("How it was built", "Setup") })
+                    if (Analysis.CategoryOf(title) != want) throw new Exception($"\"{title}\" is in {Analysis.CategoryOf(title)}, not {want}");
+            });
             step("a run's last line in the events says how it ended once (not \"done (done (...))\")", () =>
             {
                 var l = Runner.DoneLine("a-r1", "done (external: timed by PresentMon from 117 s, 02:22 in all)");
