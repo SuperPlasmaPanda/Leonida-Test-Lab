@@ -257,8 +257,8 @@ namespace Ltl
                 var s = FrameRing.Shares(At(1_000_000_000, 5, 0, 7), At(2_000_000_000, 900_000_005, 250_000_000, 7)); Must(s != null && Math.Abs(s[0] - 90) < 1e-6 && Math.Abs(s[1] - 25) < 1e-6 && s[2] == 0, "shares");
                 Must(FrameRing.Shares(default, At(2_000_000_000, 1, 1, 1)) == null && FrameRing.Shares(At(1_000_000_000, 0, 0, 0), At(2_000_000_000, 1, 1, 1, 3)) == null, "told although some work was not timed");
             });
-            step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", PortalStandIn.Check);
-            step("linux: the desktop is told that the tests are done", Notice.Check);
+            step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", () => System.Threading.Tasks.Task.Run(PortalStandIn.Check).GetAwaiter().GetResult());
+            step("linux: the desktop is told that the tests are done", () => System.Threading.Tasks.Task.Run(Notice.Check).GetAwaiter().GetResult());
             step("linux: things move, unless the desktop says not to", () =>
             {
                 Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");
