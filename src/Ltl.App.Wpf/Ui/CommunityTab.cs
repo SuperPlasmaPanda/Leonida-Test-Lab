@@ -13,7 +13,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        public const string CommunitySite = "https://superplasmapanda.github.io/Leonida-Test-Lab/";
+        public const string CommunitySite = "https://leonidatestlab.online/";
         bool communityBusy;
         List<object> commRows, commMine; string commWhen, commGpu, commCpu;
         string commScope = "all", commTest = "deck-spin", commSort = "fps"; bool commDesc = true; readonly HashSet<string> commOpen = new HashSet<string>();   // (commOpen: the rows opened to their runs)
