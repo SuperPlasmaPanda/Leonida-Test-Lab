@@ -136,7 +136,7 @@ uint32_t g_keyStart, g_keyCompute, g_keyCopies, g_keyFills, g_keyRays, g_keyBuil
     X(CmdDispatch) X(CmdDispatchBase) X(CmdDispatchIndirect) X(CmdCuLaunchKernelNVX) X(CmdExecuteCommands) \
     X(CmdCopyBuffer) X(CmdCopyBuffer2) X(CmdCopyImage) X(CmdCopyImage2) X(CmdCopyBufferToImage) X(CmdCopyBufferToImage2) X(CmdCopyImageToBuffer) X(CmdCopyImageToBuffer2) X(CmdBlitImage) X(CmdBlitImage2) X(CmdResolveImage) X(CmdResolveImage2) \
     X(CmdFillBuffer) X(CmdUpdateBuffer) X(CmdClearColorImage) X(CmdClearDepthStencilImage) \
-    X(CmdTraceRaysKHR) X(CmdTraceRaysIndirectKHR) X(CmdTraceRaysIndirect2KHR) X(CmdBuildAccelerationStructuresKHR) X(CmdBuildAccelerationStructuresIndirectKHR)
+    X(CmdBeginDebugUtilsLabelEXT) X(CmdEndDebugUtilsLabelEXT) X(CmdTraceRaysKHR) X(CmdTraceRaysIndirectKHR) X(CmdTraceRaysIndirect2KHR) X(CmdBuildAccelerationStructuresKHR) X(CmdBuildAccelerationStructuresIndirectKHR)
 // (used, not sat in front of)
 #define OWN_CALLS(X) X(CreateQueryPool) X(DestroyQueryPool) X(GetQueryPoolResults) X(ResetQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(CmdWriteBufferMarkerAMD) \
     X(GetImageMemoryRequirements) X(GetBufferMemoryRequirements) X(MapMemory) X(GetDeviceFaultInfoEXT)
@@ -196,6 +196,7 @@ struct Cmd
     int targets = 0; uint32_t w = 0, h = 0; bool depth = false, inside = false, quiet = false; uint32_t targetsKey = NONE;   // what it draws into now. quiet: nothing may be written here now (several views at once, or a pass made of other lists)
     VkRenderPass pass = VK_NULL_HANDLE; uint32_t subpass = 0;
     Trail* trail = nullptr; uint32_t slot = 0, step = 0, stepKey = NONE;
+    std::vector<uint32_t> labels;   // the game's own names for the work now (its debug labels), the innermost last
 };
 std::shared_mutex g_cmdsLock; auto& g_cmds = *new std::unordered_map<VkCommandBuffer, std::unique_ptr<Cmd>>; std::atomic<uint64_t> g_cmdsGen{1};
 Cmd* CmdOf(VkCommandBuffer c)
@@ -228,7 +229,7 @@ void Step(Cmd* m, uint32_t key)
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb) + 4, m->step - 1);
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb), m->step);
 }
-inline void Mark(Cmd* m, uint32_t key) { if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }
+inline void Mark(Cmd* m, uint32_t key) { if (!m->labels.empty()) key = m->labels.back(); if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }   // (inside a label of the game's: the work is the label's)
 
 uint32_t TargetsKey(Cmd* m)
 {
@@ -362,7 +363,7 @@ CALL(VkResult, ResetCommandBuffer, VkCommandBuffer c, VkCommandBufferResetFlags 
 CALL(VkResult, BeginCommandBuffer, VkCommandBuffer c, const VkCommandBufferBeginInfo* i)
 {
     Dev* d = DevOf(c); VkResult r = d->BeginCommandBuffer(c, i); Cmd* m = CmdOf(c); if (r || !m) return r;
-    Forget(m); m->targets = 0; m->w = m->h = 0; m->targetsKey = NONE; if (!m->canStamp) return r; g_begun.fetch_add(1, std::memory_order_relaxed);
+    Forget(m); m->targets = 0; m->w = m->h = 0; m->targetsKey = NONE; m->labels.clear(); if (!m->canStamp) return r; g_begun.fetch_add(1, std::memory_order_relaxed);
     if (d->crumbs)
     {
         uint64_t serial = d->nextTrail.fetch_add(1) + 1; m->slot = (uint32_t)(serial % CRUMBS); m->trail = &d->trails[m->slot]; m->step = 0;
@@ -459,6 +460,25 @@ CALL(void, CmdExecuteCommands, VkCommandBuffer c, uint32_t n, const VkCommandBuf
 }
 
 // ---- handing work over, waiting, showing ----
+// The game's own names for its work (VK_EXT_debug_utils labels: a build that says what each pass is, as larp builds do with
+// "pass 47: ray-traced directional shadows"). The work inside a label is timed as that label's, the innermost one. Names that keep
+// changing (a frame number in them) would fill the list of kinds: after 2000 names, new ones are not taken.
+std::atomic<uint32_t> g_labelNames{0};
+uint32_t LabelKey(const char* name)
+{
+    std::string s = name && *name ? name : "a label with no name"; { std::lock_guard<std::mutex> l(g_namesLock); auto it = g_nameIdx.find(s); if (it != g_nameIdx.end()) return it->second; }
+    uint32_t n = g_labelNames.fetch_add(1); if (n == 0) Log("the game's first name for its work: \"%s\"", s.c_str()); if (n >= 2000) { if (n == 2000) Log("over 2000 names for the game's work: new ones are not taken"); return NONE; } return NameIdx(s);
+}
+CALL(void, CmdBeginDebugUtilsLabelEXT, VkCommandBuffer c, const VkDebugUtilsLabelEXT* i)
+{
+    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdBeginDebugUtilsLabelEXT(c, i); if (!m || g_level.load(std::memory_order_relaxed) != 2) return;
+    uint32_t k = LabelKey(i ? i->pLabelName : nullptr); if (k == NONE) return; m->labels.push_back(k); if (m->rec || m->trail) Mark(m, k);
+}
+CALL(void, CmdEndDebugUtilsLabelEXT, VkCommandBuffer c)
+{
+    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdEndDebugUtilsLabelEXT(c); if (!m || m->labels.empty()) return;
+    m->labels.pop_back(); if (!m->labels.empty() && (m->rec || m->trail)) Mark(m, m->labels.back());
+}
 CALL(void, GetDeviceQueue, VkDevice it, uint32_t f, uint32_t i, VkQueue* q) { DevOf(it)->GetDeviceQueue(it, f, i, q); }
 CALL(void, GetDeviceQueue2, VkDevice it, const VkDeviceQueueInfo2* i, VkQueue* q) { DevOf(it)->GetDeviceQueue2(it, i, q); }
 struct Sending   // the command buffers of one submit that hold stamps, in their order
@@ -696,7 +716,17 @@ CALL(VkResult, CreateInstance, const VkInstanceCreateInfo* i, const VkAllocation
 {
     auto* link = (VkLayerInstanceCreateInfo*)i->pNext; while (link && !(link->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && link->function == VK_LAYER_LINK_INFO)) link = (VkLayerInstanceCreateInfo*)link->pNext;
     if (!link) return VK_ERROR_INITIALIZATION_FAILED; auto next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
-    VkResult r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(i, a, out); if (r) return r; static std::once_flag once; std::call_once(once, Start);
+    // (LTL_LABELS=1, when the Lab reads the card in detail: debug labels are turned on for the game, so a build that names its
+    //  passes only where it can may name them. Nothing else changes: the game is told nothing it did not ask.)
+    bool labels = false; for (uint32_t k = 0; k < i->enabledExtensionCount; k++) if (!strcmp(i->ppEnabledExtensionNames[k], VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) labels = true;
+    std::vector<const char*> names(i->ppEnabledExtensionNames, i->ppEnabledExtensionNames + i->enabledExtensionCount); VkInstanceCreateInfo mine = *i;
+    const char* want = getenv("LTL_LABELS"); bool added = !labels && want && *want == '1';
+    if (added) { names.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME); mine.enabledExtensionCount = (uint32_t)names.size(); mine.ppEnabledExtensionNames = names.data(); }
+    VkResult r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(added ? &mine : i, a, out);
+    if (r && added) { added = false; r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(i, a, out); }
+    if (r) return r; static std::once_flag once; std::call_once(once, Start);
+    if (added) { Log("debug labels turned on for the game"); labels = true; }
+    Log(labels ? "the game can name its work (it turned on debug labels)" : "the game does not name its work (no debug labels): its work is told by kind");
     std::lock_guard<std::mutex> l(g_instLock); g_insts.push_back({ KeyOf(*out), *out, next, (PFN_vkDestroyInstance)next(*out, "vkDestroyInstance") }); return r;
 }
 CALL(void, DestroyInstance, VkInstance it, const VkAllocationCallbacks* a)
