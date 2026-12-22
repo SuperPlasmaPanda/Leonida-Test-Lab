@@ -346,10 +346,14 @@ namespace Ltl
             var smc = (TextBlock)cell(ln.Smooth != null ? U.F(ln.Smooth.Value, "0") + "%" : "–"); smc.ToolTip = "Frames within ±10% of the median frame time"; Put(g, smc, "smooth");
             var lac = (TextBlock)cell(ln.Lat != null ? U.F(ln.Lat.Value, "0") : "–"); lac.ToolTip = "PC latency, ms (approx)"; Put(g, lac, "lat");
             Put(g, BoundChip(ln.Bound, ln.BoundPct), "bound");
-            Put(g, cell(ln.Runs.ToString()), "runs");
+            // (the number of runs opens the row to them too, as its arrow does: every run of the build, one a line)
+            Action openRuns = () => { if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
+            var runsCell = cell(ln.Runs.ToString()); runsCell.Cursor = Cursors.Hand; runsCell.Background = Brushes.Transparent; runsCell.ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : ln.Runs == 1 ? "Show its run" : $"Show all {ln.Runs} runs";
+            runsCell.MouseLeftButtonUp += (s, e) => { e.Handled = true; openRuns(); };
+            Put(g, runsCell, "runs");
             Put(g, FairBadge(Timed(b).LastOrDefault()), "fair");
             var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-            chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
+            chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; openRuns(); };
             Put(g, chev, "chev");
             var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + NotShown(ln) };
             if (mark != null) { row.Background = Tint(mark, 0x16); row.BorderBrush = Brush(mark); row.BorderThickness = new Thickness(2, 0, 0, 1); }
