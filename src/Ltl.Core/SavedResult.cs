@@ -35,6 +35,16 @@ namespace Ltl
         // The system of the newest of a setup's runs (labels as a leaderboard keeps them, "a|b|c").
         public static string SystemOfRuns(string labels) => SystemOfRun((labels ?? "").Split('|').LastOrDefault(l => l != ""));
 
+        // What timed a run's frames, in words for people. A camera flight has the frame timer's capture since 3.0 (its report
+        // then keeps the route benchmark's own numbers beside it); one from before was timed by the route benchmark alone.
+        public static string TimedWith(string label) => TimedWith(ReadReport(label), label);
+        internal static string TimedWith(object report, string label)
+        {
+            if (!string.IsNullOrEmpty(Json.S(report, "route")) && Json.At(report, "route_bench") == null) return "the route benchmark";
+            if (Json.S(report, "method") == "Window title") return "the game's window title";
+            return FrameTimer.Of(label) == FrameTimer.Linux ? "the Test Lab's own frame timer" : "Intel PresentMon";
+        }
+
         internal static Dictionary<string, object> StatsFor(string label, Func<Dictionary<string, object>> legacy)
         {
             var report = ReadReport(label);

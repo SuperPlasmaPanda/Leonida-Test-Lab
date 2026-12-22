@@ -89,6 +89,13 @@ namespace Ltl
             return l;
         }
 
+        // Where the rows of a share picture were timed, and with what: every run of both rows.
+        static string ShareHeader(IEnumerable<BoardRow> rows)
+        {
+            var shown = rows.Where(r => r != null).ToList(); Func<IEnumerable<string>, string> and = s => string.Join(" and ", s.Distinct());
+            return "GTA VI on PC · timed " + and(shown.Select(r => r.Method == "RouteBench" ? "on a camera flight" : "on the deck")) + " with " + and(shown.SelectMany(r => r.Labels.Split('|')).Where(l => l != "").Select(SavedResult.TimedWith));
+        }
+
         void ShareCard()
         {
             var a = cmp[0] ?? cmp[1]; var b = cmp[0] != null ? cmp[1] : null; if (a == null) return;
@@ -118,7 +125,7 @@ namespace Ltl
                 hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Brush("#FFA45C"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
                 title.Inlines.Add(new Run("Leonida") { FontWeight = FontWeights.Bold }); title.Inlines.Add(new Run(" Test Lab") { Foreground = Brush("#FFA45C") });
-                hl.Children.Add(title); var sub = T("GTA VI on PC · timed " + (IsFlightBoard(a.Tools) ? "on a camera flight" : "on the deck") + " with " + (FrameTimer.Of(a.Labels.Split('|')[0]) == FrameTimer.Linux ? "the Test Lab's own frame timer" : "Intel PresentMon"), 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
+                hl.Children.Add(title); var sub = T(ShareHeader(new[] { a, b }), 15, "#A39AB3"); sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(18, 3, 0, 0); hl.Children.Add(sub);
                 head.Children.Add(hl); body.Children.Add(head);
 
                 Func<BoardRow, string, double, FrameworkElement> hero = (r, col, size) =>

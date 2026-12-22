@@ -58,6 +58,16 @@ namespace Ltl
                 if (Heads(null, "2.99.0") != "## Unreleased: first") throw new Exception("asked for, before the release: " + Heads(null, "2.99.0"));
                 if (Heads(null, "2.0.12") != "## 2.0.12 (hotfix)") throw new Exception("asked for, 2.0.12: " + Heads(null, "2.0.12"));
             });
+            step("Share picture: the header says where a run was timed and with what", () =>
+            {
+                object R(string route, string bench, string method) => Json.Parse($"{{\"route\":\"{route}\",\"route_bench\":{bench},\"method\":\"{method}\"}}");
+                void Is(object report, string want) { var got = SavedResult.TimedWith(report, "no-such-run"); if (got != want) throw new Exception($"\"{got}\", not \"{want}\""); }
+                Is(R("", "null", "PresentMon"), "Intel PresentMon"); Is(R("virage", "{\"fps_median\":30}", "RouteBench"), "Intel PresentMon"); Is(null, "Intel PresentMon");
+                Is(R("virage", "null", "RouteBench"), "the route benchmark"); Is(R("", "null", "Window title"), "the game's window title");
+                BoardRow Row(string method) => new BoardRow { Method = method, Labels = "no-such-run|no-such-run-2" };
+                void Head(string want, params BoardRow[] rows) { var got = ShareHeader(rows); if (got != "GTA VI on PC · timed " + want + " with Intel PresentMon") throw new Exception(got); }
+                Head("on the deck", Row("PresentMon"), null); Head("on a camera flight", Row("RouteBench"), Row("RouteBench")); Head("on the deck and on a camera flight", Row("PresentMon"), Row("RouteBench"));
+            });
             step("What's new: an update from 2.0.12 to this version shows this version's notes, the real ones when they are beside the program", () =>
             {
                 var notes = "# Notes\n\n## 3.0.0\n\nNew.\n- a\n\n### Intel Arc cards\n- see migrate-2.0.13-x.sql\n\n## 2.0.12 (hotfix)\n- b\n";
