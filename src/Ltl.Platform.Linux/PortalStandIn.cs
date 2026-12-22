@@ -12,12 +12,15 @@ namespace Ltl
 {
     sealed class PortalStandIn : IPathMethodHandler, IDisposable
     {
-        readonly Process daemon; readonly DBusConnection bus; public readonly string Address; readonly bool refuse; string session;
+        readonly Process daemon; readonly DBusConnection bus; public readonly string Address; readonly string rules; readonly bool refuse; string session;
         public string Trigger, Named; public bool Closed;
         public string Path => "/org/freedesktop/portal/desktop"; public bool HandlesChildPaths => true;
         public PortalStandIn(bool refuse)
         {
-            this.refuse = refuse; daemon = Process.Start(new ProcessStartInfo("dbus-daemon", "--session --nofork --nopidfile --print-address") { RedirectStandardOutput = true, UseShellExecute = false }); Address = daemon.StandardOutput.ReadLine();
+            this.refuse = refuse;
+            // (a line of its own, asking the system's guard nothing: the check has to run in a closed box too)
+            rules = System.IO.Path.GetTempFileName(); System.IO.File.WriteAllText(rules, "<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><apparmor mode=\"disabled\"/><policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>");
+            daemon = Process.Start(new ProcessStartInfo("dbus-daemon", $"--config-file={rules} --nofork --nopidfile --print-address") { RedirectStandardOutput = true, UseShellExecute = false }); Address = daemon.StandardOutput.ReadLine();
             bus = new DBusConnection(Address); bus.ConnectAsync().AsTask().Wait(3000); bus.AddMethodHandler(this); bus.RequestNameAsync("org.freedesktop.portal.Desktop", RequestNameOptions.None).Wait(3000);
         }
         public ValueTask HandleMethodAsync(MethodContext c)
@@ -46,7 +49,7 @@ namespace Ltl
         static void Empty(MethodContext c) { using var m = c.CreateReplyWriter(null); c.Reply(m.CreateMessage()); }
         // The person presses the key (or one of another program's).
         public void Press(string id = "overlay") { using var m = bus.GetMessageWriter(); m.WriteSignalHeader(null, Path, "org.freedesktop.portal.GlobalShortcuts", "Activated", "osta{sv}"); m.WriteObjectPath(session); m.WriteString(id); m.WriteUInt64(1); m.WriteDictionary(new Dictionary<string, VariantValue>()); bus.TrySendMessage(m.CreateMessage()); }
-        public void Dispose() { bus.Dispose(); try { daemon.Kill(); daemon.WaitForExit(2000); } catch { } daemon.Dispose(); }
+        public void Dispose() { bus.Dispose(); try { daemon.Kill(); daemon.WaitForExit(2000); } catch { } daemon.Dispose(); System.IO.File.Delete(rules); }
 
         public static void Check()
         {
