@@ -339,11 +339,31 @@ namespace Ltl
         public static string ChangeKey(object row) => string.Join(" ", ChangesOf(row).Select(c => Json.S(c, "setting") + "=" + Json.S(c, "value")).OrderBy(s => s, StringComparer.Ordinal));
         // "Changed from the build's defaults: A = 1, why; B = 2" (null: none)
         public static string ChangesText(object row) { var c = ChangesOf(row); return c.Count == 0 ? null : "Changed from the build's defaults: " + string.Join("; ", c.Select(x => $"{Json.S(x, "setting")} = {Json.S(x, "value")}" + (Json.S(x, "why") is string w && w != "" ? ", " + w : ""))); }
-        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy, LabVersions; public List<object> PcRows = new List<object>(); }
+        public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy, LabVersions; public List<object> PcRows = new List<object>(); public List<Run> RunList = new List<Run>(); }
+        public class Run { public string Pc, At, LabVersion; public double Fps; public double? Low1, Low01; public int Of = 1; }
         // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
         public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
-        // PC rows (one per PC and setup) -> one row per setup, fastest first: the middle of the PCs, never the best
+        // Every run behind a PC's row, newest first: the relay's "all" list (22 Dec 2026). A feed without it gives the PC's own
+        // number once, standing for its runs (Of), as the website does.
+        public static List<Run> RunsOf(object pcRow)
+        {
+            var pc = Json.S(pcRow, "pc"); var all = Json.L(pcRow, "all").Where(x => Json.N(x, "fps_median") != null).ToList();
+            if (all.Count > 0) return all.Select(x => new Run { Pc = pc, At = Json.S(x, "at"), LabVersion = Json.S(x, "lab_version"), Fps = Json.N(x, "fps_median").Value, Low1 = Json.N(x, "low_1"), Low01 = Json.N(x, "low_01") }).ToList();
+            return new List<Run> { new Run { Pc = pc, At = Json.S(pcRow, "last"), LabVersion = Json.S(pcRow, "lab_version"), Fps = Json.N(pcRow, "fps_median") ?? 0, Low1 = Json.N(pcRow, "low_1"), Low01 = Json.N(pcRow, "low_01"), Of = (int)(Json.N(pcRow, "runs") ?? 1) } };
+        }
+        // A PC's number: the average of the runs it lists, else the one the relay sends for it.
+        static double? PcValue(object pcRow, string k) { var v = Json.L(pcRow, "all").Select(x => Json.N(x, k)).Where(x => x != null).Select(x => x.Value).ToList(); return v.Count > 0 ? v.Average() : Json.N(pcRow, k); }
+        // The average of every run of the PCs' rows, each run once (a PC's number weighed by how many runs it stands for): what
+        // the website's rows show. null: no PC has the number.
+        public static double? RunAverage(IEnumerable<object> pcRows, string k)
+        {
+            double sum = 0, w = 0;
+            foreach (var r in pcRows) { var v = PcValue(r, k); if (v == null) continue; double n = Math.Max(1, Json.N(r, "runs") ?? 1); sum += v.Value * n; w += n; }
+            return w > 0 ? sum / w : (double?)null;
+        }
+        // PC rows (one per PC and setup) -> one row per setup, fastest first: the average of every run in it, as the website
+        // shows it (Max, 22 Dec 2026; it was the middle PC). RAM stays the middle PC's.
         // (unconfirmed rows: a new outlier the relay holds until a second PC comes near it; never counted)
         public static List<Row> Group(IEnumerable<object> pcRows) =>
             pcRows.Where(r => !Json.B(r, "unconfirmed")).GroupBy(r => string.Join("\u0001", Setup.Select(k => SetupValue(r, k)).Concat(new[] { ChangeKey(r) }))).Select(g =>
@@ -351,10 +371,10 @@ namespace Ltl
                 var x = new Row { Pcs = g.Count(), Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)), PcRows = g.ToList() };
                 foreach (var k in Setup) x.Key[k] = Json.At(g.First(), k);
                 x.Key["changes"] = ChangesOf(g.First());
-                var f = g.Select(r => Json.N(r, "fps_median") ?? 0).ToList();
-                x.Fps = Math.Round(Median(f), 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
-                x.Low1 = Math.Round(Median(g.Select(r => Json.N(r, "low_1") ?? 0)), 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
-                x.LimitedBy = LimitedBy(Median(g.Select(r => Json.N(r, "cpu_busy_ms")).Where(v => v != null).Select(v => v.Value)), Median(g.Select(r => Json.N(r, "gpu_busy_ms")).Where(v => v != null).Select(v => v.Value))); x.Low01 = Math.Round(Median(g.Select(r => Json.N(r, "low_01")).Where(v => v != null).Select(v => v.Value)), 1);
+                x.RunList = g.SelectMany(RunsOf).ToList(); var f = x.RunList.Select(r => r.Fps).ToList();
+                x.Fps = Math.Round(RunAverage(g, "fps_median") ?? 0, 1); x.FpsMin = f.Min(); x.FpsMax = f.Max();
+                x.Low1 = Math.Round(RunAverage(g, "low_1") ?? 0, 1); x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value));
+                x.LimitedBy = LimitedBy(RunAverage(g, "cpu_busy_ms"), RunAverage(g, "gpu_busy_ms")); x.Low01 = Math.Round(RunAverage(g, "low_01") ?? double.NaN, 1);
                 // (the Lab versions the PCs measured with, newest first)
                 x.LabVersions = string.Join(", ", g.Select(r => Json.S(r, "lab_version")).Where(v => !string.IsNullOrEmpty(v)).Distinct().OrderByDescending(v => Version.TryParse(Regex.Replace(v, @"[^\d.].*$", ""), out var pv) ? pv : new Version(0, 0)));
                 return x;

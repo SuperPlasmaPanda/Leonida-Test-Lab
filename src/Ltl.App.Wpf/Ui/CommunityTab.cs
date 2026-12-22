@@ -16,7 +16,7 @@ namespace Ltl
         public const string CommunitySite = "https://superplasmapanda.github.io/Leonida-Test-Lab/";
         bool communityBusy;
         List<object> commRows, commMine; string commWhen, commGpu, commCpu;
-        string commScope = "all", commTest = "deck-spin", commSort = "fps"; bool commDesc = true;
+        string commScope = "all", commTest = "deck-spin", commSort = "fps"; bool commDesc = true; readonly HashSet<string> commOpen = new HashSet<string>();   // (commOpen: the rows opened to their runs)
 
         void ShowCommunity()
         {
@@ -85,8 +85,8 @@ namespace Ltl
                 if (peers.Count < 2) { var c = pool.Where(r => Same(r, "gpu", commGpu)).ToList(); if (c.Count >= 2) { peers = c; like = "with your card (no other PC with your exact pair or processor yet)"; } }
                 var what = $"{Json.S(f, "build_name")} {Json.S(f, "build_version")}";
                 if (peers.Count < 2) { box.Children.Add(Note($"You: {myFps:0.0} fps on {what}. No other PC like yours has run it yet.", TxtC)); continue; }
-                var fps = peers.Select(r => Json.N(r, "fps_median") ?? 0).ToList();
-                box.Children.Add(Note($"You: {myFps:0.0} fps on {what}. {peers.Count} PCs {like}, yours included: middle {Community.Median(fps):0.0}, range {fps.Min():0.0} to {fps.Max():0.0}.", TxtC));
+                var fps = peers.SelectMany(Community.RunsOf).Select(r => r.Fps).ToList();
+                box.Children.Add(Note($"You: {myFps:0.0} fps on {what}. {peers.Count} PCs {like}, yours included: average of their runs {Community.RunAverage(peers, "fps_median") ?? 0:0.0}, range {fps.Min():0.0} to {fps.Max():0.0}.", TxtC));
             }
 
             if (board.Count == 0) { box.Children.Add(Note(commScope == "all" ? "No results for this test yet." : "No PC like yours on the board for this test yet. Try Everyone.")); return; }
@@ -97,11 +97,11 @@ namespace Ltl
 
             var grid = new Grid(); // (a column with nothing in it is left out: no slowest-fastest with one PC a row)
             bool anyRange = board.Any(r => r.Pcs > 1), anyLim = board.Any(r => r.LimitedBy != null);
-            foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, anyLim ? 0.9 : 0, 0.7, anyRange ? 1.0 : 0, 0.8 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
+            foreach (var w in new[] { 1.5, 1.7, 1.7, 0.6, 1.3, 0.7, 0.7, anyLim ? 0.9 : 0, 0.7, anyRange ? 1.0 : 0, 0.8, 0.2 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
             int ri = 0;
             void cell(int c, string t, string col = TxtC, bool bold = false, string tip = null) { var x = Tx(t, 12.5, col, bold ? FontWeights.SemiBold : FontWeights.Normal); x.Margin = new Thickness(0, 3, 8, 3); x.ToolTip = tip ?? t; Grid.SetRow(x, ri); Grid.SetColumn(x, c); grid.Children.Add(x); }
             grid.RowDefinitions.Add(new RowDefinition());
-            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("MEDIAN FPS", 5, "fps", "The middle PC's median fps (each PC's own middle run first), on both systems and for both tests"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the middle PC"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row"), ("LAB VERSION", 10, "", "The Test Lab version the testers measured with") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
+            foreach (var (h, c, k, tip) in new[] { ("BUILD", 0, "build", ""), ("GRAPHICS CARD", 1, "gpu", ""), ("PROCESSOR", 2, "cpu", ""), ("RAM", 3, "ram", "GB, the middle PC"), ("PICTURE", 4, "", "Size, DLSS mode, ray reconstruction"), ("MEDIAN FPS", 5, "fps", "The average of every run in the row (each run's median fps), each run once, on both systems and for both tests. Click a row to see its runs"), ("1% LOW", 6, "low", "fps of the slowest 1% of frames, the average of the row's runs"), ("HELD BACK BY", 7, "lim", "CPU: the processor was busy longer than the card each frame, so a faster card won't help. GPU: the card was. Both: about the same"), ("TESTERS", 8, "pcs", "How many people (different PCs) sent results for this row"), ("SLOWEST-FASTEST TESTER", 9, "", "The fps of the slowest and the fastest tester in this row"), ("LAB VERSION", 10, "", "The Test Lab version the testers measured with") }.Where(x => (x.Item2 != 7 || anyLim) && (x.Item2 != 9 || anyRange)))
             {
                 var on = k != "" && commSort == k;
                 var t = Tx(h + (on ? (commDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold); t.Margin = new Thickness(0, 3, 8, 3); t.ToolTip = (tip == "" ? "" : tip + "\n") + (k == "" ? "" : "Click to sort");
@@ -110,7 +110,7 @@ namespace Ltl
             }
             foreach (var r in board.Take(300))
             {
-                grid.RowDefinitions.Add(new RowDefinition()); ri++;
+                grid.RowDefinitions.Add(new RowDefinition()); ri++; int firstCell = grid.Children.Count;
                 bool you = mineKeys.Contains(SetupKey(r.Key));
                 cell(0, Json.S(r.Key, "build_name") + " " + Json.S(r.Key, "build_version") + (you ? "  · you" : ""), you ? AccC : TxtC, true);
                 { var last = (FrameworkElement)grid.Children[grid.Children.Count - 1]; grid.Children.Remove(last); var sm = SystemMark(Community.SystemOf(r.Key)); var nl = new DockPanel { Margin = ((TextBlock)last).Margin }; ((TextBlock)last).Margin = new Thickness(0); DockPanel.SetDock(sm, Dock.Left); nl.Children.Add(sm); nl.Children.Add(last); Grid.SetRow(nl, ri); Grid.SetColumn(nl, 0); grid.Children.Add(nl); }
@@ -121,9 +121,25 @@ namespace Ltl
                 cell(4, $"{Json.S(r.Key, "height")}p {(ups == "DLSS" ? "" : ups + " ")}{Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? " + RR" : "")}", Txt2C, false, $"{Json.S(r.Key, "width")}x{Json.S(r.Key, "height")}, {ups} {Json.S(r.Key, "dlss_mode")}{(Json.S(r.Key, "rr") == "true" ? ", ray reconstruction on" : "")}");
                 cell(5, r.Fps.ToString("0.0", U.Inv), AccC, true); cell(6, r.Low1.ToString("0.0", U.Inv));
                 if (anyLim) cell(7, r.LimitedBy ?? "-", Txt2C); cell(8, r.Pcs.ToString()); if (anyRange) cell(9, r.Pcs > 1 ? $"{r.FpsMin:0.0} to {r.FpsMax:0.0}" : "", Txt2C); cell(10, string.IsNullOrEmpty(r.LabVersions) ? "-" : r.LabVersions, Txt2C);
+                // a click on the row opens it to every run behind its average, newest first (and closes it again)
+                var rowKey = SetupKey(r.Key) + "\u0001" + Json.S(r.Key, "gpu") + "\u0001" + Json.S(r.Key, "cpu"); bool open = commOpen.Contains(rowKey);
+                for (int ci = firstCell; ci < grid.Children.Count; ci++)
+                {
+                    var fe = (FrameworkElement)grid.Children[ci]; fe.Cursor = Cursors.Hand;
+                    fe.MouseLeftButtonUp += (s, e) => { if (!commOpen.Remove(rowKey)) commOpen.Add(rowKey); FillCommunity(box); };
+                }
+                cell(11, open ? "\u25B4" : "\u25BE", Txt3C, false, open ? "Close" : $"Show its {r.RunList.Count} run{(r.RunList.Count == 1 ? "" : "s")}");
+                if (open) foreach (var run in r.RunList.OrderByDescending(x => x.At ?? "", StringComparer.Ordinal))
+                {
+                    grid.RowDefinitions.Add(new RowDefinition()); ri++;
+                    var when = DateTime.TryParse(run.At, U.Inv, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.ToLocalTime().ToString("d MMM yyyy, HH:mm", U.Inv) : "";
+                    cell(0, "      " + (when == "" ? "a run" : when), Txt2C, false, "One run of this row");
+                    cell(1, "PC " + run.Pc + (run.Of > 1 ? $" (its {run.Of} runs as one number: this board was read before it listed each run)" : ""), Txt3C, false, "The PC's short code on the board: the same code is the same PC");
+                    cell(5, run.Fps.ToString("0.0", U.Inv), Txt2C); cell(6, run.Low1?.ToString("0.0", U.Inv) ?? "-", Txt2C); cell(10, string.IsNullOrEmpty(run.LabVersion) ? "-" : run.LabVersion, Txt3C);
+                }
             }
             box.Children.Add(grid);
-            box.Children.Add(Note("One row per build and PC setup (graphics card and processor). Each number is the middle PC, never the best one. Only fair, uncapped runs are on the board."));
+            box.Children.Add(Note("One row per build and PC setup (graphics card and processor). Each number is the average of every run in the row, and each run counts once. Click a row to see its runs. Only fair, uncapped runs are on the board."));
         }
 
         // The * after a build that ran with settings changed from its defaults: a click (or Enter) opens the list of them.

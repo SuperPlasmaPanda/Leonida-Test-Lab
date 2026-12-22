@@ -253,12 +253,29 @@ namespace Ltl
                 var x = Community.Make(RunOf(41.2, route: ""), Check(kind: "xess"), "fedcba9876543210", null);
                 if ((string)x["upscaler"] != "xess" || (string)x["dlss_mode"] != "quality") throw new Exception("XeSS Quality run: " + Json.Write(x));
             });
-            step("community: the board shows the middle PC, one PC counts once", () =>
+            step("community: a row is the average of every run in it, as the website shows it, and lists the runs", () =>
+            {
+                object run(double fps, string at) => D("at", at, "lab_version", "3.0.0", "fps_median", fps, "low_1", fps - 10, "low_01", fps - 20, "cpu_busy_ms", 20.0, "gpu_busy_ms", 30.0);
+                Dictionary<string, object> pc(string id, double mid, params object[] all)
+                {
+                    var d = (Dictionary<string, object>)D("pc", id, "runs", (double)Math.Max(1, all.Length), "fps_median", mid, "low_1", mid - 10, "low_01", mid - 20, "last", "2026-12-22T10:00:00Z", "lab_version", "2.0.12",
+                        "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "cpu", "Ryzen 7 7800X3D", "cpu_busy_ms", 20.0, "gpu_busy_ms", 30.0, "build_name", "VODKA", "build_version", "0.9.0");
+                    if (all.Length > 0) d["all"] = all.ToList(); return d;
+                }
+                // (one PC with three runs, one with one: four runs, each once; a PC's own "middle" number is not used when it lists its runs)
+                var g = Community.Group(new object[] { pc("a", 36.3, run(36.3, "2026-12-22T13:16:00Z"), run(36.1, "2026-12-22T13:13:00Z"), run(36.8, "2026-12-22T13:10:00Z")), pc("b", 30.0, run(30.0, "2026-12-21T09:00:00Z")) });
+                if (g.Count != 1 || g[0].Runs != 4 || g[0].Pcs != 2 || g[0].Fps != 34.8 || g[0].Low1 != 24.8 || g[0].FpsMin != 30 || g[0].FpsMax != 36.8) throw new Exception($"four runs: {g[0].Fps} fps, low {g[0].Low1}, {g[0].FpsMin} to {g[0].FpsMax}, {g[0].Runs} runs");
+                if (g[0].RunList.Count != 4 || g[0].RunList[0].Fps != 36.3 || g[0].RunList[0].Pc != "a" || g[0].RunList[3].Pc != "b" || g[0].LimitedBy != "GPU") throw new Exception("the row's run list: " + string.Join(", ", g[0].RunList.Select(x => x.Pc + " " + x.Fps)));
+                // (a feed with no run lists: each PC's own number stands for its runs, as the website falls back)
+                var old = pc("c", 40.0); old["runs"] = 3.0; var o = Community.Group(new object[] { old, pc("d", 20.0) });
+                if (o[0].Fps != 35 || o[0].RunList.Count != 2 || o[0].RunList.First(x => x.Pc == "c").Of != 3) throw new Exception($"no lists: {o[0].Fps} fps, {o[0].RunList.Count} lines");
+            });
+            step("community: one row per setup, systems and changed settings apart, an unconfirmed PC is not counted", () =>
             {
                 object pc(string id, double fps, int runs = 1) => D("pc", id, "runs", (double)runs, "fps_median", fps, "low_1", fps * 0.7, "low_01", fps * 0.5,
                     "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "cpu", "Ryzen 7 7800X3D", "cpu_busy_ms", 30.0, "gpu_busy_ms", 20.0, "build_name", "VODKA", "build_version", "0.8.1");
                 var g = Community.Group(new[] { pc("a", 90, 20), pc("b", 30), pc("c", 31) });
-                if (g.Count != 1 || g[0].Pcs != 3 || g[0].Fps != 31 || g[0].FpsMax != 90 || g[0].Runs != 22) throw new Exception($"board: {g.Count} rows, {g[0].Pcs} PCs, {g[0].Fps} fps");
+                if (g.Count != 1 || g[0].Pcs != 3 || g[0].Fps != 84.6 || g[0].FpsMax != 90 || g[0].Runs != 22) throw new Exception($"board: {g.Count} rows, {g[0].Pcs} PCs, {g[0].Fps} fps");   // ((90 x 20 + 30 + 31) / 22: every run once)
                 var other = (Dictionary<string, object>)pc("d", 50); other["dlss_mode"] = "balanced";
                 if (Community.Group(new[] { pc("a", 30), other }).Count != 2) throw new Exception("two setups were mixed");
                 var cpu2 = (Dictionary<string, object>)pc("e", 40); cpu2["cpu"] = "Core i9-14900K";
