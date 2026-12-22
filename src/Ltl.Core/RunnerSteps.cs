@@ -292,7 +292,7 @@ namespace Ltl
                 }
                 catch { }
             }
-            // Every timed benchmark runs uncapped (Max, 20 Dec 2026): the build's no-cap lines (Community.NoCapLines: frame rate
+            // Every timed benchmark runs uncapped (the owner, 20 Dec 2026): the build's no-cap lines (Community.NoCapLines: frame rate
             // unlimited, V-sync and frame pacing off, by what its program knows) over its launcher's, and a launcher's other cap
             // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). Not for a warm-up (<setup>-warm),
             // which is there to make shaders.

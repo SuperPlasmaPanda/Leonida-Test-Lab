@@ -155,7 +155,7 @@ export function pcRows(rows) {
   });
 }
 
-// Hidden PCs (hidden: short pc codes Max hid) leave the board; a new outlier waits: a PC much faster (over 35%) than the
+// Hidden PCs (hidden: short pc codes the owner hid) leave the board; a new outlier waits: a PC much faster (over 35%) than the
 // other PCs with the same card, build and picture setting, with no other PC near it (within 10%), is "unconfirmed" until one is.
 // The website and the Lab show unconfirmed rows apart and never count them.
 export const OUTLIER = 1.35;

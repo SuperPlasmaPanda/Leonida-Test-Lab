@@ -1,4 +1,4 @@
-// Room on the disks a game writes its shaders to. Shader preparation, warm-ups and timed runs must never fill a disk (Max:
+// Room on the disks a game writes its shaders to. Shader preparation, warm-ups and timed runs must never fill a disk (the owner:
 // never fill the disk): a build's prepared shaders can grow by tens of GB, and a full disk breaks the PC, not only the run.
 // Each one is checked before it starts (StartGb) and while it goes (StopGb, every few seconds): too little room, and it is not
 // started, or it is stopped and says which disk and how much room is left. Play warns at 5 GB as well (PlayMore.PreLaunch).

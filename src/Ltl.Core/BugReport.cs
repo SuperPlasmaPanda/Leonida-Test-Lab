@@ -36,7 +36,7 @@ namespace Ltl
         // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
         const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
         static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
-        // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/Max's games/a.log).
+        // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
         const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
         static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);

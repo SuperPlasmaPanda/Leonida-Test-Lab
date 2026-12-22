@@ -11,7 +11,7 @@ not pushed, not released, the installed Lab untouched. Plan: https://claude.ai/a
   click trail + error warning (`Ui/Trail.cs`), lab-updates / cleanup-log / builds-found / rejected-runs logs,
   `BuildPrint.cs`, `StartupCheck.cs`
 - 4997a6e `src/Ltl.Core/BugReport.cs`: opt-in switch, scrubber, outbox, 5/day, relay POST, GitHub issues read (fixed toast, Known bug tag)
-- 2c6857c `tools/report-relay` Cloudflare Worker + `node test.mjs` (NOT deployed; README has the steps for Max)
+- 2c6857c `tools/report-relay` Cloudflare Worker + `node test.mjs` (NOT deployed; README has the steps for the owner)
 - 41f1b7c `tests/reports/*.json` saved reports run by `tests/regression.ps1`
 - b76ac73, 28b45a6 fixes from the end-to-end test
 
@@ -38,7 +38,7 @@ not pushed, not released, the installed Lab untouched. Plan: https://claude.ai/a
 
 ## Later (19 Dec, after the relay went live)
 - Relay live: https://ltl-report-relay.leonida-test-lab.workers.dev (worker ltl-report-relay, KV REPORTS_KV, secrets
-  GITHUB_TOKEN (Max) and SALT). Redeploy: `npx --yes wrangler@4 deploy` in tools/report-relay (npm cache on E:).
+  GITHUB_TOKEN (the owner) and SALT). Redeploy: `npx --yes wrangler@4 deploy` in tools/report-relay (npm cache on E:).
   The Lab sends there by default (`BugReport.DefaultRelay`); `ReportRelay=` in Settings.txt overrides it.
 - Branch rebased onto the redesign (claude/project-thread-kic68o, 8844252).
 - First-start question "Help fix bugs?" (ReportsAsked=1 once answered; closing it asks again next start).

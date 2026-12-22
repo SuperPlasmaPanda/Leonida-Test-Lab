@@ -17,7 +17,7 @@
 - Block name `Local\LTL-hook-<pid>` (no fork prefix). With the `tracy` cargo feature on, the Lab backend stays off.
 - Same `lab.rs` and patch in every fork; no per-build code in the Lab.
 - Overlay: Play only, default Off, modes Off/Small/Detailed, hotkey Ctrl+Shift+O, never during benchmarks.
-- Nothing pushed or released without Max's yes. Lab is restarted only from Max's terminal (`run_in_terminal`).
+- Nothing pushed or released without the owner's yes. Lab is restarted only from the owner's terminal (`run_in_terminal`).
 
 ## Block layout v1 (shared by Task 1 and Task 3)
 
@@ -73,7 +73,7 @@ State: compiling = plot "pipelines being made" > 0; menu = a phase whose name en
 
 ### Task 2: Hooked VODKA runs and reuses the shader cache
 
-- [ ] Step 1: put the build in `Data\Builds\vodka-0.8.1-hook` (release files of vodka-0.8.1 + the new exe); GPU preference for the exe set from Max's terminal; copy `Data\Cache\vodka-0.8.1` to `Data\Cache\vodka-0.8.1-hook`.
+- [ ] Step 1: put the build in `Data\Builds\vodka-0.8.1-hook` (release files of vodka-0.8.1 + the new exe); GPU preference for the exe set from the owner's terminal; copy `Data\Cache\vodka-0.8.1` to `Data\Cache\vodka-0.8.1-hook`.
 - [ ] Step 2: start it with `LTL_HOOK=1` and a small reader (Task 3's agent command) and check: block exists, game frames and presents count up, phases with names appear, "pipelines being made" stays near 0 after the title screen (no rebuild).
 
 ### Task 3: HookReader in the Lab

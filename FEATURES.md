@@ -62,7 +62,7 @@ Function names: the build's symbol file is found anywhere in its folder (a sourc
 
 ## Where the card's time goes, pass by pass (built; proven by its first run)
 
-`CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since Max's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
+`CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since the owner's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
 
 ## Group C: PIX captures (taken out in 3.0)
 

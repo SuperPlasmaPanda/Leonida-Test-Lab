@@ -26,7 +26,7 @@ namespace Ltl
         public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
         public Visibility GridVis => List ? Visibility.Collapsed : Visibility.Visible; public Visibility ListVis => List ? Visibility.Visible : Visibility.Collapsed;
         // the fps bar (against #1), the change since the build's previous version, the frame-time line
-        public double BarFrac { get; set; } public string BarTip { get; set; } public Visibility BarVis => Visibility.Collapsed;   // (the fps bar was taken off the cards: Max found it crowded them)
+        public double BarFrac { get; set; } public string BarTip { get; set; } public Visibility BarVis => Visibility.Collapsed;   // (the fps bar was taken off the cards: the owner found it crowded them)
         public string DeltaText { get; set; } public Brush DeltaColor { get; set; } public string DeltaTip { get; set; } public Visibility DeltaVis => string.IsNullOrEmpty(DeltaText) ? Visibility.Collapsed : Visibility.Visible;
         public Geometry Spark { get; set; } public string SparkTip { get; set; } public Visibility SparkVis => Spark != null ? Visibility.Visible : Visibility.Collapsed; public Visibility NoSparkVis => Spark != null ? Visibility.Collapsed : Visibility.Visible;
         public List<CardTag> Tags { get; set; } public Visibility TagsVis => Tags != null && Tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

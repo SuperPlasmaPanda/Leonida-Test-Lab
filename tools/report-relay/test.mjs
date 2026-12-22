@@ -6,7 +6,7 @@ const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\se
 for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "fe80", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
 assert(s.includes("32.0.15.6614") && s.includes("05:08:26"), "a version or a time was taken for an address: " + s);
 
-for (const [from, to] of [["saved C:\\Users\\max\\My secret plan.txt at 3 s", "saved <path> at 3 s"], ["/home/max/Max's secret plan (1).txt, next", "<path>, next"], ["C:\\a\\b.log then foo.txt", "<path> then foo.txt"]]) assert.equal(scrub(from), to);
+for (const [from, to] of [["saved C:\\Users\\max\\My secret plan.txt at 3 s", "saved <path> at 3 s"], ["/home/max/My secret plan (1).txt, next", "<path>, next"], ["C:\\a\\b.log then foo.txt", "<path> then foo.txt"]]) assert.equal(scrub(from), to);
 const ok = { schema: 1, kind: "settings", fingerprint: "0123456789abcdef", lab_id: "fedcba9876543210", lab_version: "2.0.8", check: "DLSS mode", build: "bandaid-0.0.4", build_name: "bandaid", build_version: "0.0.4", asked: "LARP_UPSCALER_SCALE=0.58", log_says: "mode quality", proof: ["render=1708x960 output=2560x1440 in E:\\Games\\x"] };
 const v = validate(ok);
 assert.equal(typeof v, "object", v);

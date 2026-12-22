@@ -1,4 +1,4 @@
-> **The only relay folder: deploy from here** (E:\Games\GTA 6\ltl-redesign-preview\relay-board-changes). Merged 20 Dec 2026: the repo's relay (camera flights need frame_hist, the upscaler field from the Intel Arc work; no card-names kind: Max had it taken out), the live one (sameNames, stats.js and /stats), and the board's `changes` (*). Run `node test.mjs` before `npx wrangler deploy`; the database needs `migrate-changes.sql` once.
+> **The only relay folder: deploy from here.** Merged 20 Dec 2026: the repo's relay (camera flights need frame_hist, the upscaler field from the Intel Arc work; no card-names kind: the owner had it taken out), the live one (sameNames, stats.js and /stats), and the board's `changes` (*). Run `node test.mjs` before `npx wrangler deploy`; the database needs `migrate-changes.sql` once.
 
 # Bug-report relay
 
@@ -24,7 +24,7 @@ puts a "Known bug" tag on that build's Play card.
 
 **To put the 3.0 relay online: `sh put-online.sh` in this folder** (after `npx wrangler login` once). It runs the tests, adds the database's 3.0 column if it is not there yet, and deploys.
 
-Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (Max's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
+Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (the owner's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
 
 ## Community results
 
@@ -40,7 +40,7 @@ Set up once: `npx wrangler d1 execute ltl-results --remote --file=schema.sql`, t
 
 ## Deploying from scratch
 
-To deploy it once (Max):
+To deploy it once (the owner):
 
 1. Make the labels on the repository: `auto-report`, `build-bug`, `kind-settings`, `kind-crash`, `kind-lab-error`.
 2. Make a fine-grained GitHub token: only this repository, permission **Issues: read and write**, nothing else.
@@ -68,7 +68,7 @@ events in batches of up to 50 (`src/Ltl.Core/Stats.cs`, `stats.js`): crashes, sh
 stutter causes and most video memory per run, and Lab steps that went wrong. Every text is scrubbed again; only a salted
 hash of the Lab's random id is kept. They go into the `stats` table of the same D1 database as the community results.
 
-To turn it on (Max, once): add the table, then deploy.
+To turn it on (the owner, once): add the table, then deploy.
 
     npx wrangler d1 execute ltl-results --remote --file=schema.sql
     npx wrangler deploy

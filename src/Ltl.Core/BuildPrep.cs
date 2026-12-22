@@ -1,4 +1,4 @@
-// A build's own shader preparation, run before any benchmark of it (Max, 20 Dec 2026: "any build that has a
+// A build's own shader preparation, run before any benchmark of it (the owner, 20 Dec 2026: "any build that has a
 // precompile setting has it run before we do any benchmark on it").
 //
 // Found in the build's own program, the same way for every build (nothing is written per build):

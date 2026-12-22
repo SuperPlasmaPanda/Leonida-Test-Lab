@@ -30,7 +30,7 @@ NA in the four before them: the frame never reached the screen. Empty: not told.
 - **X11**: the X server announces every picture it puts on (its Present extension; the layer listens on a line of its own). It says when the
   desktop took the picture at a refresh, not when its light left the screen: so the first column is `MsUntilTaken`, and there is no
   DisplayLatency. Of two pictures taken at the same refresh only the later was seen. Where the server passes pictures straight on (a flip,
-  as on Max's AMD card under COSMIC) it gives the refresh before, which says nothing: the first 8 announcements are checked, and the columns
+  as on the owner's AMD card under COSMIC) it gives the refresh before, which says nothing: the first 8 announcements are checked, and the columns
   are left out.
 
 How it is shown, for every frame: `PresentRuntime` (Vulkan), `SyncInterval` (1: waits for a refresh; 0: does not) and `AllowsTearing`, from the way the

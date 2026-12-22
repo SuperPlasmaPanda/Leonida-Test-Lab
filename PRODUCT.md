@@ -8,7 +8,7 @@ Windows desktop app (WPF, .NET Framework 4.8). Not web, not mobile. Closest Impe
 
 ## Users
 
-Max (the maker) and other people in the GTA VI PC modding scene who run VIctory builds and their forks. They are players and tinkerers, mostly not programmers. Typical situation: a new fork drops, they add it, press Benchmark, walk away, and come back to see whether it beats their current best. AI agents also drive the same program through its MCP server (`agent mcp`).
+The owner (the maker) and other people in the GTA VI PC modding scene who run VIctory builds and their forks. They are players and tinkerers, mostly not programmers. Typical situation: a new fork drops, they add it, press Benchmark, walk away, and come back to see whether it beats their current best. AI agents also drive the same program through its MCP server (`agent mcp`).
 
 ## Product Purpose
 
@@ -29,7 +29,7 @@ Runs next to the game on a gaming PC (tested on Ryzen 5 5600X3D + RTX 5070 Ti, 1
 - Settings, All tools window, first-run question, Add build dialog.
 - Resizable panels with remembered sizes.
 - No NuGet packages; plain WPF in `src/Ui` (XAML + code-behind). Background deck pictures in `app/Deck`.
-- Max's direction (10 Dec 2026): no direct complaints; wants a fresh set of eyes and better ideas. Do not remove much; reshuffling is fine; ask him how specific parts should be done.
+- The owner's direction (10 Dec 2026): no direct complaints; wants a fresh set of eyes and better ideas. Do not remove much; reshuffling is fine; ask him how specific parts should be done.
 
 ## Brand Commitments
 

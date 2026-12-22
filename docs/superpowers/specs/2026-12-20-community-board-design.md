@@ -1,6 +1,6 @@
 # Community results board: design
 
-Approved by Max, 20 Dec 2026 (thread "Build community results website and app tab").
+Approved by the owner, 20 Dec 2026 (thread "Build community results website and app tab").
 
 ## Why
 People who run the Lab want to know: "is my PC doing as well as it should, and which build is fastest on my card?"
@@ -29,10 +29,10 @@ The board and the tab only compare within a group.
 ## Uncapped
 Community tests ask the build for no cap (the Lab's existing "unlimited" cap choice). Because a build may ignore it,
 or V-sync may hold it, the Lab also refuses to share a run whose frame times sit pinned at one rate
-(most frames within a hair of 1000/60, 1000/120, the monitor's refresh, ...). Max's own private tests keep the 60 cap.
+(most frames within a hair of 1000/60, 1000/120, the monitor's refresh, ...). The owner's own private tests keep the 60 cap.
 
 ## Approaches considered
-1. **Relay + Cloudflare D1 database, page on GitHub Pages** (picked). Reuses the relay that already runs on Max's
+1. **Relay + Cloudflare D1 database, page on GitHub Pages** (picked). Reuses the relay that already runs on the owner's
    Cloudflare account; free tier; the website and the Lab read the same JSON from the relay.
 2. Results as a JSON file committed to the repo by the relay: needs a GitHub token with write access to code, and
    every upload becomes a commit. Rejected.

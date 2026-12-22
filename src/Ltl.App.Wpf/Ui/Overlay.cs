@@ -76,7 +76,7 @@ namespace Ltl
             if (!show) { if (IsVisible) Hide(); shownHwnd = null; return; }
             var t = text; if (shown == null || !shown.SequenceEqual(t)) { Fill(t); shown = t; }
             // Below the game's health and stamina bars, placed against the game's picture, not its window: a 16:9 picture in
-            // a 4:3 window (Max's 2048x1536) has black bars above and below, and the HUD sits on the picture. The picture's
+            // a 4:3 window (the owner's 2048x1536) has black bars above and below, and the HUD sits on the picture. The picture's
             // shape is the card timer's output size when it is read; else the game's own 16:9.
             var spot = OverlayMath.Place(at.Width, at.Height, outAspect, barsStay); double scale = over.Scale;
             Left = (at.X + spot.Left) / scale; Top = (at.Y + spot.Top) / scale;

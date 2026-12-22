@@ -800,7 +800,7 @@ namespace Ltl
             {
                 var gl = File.ReadAllLines(F("game-log.txt"));
                 // Fallback counter: a build that quietly takes a simpler or slower path. Hand-written replacement shaders are
-                // not counted (Max: fine when accurate); only what is dropped, skipped, not supported or replaced by a slower way.
+                // not counted (the owner: fine when accurate); only what is dropped, skipped, not supported or replaced by a slower way.
                 var shortcuts = new[] {
                     new { Re = @"(?i)does not translate.*draws are dropped|draws are dropped", Kind = "Picture", What = "A shader the build cannot translate: the draws that use it are left out" },
                     new { Re = @"(?i)dropped per frame: [1-9]\d* without a host pipeline", Kind = "Picture", What = "Draws left out for a frame while their pipeline was still being made (pop-in)" },

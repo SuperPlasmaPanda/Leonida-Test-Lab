@@ -1,6 +1,6 @@
 # Lab hook (idea 4) and live overlay (idea 6): design
 
-Approved by Max on 20 Dec 2026 (project thread "Build benchmark hook and live overlay"):
+Approved by the owner on 20 Dec 2026 (project thread "Build benchmark hook and live overlay"):
 "we can do 4, start work on that hook. work on that in conjunction with 6", "it should work in any build",
 first build: VODKA, then a second line (bandaid) to prove it is universal.
 
@@ -9,7 +9,7 @@ first build: VODKA, then a second line (bandaid) to prove it is universal.
 Today the Lab works out what a build does from the outside: PresentMon, Windows counters, the screen and the game's
 log. That cannot say which part of the frame is slow, whether the game is loading or compiling, or how many real game
 frames sit behind the frames shown. The hook lets a build tell the Lab exactly that, live. The overlay shows the same
-readings while Max plays, so what he sees in Play matches what the Lab measures.
+readings while the owner plays, so what he sees in Play matches what the Lab measures.
 
 ## Goals
 
@@ -21,7 +21,7 @@ readings while Max plays, so what he sees in Play matches what the Lab measures.
 
 ## Non-goals and anti-goals
 
-- No per-build special cases in the Lab (Max's rule: universal signals only).
+- No per-build special cases in the Lab (the owner's rule: universal signals only).
 - The overlay never runs during a benchmark.
 - No temporary workarounds: if a reading cannot be had, the overlay says so instead of guessing.
 - Not idea 7's "port ideas": the hook gives timings, it does not judge picture quality.
@@ -105,7 +105,7 @@ readings while Max plays, so what he sees in Play matches what the Lab measures.
 2. Lab reader + benchmark recording + badge.
 3. Overlay window + Play setting + hotkey.
 4. Same patch on bandaid 0.0.4 source, built and checked.
-5. Cost measurements; results to Max. Nothing pushed or released without Max's yes.
+5. Cost measurements; results to the owner. Nothing pushed or released without the owner's yes.
 
 ## Left to the builder
 

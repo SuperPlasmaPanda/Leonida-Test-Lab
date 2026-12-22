@@ -50,4 +50,4 @@ run through SelfTest regression checks), static HTML/JS page.
 **Files:** Create `site/index.html`, `.github/workflows/pages.yml`.
 - [ ] page renders sample JSON locally with filters (card, CPU, build, test); escapes text; commit.
 
-### Task 5: Deploy (Max's account) and verify end to end, then ask Max before push/release.
+### Task 5: Deploy (the owner's account) and verify end to end, then ask the owner before push/release.

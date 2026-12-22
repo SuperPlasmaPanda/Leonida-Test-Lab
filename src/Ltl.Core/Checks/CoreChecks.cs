@@ -449,8 +449,8 @@ namespace Ltl
             });
             step("no user folder in what is shared", () =>
             {
-                foreach (var (from, to) in new[] { (@"C:\Users\Max\Lab", @"C:\Users\<user>\Lab"), ("{\"dir\":\"C:\\\\Users\\\\Max\\\\Lab\"}", "{\"dir\":\"C:\\\\Users\\\\<user>\\\\Lab\"}"), ("/home/Max/ltl, /run/media/Max", "/home/<user>/ltl, /run/media/<user>"), ("Max fps, /Maximum/x", "Max fps, /Maximum/x") })
-                    if (U.NoUserFolder(from, "Max") != to) throw new Exception($"'{from}' became '{U.NoUserFolder(from, "Max")}'");
+                foreach (var (from, to) in new[] { (@"C:\Users\Sam\Lab", @"C:\Users\<user>\Lab"), ("{\"dir\":\"C:\\\\Users\\\\Sam\\\\Lab\"}", "{\"dir\":\"C:\\\\Users\\\\<user>\\\\Lab\"}"), ("/home/Sam/ltl, /run/media/Sam", "/home/<user>/ltl, /run/media/<user>"), ("Sam fps, /Samantha/x", "Sam fps, /Samantha/x") })
+                    if (U.NoUserFolder(from, "Sam") != to) throw new Exception($"'{from}' became '{U.NoUserFolder(from, "Sam")}'");
             });
             step("diagnostic bundle", () =>
             {

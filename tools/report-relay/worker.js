@@ -166,7 +166,7 @@ async function getBoard(req, env, ctx) {
   return res;
 }
 
-// GET /hide?pc=<8-letter code from the board>&key=<ADMIN_KEY> (or /unhide): Max's private link to take one PC off the board.
+// GET /hide?pc=<8-letter code from the board>&key=<ADMIN_KEY> (or /unhide): the owner's private link to take one PC off the board.
 // ADMIN_KEY is a Worker secret; without it these links do nothing.
 async function hide(req, env, on) {
   const u = new URL(req.url), pc = u.searchParams.get("pc") || "", key = u.searchParams.get("key") || "";

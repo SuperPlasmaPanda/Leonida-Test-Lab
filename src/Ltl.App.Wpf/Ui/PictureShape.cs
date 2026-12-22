@@ -1,4 +1,4 @@
-// Play's Picture shape: 16:9, 4:3 or wider, set up the same way for every build (Max, 19 Dec 2026).
+// Play's Picture shape: 16:9, 4:3 or wider, set up the same way for every build (the owner, 19 Dec 2026).
 // 16:9 is the game's own shape: the build's Resolution setting picks the size. 4:3 and wider need the VI-Ultrawide
 // add-on (outcome's in-memory patcher for the game): a build pack says the add-on is built in with `ultrawide=<switch>`
 // (VODKA: LARP_ULTRAWIDE, Beer: BEER_ULTRAWIDE). Play then turns that switch on, leaves the build's own Resolution
