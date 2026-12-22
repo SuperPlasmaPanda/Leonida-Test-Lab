@@ -48,6 +48,12 @@ namespace Ltl
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
+            step("leaderboard columns", () =>
+            {
+                string at(double room, bool noise = false) => string.Join(" ", LeftOut(room, noise).OrderBy(x => x));
+                foreach (var (room, noise, want) in new[] { (1056.0, false, "noise"), (1055.0, false, "noise smooth"), (994.0, false, "noise smooth"), (993.0, false, "lat noise smooth"), (1110.0, true, ""), (0.0, false, "lat low01 noise runs smooth") })
+                    if (at(room, noise) != want) throw new Exception($"in {room}: left out \"{at(room, noise)}\", not \"{want}\"");
+            });
             step("route board", () =>
             {
                 var name = ui.boardSets.FirstOrDefault(set => set.StartsWith("Route / "));

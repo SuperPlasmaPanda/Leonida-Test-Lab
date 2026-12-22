@@ -191,10 +191,24 @@ namespace Ltl
 
         // The table: rank, picture, build (its best setup and settings under it), fps, 1% low, 0.1% low, stutters, ±, runs, fair.
         static readonly string[] Cols = { "rank", "pic", "build", "fps", "low", "low01", "stut", "noise", "smooth", "lat", "ram", "vram", "bound", "runs", "fair", "chev" };
-        static readonly double[] ColW = { 34, 66, -1, 66, 60, 62, 64, 54, 62, 58, 56, 60, 58, 46, 84, 28 };
-        bool wideTable = true;   // (every column only when there is room for them all: the others are in the row's tooltip)
+        static readonly double[] ColW = { 34, 66, -1, 88, 60, 62, 64, 54, 62, 58, 56, 60, 58, 46, 84, 28 };
+        // Columns that go, in this order and one at a time, when there is no room for them all (they are in the row's tooltip).
+        static readonly string[] Spare = { "smooth", "lat", "runs", "low01" };
+        HashSet<string> left = new HashSet<string>();
+        internal static HashSet<string> LeftOut(double room, bool noise)
+        {
+            var o = new HashSet<string>(); if (!noise) o.Add("noise"); double needs() => Cols.Select((c, i) => o.Contains(c) ? 0 : ColW[i] < 0 ? 230 : ColW[i]).Sum();
+            foreach (var c in Spare) if (needs() > room) o.Add(c);
+            return o;
+        }
         double tableRoom = 1200;
-        bool ColHidden(string c) => (c == "noise" && !showNoise) || ((c == "low01" || c == "runs" || c == "lat" || c == "smooth") && !wideTable);
+        string NotShown(BuildLine ln)
+        {
+            string f(double? v, string how, string unit) => v == null ? "–" : U.F(v.Value, how) + unit;
+            var say = new Dictionary<string, string> { ["low01"] = "0.1% low " + f(ln.Low01, "0.0", ""), ["smooth"] = "smooth " + f(ln.Smooth, "0", "%"), ["lat"] = "latency " + f(ln.Lat, "0", " ms"), ["runs"] = ln.Runs + (ln.Runs == 1 ? " run" : " runs") };
+            var o = say.Where(x => left.Contains(x.Key)).Select(x => x.Value).ToList(); return o.Count == 0 ? "" : "\n" + string.Join(" · ", o);
+        }
+        bool ColHidden(string c) => (c == "noise" && !showNoise) || left.Contains(c);
         Grid ColGrid()
         {
             var g = new Grid(); for (int i = 0; i < ColW.Length; i++) { var w = ColHidden(Cols[i]) ? 0 : ColW[i]; g.ColumnDefinitions.Add(w < 0 ? new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star), MinWidth = 230 } : w == 0 || Cols[i] == "rank" || Cols[i] == "pic" || Cols[i] == "chev" ? new ColumnDefinition { Width = new GridLength(w) } : new ColumnDefinition { Width = new GridLength(w / 60.0, GridUnitType.Star), MinWidth = w }); }
@@ -204,7 +218,7 @@ namespace Ltl
         void Put(Grid g, UIElement e, string col) { Grid.SetColumn(e, Array.IndexOf(Cols, col)); if (ColHidden(col)) e.Visibility = Visibility.Collapsed; g.Children.Add(e); }
         UIElement TableView(List<BoardRow> board)
         {
-            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); wideTable = true; wideTable = !dashBeside && tableRoom >= Cols.Select((c, i) => ColHidden(c) ? 0 : ColW[i] < 0 ? 230 : ColW[i]).Sum();
+            showNoise = board.Any(b => Spread(b) != null || b.NoiseKnown); left = LeftOut(dashBeside ? 0 : tableRoom, showNoise);
             var dock = new DockPanel();
             // title
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(head, Dock.Top);
@@ -334,7 +348,7 @@ namespace Ltl
             var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
             Put(g, chev, "chev");
-            var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + (wideTable ? "" : $"\n0.1% low {(ln.Low01 != null ? U.F(ln.Low01.Value, "0.0") : "–")} · {ln.Runs} runs") };
+            var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + NotShown(ln) };
             if (mark != null) { row.Background = Tint(mark, 0x16); row.BorderBrush = Brush(mark); row.BorderThickness = new Thickness(2, 0, 0, 1); }
             else { row.Background = Brushes.Transparent; row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonUp += (s, e) =>
