@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**339 rows: 331 done, 4 in progress, 1 not started, 3 not counted. 31 cannot be exactly the same.**
+**340 rows: 332 done, 4 in progress, 1 not started, 3 not counted. 31 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -377,6 +377,7 @@ same code on both systems.
 | WPR WPR_CSV AFTER PIX PIXGPU RGP CARDTIMES | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | WPR, WPR_CSV and AFTER: the Linux recorder (done, see recordings). PIX, PIXGPU: refused on both since 21 Dec 2026. CARDTIMES: the same rule on both (left out of builds without the timer). RGP: not counted, no AMD card to test on (see Radeon GPU Profiler) |
 | HOOK TIMER DRED GPUCRASHTEST | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | HOOK and TIMER in real runs; GPUCRASHTEST=25 tried 2026-12-21: the game is told its card is lost, the run's crash record says so with the step, run once more before timing as on Windows; DRED=0 leaves the trail out |
 | CAP COMMUNITY BOARD_WHY BENCHMARK_PRESET INI | RunnerSteps.cs, QueueCheck.cs | same code | Lab | in progress | shared code. CAP=keep checked on nativ64 21 Dec 2026: its 30 fps cap held (29.9 fps), only V-sync off added. BOARD_WHY is kept with the run. COMMUNITY: not online yet (see the community rows); INI checked 21 Dec 2026 in Lab runs of the test game, which now reads a settings.ini: the save said frame_rate = 30 and its run held 30 fps; with INI=frame_rate = 40; motion_blur = off its run held 40 fps, the option was changed in its place and the new one added, and the benchmark save itself was unchanged. No real Linux build that reads one was tried |
+| SCREEN | none: a Windows test is shown on the main screen | the test fills the named screen (its connector), the picture still drawn at the size asked for, with black bars | Lab | done | new for Linux, for builds whose pack has `exact_screen`. The 12 counted nativ64 runs of 21 Dec 2026 were shown this way on a 1600x1200 screen: 2560x1440 in every log, bars above and below |
 | NSYS NSYS_METRICS TRACY TRACY_ALLOC TRACY_GPU TRACY_PATCH CLEAN WORLDROWS PROFILE ENGINE NSYSDELAY UPROF REFERENCE VISUAL PRESENTMON | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | old keys: ignored or refused by the same code |
 | Any other NAME_X=value, and the packs' prefixes | RunnerSteps.cs, QueueCheck.cs | same code | Lab | done | same check, self-tested |
 
