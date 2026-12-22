@@ -43,6 +43,7 @@ Lines of `key=value`:
 | `keys` | `masks`: its `INPUT_SCRIPT` setting is the presses themselves (`4@8,4@12`), not a file of them |
 | `flight` | the name of its setting for a control folder that takes Lua scripts, then `NAME=value` settings it needs for that; the camera flight is then a script |
 | `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller). `NAME={OTHER}` takes the value the run has for its setting `OTHER` (a window as large as the picture) |
+| `own` | `NAME=value`, any number: what the build does when that setting is not given. A run that gives the same value changed nothing, so the board does not mark it |
 | `uncapped` | `NAME=value`, any number: how its frame cap and V-sync are turned off |
 | `step` | extra build steps, in order (below) |
 

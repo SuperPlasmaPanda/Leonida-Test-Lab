@@ -2,6 +2,11 @@
 
 ## Unreleased: warm-ups and update marks
 
+- A run that is no benchmark result is never counted, ranked, compared or shared, and says why: a deck test whose camera stood still, a camera flight that never left its start, a picture drawn at another size than it was set to, a test of the Test Lab's own tools (HOOK=2, DEEP, CARDTIMES, FLIGHT=lab), a run whose purpose says "not ranked". Runs saved before are judged by the same rule when they are read; their files are not changed
+- The deck test turns the camera again unless a test says otherwise (EXTERNAL=world:30). EXTERNAL=deck keeps the camera still and is only for looking at one view
+- Community board: the benchmark's own settings are no longer marked as changes for builds that name them with a second prefix (NATIV64_VKX_UPSCALER), nor is a setting given at the build's own default (a pack's own= lines)
+- Settings check: a frame cap and frame generation are confirmed from the run's own frames when the log says nothing of them. What neither shows is called not confirmed
+- Median fps and average fps are named as such in the window, the reports and the A/B table. Leaderboards, comparisons and the community board use the median, on Windows and Linux, for deck tests and flights
 - Linux: the camera flight in builds with no console of their own, as on Windows: the Lab's own flight add-on (libltl-flight.so) is put into the game, finds its script loop by VISE's profiles and flies the same route, clock and weather with the same result lines, checking once a second that its camera draws the picture. `FLIGHT=lab` uses it even in a build that has a console (nativ64: 31.7 fps against 32.2 by its console).
 - Linux card timer: says when the game is making shaders (the hook's "pipelines being made"), as a build with the Lab hook does
 - Linux: the Lab hook's other half with nothing in the build. The Lab's add-on goes into every game beside the card timer and, while the Lab reads in detail, times the title's recording of each render phase ("title records phase 35: g-buffer") and splits the card's time by the phase its work was recorded in, counts the game's own frames and tells menu from world, in the same block. Cost in nativ64: about 2%, inside the change from run to run. `PHASES=0` leaves it out.

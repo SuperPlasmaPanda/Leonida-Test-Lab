@@ -128,7 +128,7 @@ namespace Ltl
                     sp.Children.Add(T($"Series {r.Mode} · {r.Build} · median of {r.Runs} run{(r.Runs != 1 ? "s" : "")}", 15, "#ADA4BC", null, 2));
                     if (!string.IsNullOrEmpty(r.Note)) sp.Children.Add(T(r.Note, 15, "#C6A7FF", null, 2));
                     var fps = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
-                    fps.Children.Add(T(r.Fps, size, "#EEE8F2", FontWeights.Bold)); fps.Children.Add(new TextBlock { Text = " fps", FontSize = size * 0.3, Foreground = Brush("#ADA4BC"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, size * 0.19) });
+                    fps.Children.Add(T(r.Fps, size, "#EEE8F2", FontWeights.Bold)); fps.Children.Add(new TextBlock { Text = " median fps", FontSize = size * 0.3, Foreground = Brush("#ADA4BC"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, size * 0.19) });
                     sp.Children.Add(fps); return sp;
                 };
                 Func<ImageSource, double, double, FrameworkElement> photo = (src, w, h) => new Border { Width = w, Height = h, CornerRadius = new CornerRadius(10), BorderBrush = Brush("#2E2639"), BorderThickness = new Thickness(1),

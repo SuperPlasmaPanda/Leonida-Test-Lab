@@ -1,6 +1,7 @@
 // The settings check: what a run or a Play session asked the game for, against what the game's own log shows.
 // No window code here: the benchmark runner, Play, the agent and the window all use it.
 //   CheckRule      one setting worth checking: its names, the log line that shows it, and a judge
+//   Measured       what the run's own frames show where the log is silent (a cap, frame generation)
 //   SettingsCheck  Run (pure: asked lines + log lines -> result), Save (settings-check.json beside the run or session)
 using System;
 using System.Collections.Generic;
@@ -15,6 +16,8 @@ namespace Ltl
     class CheckRule
     {
         public string Name, KeyRx, LogRx, Not, Prefer; public Func<string, string, bool?> Judge;
+        // What the run's own frames say where the log is silent: the words and the verdict (null: they do not tell either).
+        public Func<string, Measured, Tuple<string, bool>> Frames;
         public static readonly CheckRule[] All =
         {
             new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
@@ -40,7 +43,20 @@ namespace Ltl
                     var n = Regex.Match(v, @"\d+"); if (!n.Success) return null;
                     if (Regex.IsMatch(lo, @"\b" + n.Value + @"\b")) return true;
                     return Regex.IsMatch(lo, @"(frame_?rate\s*=|made|capped (at|to)|cap (of|at))\s*\d+") ? false : (bool?)null;
+                },
+                // (a cap works by holding frames at its rate: none held is a run no cap touched, whatever number was asked)
+                Frames = (v, m) =>
+                {
+                    double cap = Regex.Match(v, @"\d+") is { Success: true } n ? U.D(n.Value) : 0; bool none = cap <= 0 && Regex.IsMatch(v, "unlimited|off|none|^0$"); if (cap <= 0 && !none) return null;
+                    if (m.Held is double h) return Tuple.Create($"measured: the frames were held at {h:0} fps", cap > 0 && Math.Abs(h - cap) <= cap * 0.03);
+                    return m.Fps > 0 && (none || m.Fps < cap * 0.95) ? Tuple.Create($"measured: no cap held the frames (median {U.F(m.Fps, "0.0")} fps, not held at any rate)", true) : null;
                 } },
+            // Frame generation asked off: the build's log says when it is on; and when the game drew as many frames as were
+            // shown, none was made up. (nativ64 logs its own frame count each second: metrics.frames ... frames=)
+            new CheckRule { Name = "Frame generation", KeyRx = @"(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b",
+                Judge = (v, lo) => Off(v) ? false : (bool?)null,
+                Frames = (v, m) => !Off(v) ? null : m.Generated != null ? Tuple.Create("measured: " + m.Generated, false)
+                    : m.GameFps is double g && g > 0 && m.ShownFps > 0 ? Tuple.Create($"measured: the game drew {U.F(g, "0.0")} frames a second and {U.F(m.ShownFps, "0.0")} were shown", m.ShownFps < 1.25 * g) : null },
             // Play's Picture shape (PictureShape.cs): the VI-Ultrawide add-on built into a build says when it patched the game
             new CheckRule { Name = "Picture shape (ultrawide add-on)", KeyRx = @"ULTRAWIDE$", LogRx = @"^uw: (patched the game|game code differs)|ultrawide on res=",
                 Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : (bool?)null },
@@ -67,6 +83,8 @@ namespace Ltl
             new CheckRule { Name = "DLSS preset", KeyRx = @"(DLSS|DLSSD|RR|SR)_?PRESET$", LogRx = Upscale.PresetRx, Read = (log, asked) => Upscale.Read(log)?.Preset is string p ? "preset " + p : "",
                 Judge = (v, said) => Regex.IsMatch(v, @"^[a-z]$") ? said.EndsWith(" " + v) : (bool?)null },
         };
+        // every value given says off (several names can ask it: DLSS_FG=off MOTION_FG=off)
+        static bool Off(string v) => v != "" && v.Split(' ').All(x => x == "0" || x == "off" || x == "false" || x == "none");
         public Func<IList<string>, string, string> Read;   // (a rule that reads the log its own way, given the log and the asked values; null from it: Find's first line)
         static string Clean(string l) => Regex.Replace(Regex.Replace(l.Trim(), @"^\S+\s+\S+\s+(INFO|WARN|DEBUG|ERROR)\s+[\w:]+:\s*", ""), @"\s{2,}", "  ");
         // The first log line for this rule, quoted around the match (about 110 characters, from a little before it).
@@ -159,6 +177,37 @@ namespace Ltl
         public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["output_width"] = s.OutW > 0 ? (object)s.OutW : null, ["output_height"] = s.OutH > 0 ? (object)s.OutH : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["xess_missing"] = s.NoXess, ["fsr_missing"] = s.NoFsr, ["kind"] = s.Kind, ["line"] = s.Line };
     }
 
+    // What a run's frames show of its settings, for the ones a build's log says nothing about.
+    class Measured
+    {
+        public double Fps, ShownFps;   // the median, and all frames shown over the seconds
+        public double? Held, GameFps;  // the rate the frames were held at (Community.Pinned); the frames a second the game itself counted
+        public string Generated;       // the frame timer's own sign of generated frames (FrameGen.Find)
+
+        // Pure. gameFrames: the build's own frame counter against its clock, in seconds, from its log.
+        public static Measured Of(double[] ms, double hz, IList<Tuple<double, double>> gameFrames, string generated)
+        {
+            if (ms == null || ms.Length < 200) return null;
+            var sorted = ms.OrderBy(x => x).ToArray(); var m = new Measured { Fps = 1000 / sorted[sorted.Length / 2], ShownFps = 1000 * ms.Length / ms.Sum(), Generated = generated };
+            m.Held = Community.Pinned(m.Fps, ms, hz);
+            if (gameFrames != null && gameFrames.Count >= 5) { var a = gameFrames[0]; var b = gameFrames[gameFrames.Count - 1]; if (b.Item1 - a.Item1 >= 5 && b.Item2 > a.Item2) m.GameFps = (b.Item2 - a.Item2) / (b.Item1 - a.Item1); }
+            return m;
+        }
+        // The build's own count of the frames it drew, in the seconds from..to of its log's clock.
+        public static List<Tuple<double, double>> GameFrames(IEnumerable<string> log, double from, double to) =>
+            log.Select(l => Regex.Match(l, @"^\S \+(\d+\.\d+)\s.*\bmetrics\.frames\s.*\sframes=(\d+)\b")).Where(x => x.Success).Select(x => Tuple.Create(U.D(x.Groups[1].Value), U.D(x.Groups[2].Value))).Where(x => x.Item1 >= from && x.Item1 <= to).ToList();
+        // A saved run's, from its folder; null: it has no frame times.
+        public static Measured OfRun(string dir, string label, IEnumerable<string> log)
+        {
+            var t = PmTable.Load(Path.Combine(dir ?? "", "frametimes.csv")); if (t == null || t.Count == 0) return null;
+            var ms = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
+            var timed = U.Lines(Lab.R(label + "-timed.txt")); double hz = 0;
+            try { var h = Regex.Match(Json.S(Json.At(Json.Parse(U.Read(Path.Combine(dir, "run.json"))), "pc"), "display") ?? "", @"at (\d+(\.\d+)?) Hz"); if (h.Success) hz = U.D(h.Groups[1].Value); } catch { }
+            var game = U.TryD(U.Key(timed, "from_s"), out var from) ? GameFrames(log, from, from + ms.Sum() / 1000 + 5) : null;
+            return Of(ms, hz, game, FrameGen.Find(t));
+        }
+    }
+
     static class SettingsCheck
     {
         public class Item { public string Name, Said = ""; public List<string> Asked = new List<string>(); public bool? Ok; public List<string> Proof = new List<string>(); }
@@ -186,13 +235,14 @@ namespace Ltl
 
         // Pure: every rule against the log. Ok: false when any asked setting shows it didn't apply, true when all asked ones show,
         // null when some can't be told (or nothing was checked).
-        public static Result Run(IEnumerable<string> asked, IList<string> log)
+        public static Result Run(IEnumerable<string> asked, IList<string> log, Measured frames = null)
         {
             var r = new Result(); var a0 = Asked(asked); var bad = new List<string>(); int checkedN = 0;
             foreach (var c in CheckRule.All)
             {
                 var a = a0.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList(); var said = c.Find(log, Val(a));
                 bool? ok = said == "" || a.Count == 0 ? (bool?)null : c.Judge(Val(a), said.ToLowerInvariant());
+                if (ok == null && a.Count > 0 && frames != null && c.Frames?.Invoke(Val(a), frames) is { } told) { said = told.Item1; ok = told.Item2; }
                 if (ok != null) checkedN++; if (ok == false) bad.Add(c.Name);
                 var proof = c.Lines(log, 3); var core = Regex.Replace(said, @"^[^:]*not available: ", "").Trim('…');
                 if (said != "" && !proof.Any(x => x.Contains(core))) { proof.Insert(0, said); if (proof.Count > 3) proof.RemoveAt(3); }   // (the line that decided it comes first)
@@ -204,9 +254,9 @@ namespace Ltl
             r.Upscaler = Upscale.Read(log);
             var unsure = r.Items.Where(x => x.Asked.Count > 0 && x.Ok == null).Select(x => x.Name).ToList();
             r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
-            r.Why = bad.Count > 0 ? "The game's log shows " + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
-                : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + "." + (checkedN > 0 ? " The rest show in the log." : "")
-                : checkedN > 0 ? "Every setting it asked for shows in the game's log." : "Not checked: the game's log doesn't mention any setting this test asked for.";
+            r.Why = bad.Count > 0 ? "The game's log" + (r.Items.Any(x => x.Ok == false && x.Said.StartsWith("measured: ")) ? " or its measured frames show " : " shows ") + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
+                : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + ", so " + (unsure.Count == 1 ? "it is" : "they are") + " not confirmed." + (checkedN > 0 ? " The rest show in the log." : "")
+                : checkedN > 0 ? "Every setting it asked for shows in the game's log" + (frames != null && r.Items.Any(x => x.Said.StartsWith("measured: ")) ? " or in its measured frames." : ".") : "Not checked: the game's log doesn't mention any setting this test asked for.";
             return r;
         }
         public static Dictionary<string, object> ToJson(Result r) => new Dictionary<string, object>
@@ -220,8 +270,8 @@ namespace Ltl
         {
             try
             {
-                var log = File.Exists(logFile) ? Window(File.ReadAllLines(logFile).Skip(skip).ToArray()) : new string[0];
-                var r = log.Length == 0 ? new Result { Why = "No game log was kept, so its settings can't be checked." } : Run(asked, log); r.Source = source;
+                var whole = File.Exists(logFile) ? File.ReadAllLines(logFile).Skip(skip).ToArray() : new string[0]; var log = Window(whole);
+                var r = log.Length == 0 ? new Result { Why = "No game log was kept, so its settings can't be checked." } : Run(asked, log, Measured.OfRun(dir, source, whole)); r.Source = source;
                 U.Write(Path.Combine(dir, "settings-check.json"), Json.Write(ToJson(r)));
                 return r;
             }

@@ -225,6 +225,12 @@ namespace Ltl
             }
             // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
             var check = SettingsCheck.Save(dir, SettingsCheck.AsGiven(U.Lines(In("-switches.txt")), U.Lines(In("-uncapped.txt")), U.Lines(In("-pack-settings.txt"))), Path.Combine(dir, "game-log.txt"), label);
+            // (is it a result at all: RunValid, the same rule every reader of saved runs uses)
+            if ((bool)run["counted"] && RunValid.Reason(run, dir) is string invalid)
+            {
+                run["counted"] = false; run["integrity_issue"] = invalid; U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
+                U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {invalid}"); Runner.Event($"{label}: not counted: {invalid}");
+            }
             BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
             Stats.FromRun(dir, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
             if (rn != "warm") Community.FromRun(dir, label);   // (only when the person turned Share my benchmark results on, and only a fair, uncapped run)
@@ -277,12 +283,12 @@ namespace Ltl
             try
             {
                 var mine = new List<object>();
-                foreach (var rd in Directory.GetDirectories(bdir)) { var jf = Path.Combine(rd, "run.json"); if (File.Exists(jf)) { try { var o = Json.Parse(U.Read(jf)); if (o is Dictionary<string, object>) mine.Add(o); } catch { } } }
-                bmd.AddRange(new[] { "", "## Run log", "", "| Run | Started | Extra settings | Got as far as | fps | 1% low | Counted | Memory | Result |", "|---|---|---|---|---|---|---|---|---|" });
+                foreach (var rd in Directory.GetDirectories(bdir)) { var jf = Path.Combine(rd, "run.json"); if (File.Exists(jf)) { if (RunValid.Read(rd) is Dictionary<string, object> o) mine.Add(o); } }
+                bmd.AddRange(new[] { "", "## Run log", "", "| Run | Started | Extra settings | Got as far as | Median fps | Average fps | 1% low | Counted | Memory | Result |", "|---|---|---|---|---|---|---|---|---|---|" });
                 foreach (var o in mine.OrderBy(o => Json.S(o, "started")))
                 {
                     var fr = Json.At(o, "frames"); bool c = Json.B(o, "counted");
-                    bmd.Add($"| {Json.S(o, "run")} | {Json.S(o, "started")} | {string.Join(" ", Json.L(o, "extra_settings").Select(v => Convert.ToString(v)))} | {Json.S(o, "reached")} | {(c ? Fn(Json.At(fr, "fps_median"), "0.0") : "")} | {(c ? Fn(Json.At(fr, "fps_1pct_low"), "0.0") : "")} | {(c ? "yes" : "no")} | {Json.S(o, "memory")} | {(Json.S(o, "result") ?? "").Replace("|", "/")} |");
+                    bmd.Add($"| {Json.S(o, "run")} | {Json.S(o, "started")} | {string.Join(" ", Json.L(o, "extra_settings").Select(v => Convert.ToString(v)))} | {Json.S(o, "reached")} | {(c ? Fn(Json.At(fr, "fps_median"), "0.0") : "")} | {(c ? Fn(Json.At(fr, "fps_average"), "0.0") : "")} | {(c ? Fn(Json.At(fr, "fps_1pct_low"), "0.0") : "")} | {(c ? "yes" : "no")} | {Json.S(o, "memory")} | {(Json.S(o, "result") ?? "").Replace("|", "/")} |");
                 }
             }
             catch { }
@@ -315,8 +321,7 @@ namespace Ltl
             foreach (var bd in Directory.GetDirectories(Lab.Export))
                 foreach (var rd in Directory.GetDirectories(bd))
                 {
-                    var f = Path.Combine(rd, "run.json");
-                    if (File.Exists(f)) { try { var o = Json.Parse(U.Read(f)); if (o is Dictionary<string, object>) runs.Add(o); } catch { } }
+                    if (RunValid.Read(rd) is Dictionary<string, object> o) runs.Add(o);
                 }
             return runs.OrderBy(r => Json.S(r, "started")).ToList();
         }
@@ -353,7 +358,7 @@ namespace Ltl
                 "graphics card 3D/copy/compute use, the game's video and system memory) and the graphics card the game drew on: its power, temperature, clocks, fan and throttling (nvidia-smi on NVIDIA cards; " + (Os.Name == "Linux" ? "the card's driver, through the kernel," : "AMD's display library or Intel's graphics control library, and Windows,") + " on others)",
                 "where available.", "",
                 "## What the numbers mean", "",
-                "- fps: frames per second, the median over the timed seconds. 1% low and 0.1% low: the fps of the slowest 1% and 0.1% of frames (how bad the dips are).",
+                "- Median fps: the fps of the middle frame of the timed seconds. It is what the leaderboards, the community board and every comparison use, for deck tests and camera flights alike. Average fps: all frames over all seconds, a little lower, as slow frames weigh more in it. Compare a median only with a median. 1% low and 0.1% low: the fps of the slowest 1% and 0.1% of frames (how bad the dips are).",
                 "- Frame time: milliseconds per frame (33.3 ms = 30 fps). p99: 99% of frames were faster than this.",
                 "- Stutters: frames that took over twice the median frame time.",
                 "- CPU busy: CPU time on each frame. GPU busy: graphics card time on each frame. Whichever is larger is what holds the fps back ('Limited by').",
@@ -370,22 +375,22 @@ namespace Ltl
                 var workload = example == null ? "legacy timing" : Json.S(example, "trigger") + " / " + Json.S(example, "requested_seconds") + " s";
                 var script = Json.S(example, "input_sha256") ?? "";
                 if (script.Length > 0) workload += " / input " + script.Substring(0, Math.Min(10, script.Length));
-                md.AddRange(new[] { "", "### " + RunTools.Shown(ts) + " / " + workload, "", "| Build | Console | Counted runs | fps (median of runs) | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
-                    "|---|---|---|---|---|---|---|---|---|---|---|---|" });
+                md.AddRange(new[] { "", "### " + RunTools.Shown(ts) + " / " + workload, "", "| Build | Console | Counted runs | Median fps | Average fps | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
+                    "|---|---|---|---|---|---|---|---|---|---|---|---|---|" });
                 foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
                 {
                     var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
                     Func<string, string, string> m = (k, fmt) => { var v = Med(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
                     var lim = f.Select(x => Json.S(x, "limited_by")).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
                     var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
-                    md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
+                    md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_average", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
                 }
             }
-            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Capture tools | Started | fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|---|" });
+            md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Capture tools | Started | Median fps | Average fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|" });
             foreach (var r in runs)
             {
                 var f = Json.At(r, "frames");
-                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {(SetOf(r) == "" ? "none" : SetOf(r))} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {Json.S(r, "reached")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
+                md.Add($"| {Json.S(r, "build")} | {Json.S(r, "run")} | {Json.S(r, "console")} | {(SetOf(r) == "" ? "none" : SetOf(r))} | {Json.S(r, "started")} | {Fn(Json.At(f, "fps_median"), "0.0")} | {Fn(Json.At(f, "fps_average"), "0.0")} | {Fn(Json.At(f, "fps_1pct_low"), "0.0")} | {Fn(Json.At(f, "frametime_p99_ms"), "0.0")} | {Json.S(f, "stutters")} | {(Json.B(r, "counted") ? "yes" : "no")} | {Json.S(r, "reached")} | {(Json.S(r, "result") ?? "").Replace("|", "/")} |");
             }
             md.AddRange(new[] { "", "## Builds: where they came from and how they are started", "" });
             foreach (var g in runs.GroupBy(r => Json.S(r, "build")))
@@ -400,7 +405,7 @@ namespace Ltl
                 md.AddRange(new[] { "## Problems", "" });
                 foreach (var r in bad)
                 {
-                    md.Add($"### {Json.S(r, "build")} {Json.S(r, "run")}: {Json.S(r, "result")}"); md.Add("");
+                    md.Add($"### {Json.S(r, "build")} {Json.S(r, "run")}: {Json.S(r, "result")}"); md.Add(""); if (!string.IsNullOrEmpty(Json.S(r, "integrity_issue"))) { md.Add("Not counted: " + Json.S(r, "integrity_issue")); md.Add(""); }
                     var wf = Path.Combine(Lab.Export, Json.S(r, "build"), Json.S(r, "run"), "game-warnings.txt");
                     if (File.Exists(wf)) { md.Add("```"); md.AddRange(U.Lines(wf).Take(12)); md.Add("```"); md.Add(""); }
                 }

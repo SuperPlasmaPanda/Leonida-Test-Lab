@@ -65,6 +65,64 @@ namespace Ltl
                 var why = Community.Why(r, Check(), Spread(41.2), 144); if (why == null || !why.Contains("card timer")) throw new Exception("a run with the card timer on was shared: " + why);
                 r["tools"] = D("nvidia-smi", "on (default)"); if (Community.Why(r, Check(), Spread(41.2), 144) != null) throw new Exception("a run without the timer was refused");
             });
+            // The Linux runs of 21 Dec 2026 that were counted and were no results, by what their files say.
+            step("valid runs: a camera that stood still, a flight that stayed on the porch", () =>
+            {
+                var deck = RunOf(37.2); var flight = RunOf(47.9, route: "virage-downtown-60s");
+                string why(object run, double moved) => RunValid.Why(run, Check(), moved, new string[0]);
+                foreach (var still in new[] { 10.8, 9.1, 6.9, 11.8, 12.9 }) if (why(deck, still) == null) throw new Exception($"a deck run whose picture changed by {still} was counted");
+                foreach (var porch in new[] { 8.0, 6.6, 10.2, 8.5 }) if (why(flight, porch)?.Contains("route") != true) throw new Exception($"a flight on the porch ({porch}) was counted");
+                foreach (var turned in new[] { 57.1, 63.3, 75.05, 78.1 }) if (why(deck, turned) != null) throw new Exception($"a deck run that turned ({turned}) was refused");
+                foreach (var flew in new[] { 33.0, 43.5, 49.9 }) if (why(flight, flew) != null) throw new Exception($"a flight that flew ({flew}) was refused");
+                if (RunValid.Why(deck, null, null, new string[0]) != null) throw new Exception("an old run with nothing recorded against it was refused");
+            });
+            step("valid runs: only the pictures of the timed seconds are read", () =>
+            {
+                Dictionary<string, string> at(double t, double c) => new Dictionary<string, string> { ["time_s"] = U.F(t, "0"), ["picture_change"] = c < 0 ? "" : U.F(c, "0.0") };
+                var rows = new[] { at(10, 90), at(20, 95), at(72, 10), at(76, 11), at(80, 9), at(84, 10), at(88, -1), at(120, 90), at(130, 90) };
+                if (RunValid.Moved(rows, 70, 30, false) != 10) throw new Exception("the loading or the end was taken for the timing");
+                if (RunValid.Moved(rows.Take(4), 70, 30, false) != null) throw new Exception("two pictures were enough to judge a run");
+                if (RunValid.Moved(rows, 100, 30, true) != null) throw new Exception("a flight's few pictures were enough");
+            });
+            step("valid runs: another window size, and tests of the Lab's own tools", () =>
+            {
+                var log = new[] { "I +0001.668402 f-      nativ64-run/439432         gpu.swapchain          extent=1706x896 surface_extent=1706x896 format=44 colour_space=0 mode=immediate images=3 window_px=1706x896 flags=focus" };
+                object check(string size) => Json.Parse(Json.Write(SettingsCheck.ToJson(SettingsCheck.Run(new[] { "NATIV64_VKX_RESOLUTION=" + size }, log))));
+                var why = RunValid.Why(RunOf(30.3, route: "virage-downtown-60s"), check("2560x1440"), 46.75, new string[0]);
+                if (why == null || !why.Contains("1706x896")) throw new Exception("a flight in a 1706x896 window set to 2560x1440 was counted: " + why);
+                if (RunValid.Why(RunOf(30.3), check("1706x896"), 60, new string[0]) != null) throw new Exception("a run at the size it asked for was refused");
+                foreach (var l in new[] { "HOOK=2", "DEEP=1", "CARDTIMES=1", "FLIGHT=lab" }) if (RunValid.Why(RunOf(33), Check(), 60, new[] { "TIMED=44", l }) == null) throw new Exception(l + " was counted");
+                if (RunValid.Why(RunOf(33), Check(), 60, new[] { "HOOK=0", "TIMER=0", "DEEP=0" }) != null) throw new Exception("a run without the tools was refused");
+                var r = RunOf(33); r["why"] = "the same flight with today's code. Not ranked"; if (RunValid.Why(r, Check(), 60, new string[0]) == null) throw new Exception("a run whose purpose says Not ranked was counted");
+            });
+            step("valid runs: a refused run cannot be shared, and says why", () =>
+            {
+                var r = RunOf(41.2, counted: false); r["integrity_issue"] = "the camera did not turn";
+                var why = Community.Why(r, Check(), Spread(41.2), 144); if (why == null || !why.Contains("did not turn")) throw new Exception("shared, or no reason: " + why);
+                if (Runner.UsesMenuInput(Runner.TurningStart, false)) throw new Exception("the default deck test does not turn the camera");
+            });
+            step("community: the benchmark's own settings are no changes, whatever the build calls them", () =>
+            {
+                var own = new[] { "NATIV64_VKX_PRESET=medium" }; var r = RunOf(35); r["extra_settings"] = new List<object> { "NATIV64_VKX_PRESET=medium", "NATIV64_VKX_RESOLUTION=2560x1440", "NATIV64_VKX_UPSCALER=dlss", "NATIV64_VKX_UPSCALER_SCALE=0.6667",
+                    "NATIV64_VKX_DLSS_RR=on", "NATIV64_VKX_DLSS_FG=off", "NATIV64_VKX_MOTION_FG=off", "NATIV64_VKX_MOTION_BLUR=off", "NATIV64_VKX_FRAME_RATE=240", "NATIV64_VKX_VSYNC=off" };
+                var c = Community.Changes(r, own); if (c.Count > 0) throw new Exception("marked as changes: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
+                ((List<object>)r["extra_settings"])[0] = "NATIV64_VKX_PRESET=ps5_pro"; ((List<object>)r["extra_settings"]).Add("NATIV64_VKX_SHADOW_RESOLUTION=512");
+                c = Community.Changes(r, own); if (string.Join(",", c.Select(x => Json.S(x, "setting"))) != "NATIV64_VKX_PRESET,NATIV64_VKX_SHADOW_RESOLUTION") throw new Exception("a real change was left out: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
+            });
+            step("settings check: the cap and frame generation from the run's frames, never guessed", () =>
+            {
+                var asked = new[] { "NATIV64_VKX_FRAME_RATE=240", "NATIV64_VKX_DLSS_FG=off", "NATIV64_VKX_MOTION_FG=off", "NATIV64_VKX_MOTION_BLUR=off" };
+                string line(int s, double perSecond) => $"I +{100 + s:0000}.000000 f{s * perSecond:0}   gfx_present/1         metrics.frames         n={s} fps=35.0 interval_frames=35 frames={s * perSecond:0} last_present_us=1 src=x.cpp:1";
+                Measured of(double shown, double drawn) => Measured.Of(Spread(shown), 144, Measured.GameFrames(Enumerable.Range(0, 25).Select(s => line(s, drawn)), 100, 130), null);
+                SettingsCheck.Item item(Measured m, string name) => SettingsCheck.Run(asked, new[] { "a log that says nothing" }, m).Items.First(i => i.Name == name);
+                if (item(of(35, 35), "Frame cap").Ok != true || item(of(35, 35), "Frame generation").Ok != true) throw new Exception("an uncapped run without frame generation was not confirmed");
+                if (item(of(70, 35), "Frame generation").Ok != false) throw new Exception("twice the frames the game drew passed for no frame generation");
+                if (item(Measured.Of(Enumerable.Repeat(1000 / 60.0, 900).ToArray(), 144, null, null), "Frame cap").Ok != false) throw new Exception("frames held at 60 passed for a cap of 240");
+                if (item(Measured.Of(Spread(35), 144, null, null), "Frame generation").Ok != null) throw new Exception("frame generation was called off with nothing to show it");
+                if (item(null, "Frame cap").Ok != null || item(of(35, 35), "Motion blur").Ok != null) throw new Exception("a setting nothing shows was called confirmed");
+                if (!SettingsCheck.Run(asked, new[] { "x" }, of(35, 35)).Why.Contains("not confirmed")) throw new Exception("it does not say what is not confirmed");
+                if (SettingsCheck.Run(asked, new[] { "I x what=fg_active mode=2x multiplier=2x" }).Items.First(i => i.Name == "Frame generation").Ok != false) throw new Exception("frame generation on in the log was missed");
+            });
             step("community: only Community tests go out on their own", () =>
             {
                 // (every timed benchmark has the no-cap line now: a Community test is the run with COMMUNITY=1, run.json "community")

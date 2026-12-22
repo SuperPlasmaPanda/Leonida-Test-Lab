@@ -11,7 +11,7 @@
 //   set       references disagreeing by more than 0.5 fps; runs that differ in more than the change; runs with
 //             different capture tools (RunTools: WPR, RGP; Tracy and PIX in older runs; only like is compared with like)
 // Where the numbers come from (all per run, Results\Internal\<run>-* or Results\<build>\<run>\):
-//   fps (average), 1% and 0.1% low, stutters   run.json "frames" (else <run>-presentmon.csv)
+//   fps (average and median), 1% and 0.1% low, stutters   run.json "frames" (else <run>-presentmon.csv)
 //   RAM, VRAM (the card's, and the game's), shared GPU memory   pc-activity.csv (= <run>-telemetry.csv), mean of the timed seconds
 //   commit   <run>-memory.csv, game_committed_mb of the last row
 //   copystat "memory:" and "memory, windows:" lines   <run>-ztrx.err, the last of each (diagnostics builds)
@@ -148,7 +148,7 @@ namespace Ltl
             var flags = setFlags.Concat(rows.SelectMany(r => r.Flags.Select(x => $"{r.Label}: {x}"))).ToList();
             var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["tool_set"] = sets.Count == 1 ? RunTools.Shown(sets[0].Key) : sets.Count == 0 ? null : "mixed: " + string.Join(" / ", sets.Select(g => RunTools.Shown(g.Key))), ["flags"] = flags, ["trusted"] = flags.Count == 0, ["settings_that_differ"] = differ,
                 ["means"] = new D { ["test"] = mt, ["reference"] = mr, ["difference_test_minus_reference"] = diff },
-                ["columns"] = "fps = average fps of the timed seconds; 1%, 0.1% = lows; stut = frames over twice the median; RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck); tool_set: the capture tools the runs used." };
+                ["columns"] = "average fps = all frames over the timed seconds (the verdict uses it); median fps = the middle frame, the number the leaderboards show; 1%, 0.1% = lows; stut = frames over twice the median; RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck); tool_set: the capture tools the runs used." };
             if (detail) o2["runs"] = rows.Select(r => (object)new D { ["label"] = r.Label, ["group"] = r.Group, ["status"] = r.Status, ["usable"] = r.Usable, ["tool_set"] = RunTools.Shown(r.ToolSet), ["fps_average"] = r.Fps, ["fps_median"] = r.FpsMedian, ["fps_1pct_low"] = r.Low1, ["fps_01pct_low"] = r.Low01,
                 ["stutters"] = r.Stutters, ["ram_mb"] = R0(r.Ram), ["vram_mb"] = R0(r.Vram), ["vram_game_mb"] = R0(r.VramGame), ["shared_gpu_mb"] = R0(r.Shared), ["commit_last_mb"] = r.Commit, ["timed_window"] = r.Window,
                 ["copystat_memory"] = r.MemoryLine, ["copystat_windows"] = r.WindowsLine, ["picture"] = string.Join(", ", r.Picture), ["flags"] = r.Flags }).ToList();
@@ -157,7 +157,7 @@ namespace Ltl
         static object R0(double? v) => v == null ? null : (object)Math.Round(v.Value);
         static readonly Dictionary<string, Func<Row, double?>> Cols = new Dictionary<string, Func<Row, double?>>
         {
-            ["fps"] = r => r.Fps, ["low_1pct"] = r => r.Low1, ["low_01pct"] = r => r.Low01, ["stutters"] = r => r.Stutters, ["ram_mb"] = r => r.Ram, ["vram_mb"] = r => r.Vram, ["vram_game_mb"] = r => r.VramGame,
+            ["fps"] = r => r.Fps, ["fps_median"] = r => r.FpsMedian, ["low_1pct"] = r => r.Low1, ["low_01pct"] = r => r.Low01, ["stutters"] = r => r.Stutters, ["ram_mb"] = r => r.Ram, ["vram_mb"] = r => r.Vram, ["vram_game_mb"] = r => r.VramGame,
             ["shared_gpu_mb"] = r => r.Shared, ["commit_mb"] = r => r.Commit, ["copystat_private_mb"] = r => r.Priv, ["copystat_in_ram_mb"] = r => r.PrivRam, ["windows_mb"] = r => r.Win, ["windows_over_mb"] = r => r.WinOver,
         };
 
@@ -166,17 +166,17 @@ namespace Ltl
             Func<double?, string, string> f = (v, fmt) => v == null ? "" : v.Value.ToString(fmt, U.Inv);
             Func<double?, double?, string> pair = (a, b) => a == null && b == null ? "" : $"{f(a, "0")}/{f(b, "0")}";
             var sb = new StringBuilder();
-            sb.Append("| run | grp | fps | 1% | 0.1% | stut | RAM | VRAM | shared | commit | priv/inRAM | windows/over | picture | flags |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+            sb.Append("| run | grp | average fps | median fps | 1% low | 0.1% low | stut | RAM | VRAM | shared | commit | priv/inRAM | windows/over | picture | flags |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
             foreach (var r in rows)
             {
                 var fl = r.Finished ? (r.Flags.Count == 0 ? "" : string.Join("; ", r.Flags.Select(x => Regex.Replace(x, ":.*$", "")).Distinct())) : r.Status ?? "not queued";
                 if (r.Finished && !r.Usable && r.Fps == null) fl = (r.Status ?? "") .Length > 70 ? r.Status.Substring(0, 70) + "..." : r.Status;
-                sb.Append($"| {r.Label} | {r.Group} | {f(r.Fps, "0.00")} | {f(r.Low1, "0.0")} | {f(r.Low01, "0.0")} | {f(r.Stutters, "0")} | {f(r.Ram, "0")} | {f(r.Vram, "0")} | {f(r.Shared, "0")} | {f(r.Commit, "0")} | {pair(r.Priv, r.PrivRam)} | {pair(r.Win, r.WinOver)} | {string.Join(", ", r.Picture)} | {fl} |\n");
+                sb.Append($"| {r.Label} | {r.Group} | {f(r.Fps, "0.00")} | {f(r.FpsMedian, "0.00")} | {f(r.Low1, "0.0")} | {f(r.Low01, "0.0")} | {f(r.Stutters, "0")} | {f(r.Ram, "0")} | {f(r.Vram, "0")} | {f(r.Shared, "0")} | {f(r.Commit, "0")} | {pair(r.Priv, r.PrivRam)} | {pair(r.Win, r.WinOver)} | {string.Join(", ", r.Picture)} | {fl} |\n");
             }
             Action<string, D, string> mean = (name, m, fmt0) =>
             {
                 if (m == null) return; Func<string, double?> g = k => Num(m[k]);
-                sb.Append($"| **{name}** | {(m.ContainsKey("runs") ? m["runs"] + " runs" : "")} | {f(g("fps"), "+0.00;-0.00;0.00".Replace("+", fmt0))} | {f(g("low_1pct"), "+0.0;-0.0;0.0".Replace("+", fmt0))} | {f(g("low_01pct"), "+0.0;-0.0;0.0".Replace("+", fmt0))} | {f(g("stutters"), "+0;-0;0".Replace("+", fmt0))} | {f(g("ram_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("vram_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("shared_gpu_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("commit_mb"), "+0;-0;0".Replace("+", fmt0))} | {pair(g("copystat_private_mb"), g("copystat_in_ram_mb"))} | {pair(g("windows_mb"), g("windows_over_mb"))} | | {(m.ContainsKey("fps_pct") ? $"fps {Num(m["fps_pct"]):+0.0;-0.0;0.0}%" : "")} |\n");
+                sb.Append($"| **{name}** | {(m.ContainsKey("runs") ? m["runs"] + " runs" : "")} | {f(g("fps"), "+0.00;-0.00;0.00".Replace("+", fmt0))} | {f(g("fps_median"), "+0.00;-0.00;0.00".Replace("+", fmt0))} | {f(g("low_1pct"), "+0.0;-0.0;0.0".Replace("+", fmt0))} | {f(g("low_01pct"), "+0.0;-0.0;0.0".Replace("+", fmt0))} | {f(g("stutters"), "+0;-0;0".Replace("+", fmt0))} | {f(g("ram_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("vram_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("shared_gpu_mb"), "+0;-0;0".Replace("+", fmt0))} | {f(g("commit_mb"), "+0;-0;0".Replace("+", fmt0))} | {pair(g("copystat_private_mb"), g("copystat_in_ram_mb"))} | {pair(g("windows_mb"), g("windows_over_mb"))} | | {(m.ContainsKey("fps_pct") ? $"fps {Num(m["fps_pct"]):+0.0;-0.0;0.0}%" : "")} |\n");
             };
             mean("mean test", mt, ""); mean("mean ref", mr, ""); mean("test - ref", diff, "+");
             return sb.ToString();
@@ -206,6 +206,8 @@ namespace Ltl
 
             // Timing.
             var st = r.Status; bool deckTimed = Regex.IsMatch(st, "timed by " + FrameTimer.Either + @" for \d+ s from the deck"); r.DeckSeen = st.Contains("from the deck");
+            // (timed from the world with the camera turning: how the deck test starts by default)
+            deckTimed = deckTimed || (Json.S(Json.At(SavedResult.ReadReport(label), "measurement"), "trigger") ?? "").StartsWith("world:");
             if (r.Fps != null && !deckTimed)
                 r.Flags.Add(st.Contains("window title") ? "timing: from the window title (PresentMon saw no frames: PC locked?); lows not comparable"
                     : st.Contains("deck was not recognised") ? "timing: PresentMon, but the deck was not recognised (timed from a fixed time)"
@@ -215,7 +217,7 @@ namespace Ltl
             var saved = SavedResult.ReadReport(label);
             r.ToolSet = SavedResult.FromReport(saved)?.Tools ?? RunTools.Of(label);
             // (a run with a saved result says itself whether it counts: that wins over the words of its status)
-            bool savedSays = Json.S(saved, "result_schema") == "1", savedCounted = savedSays && Json.B(saved, "counted");
+            bool savedSays = Json.S(saved, "result_schema") == "1", savedCounted = savedSays && (Json.B(saved, "counted") || RunValid.ToolTest(saved));
             // (the timer its saved result names wins over the words of its status too)
             bool savedPm = !savedSays || FrameTimer.Is(Json.S(saved, "method"));
             r.Usable = r.Fps != null && deckTimed && savedPm && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)

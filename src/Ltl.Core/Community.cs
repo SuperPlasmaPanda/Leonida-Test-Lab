@@ -70,7 +70,7 @@ namespace Ltl
         public static string Why(object run, object check, double[] frameMs, double refreshHz)
         {
             if (run == null) return "no run report";
-            if (!Json.B(run, "counted")) return "the Lab didn't count this run";
+            if (!Json.B(run, "counted")) return "the Lab didn't count this run" + (Json.S(run, "integrity_issue") is { Length: > 0 } not ? ": " + not : "");
             var fr = Json.At(run, "frames"); var fps = Json.N(fr, "fps_median"); var low = Json.N(fr, "fps_1pct_low");
             if (fps == null || low == null) return "no frame numbers";
             // (the board takes 20 s or more, as its relay checks: a shorter run was sent and refused there, 21 Dec 2026)
@@ -158,16 +158,16 @@ namespace Ltl
                 ["frame_hist"] = Hist(frameMs),
             };
             // (what the run changed from its build's defaults: only when it changed something, so a base run's upload is as it was)
-            var changes = Changes(run, LauncherDefaults(Json.S(run, "exe"))); if (changes.Count > 0) up["changes"] = changes;
+            var changes = Changes(run, OwnDefaults(Json.S(run, "exe"))); if (changes.Count > 0) up["changes"] = changes;
             return up;
         }
 
         // Settings that every board run sets its own way, whatever the build: they are the benchmark itself (no frame cap,
         // V-sync or pacing cap; the picture size and shape; the upscaler, its mode and ray reconstruction; motion blur; no frame
         // generation; no controller or overlay), or where things are on this PC (folders, files, which card). Keys after the prefix.
-        const string StandardRx = @"^(FRAME_RATE|FRAME_CAP|FRAME_CAP_SHOWN|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|NO_TEARING|FRAME_PACING|FRAME_PACING_FPS|"
-            + @"RESOLUTION|WIDTH|HEIGHT|ULTRAWIDE|DISPLAY|FULLSCREEN|WINDOWED|UPSCALER|UPSCALER_SCALE|RENDER_SCALE|DLSS|DLSS_MODE|DLSS_PRESET|RR|RAY_RECONSTRUCTION|"
-            + @"MOTION_BLUR|FRAME_GENERATION|FG|DUALSENSE|DS_[A-Z_]+|INPUT_SCRIPT|PAD_[A-Z_]+|CONTROLLER|CONTROLS|MNK_BINDINGS|D3D12_ADAPTER|ADAPTER|KEYS|PERF_OVERLAY|OVERLAY|METRICS|LOG|"
+        const string StandardRx = @"^(?:VKX_)?(FRAME_RATE|FRAME_CAP|FRAME_CAP_SHOWN|FPS_LIMIT|FPS_CAP|MAX_FPS|VSYNC|NO_TEARING|FRAME_PACING|FRAME_PACING_FPS|"
+            + @"RESOLUTION|WINDOW_SIZE|WIDTH|HEIGHT|ULTRAWIDE|DISPLAY|FULLSCREEN|WINDOWED|UPSCALER|UPSCALER_SCALE|RENDER_SCALE|DLSS|DLSS_MODE|DLSS_PRESET|RR|DLSS_RR|RAY_RECONSTRUCTION|"
+            + @"MOTION_BLUR|FRAME_GENERATION|FG|DLSS_FG|MOTION_FG|DUALSENSE|DS_[A-Z_]+|INPUT_SCRIPT|PAD_[A-Z_]+|CONTROLLER|CONTROLS|MNK_BINDINGS|D3D12_ADAPTER|ADAPTER|KEYS|PERF_OVERLAY|OVERLAY|METRICS|LOG|"
             + @"GAMERTAG|SKIP_BINK|TEXPACK|SHADER_REPLACE|[A-Z_]*_(DIR|PATH|FILE))$";
 
         // What a run changed from its build's own defaults, beyond the standard benchmark settings: its own game settings
@@ -194,6 +194,8 @@ namespace Ltl
             return list;
         }
 
+        // What a build does when nothing is set: its pack's own= lines, and its launcher's defaults.
+        public static List<string> OwnDefaults(string exe) => LauncherDefaults(exe).Concat(Engine.OfExe(exe)?.Own ?? new string[0]).ToList();
         // A build's launcher defaults (launcher-defaults.txt beside its program, or in the folders above it up to the build's).
         public static List<string> LauncherDefaults(string exe)
         {
@@ -243,7 +245,7 @@ namespace Ltl
             if (!On) return "Share my benchmark results is off";
             try
             {
-                var run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); var check = Json.Parse(U.Read(Path.Combine(dir, "settings-check.json")));
+                var run = RunValid.Read(dir); var check = Json.Parse(U.Read(Path.Combine(dir, "settings-check.json")));
                 if (!string.IsNullOrWhiteSpace(boardWhy) && run is Dictionary<string, object> rd) rd["board_why"] = boardWhy;
                 var t = PmTable.Load(Path.Combine(dir, "frametimes.csv"));
                 var ms = t == null ? null : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();

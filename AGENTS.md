@@ -247,7 +247,7 @@ background work hit both the same. Noise is about ±0.5 fps: run at least 2 pair
 
 - The base: `preset` (`Data\Presets\<name>.txt`: line 1 the build's folder in `Builds\`, then `KEY=value` lines), or
   `build` (a folder in `Builds\`), with `base` lines on top (a key the preset has is replaced). `base` alone works too,
-  with a `REPO=` line. `LAUNCHER=1` and `EXTERNAL=deck` are added when the base has none.
+  with a `REPO=` line. `LAUNCHER=1` and `EXTERNAL=world:30` are added when the base has none.
 - `change`: the lines only the test runs get (a key the base has is replaced in the test runs). Several lines are one change.
 - It writes `<stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ...` as queue files that sort in that order (CRLF), and records
   the set in `Results\Internal\ab-sets\<stem>.json` (the runs, the change, `switch_check`).
@@ -323,7 +323,8 @@ The keys:
 | `ARGS=--console series-x` | the game's command line (series-x or series-s). Not needed with `LAUNCHER=1`: a `victory play` build's launcher passes `--console` itself. When both do, the test's own is used and the launcher's left out (VIctory stops at once on a second `--console`); the events say so |
 | `VICTORY_<NAME>=<value>` | a setting for the build (empty value: unset). See `build_settings` |
 | `LAUNCHER=capture` / `LAUNCHER=1` | read the build's launcher's settings fresh / from the last capture |
-| `EXTERNAL=deck` | time with PresentMon from the benchmark's spot (the leaderboard's method; the default) |
+| `EXTERNAL=world:30` | time from the world, 30 s after it is reached, with the camera turning (the leaderboard's deck test; the default) |
+| `EXTERNAL=deck` | time from a recognised still picture of the benchmark's spot. The camera stands still, so the run is never counted (RunValid) |
 | `EXTERNAL=<seconds>` | time with PresentMon from that many seconds after the start |
 | `MAXSECONDS=<n>` | queued by hand: stop the run after n seconds whatever happens. Queued by an agent (`FROM=agent`): past n seconds the run goes on while the game is still making shaders (a file written in its shader caches, the build's own and the graphics driver's, in the last 5 min), and stops once none has been for 5 min in a row |
 | `ENTERFROM=<n>` | the first automatic Enter press comes at n seconds instead of 4 (for testing whether early presses upset loading) |

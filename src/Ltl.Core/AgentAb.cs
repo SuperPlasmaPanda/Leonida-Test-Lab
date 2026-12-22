@@ -67,7 +67,7 @@ namespace Ltl
                 }
                 if ((err = Merge(baseLines, Strings(a, "base"), "base")) != null) return err;
                 if (!baseLines.Any(l => l.StartsWith("LAUNCHER="))) baseLines.Add("LAUNCHER=1");
-                if (!baseLines.Any(l => l.StartsWith("EXTERNAL="))) baseLines.Add("EXTERNAL=deck");
+                if (!baseLines.Any(l => l.StartsWith("EXTERNAL="))) baseLines.Add("EXTERNAL=" + Runner.TurningStart);
                 var change = Strings(a, "change").Where(l => !l.StartsWith("#")).ToList(); if (change.Count == 0) return "Give the change: KEY=value lines for the test runs.";
                 var same = change.Where(baseLines.Contains).ToList(); if (same.Count > 0) return $"The change is already in the base ({string.Join("; ", same)}): test and reference would be the same.";
                 var testLines = baseLines.ToList(); if ((err = Merge(testLines, change, "change")) != null) return err;

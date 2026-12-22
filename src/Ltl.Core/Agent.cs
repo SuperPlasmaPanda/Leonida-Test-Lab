@@ -465,7 +465,7 @@ namespace Ltl
                     if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
                     // (a frame cap, V-sync or pacing asked for here is meant, as in the settings explorer: kept, where other runs are uncapped)
                     if (set.Any(l => Runner.CapKey(l.Split('=')[0]))) lines.Add("CAP=keep");
-                    lines.AddRange(set); lines.Add("EXTERNAL=deck"); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "compile")) lines.Add("COMPILE=1");
+                    lines.AddRange(set); if (!set.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=" + Runner.TurningStart); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "compile")) lines.Add("COMPILE=1");
                     Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
                 }
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),

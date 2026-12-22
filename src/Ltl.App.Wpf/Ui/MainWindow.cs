@@ -710,7 +710,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var m in new[] { "S", "X" })
             {
                 var items = (E<ItemsControl>("Board" + m).ItemsSource as IEnumerable<BoardRow>)?.ToList(); if (items == null || items.Count == 0) continue;
-                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
+                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | Median fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
                 foreach (var r in items.Take(12)) t.AppendLine($"| {r.Rank} | {r.Key} | {r.Build} | {r.Fps} | {r.Low} | {r.Runs} | {r.Method} |");
             }
             Clipboard.SetText(t.ToString());

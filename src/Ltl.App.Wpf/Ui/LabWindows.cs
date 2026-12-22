@@ -238,7 +238,7 @@ namespace Ltl
             var nums = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             // fixed widths, so the numbers line up from card to card; a missing one keeps its place
             Action<string, string, double, double, string, string> stat = (v, l, wd, size, col, tip) => { var st = v == null ? new StackPanel() : Stat(v, l, size, col, tip); st.Width = wd; st.Margin = new Thickness(0); nums.Children.Add(st); };
-            stat(r.Fps, "fps", 76, 17, r.Kind == "Warm-up" ? Txt2C : AccC, r.Kind == "Warm-up" ? "A warm-up is never counted" : "Median fps of the timed seconds");
+            stat(r.Fps, "median fps", 76, 17, r.Kind == "Warm-up" ? Txt2C : AccC, r.Kind == "Warm-up" ? "A warm-up is never counted" : "Median fps of the timed seconds");
             stat(r.Low, "1% low", 72, 15, TxtC, null);
             stat(r.World, "to the world", 108, 15, TxtC, "Seconds from the game's start until the world was loaded");
             stat(r.Vram, "video memory", 112, 15, TxtC, "The game's own video memory when the world was loaded");

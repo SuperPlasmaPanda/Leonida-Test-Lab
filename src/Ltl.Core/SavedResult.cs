@@ -20,7 +20,7 @@ namespace Ltl
             object data;
             try { data = Json.Parse(U.Read(path)); }
             catch (Exception ex) { Diagnostics.Log("read run report", ex, label); return null; }
-            return string.Equals(Json.S(data, "label"), label, StringComparison.OrdinalIgnoreCase) ? data : null;
+            return string.Equals(Json.S(data, "label"), label, StringComparison.OrdinalIgnoreCase) ? RunValid.Judge(data, Path.GetDirectoryName(path)) : null;
         }
 
         // The system a run ran on, "linux" or "windows", from the PC facts kept with it (a run from before 3.0, or one with no report: Windows).
@@ -78,6 +78,7 @@ namespace Ltl
                     if ((saved.Counted || saved.Tools.Contains(RunTools.GenFrames)) && saved.Fps > 0) yield return saved;
                     continue;
                 }
+                if (report != null && RunValid.Reason(report, Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label))) != null) continue;
                 if (!U.TryD(row.Get("fps"), out var fps) || fps <= 0) continue;
                 var info = Data.Info(label);
                 var route = RouteResult.Parse(row.Get("result"));

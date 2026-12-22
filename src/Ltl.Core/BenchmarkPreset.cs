@@ -54,7 +54,7 @@ namespace Ltl
                 if (U.Key(result, key) == null) result.Add(key + "=" + value);
             }
             AddDefault("TIMED", Lab.GetInt("TimedSeconds", 20, 10, 180).ToString(U.Inv));
-            AddDefault("EXTERNAL", "deck");
+            AddDefault("EXTERNAL", Runner.TurningStart);
             if (freezeTools)
             {
                 AddDefault("WPR", RunTools.On("wpr") ? RunTools.WprProfiles : "0");

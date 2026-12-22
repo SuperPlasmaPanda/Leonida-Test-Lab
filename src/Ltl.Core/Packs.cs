@@ -44,7 +44,7 @@ namespace Ltl
         // anySystem: read a pack of the other system too (a Lab folder Windows and Linux share: Refresh)
         public static Engine Parse(string text, bool anySystem = false)
         {
-            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); string system = "";
+            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); var own = new List<string>(); string system = "";
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 var l = raw.Trim(); if (l == "" || l.StartsWith("#")) continue;
@@ -74,6 +74,7 @@ namespace Ltl
                     case "keys": e.KeyMasks = v == "masks"; break;
                     case "flight": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*=\S*)*$")) e.Flight = v; break;
                     case "test": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) tests.Add(v); break;
+                    case "own": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) own.Add(v); break;   // (what the build does when the setting is not given)
                     case "uncapped": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) nocap.Add(v); break;
                     case "detect": e.Detect = list(); break;
                     case "needs": e.Needs = list(); break;
@@ -85,6 +86,7 @@ namespace Ltl
                 }
             }
             e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
+            e.Own = own.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             e.InTests = tests.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.NoCap = nocap.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             if (!anySystem && system != "" && !system.Equals(Os.Name, StringComparison.OrdinalIgnoreCase)) return null;
             // (a name is a plain word, the exe names plain file names: nothing else is accepted)

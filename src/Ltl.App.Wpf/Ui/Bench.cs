@@ -92,7 +92,9 @@ namespace Ltl
             var f = new Fair(); var dir = Report.RunDir(label); var logPath = dir == null ? null : Path.Combine(dir, "game-log.txt");
             if (logPath == null || !File.Exists(logPath)) { f.Why = "No game log was kept for this run, so its settings can't be checked."; return f; }
             f.RunDir = dir;
-            var r = SettingsCheck.Run(U.Lines(Lab.R(label + "-switches.txt")), SettingsCheck.Window(File.ReadAllLines(logPath)));
+            // (what the game was really given, and its frames where the log is silent: as the check saved with the run)
+            var whole = File.ReadAllLines(logPath);
+            var r = SettingsCheck.Run(SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), U.Lines(Lab.R(label + "-pack-settings.txt"))), SettingsCheck.Window(whole), Measured.OfRun(dir, label, whole));
             foreach (var i in r.Items)
             {
                 if (i.Asked.Count > 0) { f.State[i.Name] = i.Ok; f.Said[i.Name] = i.Said; }
@@ -252,7 +254,7 @@ namespace Ltl
             // header row (click: sort)
             var hg = ColGrid(); hg.Height = 28; DockPanel.SetDock(hg, Dock.Top);
             var hb = new Border { Child = hg, BorderBrush = Brush(LineC), BorderThickness = new Thickness(0, 0, 0, 1), ToolTip = "Click a row: A, then B · Ctrl-click: C · right-click: more · click a heading: sort" }; DockPanel.SetDock(hb, Dock.Top);
-            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "FPS", "fps", "fps: the median of the timed seconds (its best setup)"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("ram", "RAM", "ram", "The game's RAM while timed, GB (median of its runs)"), Tuple.Create("vram", "VRAM", "vram", "The game's video memory while timed, GB (median of its runs). Amber: the card is nearly full"), Tuple.Create("smooth", "SMOOTH", "smooth", "Frames within ±10% of the median frame time: higher is steadier (its best setup)"), Tuple.Create("lat", "LATENCY", "lat", "PC latency in ms (approx where input is not measured): from the game handing over a frame until it is on screen. Lower is better"), Tuple.Create("bound", "BOUND", "bound", "What holds it back: GPU (the card is busy almost all of each frame), CPU (the card waits for work) or mixed"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
+            foreach (var c in new[] { Tuple.Create("rank", "#", "fps", "Rank by fps"), Tuple.Create("build", "BUILD", "build", "The build, its best setup and what it ran with"), Tuple.Create("fps", "MEDIAN FPS", "fps", "Median fps: the middle frame of the timed seconds (its best setup)"), Tuple.Create("low", "1% LOW", "low", "fps of the slowest 1% of frames"), Tuple.Create("low01", "0.1% LOW", "low01", "fps of the slowest 0.1% of frames"), Tuple.Create("stut", "STUTTERS", "stut", "Frames over twice the median frame time, per run"), Tuple.Create("noise", "±", "noise", "How much its runs differ (fps)"), Tuple.Create("ram", "RAM", "ram", "The game's RAM while timed, GB (median of its runs)"), Tuple.Create("vram", "VRAM", "vram", "The game's video memory while timed, GB (median of its runs). Amber: the card is nearly full"), Tuple.Create("smooth", "SMOOTH", "smooth", "Frames within ±10% of the median frame time: higher is steadier (its best setup)"), Tuple.Create("lat", "LATENCY", "lat", "PC latency in ms (approx where input is not measured): from the game handing over a frame until it is on screen. Lower is better"), Tuple.Create("bound", "BOUND", "bound", "What holds it back: GPU (the card is busy almost all of each frame), CPU (the card waits for work) or mixed"), Tuple.Create("runs", "RUNS", "runs", "Timed runs"), Tuple.Create("fair", "FAIR", "fair", "Do the settings it asked for show in the game's log?") })
             {
                 var key = c.Item3; bool on = benchSort == key && c.Item1 != "rank";
                 var t = c.Item1 == "build" || c.Item1 == "rank" ? Tx(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold) : Num(c.Item2 + (on ? (benchDesc ? " ↓" : " ↑") : ""), 11, on ? TxtC : Txt3C, FontWeights.SemiBold);
@@ -427,7 +429,7 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(96, 2, 28, 8) };
             var labels = ln.Setups.SelectMany(s => (s.Labels ?? "").Split('|').Where(l => l != "").Select(l => new { l, s })).OrderByDescending(x => FileTime(x.l)).ToList();
             var hg = ColGrid(); hg.Margin = new Thickness(-96, 0, -28, 2);
-            foreach (var h in new[] { Tuple.Create("build", "RUN"), Tuple.Create("fps", "FPS"), Tuple.Create("low", "1% LOW"), Tuple.Create("low01", "0.1% LOW"), Tuple.Create("stut", "STUTTERS"), Tuple.Create("ram", "RAM"), Tuple.Create("vram", "VRAM"), Tuple.Create("smooth", "SMOOTH"), Tuple.Create("lat", "LATENCY"), Tuple.Create("bound", "BOUND"), Tuple.Create("fair", "FAIR") })
+            foreach (var h in new[] { Tuple.Create("build", "RUN"), Tuple.Create("fps", "MEDIAN FPS"), Tuple.Create("low", "1% LOW"), Tuple.Create("low01", "0.1% LOW"), Tuple.Create("stut", "STUTTERS"), Tuple.Create("ram", "RAM"), Tuple.Create("vram", "VRAM"), Tuple.Create("smooth", "SMOOTH"), Tuple.Create("lat", "LATENCY"), Tuple.Create("bound", "BOUND"), Tuple.Create("fair", "FAIR") })
             { var t = h.Item1 == "build" ? Tx(h.Item2, 11, Txt3C, FontWeights.SemiBold) : Num(h.Item2, 11, Txt3C, FontWeights.SemiBold); if (h.Item1 != "build" && h.Item1 != "fair") t.Margin = new Thickness(0, 0, 8, 0); if (h.Item1 == "fair") t.HorizontalAlignment = HorizontalAlignment.Center; Put(hg, t, h.Item1); }
             sp.Children.Add(hg);
             foreach (var x in labels)
@@ -531,7 +533,7 @@ namespace Ltl
                     var nl = new DockPanel(); var sm = SystemMark(SavedResult.SystemOfRuns(x.Item1.Labels)); DockPanel.SetDock(sm, Dock.Left); nl.Children.Add(sm); nl.Children.Add(n); st.Children.Add(nl);
                     st.Children.Add(Tx(Shown(x.Item1.Key) + " · " + x.Item1.Runs + (x.Item1.Runs == 1 ? " run" : " runs"), 11, Txt3C));
                     var f = new TextBlock { Margin = new Thickness(0, 4, 0, 0) }; Typography.SetNumeralAlignment(f, FontNumeralAlignment.Tabular);
-                    f.Inlines.Add(new Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);
+                    f.Inlines.Add(new Run(x.Item1.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) }); f.Inlines.Add(new Run(" median fps") { FontSize = 13, Foreground = Brush(Txt2C) }); st.Children.Add(f);
                 }
                 Grid.SetColumn(box, col); sides.Children.Add(box); col += 2;
             }
@@ -725,7 +727,7 @@ namespace Ltl
                 s.Children.Add(v); stats.Children.Add(s);
             };
             Func<string, string, string> fmt = (k, fm) => StatOf(f, k) is double d ? d.ToString(fm, U.Inv) : "–";
-            stat("fps", ri != null ? U.F(ri.Fps, "0.0") : fmt("fps_median", "0.0"), "", AccC); stat("1% low", ri?.Low != null ? U.F(ri.Low.Value, "0.0") : fmt("fps_1pct_low", "0.0"), "fps", null);
+            stat("median fps", ri != null ? U.F(ri.Fps, "0.0") : fmt("fps_median", "0.0"), "", AccC); stat("1% low", ri?.Low != null ? U.F(ri.Low.Value, "0.0") : fmt("fps_1pct_low", "0.0"), "fps", null);
             stat("0.1% low", fmt("fps_01pct_low", "0.0"), "fps", null); stat("stutters", fmt("stutters", "0"), "", StatOf(f, "stutters") > 20 ? WarnC : null);
             stat("99% frame time", fmt("frametime_p99_ms", "0.0"), "ms", null); stat("CPU · GPU busy", fmt("cpu_busy_ms_median", "0.0") + " · " + fmt("gpu_busy_ms_median", "0.0"), "ms", null);
             var mem = MemOf(label); stat("RAM · VRAM", G(mem?.Ram) + " · " + G(mem?.Vram), "GB", mem?.Spill == true ? WarnC : null); ((FrameworkElement)stats.Children[stats.Children.Count - 1]).ToolTip = MemTip(mem, true) + "\n" + MemTip(mem, false);

@@ -291,7 +291,7 @@ namespace Ltl
                 var img = E<Image>($"Cmp{l}Pic");
                 if (r == null) { img.Source = null; img.Tag = null; TB($"Cmp{l}Name").Text = ""; TB($"Cmp{l}Info").Text = ""; TB($"Cmp{l}Fps").Text = ""; continue; }
                 TB($"Cmp{l}Name").Text = Shown(r.Key); TB($"Cmp{l}Info").Text = $"Series {r.Mode} · {r.Build} · {r.Runs} run{(r.Runs != 1 ? "s" : "")} · {r.Method}" + (string.IsNullOrEmpty(r.Note) ? "" : "\n" + r.Note);
-                TB($"Cmp{l}Fps").Text = r.Fps + " fps";
+                TB($"Cmp{l}Fps").Text = r.Fps + " median fps";
                 LoadPic(img, r.Labels);
             }
             ui["CmpFull"].IsEnabled = ui["CmpPics"].IsEnabled = ui["CmpText"].IsEnabled = a != null && b != null;
@@ -322,7 +322,7 @@ namespace Ltl
             Func<List<RunFrames>, Func<RunFrames, double?>, double?> mid = (runs, get) => { var v = runs.Select(get).Where(x => x != null).Select(x => x.Value).ToList(); return v.Count > 0 ? U.Median(v) : (double?)null; };
             Func<RunFrames, string, double?> st = (r, k) => r.Stats != null && r.Stats.TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v, U.Inv) : (double?)null;
             var defs = new List<Tuple<string, Func<RunFrames, double?>, bool, string>> {
-                Tuple.Create("fps", (Func<RunFrames, double?>)(r => st(r, "fps_median")), true, "0.0"), Tuple.Create("1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_1pct_low")), true, "0.0"),
+                Tuple.Create("median fps", (Func<RunFrames, double?>)(r => st(r, "fps_median")), true, "0.0"), Tuple.Create("average fps", (Func<RunFrames, double?>)(r => st(r, "fps_average")), true, "0.0"), Tuple.Create("1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_1pct_low")), true, "0.0"),
                 Tuple.Create("0.1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_01pct_low")), true, "0.0"), Tuple.Create("99% frame ms", (Func<RunFrames, double?>)(r => st(r, "frametime_p99_ms")), false, "0"),
                 Tuple.Create("stutters / run", (Func<RunFrames, double?>)(r => st(r, "stutters")), false, "0"), Tuple.Create("CPU busy ms", (Func<RunFrames, double?>)(r => st(r, "cpu_busy_ms_median")), false, "0.0"),
                 Tuple.Create("GPU busy ms", (Func<RunFrames, double?>)(r => st(r, "gpu_busy_ms_median")), false, "0.0"), Tuple.Create("game memory GB", (Func<RunFrames, double?>)(r => r.Ram / 1024), false, "0.0") };
@@ -334,7 +334,7 @@ namespace Ltl
                 if (va != null && vb != null && Math.Abs(va.Value) > 0.0001)
                 {
                     double pc = 100 * (vb.Value - va.Value) / Math.Abs(va.Value); o.Diff = pc.ToString("+0;-0;0", U.Inv) + "%";
-                    if (Math.Abs(pc) >= 2 && !(d.Item1 == "fps" && !cmpReal)) o.DiffColor = Brush((pc > 0) == d.Item3 ? "#4FD1C5" : "#FF8A8A");
+                    if (Math.Abs(pc) >= 2 && !(d.Item1.EndsWith(" fps") && !d.Item1.Contains("low") && !cmpReal)) o.DiffColor = Brush((pc > 0) == d.Item3 ? "#4FD1C5" : "#FF8A8A");
                 }
                 if (va != null || vb != null) rows.Add(o);
             }

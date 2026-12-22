@@ -1213,6 +1213,11 @@ namespace Ltl
 
         }
 
+        // How the deck test starts unless a test says otherwise: timed from the world, with the script that turns the camera.
+        // (EXTERNAL=deck waits for a still picture of the deck and gives the menu script, so its camera stands still: a way to
+        // look at one view, never a result, RunValid)
+        internal const string TurningStart = "world:30";
+
         internal static bool UsesMenuInput(string timing, bool route) =>
             route || string.IsNullOrWhiteSpace(timing) || timing.Equals("deck", StringComparison.OrdinalIgnoreCase);
 
