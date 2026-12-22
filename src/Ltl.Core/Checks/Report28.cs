@@ -13,6 +13,41 @@ namespace Ltl
         static List<Dictionary<string, string>> Rows(int n, int ms, params int[] blank) => Enumerable.Range(0, n).Select(i => new Dictionary<string, string>
         { ["timestamp"] = blank.Contains(i) ? "" : new DateTime(2026, 12, 20, 4, 0, 0).AddMilliseconds(ms * i).ToString("yyyy/MM/dd HH:mm:ss.fff", U.Inv) }).ToList();
 
+        // CardSeconds.RowTimes as it was before request #32 (the two ends of a gap searched again for each of its rows): kept
+        // here alone, to check that the faster one gives every row the same time.
+        static double[] RowTimesEachRow(IList<Dictionary<string, string>> rows)
+        {
+            int n = rows.Count; var o = new double[n]; if (n == 0) return o;
+            var t = new DateTime?[n];
+            for (int i = 0; i < n; i++) t[i] = rows[i].TryGetValue("timestamp", out var s) && DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var v) ? v : (DateTime?)null;
+            var good = Enumerable.Range(0, n).Where(i => t[i] != null).ToArray();
+            if (good.Length == 0) { for (int i = 0; i < n; i++) o[i] = i; return o; }
+            var tk = new long?[n];
+            foreach (var g in good) tk[g] = (t[g].Value - t[good[0]].Value).Ticks;
+            Func<int, int, double> step = (a, b) => (double)(tk[b].Value - tk[a].Value) / (b - a);
+            Func<int, bool> ok = i => i >= 0 && i < n && t[i] != null;
+            Func<double, double, bool> same = (x, y) => x > 0 && y > 0 && Math.Abs(x - y) <= 0.1 * y;
+            Func<long, long, int, int, long> along = (from, span, k, m) => from + (long)Math.Round((decimal)span * k / m);
+            var placed = (long?[])tk.Clone();
+            for (int i = 0; i < n; i++)
+            {
+                if (tk[i] != null) continue;
+                int p = i - 1; while (p >= 0 && t[p] == null) p--;
+                int q = i + 1; while (q < n && t[q] == null) q++;
+                if (p >= 0 && q < n)
+                {
+                    double st = step(p, q);
+                    if ((ok(p - 1) && same(step(p - 1, p), st)) || (ok(q + 1) && same(step(q, q + 1), st))) placed[i] = along(tk[p].Value, tk[q].Value - tk[p].Value, i - p, q - p);
+                }
+                else if (p < 0 && ok(q + 1) && ok(q + 2) && same(step(q, q + 1), step(q + 1, q + 2))) placed[i] = tk[q].Value - (tk[q + 1].Value - tk[q].Value) * (q - i);
+                else if (q >= n && ok(p - 1) && ok(p - 2) && same(step(p - 1, p), step(p - 2, p - 1))) placed[i] = tk[p].Value + (tk[p].Value - tk[p - 1].Value) * (i - p);
+            }
+            if (placed[0] == null) { for (int i = 0; i < n; i++) o[i] = -1; return o; }
+            long zero = placed[0].Value;
+            for (int i = 0; i < n; i++) o[i] = placed[i] == null || placed[i] < zero ? -1 : (placed[i].Value - zero) / (double)TimeSpan.TicksPerSecond;
+            return o;
+        }
+
         internal static void Run(Action<string, Action> step)
         {
             step("report #28: a blank timestamp never becomes the row's number", () =>
@@ -46,6 +81,33 @@ namespace Ltl
                 // no timestamps at all: one row a second, as before
                 var none = CardSeconds.RowTimes(Enumerable.Range(0, 4).Select(i => new Dictionary<string, string>()).ToList());
                 if (string.Join(",", none) != "0,1,2,3") throw new Exception("no timestamps: " + string.Join(",", none));
+            });
+            step("request #32: a gap's ends are found once, and every row's time is what searching for each row gave", () =>
+            {
+                var d = new DateTime(2026, 12, 20, 4, 0, 0); var rnd = new Random(32); int gaps = 0;
+                string Show(double[] v) => string.Join(",", v.Select(x => x.ToString("R", U.Inv)));
+                void Same(List<Dictionary<string, string>> rows, string what)
+                { var a = CardSeconds.RowTimes(rows); var b = RowTimesEachRow(rows); if (Show(a) != Show(b)) throw new Exception($"{what}: {Show(a)}, each row searched: {Show(b)}"); gaps++; }
+                List<Dictionary<string, string>> Make(int[] ms) => ms.Select(m => new Dictionary<string, string> { ["timestamp"] = m < 0 ? "[N/A]" : d.AddMilliseconds(m).ToString("yyyy/MM/dd HH:mm:ss.fff", U.Inv) }).ToList();
+                // gaps of every length at the start, in the middle and at the end, one and ten readings a second, alone and together
+                foreach (var ms in new[] { 100, 1000 }) for (int len = 1; len <= 12; len++)
+                {
+                    Same(Rows(40, ms, Enumerable.Range(0, len).ToArray()), $"start, {len} rows, {ms} ms");
+                    Same(Rows(40, ms, Enumerable.Range(15, len).ToArray()), $"middle, {len} rows, {ms} ms");
+                    Same(Rows(40, ms, Enumerable.Range(40 - len, len).ToArray()), $"end, {len} rows, {ms} ms");
+                    Same(Rows(40, ms, Enumerable.Range(0, len).Concat(Enumerable.Range(14, len)).Concat(Enumerable.Range(40 - len, len)).ToArray()), $"start, middle and end, {len} rows, {ms} ms");
+                }
+                // an uneven beat (rows the old rule left without a time), all blank, all but one blank, one row
+                Same(Make(new[] { 0, 100, -1, -1, 2000, 2100 }), "uneven middle"); Same(Make(new[] { -1, -1, 0, 100, 900 }), "uneven start"); Same(Make(new[] { 0, 100, 900, -1, -1 }), "uneven end");
+                Same(Make(new[] { -1, -1, -1 }), "all blank"); Same(Make(new[] { -1, 500, -1, -1 }), "one time"); Same(Make(new[] { -1 }), "one blank row"); Same(Make(new[] { 0 }), "one row");
+                // any mix: 300 files of 5 to 80 rows, steady or jittered, a tenth to nearly all of them blank
+                for (int f = 0; f < 300; f++)
+                {
+                    int n = 5 + rnd.Next(76), beat = rnd.Next(2) == 0 ? 100 : 1000, jitter = rnd.Next(3) == 0 ? beat / 2 : 0; double blank = 0.1 + rnd.NextDouble() * 0.85; int at = 0;
+                    var ms = new int[n]; for (int i = 0; i < n; i++) { at += beat + (jitter > 0 ? rnd.Next(jitter) : 0); ms[i] = rnd.NextDouble() < blank ? -1 : at; }
+                    Same(Make(ms), "mix " + f);
+                }
+                if (gaps < 400) throw new Exception("too few cases: " + gaps);
             });
             step("report #28: rows grouped by second once", () =>
             {

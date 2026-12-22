@@ -35,18 +35,21 @@ namespace Ltl
             Func<double, double, bool> same = (x, y) => x > 0 && y > 0 && Math.Abs(x - y) <= 0.1 * y;
             Func<long, long, int, int, long> along = (from, span, k, m) => from + (long)Math.Round((decimal)span * k / m);
             var placed = (long?[])tk.Clone();
+            // (a run of rows with no time is one gap: its two ends, the good rows p before and q after it, and whether the beat
+            //  beside it is steady are found once for the whole gap, not again for each of its rows, issue #32)
             for (int i = 0; i < n; i++)
             {
                 if (tk[i] != null) continue;
-                int p = i - 1; while (p >= 0 && t[p] == null) p--;
-                int q = i + 1; while (q < n && t[q] == null) q++;
+                int p = i - 1, q = i + 1; while (q < n && t[q] == null) q++;
                 if (p >= 0 && q < n)
                 {
                     double st = step(p, q);
-                    if ((ok(p - 1) && same(step(p - 1, p), st)) || (ok(q + 1) && same(step(q, q + 1), st))) placed[i] = along(tk[p].Value, tk[q].Value - tk[p].Value, i - p, q - p);
+                    if ((ok(p - 1) && same(step(p - 1, p), st)) || (ok(q + 1) && same(step(q, q + 1), st)))
+                        for (int j = i; j < q; j++) placed[j] = along(tk[p].Value, tk[q].Value - tk[p].Value, j - p, q - p);
                 }
-                else if (p < 0 && ok(q + 1) && ok(q + 2) && same(step(q, q + 1), step(q + 1, q + 2))) placed[i] = tk[q].Value - (tk[q + 1].Value - tk[q].Value) * (q - i);
-                else if (q >= n && ok(p - 1) && ok(p - 2) && same(step(p - 1, p), step(p - 2, p - 1))) placed[i] = tk[p].Value + (tk[p].Value - tk[p - 1].Value) * (i - p);
+                else if (p < 0 && ok(q + 1) && ok(q + 2) && same(step(q, q + 1), step(q + 1, q + 2))) { for (int j = i; j < q; j++) placed[j] = tk[q].Value - (tk[q + 1].Value - tk[q].Value) * (q - j); }
+                else if (q >= n && ok(p - 1) && ok(p - 2) && same(step(p - 1, p), step(p - 2, p - 1))) { for (int j = i; j < q; j++) placed[j] = tk[p].Value + (tk[p].Value - tk[p - 1].Value) * (j - p); }
+                i = q;   // (row q, if there is one, has a time)
             }
             if (placed[0] == null) { for (int i = 0; i < n; i++) o[i] = -1; return o; }
             long zero = placed[0].Value;

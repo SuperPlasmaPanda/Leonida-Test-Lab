@@ -52,7 +52,7 @@ namespace Ltl
         {
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
             var pa = PicOf(a); var pb = PicOf(b);
-            if (pa == null || pb == null) { Msg("One of the two has no picture on the deck (older runs kept none).", "Compare pictures"); return; }
+            if (pa == null || pb == null) { Msg("One of the two has no picture of its run (older runs kept none).", "Compare pictures"); return; }
             var wa = SystemParameters.WorkArea; double ar = ((BitmapSource)pa).PixelWidth / (double)((BitmapSource)pa).PixelHeight;   // the pictures' own shape
             double w = Math.Min(1280, wa.Width - 80), h = Math.Min(w / ar, wa.Height - 150); w = h * ar;
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", System.Security.SecurityElement.Escape($"{a.Key}  against  {b.Key}")).Replace("Width=\"640\"", $"Width=\"{(int)w + 42}\"")

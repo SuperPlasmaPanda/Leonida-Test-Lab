@@ -9,6 +9,8 @@ The Test Lab now runs on Linux as well as Windows, with the same window, tests a
 - Leaderboard: a row's number of runs opens the row to every run, as its arrow does
 - Community board: a row is the average of every run in it, as on the website
 - Benchmark page: "Community results" opens the community leaderboard on the web
+- Share picture: a camera flight is said to be timed on a camera flight, not on the deck, and several runs are called their average
+- Reading a card recording with a long stretch of missing times is a little faster (request #32); every reading keeps its time
 - Leaderboard: repeats of one setup named by hand ("name-a", "name-b", "name-c") are one row with the average of their runs, where everything they ran with is the same. Each was a row of its own, so a build's best row was its luckiest run
 - After an update, "What's new" shows the notes of the versions in between: a number in a section's text (a file's name) was taken for its version
 - Analysis, "Settings that took effect": the frame cap of LMB 0.8.0 is read from its log, and a log that names no cap or no motion blur no longer counts as a setting that failed
