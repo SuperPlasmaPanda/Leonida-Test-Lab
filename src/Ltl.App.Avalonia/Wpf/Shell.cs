@@ -32,6 +32,7 @@ namespace Ltl
             var program = Environment.ProcessPath; if (tagged) return;
             tagged = true; LinuxDesktop.InMenu(program, Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/'));
         }
+        public static string FlashWords => CosmicShortcut.Here ? "Show a notification" : "Blink the taskbar button";
         public static void Flash(Window w)
         {
             X11Attention.Ask(w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero); if (!CosmicShortcut.Here || Environment.GetEnvironmentVariable("LTL_PREVIEW") != null) return;

@@ -625,7 +625,7 @@ namespace Ltl
             var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
             // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
-            bool nv = GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
+            bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
             var keys = Controls(exe, fam);
             var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
