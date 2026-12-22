@@ -13,6 +13,8 @@
     <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />
     <!-- what a Windows download has as files (ShippedFiles.cs) -->
     <EmbeddedResource Include="..\..\app\Deck\*.jpg;..\..\app\world-spin.txt;..\..\app\Names\passes.txt;..\..\tools\ltl-route-bench\routes\*.txt;..\..\tools\ltl-route-bench\third-party\vise\profiles\*.json;..\..\tools\ltl-route-bench\phases\*.txt" LogicalName="Ltl.shipped.%(Filename)%(Extension)" />
+    <!-- the letters of saved charts: the same as in the Lab's window -->
+    <EmbeddedResource Include="..\Ltl.App.Avalonia\Fonts\LtlSans-Regular.ttf;..\Ltl.App.Avalonia\Fonts\LtlSans-Bold.ttf" LogicalName="Ltl.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="ltl" />
     <InternalsVisibleTo Include="leonida-test-lab" />
   </ItemGroup>

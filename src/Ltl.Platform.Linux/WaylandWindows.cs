@@ -44,7 +44,11 @@ namespace Ltl
         }
         WaylandWindows(WaylandWire wire)
         {
-            w = wire; registry = w.New((op, r) => { if (op == 0) { uint name = r.U(); var what = r.S(); offered[what] = (name, r.U()); if (what == "wl_output") screensOffered.Add(offered[what]); } }); w.Send(1, 1, registry); w.Sync();
+            w = wire; registry = w.New((op, r) =>
+            {
+                uint name = r.U(); if (op == 1) { foreach (var s in screens.Where(s => s.Value.Offer == name).ToList()) screens.Remove(s.Key); screensOffered.RemoveAll(o => o.name == name); return; }   // (a screen unplugged)
+                if (op != 0) return; var what = r.S(); offered[what] = (name, r.U()); if (what != "wl_output") return; if (screensAsked) AddScreen(offered[what]); else screensOffered.Add(offered[what]);   // (one plugged in later, or turned off and on)
+            }); w.Send(1, 1, registry); w.Sync();
             AddScreens();
             if (Bind("zcosmic_toplevel_info_v1", 3, null) != 0 && Has("ext_foreign_toplevel_list_v1")) { Bind("ext_foreign_toplevel_list_v1", 1, NewWindow); w.Sync(); w.Sync(); }   // (twice: their names, then what COSMIC adds)
             if (Has("ext_idle_notifier_v1") && Bind("wl_seat", 5, null) != 0)
@@ -54,14 +58,15 @@ namespace Ltl
             }
         }
         // The desktop's screens: a window's place is told on one of them.
-        public sealed class Screen { public string Name; public int Width, Height; public bool On = true; internal uint Switch; }   // (in the desktop's points)
-        readonly Dictionary<uint, Screen> screens = new Dictionary<uint, Screen>(); readonly List<(uint name, uint version)> screensOffered = new List<(uint, uint)>();
-        void AddScreens()
+        public sealed class Screen { public string Name; public int Width, Height; public bool On = true; internal uint Switch, Offer; }   // (in the desktop's points)
+        readonly Dictionary<uint, Screen> screens = new Dictionary<uint, Screen>(); readonly List<(uint name, uint version)> screensOffered = new List<(uint, uint)>(); bool screensAsked;
+        void AddScreens() { lock (w.Lock) { screensAsked = true; foreach (var o in screensOffered.ToList()) AddScreen(o); } }
+        void AddScreen((uint name, uint version) o)
         {
             uint sizes = Bind("zxdg_output_manager_v1", 3, null), power = Bind("zwlr_output_power_manager_v1", 1, null);
-            foreach (var o in screensOffered.Where(o => o.version >= 4))
+            if (o.version >= 4)
             {
-                var s = new Screen();
+                var s = new Screen { Offer = o.name };
                 lock (w.Lock)
                 {
                     var id = w.New((op, r) => { if (op == 4) s.Name = r.S(); }); w.Send(registry, 0, o.name, "wl_output", 4u, id); screens[id] = s;

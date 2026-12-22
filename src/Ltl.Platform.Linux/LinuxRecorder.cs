@@ -26,7 +26,7 @@ namespace Ltl
         }
 
         static string Answer(int ms) { var t = now.StandardOutput.ReadLineAsync(); if (!t.Wait(ms)) { End(); return "error: the recorder does not answer"; } return t.Result == null ? null : t.Result.StartsWith("error ") ? "error: " + t.Result.Substring(6) : t.Result; }
-        static string Tell(string line, int ms) { now.StandardInput.WriteLine(line); now.StandardInput.Flush(); return Answer(ms) ?? "error: the recorder ended"; }
+        static string Tell(string line, int ms) { try { now.StandardInput.WriteLine(line); now.StandardInput.Flush(); } catch (IOException) { End(); return "error: the recorder ended"; } return Answer(ms) ?? "error: the recorder ended"; }
         static void End() { try { now?.StandardInput.Close(); } catch (IOException) { } now = null; recording = null; }
 
         // Started and allowed, now or before in this session: null; otherwise why not.

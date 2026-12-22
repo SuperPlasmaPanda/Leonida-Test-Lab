@@ -46,8 +46,13 @@ namespace Ltl
                     XInitThreads(); display = XOpenDisplay(null); if (display == IntPtr.Zero) throw new InvalidOperationException("no X11 display (DISPLAY is not set, or Xwayland does not run): the game's window cannot be reached");
                     XSetErrorHandler(quiet = (d, e) => { errors++; return 0; }); root = XDefaultRootWindow(display);
                 }
-                return f();
+                Read(); return f();
             }
+        }
+        // (what the server sent since the last time: only an answer to NotAnswering is of use, and what is not read stays in memory)
+        void Read()
+        {
+            while (XPending(display) > 0) { XNextEvent(display, out var e); if (e.type == 33 && e.l0 == Atom("_NET_WM_PING") && e.l2 == asked.window && (uint)e.l1.ToInt64() == question) answered = true; }
         }
         IntPtr Atom(string name) => XInternAtom(display, name, false);
         long? Number(IntPtr w, string prop)
@@ -111,15 +116,14 @@ namespace Ltl
         // the question back to the root window from its own event loop. No answer for 5 s: hung (Windows' own rule for it too).
         // Asked again only once the last question is answered. A window that does not say it answers these is never called hung.
         // (its program is kept with it: the number of a closed window is soon given to a new one)
-        const int HungMs = 5000; (IntPtr window, uint owner) asked; uint askedAt, question;
+        const int HungMs = 5000; (IntPtr window, uint owner) asked; uint askedAt, question; bool answered;
         public bool NotAnswering(IntPtr w) => Ask(() =>
         {
-            IntPtr ping = Atom("_NET_WM_PING"); bool answered = false; var it = (w, Owner(w));
-            while (XPending(display) > 0) { XNextEvent(display, out var e); if (e.type == 33 && e.l0 == ping && e.l2 == asked.window && (uint)e.l1.ToInt64() == question) answered = true; }
+            IntPtr ping = Atom("_NET_WM_PING"); var it = (w, Owner(w));
             uint now = unchecked((uint)Environment.TickCount64);
             if (asked == it && !answered) return unchecked(now - askedAt) >= HungMs;
             asked = default; if (!Numbers(w, "WM_PROTOCOLS").Contains(ping.ToInt64())) return false;
-            XSelectInput(display, root, new IntPtr(0x80000)); asked = it; askedAt = now; question++;
+            XSelectInput(display, root, new IntPtr(0x80000)); asked = it; askedAt = now; question++; answered = false;
             var m = new Message { type = 33, sendEvent = 1, display = display, window = w, messageType = Atom("WM_PROTOCOLS"), format = 32, l0 = ping, l1 = new IntPtr(question), l2 = w };
             XSendEvent(display, w, false, IntPtr.Zero, ref m); XSync(display, false); return false;
         });

@@ -58,7 +58,7 @@ namespace Ltl
                     var x = Regex.Match(say, @"Xid[^:]*:[^:]*:[^:]*: (\d+)|: (\d+), "); string no = x.Groups[1].Success ? x.Groups[1].Value : x.Groups[2].Value;
                     if (xids.TryGetValue(no, out var n)) xids[no] = n + 1; else { xids[no] = 1; o.Add($"display driver (NVIDIA Xid {no}, {at}): {Short(say)}"); }   // (one fault writes a line for every part of the card)
                 }
-                else if (Regex.IsMatch(say, @"(?i)(amdgpu|radeon|i915|xe|nouveau)\b.*(timeout|reset|hang|fault)")) o.Add($"display driver (kernel, {at}): {Short(say)}");
+                else if (Regex.IsMatch(say, @"(?i)(^|[\s\[*])(amdgpu|radeon|i915|xe|nouveau)\b.*(timeout|reset|hang|fault)")) o.Add($"display driver (kernel, {at}): {Short(say)}");
                 else if (Regex.IsMatch(say, @"(?i)out of memory: killed process|oom-kill:")) o.Add($"out of resources (kernel, {at}): {Short(say)}");
             }
             foreach (var x in xids.Where(x => x.Value > 1)) { int i = o.FindIndex(l => l.StartsWith($"display driver (NVIDIA Xid {x.Key},")); o[i] += $" (and {x.Value - 1} more lines of Xid {x.Key})"; }
@@ -69,7 +69,8 @@ namespace Ltl
         static List<string> Journal(string which, DateTime since)
         {
             var start = new ProcessStartInfo("journalctl", $"{which} -q --no-pager -o short-iso --since @{new DateTimeOffset(since.AddSeconds(-5)).ToUnixTimeSeconds()}") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            using (var p = Process.Start(start))
+            Process p; try { p = Process.Start(start); } catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException("the system's log could not be read: no journalctl on this PC"); }
+            using (p)
             {
                 var error = p.StandardError.ReadToEndAsync(); var lines = p.StandardOutput.ReadToEnd().Split('\n').Where(l => l != "").ToList(); p.WaitForExit();
                 if (p.ExitCode != 0 && lines.Count == 0 && error.Result.Trim() != "") throw new InvalidOperationException("the system's log could not be read: " + error.Result.Trim());

@@ -76,6 +76,8 @@ namespace Ltl
                 Must(LinuxCrashSigns.Hurt(new[] { "2026-12-21T07:12:09-0500 pc kernel: NVRM: intermapRegisterDmaMapping: Failed to insert new mapping node for range 0x1000-0x2000" }) != null && LinuxCrashSigns.Hurt(new[] { "2026-12-21T07:12:09-0500 pc kernel: NVRM: loading NVIDIA UNIX Open Kernel Module" }) == null, "the driver's line about a lost mapping is not told from others");
                 Reads("otherprogram[77]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libc.so.6[5a00,7f1200000000+1c0000]", null, null);
                 Reads("NVRM: Xid (PCI:0000:0a:00): 109, pid=4121, name=nativ64-gta, Ch 00000018, errorString CTX SWITCH TIMEOUT", "display driver (NVIDIA Xid 109", "Xid 109");
+                Reads("traps: othergame.exe[88] general protection fault ip:7f12 sp:7ffd error:0 in othergame.exe[1000,140000000+9000]", null, null);
+                Reads("xe 0000:03:00.0: [drm] GT0: Engine reset: engine_class=rcs", "display driver (kernel", "raphics");
                 Reads("Out of memory: Killed process 4121 (nativ64-gta) total-vm:41000000kB, anon-rss:29000000kB", "out of resources (kernel", "Linux ran out of memory");
             });
             step("linux: the frame timer's numbers under PresentMon's names", () =>
@@ -106,6 +108,11 @@ namespace Ltl
                 var btime = DateTimeOffset.FromUnixTimeSeconds(long.Parse(File.ReadLines("/proc/stat").First(l => l.StartsWith("btime ")).Substring(6))).LocalDateTime;
                 Must(Math.Abs((U.PcStarted() - btime).TotalSeconds) < 5, $"the PC's start: {U.PcStarted()} (the kernel says {btime})");
                 using var me = System.Diagnostics.Process.GetCurrentProcess(); var s = LinuxProcesses.Started(me.Id); Must(s <= DateTime.Now && (DateTime.Now - s).TotalMinutes < 30 && Math.Abs((s - me.StartTime).TotalSeconds) < 5, $"this program's start: {s} (.NET says {me.StartTime})");
+            });
+            step("linux: a chart's signs all have a typeface", () =>
+            {
+                foreach (var heavy in new[] { false, true }) foreach (var (text, face) in SkiaCanvas.Pieces("1% low ± 3 → 5 ≈ ▲ ▼ · – °", heavy)) Must(text.EnumerateRunes().All(r => face.ContainsGlyph(r.Value)), $"\"{text}\" has no picture in {face.FamilyName}");
+                Must(SkiaCanvas.Pieces("Median fps", false).Single().Face.FamilyName.StartsWith("LTL Sans"), "charts do not use the Lab's own letters");
             });
             step("linux: GameMode's answers", () =>
             {

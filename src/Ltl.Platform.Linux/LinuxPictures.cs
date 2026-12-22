@@ -1,8 +1,10 @@
 // Pictures read and charts drawn with Skia. The charts are laid out for Windows' drawing library (GDI+), which leaves a
 // sixth of the letters' size free on each side of a text and counts from its top: the same is done here.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using SkiaSharp;
 
 namespace Ltl
@@ -35,13 +37,26 @@ namespace Ltl
 
     sealed class SkiaCanvas : ICanvas
     {
-        // (Segoe UI is Windows' own; elsewhere the system gives its nearest)
-        static readonly SKTypeface plain = SKTypeface.FromFamilyName("Segoe UI"), bold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold);
+        // (Segoe UI is Windows' own: the Lab's stand-in for it, as in its window)
+        static readonly SKTypeface plain = Shipped("Regular"), bold = Shipped("Bold");
+        static SKTypeface Shipped(string which) { using (var s = typeof(SkiaCanvas).Assembly.GetManifestResourceStream("Ltl.LtlSans-" + which + ".ttf")) return SKTypeface.FromStream(s); }
+        // A line in pieces of one typeface each: Skia draws a box for a sign that a typeface lacks, where Windows takes it from another one.
+        internal static List<(string Text, SKTypeface Face)> Pieces(string text, bool heavy)
+        {
+            var o = new List<(string, SKTypeface)>(); var own = heavy ? bold : plain;
+            foreach (var r in text.EnumerateRunes())
+            {
+                var face = own.ContainsGlyph(r.Value) ? own : other.GetOrAdd((r.Value, heavy), k => SKFontManager.Default.MatchCharacter(null, heavy ? SKFontStyle.Bold : SKFontStyle.Normal, null, k.Item1) ?? own);
+                if (o.Count > 0 && o[^1].Item2.Handle == face.Handle) o[^1] = (o[^1].Item1 + r, face); else o.Add((r.ToString(), face));
+            }
+            return o;
+        }
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<(int, bool), SKTypeface> other = new();
         readonly SKBitmap b; readonly SKCanvas c;
         internal SkiaCanvas(int width, int height) { b = new SKBitmap(width, height); c = new SKCanvas(b); c.Clear(new SKColor(18, 15, 24)); }
 
         static SKFont Font(float px, bool heavy) => new SKFont(heavy ? bold : plain, px);
-        internal static float Width(string text, float px, bool heavy) { using (var f = Font(px, heavy)) return f.MeasureText(text) + px / 3; }
+        internal static float Width(string text, float px, bool heavy) => text.Split('\n').Max(l => Pieces(l.TrimEnd('\r'), heavy).Sum(p => { using (var f = new SKFont(p.Face, px)) return f.MeasureText(p.Text); })) + px / 3;
         static SKPaint Paint(string colour)
         {
             var k = ColorTranslator.FromHtml(colour); return new SKPaint { Color = new SKColor(k.R, k.G, k.B, k.A), IsAntialias = true };
@@ -70,7 +85,7 @@ namespace Ltl
             {
                 if (right) x -= Width(text, px, bold);
                 var line = f.Spacing;   // (a text may have several lines)
-                foreach (var part in text.Split('\n')) { c.DrawText(part.TrimEnd('\r'), x + px / 6, y - f.Metrics.Ascent, SKTextAlign.Left, f, p); y += line; }
+                foreach (var part in text.Split('\n')) { float at = x + px / 6; foreach (var (piece, face) in Pieces(part.TrimEnd('\r'), bold)) using (var g = new SKFont(face, px)) { c.DrawText(piece, at, y - f.Metrics.Ascent, SKTextAlign.Left, g, p); at += g.MeasureText(piece); } y += line; }
             }
         }
         public float TextWidth(string text, float px, bool bold = false) => Width(text, px, bold);

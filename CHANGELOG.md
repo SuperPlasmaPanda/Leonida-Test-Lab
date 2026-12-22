@@ -18,6 +18,11 @@
 - Linux: moving the mouse along a window's edge no longer uses up a little memory each time
 - Leaderboard: the heading "Median fps" and its sort arrow are shown whole; columns that do not fit go one at a time, and the row's tip tells what is left out
 - Leaderboard: in a small window "Fair" and the arrow that shows a build's runs are no longer cut off
+- Linux: a screen plugged in or switched on while the Lab is open is known for games that draw with Wayland
+- Linux: another program's crash (a name ending in .exe) is no longer taken for a graphics driver fault; a PC without journalctl still gets its crash record
+- Linux: a controller the Lab may not open is noted once, not every three seconds, and one works again after leaving Play and coming back at once
+- Linux: saved charts have the letters of the Lab's window
+- Linux: the Lab no longer gathers unread window notices in memory; a recorder that ended by itself is told in words
 - Linux: pictures the Lab saves have even gaps between their letters
 - Linux: buttons and menu entries that are turned off are dimmed once, as on Windows, not twice
 - Linux: This PC no longer says GameMode is in use when its state could not be asked
