@@ -908,7 +908,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             try { playProc = Os.Processes.StartPlay(psi, timerDll); } catch (Exception ex) { try { log?.Dispose(); } catch { } Box($"{k.Name} could not be started: {ex.Message}", "Play"); return; }
             if (timerDll != null) { bool put = Os.Processes.LoadQueued; lock (gate) { try { log?.WriteLine("Card timer: " + (put ? "put into the game" : "could not be put into the game")); } catch { } } }
             if (fill != null) { var gamePid = (uint)playProc.Id; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen(gamePid, fill); } catch { } }); }   // (on the main screen, also where the desktop opened it on another)
-            playName = k.Name; OverlayStart(playProc);   // (Ui\Overlay.cs: hidden until its mode is on)
+            playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)

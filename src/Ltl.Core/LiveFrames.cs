@@ -66,6 +66,19 @@ namespace Ltl
             .Select(p => p.Contains("shader") && p.Contains("built") ? "Shaders built" : p.Contains("video memory made") ? "New video memory" : p.Contains("submit took") ? "Slow submit to the card" : p.Contains("present took") ? "Slow present"
                 : p.Contains("game's own CPU work") ? "The game's own CPU work" : p.Contains("waited") ? "Waiting for the card" : char.ToUpperInvariant(p[0]) + p.Substring(1)).Distinct().ToList();
 
+        // Where the overlay starts in a window and the room under it: below the game's health and stamina bars. The game lays its bars
+        // out in a 16:9 area in the middle of its picture. The ultrawide add-on moves them to a 4:3 picture's own corner; a build that
+        // only draws a taller picture (its pack's shape_size) leaves them where they are (barsStay16x9).
+        // (measured at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px between bars: the overlay
+        // starts one such gap below it. nativ64 at 1600x1200: edge 27 px in, foot 87 px below the 16:9 area's top, as at 900 high)
+        public static (double Left, double Top, double Room) Place(double width, double height, double aspect, bool barsStay16x9)
+        {
+            if (aspect <= 0.5) aspect = 16.0 / 9;
+            double picW = Math.Min(width, height * aspect), picH = picW / aspect, offX = (width - picW) / 2, offY = (height - picH) / 2;
+            double barsH = barsStay16x9 && aspect < 1.7 ? picW * 9 / 16 : picH, down = (picH - barsH) / 2 + Math.Max(12, barsH * 0.112);
+            return (offX + Math.Max(12, barsH * 0.0295), offY + down, picH - down - Math.Max(12, picH * 0.03));
+        }
+
         // How much a panel this high is shrunk to fit the room under the game's bars: whole wherever it can be, never cut off.
         public static double Fit(double need, double room) => need > room && room > 100 ? room / need : 1;
 

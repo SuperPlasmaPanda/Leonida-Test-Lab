@@ -3,6 +3,7 @@
 ## Unreleased: warm-ups and update marks
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
+- At 4:3 the performance overlay starts below the health and stamina bars also in builds that leave the bars where a 16:9 picture has them. At 16:9 it is where it was.
 - The performance overlay keeps its size while it is open: rows stay in place, with a dash while they have no number, instead of coming and going. It opens with its numbers in it.
 - The performance overlay no longer says frame generation is on after a stutter, lists the causes of stutters one per row in plain words, leaves out rows that say 0.0 ms, and always fits the picture. On Linux its letters are smoothed as on Windows
 - nativ64 on Linux opens full screen on the main screen from Play

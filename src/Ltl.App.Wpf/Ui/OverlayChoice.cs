@@ -15,7 +15,7 @@ namespace Ltl
         public static string BenchOverlayMode => OverlayModes.Of("BenchOverlay", "detailed");
 
         // Play started: the overlay's (hidden) window and its key, for as long as the game runs.
-        void OverlayStart(Process game, string bench = null) { try { overlay?.Close(); overlay = new Overlay(game, bench); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
+        void OverlayStart(Process game, string bench = null, bool barsStay16x9 = false) { try { overlay?.Close(); overlay = new Overlay(game, bench, barsStay16x9); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
         void OverlayStop() { try { overlay?.Close(); } catch { } overlay = null; }
 
         // Over a benchmark run's game, from the runner (BenchOverlay: detailed unless set off), and gone when it ends. The run is

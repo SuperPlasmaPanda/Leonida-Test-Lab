@@ -36,9 +36,10 @@ namespace Ltl
         readonly DispatcherTimer tick; Thread reader; volatile bool closing; readonly AutoResetEvent wake = new AutoResetEvent(false); volatile string[] text = new string[0]; readonly OverGame over;
         bool liveAsked, liveOk; string[] shown; string hiddenWhy = "";
 
-        public Overlay(Process game, string bench = null)
+        readonly bool barsStay;   // (the build leaves the game's bars in the middle 16:9 of a taller picture: OverlayMath.Place)
+        public Overlay(Process game, string bench = null, bool barsStay16x9 = false)
         {
-            this.game = game; pid = game.Id; this.bench = bench;
+            this.game = game; barsStay = barsStay16x9; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
             over = new OverGame(this, pid, Cycle);
@@ -77,13 +78,10 @@ namespace Ltl
             // Below the game's health and stamina bars, placed against the game's picture, not its window: a 16:9 picture in
             // a 4:3 window (Max's 2048x1536) has black bars above and below, and the HUD sits on the picture. The picture's
             // shape is the card timer's output size when it is read; else the game's own 16:9.
-            double cw = at.Width, ch = at.Height, scale = over.Scale;
-            double aspect = outAspect > 0.5 ? outAspect : 16.0 / 9, picW = Math.Min(cw, ch * aspect), picH = picW / aspect, offX = (cw - picW) / 2, offY = (ch - picH) / 2;
-            // (measured at 1152 high: the icons' left edge 34 px in, the third bar's foot at 114 px, 15 px between bars:
-            // the panel starts one such gap below it)
-            Left = (at.X + offX + Math.Max(12, picH * 0.0295)) / scale; Top = (at.Y + offY + Math.Max(12, picH * 0.112)) / scale;
+            var spot = OverlayMath.Place(at.Width, at.Height, outAspect, barsStay); double scale = over.Scale;
+            Left = (at.X + spot.Left) / scale; Top = (at.Y + spot.Top) / scale;
             // Never past the picture's foot: with every section on, the panel is shrunk to the room left below the bars.
-            over.Fit((picH - Math.Max(12, picH * 0.112) - Math.Max(12, picH * 0.03)) / scale);
+            over.Fit(spot.Room / scale);
             Opacity = 1;
             if (!IsVisible) Show();
             shownHwnd = over.Handle;

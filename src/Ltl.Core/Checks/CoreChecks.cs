@@ -74,6 +74,18 @@ namespace Ltl
                 foreach (var high in new[] { 600, 720, 768, 1080, 1200, 1440 }) { double top = Math.Max(12, high * 0.112), room = high - top - Math.Max(12, high * 0.03); if (top + 1100 * OverlayMath.Fit(1100, room) > high) throw new Exception("runs off a picture " + high + " high"); }
                 if (OverlayMath.Fit(500, 800) != 1) throw new Exception("shrunk for nothing");
             });
+            step("overlay: below the game's bars, 16:9 as it always was", () =>
+            {
+                bool near((double Left, double Top, double Room) p, double l, double t, double r) => Math.Abs(p.Left - l) < 0.5 && Math.Abs(p.Top - t) < 0.5 && Math.Abs(p.Room - r) < 0.5;
+                foreach (var (w, h) in new[] { (1280.0, 720.0), (1920, 1080), (2560, 1440), (3840, 2160), (2048, 1536), (1600, 1200) }) foreach (var stay in new[] { false, true })
+                {
+                    double pw = Math.Min(w, h * 16 / 9), ph = pw * 9 / 16, ox = (w - pw) / 2, oy = (h - ph) / 2;   // (the rule before there was a choice, for a 16:9 picture)
+                    if (!near(OverlayMath.Place(w, h, 0, stay), ox + Math.Max(12, ph * 0.0295), oy + Math.Max(12, ph * 0.112), ph - Math.Max(12, ph * 0.112) - Math.Max(12, ph * 0.03))) throw new Exception($"16:9 moved at {w}x{h}");
+                }
+                if (!near(OverlayMath.Place(1600, 1200, 4.0 / 3, false), 35.4, 134.4, 1029.6)) throw new Exception("4:3 with the bars in its own corner");
+                var p43 = OverlayMath.Place(1600, 1200, 4.0 / 3, true); if (!near(p43, 26.55, 250.8, 913.2) || p43.Top < 150 + 900 * 114.0 / 1152) throw new Exception($"4:3 with the bars in the middle: {p43}");
+                if (OverlayMath.Place(3440, 1440, 43.0 / 18, true) != OverlayMath.Place(3440, 1440, 43.0 / 18, false)) throw new Exception("wider pictures moved");
+            });
             step("overlay: rows and card passes that hold still", () =>
             {
                 var o = new OverlayLines(); o.Begin(); o.Row("A", null, always: true); o.Row("B", null); if (string.Join(";", o.All) != "R|A|\u2013||") throw new Exception("first: " + string.Join(";", o.All));
