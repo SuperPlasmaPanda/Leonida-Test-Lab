@@ -6,7 +6,33 @@ const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\se
 for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "fe80", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
 assert(s.includes("32.0.15.6614") && s.includes("05:08:26"), "a version or a time was taken for an address: " + s);
 
-for (const [from, to] of [["saved C:\\Users\\max\\My secret plan.txt at 3 s", "saved <path> at 3 s"], ["/home/max/My secret plan (1).txt, next", "<path>, next"], ["C:\\a\\b.log then foo.txt", "<path> then foo.txt"]]) assert.equal(scrub(from), to);
+// whole file names with spaces go, also under a folder with a space; a file name with no path stays
+for (const [from, to] of [
+  ["saved C:\\Users\\max\\My secret plan.txt at 3 s", "saved <path> at 3 s"],
+  ["/home/max/Sam's secret plan (1).txt, next", "<path>, next"],
+  ["C:\\a\\b.log then foo.txt", "<path> then foo.txt"],
+  ["opened C:\\Users\\Some Name\\My Save File.txt at 3 s", "opened <path> at 3 s"],
+  ["read C:\\Users\\Some Name\\My Save File.txt: failed", "read <path>: failed"],
+  ["\\\\server\\share\\Some Name\\My file.txt x", "<path> x"],
+  ["/home/some name/My Save File.txt was read", "<path> was read"],
+  ["/Users/somebody/Documents/My Save File.sav, next", "<path>, next"],
+  ["C:\\Program Files\\Game\\game.exe crashed in d3d12.dll", "<path> crashed in d3d12.dll"],
+  ["E:\\Games\\Some Game\\Data loaded 3 files", "<path> loaded 3 files"],
+]) assert.equal(scrub(from), to);
+// every short form of an IPv6 address goes; times, versions, ratios and C++ names stay
+for (const [from, to] of [
+  ["listening on ::1 port 80", "listening on <ip> port 80"],
+  ["[::1]:8080", "[<ip>]:8080"],
+  ["addr fe80::1 ok", "addr <ip> ok"],
+  ["dns 2001:db8::5.", "dns <ip>."],
+  ["prefix 2001:db8::/32", "prefix <ip>/32"],
+  ["::ffff:192.168.1.20 x", "<ip> x"],
+  ["64:ff9b::10.1.2.3", "<ip>"],
+  ["2a02:8109::1 at 05:08:26", "<ip> at 05:08:26"],
+  ["at 12:30:45 lab 3.0.1 driver 32.0.15.6614", "at 12:30:45 lab 3.0.1 driver 32.0.15.6614"],
+  ["std::vector and rage::fwEntity, Foo::Bar() and ::Baz", "std::vector and rage::fwEntity, Foo::Bar() and ::Baz"],
+  ["ratio 16:9 and 4:3, time 1:05, 0:00:12.5, frame 12: 3 ms", "ratio 16:9 and 4:3, time 1:05, 0:00:12.5, frame 12: 3 ms"],
+]) assert.equal(scrub(from), to);
 const ok = { schema: 1, kind: "settings", fingerprint: "0123456789abcdef", lab_id: "fedcba9876543210", lab_version: "2.0.8", check: "DLSS mode", build: "bandaid-0.0.4", build_name: "bandaid", build_version: "0.0.4", asked: "LARP_UPSCALER_SCALE=0.58", log_says: "mode quality", proof: ["render=1708x960 output=2560x1440 in E:\\Games\\x"] };
 const v = validate(ok);
 assert.equal(typeof v, "object", v);

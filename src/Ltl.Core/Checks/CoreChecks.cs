@@ -222,6 +222,15 @@ namespace Ltl
                 }
                 finally { foreach (var f in Directory.GetFiles(BugReport.Sent, "*cap*.json")) File.Delete(f); }
             });
+            step("bug report scrubber: every short form of an IPv6 address goes, as on the relay; times, versions, ratios and C++ names stay", () =>
+            {
+                foreach (var (from, to) in new[] {
+                    ("listening on ::1 port 80", "listening on <ip> port 80"), ("[::1]:8080", "[<ip>]:8080"), ("addr fe80::1 ok", "addr <ip> ok"), ("dns 2001:db8::5.", "dns <ip>."),
+                    ("prefix 2001:db8::/32", "prefix <ip>/32"), ("::ffff:192.168.1.20 x", "<ip> x"), ("64:ff9b::10.1.2.3", "<ip>"), ("2a02:8109::1 at 05:08:26", "<ip> at 05:08:26"),
+                    ("at 12:30:45 lab 3.0.1 driver 32.0.15.6614", "at 12:30:45 lab 3.0.1 driver 32.0.15.6614"), ("std::vector and rage::fwEntity, Foo::Bar() and ::Baz", "std::vector and rage::fwEntity, Foo::Bar() and ::Baz"),
+                    ("ratio 16:9 and 4:3, time 1:05, 0:00:12.5, frame 12: 3 ms", "ratio 16:9 and 4:3, time 1:05, 0:00:12.5, frame 12: 3 ms"), ("VODKA 0.9.0 rc.2, Lab 2.0.12 to 3.0.0", "VODKA 0.9.0 rc.2, Lab 2.0.12 to 3.0.0") })
+                { var got = BugReport.Scrub(from, "maxp", "DESKTOP-ABC"); if (got != to) throw new Exception($"\"{from}\" became \"{got}\""); }
+            });
             step("bug report scrubber", () =>
             {
                 var s = BugReport.Scrub(@"E:\Games\GTA 6\Leonida Test Lab\Data\My save\7952987A\settings.ini, C:\Users\maxp\AppData\x\_nvngx.dll on DESKTOP-ABC at 192.168.1.20 mac 00:1A:2B:3C:4D:5E maxp@example.com \\server\share\x S-1-5-21-1-2-3 driver 32.0.15.6614 at 05:08:26 maxp", "maxp", "DESKTOP-ABC");
