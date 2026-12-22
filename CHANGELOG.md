@@ -3,6 +3,10 @@
 ## Unreleased: warm-ups and update marks
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
+- Linux: the game's own share of the card's drawing, compute and copying, and its card memory in PC RAM, are measured on NVIDIA cards too, in every timed run and without costing fps
+- Linux: a recording opens in Firefox' profiler in the browser in one click; the page reads it from this PC and sends it nowhere
+- Linux: text is laid out in whole pixels as on Windows. The overlay's key works on KDE and GNOME through the desktop's own shortcuts service. On COSMIC a notification says when the tests are done
+- Linux: what threads wait for is sorted into Windows' groups (drivers, other programs, empty queues); the NVIDIA driver fix for Windows builds is not offered
 - A run that is no benchmark result is never counted, ranked, compared or shared, and says why: a deck test whose camera stood still, a camera flight that never left its start, a picture drawn at another size than it was set to, a test of the Test Lab's own tools (HOOK=2, DEEP, CARDTIMES, FLIGHT=lab), a run whose purpose says "not ranked". Runs saved before are judged by the same rule when they are read; their files are not changed
 - The deck test turns the camera again unless a test says otherwise (EXTERNAL=world:30). EXTERNAL=deck keeps the camera still and is only for looking at one view
 - Community board: the benchmark's own settings are no longer marked as changes for builds that name them with a second prefix (NATIV64_VKX_UPSCALER), nor is a setting given at the build's own default (a pack's own= lines)
