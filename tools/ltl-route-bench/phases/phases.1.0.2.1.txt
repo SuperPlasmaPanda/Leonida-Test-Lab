@@ -1,0 +1,54 @@
+# The game's render phases in program 1.0.2.1, for the Lab hook's Linux half (linux_host.cpp).
+# invoke: frame_render_phase_invoke(record), the one function through which the render thread and its recording
+# workers record every phase; its first bytes (two loads from the record, no addresses of their own); the offset of
+# the phase's number (32 bits) in the record; the phase that begins each of the game's frames; then each number's name.
+invoke 0x043C3890
+entry 8B 51 18 48 8B 41 08
+id 0x1C
+frame 62
+1 lighting
+2 radar
+6 video
+7 script
+9 trees
+10 scene
+11 scene, water
+15 scene, post effects
+17 water surface
+18 reflection map
+19 indirect lighting
+21 paraboloid shadows
+22 cascade shadows
+23 cascade shadows 0
+24 cascade shadows 1
+25 cascade shadows 2
+26 cascade shadows 3
+29 phone
+30 hud
+31 front end
+32 preamble
+33 terrain virtual texture
+34 height map
+35 g-buffer
+38 ped damage
+40 rain update
+41 rain collision map
+43 mirror reflection
+44 trail map
+45 meshlet flush
+46 ray-traced local shadows
+47 ray-traced directional shadows
+48 hair cascade shadows
+59 lens distortion
+62 begin of the frame's draws
+64 end of the frame's draws
+65 g-buffer, depth prepass
+66 g-buffer, first
+69 g-buffer, batch lod
+70 g-buffer, lod
+73 g-buffer, cutout
+74 g-buffer, decals
+76 g-buffer, trees
+77 g-buffer, grass
+79 g-buffer, hair
+82 g-buffer, last

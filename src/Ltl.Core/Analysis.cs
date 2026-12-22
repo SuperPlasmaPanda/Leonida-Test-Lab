@@ -693,8 +693,8 @@ namespace Ltl
                     Func<Dictionary<string, object>, string> nm = d => (Json.S(d, "name") ?? "").Replace("|", "/");
                     Func<Dictionary<string, object>, double> ms = d => Json.N(d, "ms_a_frame") ?? 0;
                     var card = items("card_by_game_phase").Concat(items("card_work")).OrderByDescending(ms).ToList(); var cpu = items("cpu_jobs").Where(d => nm(d) != "idle").ToList();
-                    bool labTimer = Json.S(hk, "build") == "card timer";   // (the Lab's own card timer, put into the game: it knows no game frames)
-                    string hkFrames = labTimer ? $"{Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second" : $"{Json.N(hk, "game_frames_per_s") ?? 0:0.0} game frames and {Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second";
+                    bool labTimer = Json.S(hk, "build") == "card timer";   // (the Lab's own card timer, put into the game: it knows the game's frames only with the Lab's add-on beside it, on Linux)
+                    string hkFrames = labTimer && (Json.N(hk, "game_frames_per_s") ?? 0) <= 0 ? $"{Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second" : $"{Json.N(hk, "game_frames_per_s") ?? 0:0.0} game frames and {Json.N(hk, "frames_shown_per_s") ?? 0:0.0} frames shown a second";
                     if (card.Count > 0)
                     {
                         BarChart(F("analysis-hook-card.png"), "The card's time, as the build tells it (ms a frame)", card.Take(20).Select(d => Tuple.Create(nm(d).Length > 60 ? nm(d).Substring(0, 60) : nm(d), ms(d))).ToList(), "ms");
@@ -706,7 +706,7 @@ namespace Ltl
                         add("The card's time by the game's own passes (Lab hook)", "The same rows in every build: the game's passes by their number in the game, the build's additions by a standard tag, the rest by the game's shader or by what it draws into (\"probably\": a guess from its shape). Each pass shows its heaviest work.", null,
                             new[] { "| On the card | What | Heaviest in it | ms a frame |", "|---|---|---|---|" }.Concat(rows.Take(25).Select(d => $"| {nm(d)} | {Json.S(d, "kind")} | {(Json.S(d, "top") ?? "").Replace("|", "/")} | {ms(d):0.00} |")).ToList(), "lab_hook_rows");
                     if (cpu.Count > 0)
-                        add("The build's own CPU jobs (Lab hook)", "Time a frame in each named job of the build, summed over all its threads (so jobs on several threads can add up to more than a frame).", null,
+                        add(labTimer ? "The game's render phases on the CPU (the Lab's add-on)" : "The build's own CPU jobs (Lab hook)", labTimer ? "Time a frame the game spent recording each of its render phases, as the Lab's add-on timed them in the game (the same as a build's Lab hook names them, \"title records phase …\"), summed over all its threads (so phases recorded on several threads can add up to more than a frame)." : "Time a frame in each named job of the build, summed over all its threads (so jobs on several threads can add up to more than a frame).", null,
                             new[] { "| Job | ms a frame | Times a frame | Longest (ms) |", "|---|---|---|---|" }.Concat(cpu.Take(25).Select(d => $"| {nm(d)} | {ms(d):0.00} | {Json.N(d, "count_a_frame") ?? 0:0.#} | {Json.N(d, "longest_ms") ?? 0:0.00} |")).ToList(), "hook_cpu");
                     var tr = Json.At(hk, "timer_readings") as Dictionary<string, object>;
                     if (tr != null && tr.Count > 0)

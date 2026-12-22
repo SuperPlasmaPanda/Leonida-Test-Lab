@@ -328,6 +328,90 @@ bool hook(const Profile& p)
     return true;
 }
 
+// ---- the Lab hook's Linux half: the game's render phases, timed on the CPU as the title records them ----
+// The card timer (timer/linux/ltl-cardtimer.cpp, in the same game) asks for them while the Lab reads in detail and
+// publishes them in its block as the Lab hook's CPU jobs ("title records phase 35: g-buffer"), with the game's own
+// frames (the phase that begins each) and whether the menu or the world was drawn. Nothing is timed otherwise: each
+// phase then costs one load of the level.
+struct PhaseSum { std::atomic<uint64_t> ns{0}, calls{0}, longest{0}; };
+PhaseSum g_phase[256]; std::string g_phase_name[256]; std::atomic<int> g_phase_level{0}; std::atomic<uint64_t> g_game_frames{0};
+uint32_t g_phase_id_at = 0, g_frame_phase = 0; std::atomic<bool> g_phases_on{false};
+using PhaseFn = MS uint64_t (*)(void*, void*, void*, void*);
+PhaseFn g_phase_orig = nullptr;
+
+MS uint64_t phase_detour(void* record, void* b, void* c, void* d)
+{
+    if (g_phase_level.load(std::memory_order_relaxed) < 2) return g_phase_orig(record, b, c, d);
+    const uint32_t id = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(record) + g_phase_id_at);
+    const int64_t from = now_ns(); const uint64_t r = g_phase_orig(record, b, c, d); const uint64_t ns = uint64_t(now_ns() - from);
+    if (id < 256) {
+        auto& s = g_phase[id]; s.ns.fetch_add(ns, std::memory_order_relaxed); s.calls.fetch_add(1, std::memory_order_relaxed);
+        uint64_t was = s.longest.load(std::memory_order_relaxed); while (ns > was && !s.longest.compare_exchange_weak(was, ns)) {}
+        if (id == g_frame_phase) g_game_frames.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+
+// A jump of five bytes reaches only 2 GB: the stub it goes to (a far jump to the detour, and the moved first bytes with
+// a far jump back) is put in a page near the game's program.
+uint8_t* near_page(uintptr_t at)
+{
+    for (uintptr_t hint = (at & ~uintptr_t(0xFFFF)) - 0x10000; hint > at - 0x7FF00000 && hint > 0x10000; hint -= 0x10000) {
+        void* m = mmap(reinterpret_cast<void*>(hint), 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (m != MAP_FAILED) { if (reinterpret_cast<uintptr_t>(m) == hint) return static_cast<uint8_t*>(m); munmap(m, 4096); }
+    }
+    return nullptr;
+}
+
+void hook_phases(const std::string& build)
+{
+    auto text = read_file(g_root + "/profiles/phases." + build + ".txt");
+    if (text.empty()) { say("no render phases known for program %s: the hook's CPU jobs are not told", build.c_str()); return; }
+    uint32_t rva = 0; std::vector<int> entry; size_t from = 0;
+    while (from < text.size()) {
+        size_t end = text.find('\n', from); if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(from, end - from); from = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        size_t sp = line.find(' '); if (sp == std::string::npos) continue;
+        std::string key = line.substr(0, sp), rest = line.substr(sp + 1);
+        if (key == "invoke") rva = uint32_t(number(rest, 16));
+        else if (key == "entry") entry = bytes_of(rest);
+        else if (key == "id") g_phase_id_at = uint32_t(number(rest, 16));
+        else if (key == "frame") g_frame_phase = uint32_t(number(rest, 10));
+        else if (key[0] >= '0' && key[0] <= '9') { const auto n = number(key, 10); if (n < 256) g_phase_name[n] = rest; }
+    }
+    if (!rva || entry.size() < 5 || !g_phase_id_at) { say("the render phases of program %s are not complete: not hooked", build.c_str()); return; }
+    const uintptr_t at = g_base + rva;
+    const int64_t since = now_ns();
+    while (!bytes_at(at, entry)) {
+        if (now_ns() - since > 1200000000000LL) { say("the game's render phase function is not what is expected: the hook's CPU jobs are not told"); return; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+    uint8_t* stub = near_page(at); if (!stub) { say("no memory near the game's program: the hook's CPU jobs are not told"); return; }
+    // stub: [0] a far jump to the detour; [16] the moved bytes, then a far jump back after them
+    const uint8_t far[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    uintptr_t to = reinterpret_cast<uintptr_t>(&phase_detour); memcpy(stub, far, 6); memcpy(stub + 6, &to, 8);
+    memcpy(stub + 16, reinterpret_cast<void*>(at), entry.size());
+    uintptr_t back = at + entry.size(); memcpy(stub + 16 + entry.size(), far, 6); memcpy(stub + 16 + entry.size() + 6, &back, 8);
+    mprotect(stub, 4096, PROT_READ | PROT_EXEC);
+    g_phase_orig = reinterpret_cast<PhaseFn>(stub + 16);
+
+    std::vector<uint8_t> patch(entry.size(), 0x90); patch[0] = 0xE9; const int32_t rel = int32_t(reinterpret_cast<intptr_t>(stub) - intptr_t(at + 5)); memcpy(&patch[1], &rel, 4);
+    int was = PROT_READ | PROT_EXEC;
+    for (auto& r : regions()) if (r.from <= at && at < r.to) was = (r.perms[0] == 'r' ? PROT_READ : 0) | (r.perms[1] == 'w' ? PROT_WRITE : 0) | (r.perms[2] == 'x' ? PROT_EXEC : 0);
+    const uintptr_t page = at & ~uintptr_t(4095), last = (at + entry.size() + 4095) & ~uintptr_t(4095);
+    if (mprotect(reinterpret_cast<void*>(page), last - page, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) { say("the game's code could not be written: the hook's CPU jobs are not told"); return; }
+    auto* code = reinterpret_cast<uint8_t*>(at);
+    __atomic_store_n(reinterpret_cast<uint16_t*>(code), uint16_t(0xFEEB), __ATOMIC_SEQ_CST);
+    memcpy(code + 2, patch.data() + 2, patch.size() - 2);
+    __atomic_store_n(reinterpret_cast<uint16_t*>(code), uint16_t(patch[0] | (patch[1] << 8)), __ATOMIC_SEQ_CST);
+    mprotect(reinterpret_cast<void*>(page), last - page, was | PROT_EXEC);
+    g_phases_on = true; say("hooked the game's render phases (program %s): the Lab hook's CPU jobs can be told", build.c_str());
+}
+
+bool g_flight_wanted = false;
+
 void watch()
 {
     auto ps = profiles(); if (ps.empty()) { say("no game profile: no flight"); return; }
@@ -339,6 +423,8 @@ void watch()
     }
     g_size = p->image_size;
     say("the game's program %s is at %#lx", p->build.c_str(), static_cast<unsigned long>(g_base));
+    { const std::string build = p->build; std::thread([build] { hook_phases(build); }).detach(); }
+    if (!g_flight_wanted) return;
     if (!load_natives(*p)) { say("no natives.%s.json: no flight", p->build.c_str()); return; }
     // (its code may still be being put in place and patched by the build: its interpreter's bytes are waited for)
     while (!bytes_at(g_base + p->tick_rva, p->prologue) && now_ns() - from < 1200000000000LL) std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -361,10 +447,41 @@ void watch()
 
 OUT void vise_core_add_builtin(const char*, const void* init, const void*) { g_init = reinterpret_cast<InitFn>(init); }
 
-OUT int vise_core_bootstrap(const char* root)
+namespace {
+std::once_flag g_started;
+void start(const char* root, bool flight)
 {
-    g_root = root ? root : "script-host";
-    g_log = fopen((g_root + "/ltl-flight.log").c_str(), "a");
-    std::thread(watch).detach();
-    return 1;
+    if (flight) g_flight_wanted = true;
+    std::call_once(g_started, [root] {
+        g_root = root ? root : "script-host";
+        g_log = fopen((g_root + "/ltl-flight.log").c_str(), "a");
+        std::thread(watch).detach();
+    });
 }
+} // namespace
+
+OUT int vise_core_bootstrap(const char* root) { start(root, true); return 1; }
+
+// The Lab hook's half without a flight (LTL_PHASES=1): the render phases only.
+OUT void ltl_phases_bootstrap(const char* root) { start(root, false); }
+
+// For the card timer, found by name in the same game (lib.rs gives them out as ltl_phases_level, ltl_phases_take and ltl_phase_name). The level the Lab reads at (2: detail, the phases are timed).
+OUT void ltlhost_phases_level(int level) { g_phase_level.store(level, std::memory_order_relaxed); }
+
+// The phases' sums since the last call, each then started over: id, ns in all, calls, longest ns; how many written (at
+// most max), and the game's frames. -1: the phases are not hooked.
+struct LtlPhase { uint32_t id, calls; uint64_t ns, longest; };
+OUT int ltlhost_phases_take(LtlPhase* out, int max, uint64_t* game_frames)
+{
+    if (!g_phases_on.load()) return -1;
+    int n = 0;
+    for (uint32_t id = 0; id < 256; ++id) {
+        auto& s = g_phase[id]; const uint64_t calls = s.calls.exchange(0, std::memory_order_relaxed); const uint64_t ns = s.ns.exchange(0, std::memory_order_relaxed); const uint64_t longest = s.longest.exchange(0, std::memory_order_relaxed);
+        if (calls && n < max) out[n++] = {id, uint32_t(calls), ns, longest};
+    }
+    if (game_frames) *game_frames = g_game_frames.exchange(0, std::memory_order_relaxed);
+    return n;
+}
+
+// "phase 35: g-buffer", or "phase 35" for a number the table does not name.
+OUT const char* ltlhost_phase_name(uint32_t id) { static thread_local std::string s; s = "phase " + std::to_string(id); if (id < 256 && !g_phase_name[id].empty()) s += ": " + g_phase_name[id]; return s.c_str(); }

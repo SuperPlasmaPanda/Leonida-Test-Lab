@@ -57,7 +57,12 @@ namespace {
 // ---- the block (as hook/SPEC.md) ----
 constexpr size_t SIZE = 131072, PID_AT = 12, WRITER_AT = 16, READER_AT = 24, SEQ_AT = 32, BUILD_AT = 40, LEVEL_AT = 104;
 constexpr size_t SNAP_AT = 4096, ENTRIES_AT = SNAP_AT + 64, ENTRY = 80, NAME = 64, MAX_ENTRIES = 1024;
-constexpr uint16_t WORK = 2, PLOT = 4, NO_PHASE = 0xFFFF;
+constexpr uint16_t WORK = 2, JOB = 3, PLOT = 4, NO_PHASE = 0xFFFF;
+// The Lab hook's Linux half, when the Lab's flight add-on is in the game too (tools/ltl-route-bench/linux_host.cpp,
+// LTL_PHASES=1): the game's render phases, timed on the CPU as the title records them, and its own frames. Found by name.
+struct LtlPhase { uint32_t id, calls; uint64_t ns, longest; };
+using PhasesTake = int (*)(LtlPhase*, int, uint64_t*); using PhasesLevel = void (*)(int); using PhaseName = const char* (*)(uint32_t);
+PhasesTake g_phasesTake = nullptr; PhasesLevel g_phasesLevel = nullptr; PhaseName g_phaseName = nullptr;
 constexpr size_t MSGS_AT = ENTRIES_AT + ENTRY * MAX_ENTRIES, MSG = 128, MAX_MSGS = 64;
 constexpr uint64_t STALE_MS = 1000, PUBLISH_MS = 250, SAMPLE_EVERY = 4;
 
@@ -673,13 +678,26 @@ void Publish(double elapsed)
     for (int k = 0; k < K_N; k++) p.push_back({kKind[k], (float)((double)g_kindBytes[k].load() / 1048576.0), 0, 0}); p.push_back({"video memory: pools", (float)((double)g_poolBytes.load() / 1048576.0), 0, 0});
     bool crumbs = false; { std::shared_lock<std::shared_mutex> l(g_devsLock); for (auto* d : g_devs) crumbs |= d && d->crumbs; } p.push_back({"crash breadcrumbs", crumbs ? 1.f : 0.f, 0, 0});
     std::vector<std::string> libs; dl_iterate_phdr(LoadedLibrary, &libs); for (auto& n : libs) p.push_back({"loaded: " + n, 1, 0, 0});
-    if (w.size() + p.size() > MAX_ENTRIES) w.resize(MAX_ENTRIES - p.size()); std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
+    // (the phases: CPU jobs, as a build with the Lab hook names the title's recording of each, "title records phase 35: g-buffer")
+    LtlPhase ph[256]; uint64_t gameFrames = 0; const int phases = g_phasesTake ? g_phasesTake(ph, 256, &gameFrames) : -1;
+    struct Job { std::string n; float a, b, c; }; std::vector<Job> jobs; uint32_t drawn = 0;
+    const double perFrame = gameFrames ? (double)gameFrames : frames;
+    for (int k = 0; k < phases; k++)
+    {
+        std::string n = g_phaseName ? g_phaseName(ph[k].id) : "phase " + std::to_string(ph[k].id);
+        if (n.size() >= 10 && n.compare(n.size() - 10, 10, ": front end") == 0) drawn |= 2; if (n.find("g-buffer") != std::string::npos) drawn |= 4;
+        jobs.push_back({"title records " + n, (float)((double)ph[k].ns / 1e6 / perFrame), (float)((double)ph[k].calls / perFrame), (float)((double)ph[k].longest / 1e6)});
+    }
+    std::sort(jobs.begin(), jobs.end(), [](auto& a, auto& b) { return a.a > b.a; });
+    if (phases >= 0) p.push_back({"lab hook: render phases", 1, (float)phases, 0});
+    if (w.size() + jobs.size() + p.size() > MAX_ENTRIES) w.resize(MAX_ENTRIES - p.size() - std::min(jobs.size(), (size_t)256));
+    if (w.size() + jobs.size() + p.size() > MAX_ENTRIES) jobs.resize(MAX_ENTRIES - p.size() - w.size()); std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
 
     auto& seq = At<uint64_t>(SEQ_AT); uint64_t q = seq.load(std::memory_order_relaxed); seq.store(q + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
-    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, 0, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, making > 0 ? 1u : 0u, (uint32_t)(w.size() + p.size()), (uint32_t)msgs.size() };
+    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, (uint32_t)gameFrames, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, (making > 0 ? 1u : 0u) | drawn, (uint32_t)(w.size() + jobs.size() + p.size()), (uint32_t)msgs.size() };
     memcpy(g_block + SNAP_AT, &head, sizeof head); size_t at = 0;
-    auto entry = [&](const std::string& n, float a, float b, float c, uint16_t kind) { uint8_t* e = g_block + ENTRIES_AT + at++ * ENTRY; memset(e, 0, ENTRY); memcpy(e, n.data(), std::min(n.size(), NAME - 1)); float v[3] = { a, b, c }; memcpy(e + 64, v, 12); memcpy(e + 76, &kind, 2); memcpy(e + 78, &NO_PHASE, 2); };
-    for (auto& x : w) entry(x.first, (float)(x.second.ms / timed), (float)((double)x.second.n / timed), (float)x.second.longest, WORK); for (auto& x : p) entry(x.n, x.a, x.b, x.c, PLOT);
+    auto entry = [&](const std::string& n, float a, float b, float c, uint16_t kind) { uint8_t* e = g_block + ENTRIES_AT + at++ * ENTRY; memset(e, 0, ENTRY); memcpy(e, n.data(), std::min(n.size(), NAME - 1)); float v[3] = { a, b, c }; memcpy(e + 64, v, 12); memcpy(e + 76, &kind, 2); const uint16_t extra = kind == WORK ? NO_PHASE : 0; memcpy(e + 78, &extra, 2); };
+    for (auto& x : w) entry(x.first, (float)(x.second.ms / timed), (float)((double)x.second.n / timed), (float)x.second.longest, WORK); for (auto& x : jobs) entry(x.n, x.a, x.b, x.c, JOB); for (auto& x : p) entry(x.n, x.a, x.b, x.c, PLOT);
     for (size_t i = 0; i < msgs.size(); i++) { uint8_t* m = g_block + MSGS_AT + i * MSG; memset(m, 0, MSG); memcpy(m, &msgs[i].first, 8); memcpy(m + 8, msgs[i].second.data(), std::min(msgs[i].second.size(), MSG - 9)); }
     At<uint64_t>(WRITER_AT).store((uint64_t)NowMs(), std::memory_order_relaxed); seq.store(q + 2, std::memory_order_release);
 }
@@ -696,7 +714,7 @@ void* Keep(void*)
             // (a reader's first reading is of its own time, not of all that came before it)
             { std::lock_guard<std::mutex> l(g_sumsLock); g_sums = Sums(); } g_pipelineLongestUs = 0;
             for (auto m : { &Counts::pipelines, &Counts::pipelineUs, &Counts::madeBytes, &Counts::waitUs, &Counts::otherWaitUs, &Counts::submitUs, &Counts::presentUs, &Counts::rays, &Counts::builds }) Take(g_pd, m);
-            since = t; g_level = is; was = is; Log("the Lab reads at level %d", is); continue; }
+            since = t; g_level = is; was = is; if (g_phasesLevel) g_phasesLevel(is); Log("the Lab reads at level %d", is); continue; }
         if (t - lastLog >= 5000) { lastLog = t; Log("frames %llu, lists begun %llu, timed %llu, handed over %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_begun.load(), (unsigned long long)g_stamped.load(), (unsigned long long)g_sent.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || t - since < PUBLISH_MS) continue; Publish(t - since); since = t;
     }
@@ -704,6 +722,7 @@ void* Keep(void*)
 }
 void Start()
 {
+    g_phasesTake = (PhasesTake)dlsym(RTLD_DEFAULT, "ltl_phases_take"); g_phasesLevel = (PhasesLevel)dlsym(RTLD_DEFAULT, "ltl_phases_level"); g_phaseName = (PhaseName)dlsym(RTLD_DEFAULT, "ltl_phase_name");
     g_startMs = NowMs(); if (const char* p = getenv("LTL_TIMER_LOG")) g_log = fopen(p, "ae"); if (const char* p = getenv("LTL_DRED")) g_crumbsWanted = *p != '0'; if (const char* p = getenv("LTL_TEST_REMOVE_DEVICE")) g_removeAt = atof(p);
     g_keyStart = NameIdx("(start)"); g_keyCompute = NameIdx("compute"); g_keyCopies = NameIdx("copies"); g_keyFills = NameIdx("clears and fills"); g_keyRays = NameIdx("rays sent"); g_keyBuilds = NameIdx("ray tracing structure builds"); g_keyDriver = NameIdx("driver programs (upscaler)"); g_keyLists = NameIdx("lists inside a list");
     snprintf(g_blockName, sizeof g_blockName, "/LTL-timer-%d", getpid()); int f = shm_open(g_blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, SIZE)) { Log("no block: %m"); if (f >= 0) close(f); return; }

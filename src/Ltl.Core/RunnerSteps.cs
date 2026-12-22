@@ -126,7 +126,7 @@ namespace Ltl
                 {
                     if (!RouteBench.HasProfiles()) throw new FileNotFoundException("The game profiles of the camera flight are missing: " + Path.Combine(RouteBench.Shipped, "script-host", "profiles"));
                     env["LD_PRELOAD"] = env.TryGetValue("LD_PRELOAD", out var pre) && pre != "" ? pre + ":" + flight : flight;
-                    env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost();
+                    env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost(); env["LTL_FLIGHT"] = "1";
                     var hostLog = Path.Combine(RouteBench.HostDir, "ltl-flight.log"); try { File.Delete(hostLog); } catch (IOException) { }
                     routeModeNote = "the Lab's own flight add-on" + (labsOwn && eng?.Flight != "" ? $", not {eng.Shown}'s console (FLIGHT=lab)" : "");
                 }
@@ -1125,6 +1125,16 @@ namespace Ltl
             // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
             // about 1% of fps while read in detail, nothing otherwise. TIMER=0 leaves it out.
             string timer = r.Has("TIMER=0") ? null : Os.Processes.CardTimer();
+            // On Linux the card timer has the Lab hook's other half beside it: the Lab's flight add-on, which times the
+            // game's render phases on the CPU while the Lab reads in detail (the hook's CPU jobs and the game's own frames).
+            // It hooks the game's program only where its profile knows it; PHASES=0 leaves it out.
+            if (timer != null && !r.Has("PHASES=0") && Os.Processes.FlightHost() is string addOn && RouteBench.HasProfiles()
+                && !(env.TryGetValue("LD_PRELOAD", out var preloaded) && preloaded.Split(':').Contains(addOn)))
+            {
+                env["LD_PRELOAD"] = !string.IsNullOrEmpty(preloaded) ? preloaded + ":" + addOn : addOn; env["LTL_PHASES"] = "1";
+                if (!env.ContainsKey("LARP_ROUTE_HOST_DIR")) env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost();
+            }
+            else if (timer != null && env.TryGetValue("LD_PRELOAD", out var withFlight) && Os.Processes.FlightHost() is string inFlight && withFlight.Split(':').Contains(inFlight)) env["LTL_PHASES"] = "1";
             if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; if (r.Has("HOOK=2") || r.Has("CARDTIMES=1")) env["LTL_LABELS"] = "1"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
             int pid; try { pid = Os.Processes.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), EnvBlock.With(env), own: true, load: timer); }
             catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }

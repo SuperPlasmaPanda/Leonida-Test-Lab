@@ -103,6 +103,27 @@ Entry: `name u8[64]` (UTF-8, NUL-padded, cut at a whole character), `a f32`, `b 
 
 A build that is not larp-family can carry the hook by writing the same block.
 
+## On Linux without the hook: the Lab's own half
+
+On Linux the Lab tells most of this for a build that does not carry the hook, from outside the build, in the same block
+(`/LTL-timer-<pid>`, the program name `card timer`):
+
+| What the hook tells | On Linux without it |
+|---|---|
+| frames shown | the Lab's card timer (a Vulkan layer) counts them |
+| the game's own frames | the Lab's add-on (`libltl-flight.so`) counts the phase that begins each of the game's frames |
+| state: compiling shaders | the card timer: pipelines being made (the plot `pipelines being made`) |
+| state: menu, world | from the game's render phases the add-on saw: "front end", "g-buffer" |
+| 1: card time by the game's phase | not told: the card's time is by kind of work and by the game's own debug labels; the Lab guesses phases from what is drawn (`Names/passes.txt`, said to be a guess) |
+| 2: kinds of card work | the card timer, one frame in four |
+| 3: CPU jobs | the add-on times the title's recording of each render phase ("title records phase 35: g-buffer"), as larp-family builds name it. A build's other named jobs are not told; the Lab's recorder has each thread's CPU time by its name |
+| 4: plots | the card timer: shaders made, memory by kind, waits, ray tracing, render and output size |
+| messages | the card timer's own; not the build's |
+
+The add-on finds the game's program and its render-phase function by a profile of the game's program
+(`tools/ltl-route-bench/phases/phases.<program>.txt`, 1.0.2.1 now) and times the phases only while the Lab reads in
+detail. `PHASES=0` leaves it out.
+
 ## Names of the card's work
 
 The Lab shows the card's time in rows that mean the same thing in every build. A build helps by following three rules.

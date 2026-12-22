@@ -21,7 +21,7 @@ namespace Ltl
         {
             "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
             "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR", "WPR_CSV",
-            "PREPARE", "PREP", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE", "FLIGHT",
+            "PREPARE", "PREP", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE", "FLIGHT", "PHASES",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
             "HOOK", "TIMER", "DRED", "GPUCRASHTEST",

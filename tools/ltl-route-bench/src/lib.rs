@@ -83,6 +83,28 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn vise_core_add_builtin(name: *const c_char, init: *const c_void, shutdown: *const c_void);
     fn vise_core_bootstrap(root_dir: *const c_char) -> i32;
+    fn ltl_phases_bootstrap(root_dir: *const c_char);
+    fn ltlhost_phases_level(level: i32);
+    fn ltlhost_phases_take(out: *mut c_void, max: i32, game_frames: *mut u64) -> i32;
+    fn ltlhost_phase_name(id: u32) -> *const c_char;
+}
+
+// The Lab hook's Linux half, for the Lab's card timer in the same game (timer/linux/ltl-cardtimer.cpp), which finds them
+// by name: the level the Lab reads at, the game's render phases timed since the last call, and a phase's name.
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ltl_phases_level(level: i32) {
+    unsafe { ltlhost_phases_level(level) }
+}
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ltl_phases_take(out: *mut c_void, max: i32, game_frames: *mut u64) -> i32 {
+    unsafe { ltlhost_phases_take(out, max, game_frames) }
+}
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ltl_phase_name(id: u32) -> *const c_char {
+    unsafe { ltlhost_phase_name(id) }
 }
 
 // Linux: started as the library is loaded, in a game the Test Lab starts for a camera flight (LD_PRELOAD reaches every
@@ -93,8 +115,14 @@ unsafe extern "C" {
 static LINUX_START: extern "C" fn() = {
     extern "C" fn start() {
         let asked = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
-        if asked("LARP_BENCH_ROUTE") || asked("LARP_TELEPORT_TO") {
+        // (LTL_FLIGHT=1: the Lab asks this add-on to fly. Without it the route may be the build's own console's to fly.)
+        if asked("LTL_FLIGHT") && (asked("LARP_BENCH_ROUTE") || asked("LARP_TELEPORT_TO")) {
             ltl_route_start_from_thread();
+        } else if asked("LTL_PHASES") {
+            // The Lab hook's Linux half alone: the game's render phases, for the card timer (linux_host.cpp).
+            let root = std::env::var_os("LARP_ROUTE_HOST_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("script-host"));
+            let path = CString::new(root.as_os_str().as_encoded_bytes()).unwrap_or_default();
+            unsafe { ltl_phases_bootstrap(path.as_ptr()) };
         }
     }
     start

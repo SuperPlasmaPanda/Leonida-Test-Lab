@@ -13,7 +13,7 @@ namespace Ltl
             foreach (var route in new[] { "virage-downtown-60s.txt", "route-menu-only.txt" }) Write(route, Path.Combine(RouteBench.Shipped, route), true);
             Write("world-spin.txt", Path.Combine(Lab.AppDir, "world-spin.txt"), true);
             // (the game profiles the camera flight finds the game's script loop and commands by, as VISE's on Windows)
-            foreach (var profile in new[] { "1.0.2.1.json", "natives.1.0.2.1.json" }) Write(profile, Path.Combine(RouteBench.Shipped, "script-host", "profiles", profile), true);
+            foreach (var profile in new[] { "1.0.2.1.json", "natives.1.0.2.1.json", "phases.1.0.2.1.txt" }) Write(profile, Path.Combine(RouteBench.Shipped, "script-host", "profiles", profile), true);
             Write("passes.txt", CardNames.PassFile, false);   // (the Lab adds names of its own there: only a first file)
         }
         static void Write(string name, string file, bool renew)
