@@ -73,9 +73,13 @@ namespace Ltl
                         File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { "WHY=a test", "TIMED=20", "EXTERNAL=world:30" });
                         File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=1000", pre + "_VSYNC=0", pre + "_FRAME_PACING=off" });
                         File.WriteAllLines(Lab.R(label + "-pack-settings.txt"), new[] { pre + "_FRAME_RATE=60", pre + "_MOTION_BLUR=0" });   // (a pack's line never goes over the Lab's own)
-                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { line });
-                        var cap = SettingsTook(dir, label, out _, out _).First(t => t.Name == "Frame cap"); var got = cap.Asked + "|" + cap.Got + "|" + cap.State;
+                        // (a size nobody set: the row says so, and shows the size the upscaler was made for where the log has no other)
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { line, "resolution     the title's output size this run: the title's own, its saved setting" }.Concat(pre == "LARP" ? new[] { "2026-12-22T17:07:55.920701Z  INFO larp_gpu::dlss: DLSS: feature made render=1920x1088 output=3840x2160 perf_quality=0 preset=\"K\" flags=0x4b ray_reconstruction=false" } : new string[0]));
+                        var took = SettingsTook(dir, label, out _, out _);
+                        var cap = took.First(t => t.Name == "Frame cap"); var got = cap.Asked + "|" + cap.Got + "|" + cap.State;
                         if (got != "Uncapped|Uncapped|ok") throw new Exception($"{pre}: {got} (expected Uncapped|Uncapped|ok)");
+                        var size = took.First(t => t.Name == "Resolution"); got = (size.Asked ?? "null") + "|" + size.Got + "|" + size.State; var want = "null|" + (pre == "LARP" ? "3840\u00D72160" : "Not in the log") + "|info";
+                        if (got != want) throw new Exception($"{pre}: resolution {got} (expected {want})");
                     }
                     finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }

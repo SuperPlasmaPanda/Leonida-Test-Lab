@@ -83,7 +83,8 @@ namespace Ltl
             Func<string, string> X = s => (s ?? "").Replace("x", "×");
             // resolution
             var res = F(@"output size this run: (\d+x\d+)"); string aRes = A("RESOLUTION");
-            rows.Add(new Took { Name = "Resolution", Asked = X(aRes), Got = res.Success ? X(res.Groups[1].Value) : "", State = !res.Success ? (aRes != null ? "bad" : "info") : aRes == null ? "info" : aRes == res.Groups[1].Value ? "ok" : "bad", Tip = "The picture the game outputs (its back buffer)" });
+            var madeFor = F(@"feature made render=\d+x\d+ output=(\d+x\d+)");   // (the title's own size has no number in its line: the size the upscaler was made for is it)
+            rows.Add(new Took { Name = "Resolution", Asked = aRes == null ? null : X(aRes), Got = res.Success ? X(res.Groups[1].Value) : madeFor.Success ? X(madeFor.Groups[1].Value) : "Not in the log", State = !res.Success ? (aRes != null ? "bad" : "info") : aRes == null ? "info" : aRes == res.Groups[1].Value ? "ok" : "bad", Tip = "The picture the game outputs (its back buffer)" });
             // upscaler and scale
             var made = F(@"feature made render=(\d+)x(\d+) output=(\d+)x(\d+)"); var gb = F(@"size=\[(\d+), (\d+)\]"); var up = F(@"upscaler=""([^""]+)"""); bool dlssPic = F(@"on DLSS's picture").Success;
             double rw = made.Success ? U.D(made.Groups[1].Value) : gb.Success ? U.D(gb.Groups[1].Value) : 0, ow = made.Success ? U.D(made.Groups[3].Value) : res.Success ? U.D(res.Groups[1].Value.Split('x')[0]) : 0;
