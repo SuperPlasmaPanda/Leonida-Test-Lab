@@ -29,6 +29,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
     <EmbeddedResource Include="ltl.ico" LogicalName="Ltl.ltl.ico" />
+    <!-- the Lab's letters, the same files as on Linux (LabFont.cs), and their licence, which goes with the program -->
+    <Resource Include="..\Ltl.App.Avalonia\Fonts\LtlSans-*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <None Include="..\Ltl.App.Avalonia\Fonts\Selawik-LICENSE.txt" Link="font-licenses\Selawik-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <ProjectReference Include="..\Ltl.Platform.Windows\Ltl.Platform.Windows.csproj" />
   </ItemGroup>
 </Project>

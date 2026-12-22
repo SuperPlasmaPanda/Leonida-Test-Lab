@@ -90,7 +90,7 @@ namespace Ltl
 
         // Look: one quiet ink panel; numbers right-aligned in even-width figures so they line up from row to row; colour
         // only where it means something (blue CPU, orange graphics card, amber a problem); sections parted by a hairline.
-        static readonly FontFamily Ui = new FontFamily("Segoe UI Variable Text, Segoe UI"), Display = new FontFamily("Segoe UI Variable Display, Segoe UI");
+        static readonly FontFamily Ui = LabFont.Family, Display = LabFont.Family;
         static Brush Br(byte r, byte g, byte b, byte a = 0xFF) => Paint.Solid(Color.FromArgb(a, r, g, b));
         static readonly Brush Ink = Br(0xF3, 0xF0, 0xF7), Soft = Br(0xB8, 0xB1, 0xC6), Muted = Br(0x80, 0x79, 0x91), Rule = Br(0xFF, 0xFF, 0xFF, 0x16),
             Track = Br(0xFF, 0xFF, 0xFF, 0x12), Panel = Br(0x17, 0x14, 0x1E, 0xE0), Edge = Br(0xFF, 0xFF, 0xFF, 0x1C),

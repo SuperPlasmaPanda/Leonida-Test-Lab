@@ -59,7 +59,7 @@ namespace Ltl
         static Brush Grad(string a, string b) => Paint.Gradient(1, 0, ((Color)ColorConverter.ConvertFromString(a), 0), ((Color)ColorConverter.ConvertFromString(b), 1));
         static string Res(string name)
         {
-            using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd().Replace("{PROGRAM}", Words.PlayProgram).Replace("{COMPILER_SIZE}", Words.CompilerSize).Replace("{EXE}", Words.Exe);
+            using (var s = typeof(MainUi).Assembly.GetManifestResourceStream("Ltl." + name)) using (var r = new StreamReader(s)) return r.ReadToEnd().Replace("{PROGRAM}", Words.PlayProgram).Replace("{COMPILER_SIZE}", Words.CompilerSize).Replace("{EXE}", Words.Exe).Replace("{FONT}", LabFont.Name);
         }
         void Msg(string text, string title) => Box(text, title);
 

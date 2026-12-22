@@ -70,6 +70,8 @@ namespace Ltl
         internal static void Run(Action<string, Action> step, List<string> log)
         {
             Regression(step);
+            LabFont.Check(step);
+            step("charts are written in the Lab's own font", () => { if (GdiCanvas.FaceOf("35.2 fps") != "LTL Sans" || GdiCanvas.FaceOf("37.5 \u2193") != "Segoe UI") throw new Exception("written in " + GdiCanvas.FaceOf("35.2 fps") + " and " + GdiCanvas.FaceOf("37.5 \u2193")); });
             step("screenshots cut to the game", () =>
             {
                 {   // screenshots: the title bar and black bars are cut off when the shot is taken

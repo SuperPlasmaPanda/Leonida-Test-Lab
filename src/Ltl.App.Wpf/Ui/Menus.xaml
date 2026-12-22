@@ -7,7 +7,7 @@
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="HasDropShadow" Value="False"/>
     <Setter Property="Foreground" Value="#EEE8F2"/>
-    <Setter Property="FontFamily" Value="Segoe UI"/>
+    <Setter Property="FontFamily" Value="{FONT}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Template">
       <Setter.Value>

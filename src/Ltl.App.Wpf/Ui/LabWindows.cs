@@ -30,14 +30,14 @@ namespace Ltl
                 .Replace("</Window.Resources>", Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + extra + "</Window.Resources>");
             int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
             xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
-            var w2 = (Window)XamlReader.Parse(xaml); w2.Owner = win; w2.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); try { w2.Icon = win.Icon; } catch { }
+            var w2 = (Window)XamlReader.Parse(xaml); w2.Owner = win; w2.FontFamily = LabFont.Family; try { w2.Icon = win.Icon; } catch { }
             ((Button)w2.FindName("DlgClose")).Click += (s, e) => w2.Close();
             w2.KeyDown += (s, e) => { if (e.Key == Key.Escape) w2.Close(); };
             return w2;
         }
         // the main window's drop-down, for the windows here
         static string BuildBoxStyle() => Between(Res("MainWindow.xaml"), "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"");
-        static readonly FontFamily Mdl2 = new FontFamily("Segoe MDL2 Assets"), MonoF = new FontFamily("Cascadia Mono, Consolas"), DisplayF = new FontFamily("Segoe UI Variable Display, Segoe UI");
+        static readonly FontFamily Mdl2 = new FontFamily("Segoe MDL2 Assets"), MonoF = new FontFamily("Cascadia Mono, Consolas"), DisplayF = LabFont.Family;
         static Brush Tint(string hex, byte a) { var c = (Color)ColorConverter.ConvertFromString(hex); return Paint.Solid(Color.FromArgb(a, c.R, c.G, c.B)); }
         // A status pill: icon and word in its colour on a faint wash of it. pulse: a breathing dot (a run going on).
         static Border Pill(string text, string color, string icon, bool pulse = false, string tip = null)

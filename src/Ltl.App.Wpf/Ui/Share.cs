@@ -16,7 +16,7 @@ namespace Ltl
     public partial class MainUi
     {
         static TextBlock T(string text, double size, string hex, FontWeight? w = null, double top = 0) =>
-            new TextBlock { Text = text, FontSize = size, Foreground = Brush(hex), FontWeight = w ?? FontWeights.Normal, FontFamily = new FontFamily("Segoe UI"), Margin = new Thickness(0, top, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            new TextBlock { Text = text, FontSize = size, Foreground = Brush(hex), FontWeight = w ?? FontWeights.Normal, FontFamily = LabFont.Family, Margin = new Thickness(0, top, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         static string Num(double? v, string fmt) => v == null ? "-" : v.Value.ToString(fmt, U.Inv);
 
         ImageSource PicOf(BoardRow r)

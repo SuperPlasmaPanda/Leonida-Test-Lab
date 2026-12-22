@@ -6,6 +6,7 @@
     <Description>The Test Lab's work with Windows</Description>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\Ltl.App.Avalonia\Fonts\LtlSans-Regular.ttf;..\Ltl.App.Avalonia\Fonts\LtlSans-Bold.ttf" LogicalName="Ltl.%(Filename)%(Extension)" />
     <ProjectReference Include="..\Ltl.Core\Ltl.Core.csproj" />
     <PackageReference Include="System.Management" Version="10.0.0" />
     <InternalsVisibleTo Include="Leonida Test Lab" />

@@ -53,7 +53,7 @@ namespace Ltl
         internal static void Check(Action<string, Action> step) => step("linux: text laid out as on Windows (whole points)", () =>
         {
             const string line = "2. The game loads the benchmark save. The Test Lab presses through the"; double was = scale; scale = 1;
-            TextBlock Of(params Run[] parts) { var t = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 13 }; if (parts.Length == 0) t.Text = line; else t.Inlines.AddRange(parts); return t; }
+            TextBlock Of(params Run[] parts) { var t = new TextBlock { FontFamily = LabFont.Family, FontSize = 13 }; if (parts.Length == 0) t.Text = line; else t.Inlines.AddRange(parts); return t; }
             Size Room(TextBlock t) { t.Measure(Size.Infinity); return t.DesiredSize; }
             try
             {

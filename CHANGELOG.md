@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
 - A run that is no benchmark result is never counted, ranked, compared or shared, and says why: a deck test whose camera stood still, a camera flight that never left its start, a picture drawn at another size than it was set to, a test of the Test Lab's own tools (HOOK=2, DEEP, CARDTIMES, FLIGHT=lab), a run whose purpose says "not ranked". Runs saved before are judged by the same rule when they are read; their files are not changed
 - The deck test turns the camera again unless a test says otherwise (EXTERNAL=world:30). EXTERNAL=deck keeps the camera still and is only for looking at one view
 - Community board: the benchmark's own settings are no longer marked as changes for builds that name them with a second prefix (NATIV64_VKX_UPSCALER), nor is a setting given at the build's own default (a pack's own= lines)

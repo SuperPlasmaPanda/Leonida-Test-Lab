@@ -71,7 +71,7 @@ namespace Ltl
         internal Window LabFrame(string title, double width, double height, bool resize = true)
         {
             var w = new Window { Title = title, Width = width, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush("#1A1623"), Foreground = Brush(TxtC),
-                FontFamily = new FontFamily("Segoe UI"), WindowStyle = WindowStyle.None, ResizeMode = resize ? ResizeMode.CanResize : ResizeMode.NoResize, BorderBrush = Brush("#3A3048"), BorderThickness = new Thickness(1), UseLayoutRounding = true };
+                FontFamily = LabFont.Family, WindowStyle = WindowStyle.None, ResizeMode = resize ? ResizeMode.CanResize : ResizeMode.NoResize, BorderBrush = Brush("#3A3048"), BorderThickness = new Thickness(1), UseLayoutRounding = true };
             try { w.Icon = win.Icon; } catch { }   // (the Lab's own icon, as its other dialogs have)
             if (height > 0) w.Height = height; else w.SizeToContent = SizeToContent.Height;
             WindowChrome.SetWindowChrome(w, new WindowChrome { CaptionHeight = 44, ResizeBorderThickness = new Thickness(resize ? 6 : 0), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
