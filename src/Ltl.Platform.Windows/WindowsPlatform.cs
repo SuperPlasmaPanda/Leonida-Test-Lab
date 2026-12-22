@@ -35,6 +35,7 @@ namespace Ltl
         }
         public bool LoadQueued => LabProc.LoadQueued;
         // The DLL (timer\cardtimer.cpp) in Data\App, shipped with the Lab (the repo's app\ltl-cardtimer.dll), or beside the Lab.
+        public string FlightHost() => null;
         public string CardTimer()
         {
             foreach (var dir in new[] { Lab.AppDir, System.AppDomain.CurrentDomain.BaseDirectory })

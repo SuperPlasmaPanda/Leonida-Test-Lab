@@ -29,16 +29,31 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Instant;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn QueryPerformanceCounter(count: *mut i64) -> i32;
 }
 
 /// Windows' performance counter now: the clock PresentMon's `--qpc_time` column uses, so the Test Lab can cut its
 /// capture to exactly the frames of each zone.
+#[cfg(windows)]
 fn qpc() -> i64 {
     let mut n = 0i64;
     unsafe { QueryPerformanceCounter(&mut n) };
     n
+}
+
+/// On Linux the same is CLOCK_MONOTONIC in nanoseconds, the clock of the Lab's frame timer there (and .NET's Stopwatch).
+#[cfg(target_os = "linux")]
+fn qpc() -> i64 {
+    #[repr(C)]
+    struct Timespec { sec: i64, nsec: i64 }
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, t: *mut Timespec) -> i32;
+    }
+    let mut t = Timespec { sec: 0, nsec: 0 };
+    unsafe { clock_gettime(1, &mut t) };
+    t.sec * 1_000_000_000 + t.nsec
 }
 
 // Natives (GTA VI 1.0.2.1, `profiles/natives.1.0.2.1.json`); the argument slots read from each handler
@@ -72,6 +87,8 @@ const REVOKE_SCREEN_FADE_OUT: u64 = 0x4CEE_DCC2_4AA1_0604;
 /// () — hides HUD / pending notification items this frame.
 const DISABLE_PENDING_ITEMS_THIS_FRAME: u64 = 0xAEB8_E37D_5C57_6D96;
 /// `DEFAULT_SCRIPTED_CAMERA`.
+/// () -> f32: the field of view of whichever camera draws the picture (the guard: is it the flight's?).
+const GET_FINAL_RENDERED_CAM_FOV: u64 = 0xE1AF_7095_FB50_8868;
 const SCRIPTED_CAMERA: u64 = 0x0192_86A9;
 
 struct Zone {
@@ -120,6 +137,11 @@ struct State {
     weather_done: usize,
     /// The zones a picture was taken of (`LARP_BENCH_SHOTS=1`).
     shots: usize,
+    /// The guard (Linux, as the Lab's Lua flight does it): once a second while a zone is timed, is the picture drawn by the
+    /// flight's camera? Known by its field of view. When the next look is due, how many looks, how many found another camera.
+    look_at: f32,
+    looks: usize,
+    astray: usize,
 }
 
 /// `LARP_BENCH_SHOTS=1`: a screenshot at the end of each zone's hold (the camera at the zone's
@@ -128,6 +150,11 @@ struct State {
 fn shots() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_BENCH_SHOTS").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// The guard is on in the Linux add-on (its flights are checked as the Lua ones are); the Windows one is as it was.
+fn guarded() -> bool {
+    cfg!(target_os = "linux")
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -212,6 +239,9 @@ pub(super) fn load_file(path: &std::path::Path) {
                 clock_done: 0,
                 weather_done: 0,
                 shots: 0,
+                look_at: 0.0,
+                looks: 0,
+                astray: 0,
             });
             ON.store(true, Relaxed);
         }
@@ -465,6 +495,7 @@ pub(super) fn tick() {
                 s.frames.clear();
                 log(&format!("bench route: zone {} {} start", zone + 1, s.route.zones[zone].name));
                 log(&format!("bench route: clock {} start {}", zone + 1, qpc()));
+                (s.look_at, s.looks, s.astray) = (0.0, 0, 0);
                 s.phase = Phase::Fly(zone, now);
             }
         }
@@ -474,8 +505,24 @@ pub(super) fn tick() {
             conditions(s, zone, t);
             let (pos, pitch, yaw) = sample(&s.route.zones[zone].points, t);
             place(s, pos, pitch, yaw, frame);
+            if guarded() && t >= s.look_at {
+                s.look_at += 1.0;
+                s.looks += 1;
+                let fov = call(GET_FINAL_RENDERED_CAM_FOV, &[]).map(|r| f32::from_bits(r[0] as u32));
+                if fov.is_none_or(|v| (v - s.route.fov).abs() >= 0.05) {
+                    s.astray += 1;
+                }
+            }
             if t >= s.route.zones[zone].seconds {
                 log(&format!("bench route: clock {} end {}", zone + 1, qpc()));
+                if guarded() {
+                    if s.astray > 0 {
+                        log(&format!("bench route: FAILED: the picture was not the flight's: at {} of {} looks another camera drew it", s.astray, s.looks));
+                        finish(s);
+                        return;
+                    }
+                    log(&format!("bench route: zone {} {}: the picture was the flight's at all {} looks", zone + 1, s.route.zones[zone].name, s.looks));
+                }
                 let (average, low, worst, median, p99) = numbers(&s.frames);
                 log(&format!(
                     "bench route: zone {} {} end: {} frames in {t:.1} s, {average:.1} fps average, 1% low {low:.1} fps, worst frame {worst:.0} ms, median {median:.1} ms, 99th percentile {p99:.1} ms",

@@ -2,9 +2,13 @@
 //! Embeds VISE's offline core (`visecore`, MIT) + Frontier's `bench.rs` route flyer so ANY larp
 //! build (`Popstar`, `VODKA`, `Bandaid`, `popstar-best`, etc.) can run the exact same fixed camera
 //! flight without VISE pre-installed.
+//!
+//! On Linux the same crate is `libltl-flight.so`, put into the game with LD_PRELOAD: there `linux_host.cpp` stands in
+//! for VISE's core (it finds the game's script loop the same way, from the same profiles) and bench.rs is unchanged.
 
 use std::ffi::{CString, c_char, c_void};
 use std::io::Write;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -67,11 +71,34 @@ struct PluginInfo {
     author: StrView,
 }
 
+#[cfg(windows)]
 #[link(name = "visecore", kind = "static")]
 unsafe extern "C" {
     fn vise_core_add_builtin(name: *const c_char, init: *const c_void, shutdown: *const c_void);
     fn vise_core_bootstrap(root_dir: *const u16) -> i32;
 }
+
+#[cfg(target_os = "linux")]
+#[link(name = "ltlhost", kind = "static")]
+unsafe extern "C" {
+    fn vise_core_add_builtin(name: *const c_char, init: *const c_void, shutdown: *const c_void);
+    fn vise_core_bootstrap(root_dir: *const c_char) -> i32;
+}
+
+// Linux: started as the library is loaded, in a game the Test Lab starts for a camera flight (LD_PRELOAD reaches every
+// program the game's start script runs: in any other, and when no flight is asked for, nothing happens).
+#[cfg(target_os = "linux")]
+#[used]
+#[unsafe(link_section = ".init_array")]
+static LINUX_START: extern "C" fn() = {
+    extern "C" fn start() {
+        let asked = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+        if asked("LARP_BENCH_ROUTE") || asked("LARP_TELEPORT_TO") {
+            ltl_route_start_from_thread();
+        }
+    }
+    start
+};
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 static HALTED: AtomicBool = AtomicBool::new(false);
@@ -237,8 +264,16 @@ pub extern "C" fn ltl_route_start_from_thread() {
             ltl_route_plugin_shutdown as *const c_void,
         );
     }
-    let wide: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let ok = unsafe { vise_core_bootstrap(wide.as_ptr()) } != 0;
+    #[cfg(windows)]
+    let ok = {
+        let wide: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        (unsafe { vise_core_bootstrap(wide.as_ptr()) }) != 0
+    };
+    #[cfg(target_os = "linux")]
+    let ok = {
+        let path = CString::new(root.as_os_str().as_encoded_bytes()).unwrap_or_default();
+        (unsafe { vise_core_bootstrap(path.as_ptr()) }) != 0
+    };
     let _ = writeln!(std::io::stderr(), "bench route: universal host started (ok={ok}, root={})", root.display());
     let _ = std::io::stderr().flush();
 }

@@ -514,14 +514,18 @@ WAITS(AcquireNextImage2KHR, "getting the next picture", P(VkDevice it, const VkA
 CALL(VkResult, GetFenceStatus, VkDevice it, VkFence f) { Dev* d = DevOf(it); return Checked(d, d->GetFenceStatus(it, f), "asking for a frame"); }
 
 // ---- shader pipelines made (compiled, or taken from a cache) ----
+// Being made now, and the most at once since the last publish: the hook's plot "pipelines being made", which says the game is
+// compiling shaders (the state's first bit), as a build with the Lab hook tells it.
+std::atomic<int> g_making{0}, g_makingMost{0};
+struct Making { Making() { int now = ++g_making, was = g_makingMost.load(std::memory_order_relaxed); while (now > was && !g_makingMost.compare_exchange_weak(was, now)) {} } ~Making() { --g_making; } };
 VkResult Built(double from, uint32_t n, VkResult r)
 {
     if (r < 0 || r == VK_PIPELINE_COMPILE_REQUIRED) return r;   // (only asked whether it is in the cache: nothing was built)
     uint64_t us = (uint64_t)((NowMs() - from) * 1000); Add(&Counts::pipelines, n); Add(&Counts::pipelineUs, us);
     uint64_t was = g_pipelineLongestUs.load(std::memory_order_relaxed); while (us > was && !g_pipelineLongestUs.compare_exchange_weak(was, us)) {} return r;
 }
-CALL(VkResult, CreateGraphicsPipelines, VkDevice it, VkPipelineCache k, uint32_t n, const VkGraphicsPipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) { double t = NowMs(); return Built(t, n, DevOf(it)->CreateGraphicsPipelines(it, k, n, i, a, o)); }
-CALL(VkResult, CreateComputePipelines, VkDevice it, VkPipelineCache k, uint32_t n, const VkComputePipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) { double t = NowMs(); return Built(t, n, DevOf(it)->CreateComputePipelines(it, k, n, i, a, o)); }
+CALL(VkResult, CreateGraphicsPipelines, VkDevice it, VkPipelineCache k, uint32_t n, const VkGraphicsPipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) { Making m; double t = NowMs(); return Built(t, n, DevOf(it)->CreateGraphicsPipelines(it, k, n, i, a, o)); }
+CALL(VkResult, CreateComputePipelines, VkDevice it, VkPipelineCache k, uint32_t n, const VkComputePipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) { Making m; double t = NowMs(); return Built(t, n, DevOf(it)->CreateComputePipelines(it, k, n, i, a, o)); }
 CALL(VkResult, CreateRayTracingPipelinesKHR, VkDevice it, VkDeferredOperationKHR p, VkPipelineCache k, uint32_t n, const VkRayTracingPipelineCreateInfoKHR* i, const VkAllocationCallbacks* a, VkPipeline* o) { double t = NowMs(); return Built(t, n, DevOf(it)->CreateRayTracingPipelinesKHR(it, p, k, n, i, a, o)); }
 CALL(VkResult, CreateShadersEXT, VkDevice it, uint32_t n, const VkShaderCreateInfoEXT* i, const VkAllocationCallbacks* a, VkShaderEXT* o) { double t = NowMs(); return Built(t, n, DevOf(it)->CreateShadersEXT(it, n, i, a, o)); }
 
@@ -662,7 +666,8 @@ void Publish(double elapsed)
     std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end()); std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; }); if (w.size() > 512) w.resize(512);
     std::vector<Plot> p; auto us = [&](std::atomic<uint64_t> Counts::* m) { return (double)Take(g_pd, m) / 1000.0; };
     double pipes = (double)Take(g_pd, &Counts::pipelines), pipeMs = us(&Counts::pipelineUs), made = (double)Take(g_pd, &Counts::madeBytes), waitMs = us(&Counts::waitUs), subMs = us(&Counts::submitUs), otherMs = us(&Counts::otherWaitUs), presMs = us(&Counts::presentUs), rays = (double)Take(g_pd, &Counts::rays), builds = (double)Take(g_pd, &Counts::builds);
-    p.push_back({"pipelines made", (float)(pipes / secs), (float)(pipeMs / secs), (float)((double)g_pipelineLongestUs.exchange(0) / 1000.0)}); p.push_back({"memory made", (float)(made / 1048576.0 / secs), 0, 0});
+    p.push_back({"pipelines made", (float)(pipes / secs), (float)(pipeMs / secs), (float)((double)g_pipelineLongestUs.exchange(0) / 1000.0)}); const int making = std::max(g_makingMost.exchange(g_making.load()), g_making.load()); p.push_back({"pipelines being made", (float)making, 0, 0});
+    p.push_back({"memory made", (float)(made / 1048576.0 / secs), 0, 0});
     p.push_back({"waits", (float)(waitMs / frames), (float)(presMs / frames), (float)(subMs / frames)}); p.push_back({"waits on other threads", (float)(otherMs / frames), 0, 0}); p.push_back({"ray tracing", (float)(builds / frames), (float)(rays / frames), 0});
     p.push_back({"render size", (float)g_renderW.load(), (float)g_renderH.load(), 0}); p.push_back({"output size", (float)g_outW.load(), (float)g_outH.load(), 0}); g_renderTargets = 0;   // (found again each period: a changed resolution shows)
     for (int k = 0; k < K_N; k++) p.push_back({kKind[k], (float)((double)g_kindBytes[k].load() / 1048576.0), 0, 0}); p.push_back({"video memory: pools", (float)((double)g_poolBytes.load() / 1048576.0), 0, 0});
@@ -671,7 +676,7 @@ void Publish(double elapsed)
     if (w.size() + p.size() > MAX_ENTRIES) w.resize(MAX_ENTRIES - p.size()); std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
 
     auto& seq = At<uint64_t>(SEQ_AT); uint64_t q = seq.load(std::memory_order_relaxed); seq.store(q + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
-    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, 0, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, 0, (uint32_t)(w.size() + p.size()), (uint32_t)msgs.size() };
+    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, 0, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, making > 0 ? 1u : 0u, (uint32_t)(w.size() + p.size()), (uint32_t)msgs.size() };
     memcpy(g_block + SNAP_AT, &head, sizeof head); size_t at = 0;
     auto entry = [&](const std::string& n, float a, float b, float c, uint16_t kind) { uint8_t* e = g_block + ENTRIES_AT + at++ * ENTRY; memset(e, 0, ENTRY); memcpy(e, n.data(), std::min(n.size(), NAME - 1)); float v[3] = { a, b, c }; memcpy(e + 64, v, 12); memcpy(e + 76, &kind, 2); memcpy(e + 78, &NO_PHASE, 2); };
     for (auto& x : w) entry(x.first, (float)(x.second.ms / timed), (float)((double)x.second.n / timed), (float)x.second.longest, WORK); for (auto& x : p) entry(x.n, x.a, x.b, x.c, PLOT);

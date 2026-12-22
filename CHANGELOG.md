@@ -2,6 +2,9 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Linux: the camera flight in builds with no console of their own, as on Windows: the Lab's own flight add-on (libltl-flight.so) is put into the game, finds its script loop by VISE's profiles and flies the same route, clock and weather with the same result lines, checking once a second that its camera draws the picture. `FLIGHT=lab` uses it even in a build that has a console (nativ64: 31.7 fps against 32.2 by its console).
+- Linux card timer: says when the game is making shaders (the hook's "pipelines being made"), as a build with the Lab hook does
+
 - Every run shows the system it ran on: a small Windows or Linux mark beside its build on the leaderboards, the Benchmark page, Compare, Recent tests, the Community tab and the website's board. Play sessions keep their system too (old ones count as Windows)
 - The relay of the 3.0 Labs goes online with one command: tools/report-relay/put-online.sh (tests, the database's 3.0 column if missing, deploy)
 - Linux: how busy an Intel Arc card on the xe driver is, from its cycle counters

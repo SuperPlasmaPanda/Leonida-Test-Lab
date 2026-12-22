@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        return linux();
+    }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rerun-if-env-changed=LTL_VISE_ROOT");
     // VISE (letilav0, MIT): core and SDK, kept in third-party/vise at the commit its SOURCE.txt names.
@@ -59,4 +62,23 @@ fn main() {
     for lib in ["windowscodecs", "ole32", "user32", "advapi32", "shell32", "kernel32"] {
         println!("cargo:rustc-link-lib={lib}");
     }
+}
+
+// Linux: VISE's core is not built (it is Windows code); linux_host.cpp gives bench.rs the same host, found from the same
+// profiles. The C++ library goes into the file, so a game's own C++ library is never mixed up with it.
+fn linux() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo:rerun-if-changed=linux_host.cpp");
+    cc::Build::new()
+        .cpp(true)
+        .file(manifest.join("linux_host.cpp"))
+        .flag("-std=gnu++20")
+        .flag("-fno-exceptions")
+        .flag("-fno-rtti")
+        .flag("-fvisibility=hidden")
+        .warnings(true)
+        .compile("ltlhost");
+    println!("cargo:rustc-cdylib-link-arg=-static-libstdc++");
+    println!("cargo:rustc-cdylib-link-arg=-static-libgcc");
+    println!("cargo:rustc-cdylib-link-arg=-Wl,-z,defs");
 }

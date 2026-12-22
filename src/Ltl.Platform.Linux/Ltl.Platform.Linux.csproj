@@ -12,7 +12,7 @@
     <!-- the Lab's frame timer for Linux (timer/linux/build.sh makes it), carried inside the Lab's program -->
     <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />
     <!-- what a Windows download has as files (ShippedFiles.cs) -->
-    <EmbeddedResource Include="..\..\app\Deck\*.jpg;..\..\app\world-spin.txt;..\..\app\Names\passes.txt;..\..\tools\ltl-route-bench\routes\*.txt" LogicalName="Ltl.shipped.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\app\Deck\*.jpg;..\..\app\world-spin.txt;..\..\app\Names\passes.txt;..\..\tools\ltl-route-bench\routes\*.txt;..\..\tools\ltl-route-bench\third-party\vise\profiles\*.json" LogicalName="Ltl.shipped.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="ltl" />
     <InternalsVisibleTo Include="leonida-test-lab" />
   </ItemGroup>

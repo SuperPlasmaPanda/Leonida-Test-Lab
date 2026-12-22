@@ -97,6 +97,8 @@ namespace Ltl
             // - Builds with a Lua console (a pack with flight=): the same flight as a script (ScriptFlight.cs).
             // - All other builds (Popstar, VODKA, Bandaid, popstar-best, etc.): stage universal ltl-route-bench.dll
             //   as xinput1_4.dll (embeds visecore + bench.rs + LTL_INPUT_GUARD) — works with ZERO VISE install!
+            //   On Linux the same flight is libltl-flight.so (bench.rs with linux_host.cpp in VISE's place), put into the game by LD_PRELOAD.
+            // FLIGHT=lab: the Lab's own flight even in a build that has a console of its own (to compare the two ways).
             string stagedRouteFile = null;
             bool routeMode = routeFile != null;
             routeResultsFile = null;
@@ -112,14 +114,23 @@ namespace Ltl
                 var pluginsDir = new[] { Path.Combine(exeDir, "plugins"), Path.Combine(workDir, "plugins"), Path.Combine(exeDir, "mods", "plugins") }.FirstOrDefault(Directory.Exists);
                 string routeModeNote;
                 var eng = Engine.OfExe(exe);
-                if (eng != null && eng.Flight != "")
+                bool labsOwn = r.Has("FLIGHT=lab");
+                if (eng != null && eng.Flight != "" && !labsOwn)
                 {
                     var say = eng.Flight.Split(' '); var folder = Lab.R(r.Label + "-control");
                     env[say[0]] = folder; foreach (var s in say.Skip(1)) { var kv = s.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; }
                     scriptFlight = new ScriptFlight(folder, routeFile, routeResultsFile, t => Event($"{r.Label}: {t}"));
                     routeModeNote = eng.Shown + "'s Lua console";
                 }
-                else if (hasBuiltinHost)
+                else if (Os.Processes.FlightHost() is string flight)
+                {
+                    if (!RouteBench.HasProfiles()) throw new FileNotFoundException("The game profiles of the camera flight are missing: " + Path.Combine(RouteBench.Shipped, "script-host", "profiles"));
+                    env["LD_PRELOAD"] = env.TryGetValue("LD_PRELOAD", out var pre) && pre != "" ? pre + ":" + flight : flight;
+                    env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost();
+                    var hostLog = Path.Combine(RouteBench.HostDir, "ltl-flight.log"); try { File.Delete(hostLog); } catch (IOException) { }
+                    routeModeNote = "the Lab's own flight add-on" + (labsOwn && eng?.Flight != "" ? $", not {eng.Shown}'s console (FLIGHT=lab)" : "");
+                }
+                else if (hasBuiltinHost && !labsOwn)
                 {
                     if (!r.Has("GUARD=0")) PlaceInputStub(exe);
                     routeModeNote = "built-in script-host";

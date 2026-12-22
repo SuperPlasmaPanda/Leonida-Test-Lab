@@ -28,6 +28,7 @@ namespace Ltl
         public Process StartPlay(ProcessStartInfo game, string load = null) { var p = LinuxStart.Play(game, load); LoadQueued = load != null; return p; }
         public bool LoadQueued { get; private set; }
         public string CardTimer() => FrameLayer.UnpackedCardTimer();
+        public string FlightHost() => FrameLayer.UnpackedFlight();
 
         // Gone, or ended with its parent not told yet (state Z): not alive.
         public bool Alive(int pid) { var s = Stat(pid); return s != null && s[0] != "Z" && s[0] != "X"; }

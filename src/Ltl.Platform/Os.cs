@@ -79,6 +79,7 @@ namespace Ltl
         // A game started for playing: what the caller set up, and what this system adds for its games.
         Process StartPlay(ProcessStartInfo game, string load = null);
         bool LoadQueued { get; }             // whether the last start's library went in
+        string FlightHost();                 // the Lab's camera flight for builds with no script host of their own, where it is a library put into the game by its environment (Linux: libltl-flight.so, by LD_PRELOAD); null: none (on Windows it is ltl-route-bench.dll, put beside the game)
         string CardTimer();                  // the Lab's card timer, for load: it times the card's work in any build and writes it where the Lab hook would (LTL-timer-<pid>, read by HookReader); null: not there
         bool Alive(int pid);
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
