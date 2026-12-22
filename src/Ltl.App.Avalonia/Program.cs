@@ -57,7 +57,7 @@ namespace Ltl
             if (!agent) { LabApp.Builder().SetupWithoutStarting(); LabApp.Defaults(); }
             try { Lab.Init(folder); ShippedFiles.Unpack(); }
             catch (Exception e) when (agent) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
-            catch (Exception e) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message + "\n\nPut it somewhere you can write to, such as a folder in your home folder or on your games drive."); return 1; }
+            catch (Exception e) { Tell("The Test Lab cannot use its folder: " + e.Message + "\n\nPut it somewhere you can write to, such as a folder in your home folder or on your games drive."); return 1; }
             if (agent) return Agent.Main(args.Skip(1).ToArray());
             if (args.Length > 0 && args[0] == "--regression") return MainUi.RegressionTest();
             if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
@@ -73,6 +73,15 @@ namespace Ltl
                 new MainUi().Run();
             }
             return 0;
+        }
+        // A message in a window of its own, before the Lab's own window can be made (Windows' message box); on the error stream too.
+        static void Tell(string words)
+        {
+            Console.Error.WriteLine(words); var frame = new Avalonia.Threading.DispatcherFrame();
+            var ok = new Avalonia.Controls.Button { Content = "OK", MinWidth = 88, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center, IsDefault = true, IsCancel = true };
+            var all = new Avalonia.Controls.StackPanel { Margin = new Thickness(20), Spacing = 18 }; all.Children.Add(new Avalonia.Controls.TextBlock { Text = words, TextWrapping = TextWrapping.Wrap }); all.Children.Add(ok);
+            var w = new Avalonia.Controls.Window { Title = "Leonida Test Lab", Width = 460, SizeToContent = Avalonia.Controls.SizeToContent.Height, CanResize = false, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen, Content = all };
+            ok.Click += (s, e) => w.Close(); w.Closed += (s, e) => frame.Continue = false; w.Show(); Avalonia.Threading.Dispatcher.UIThread.PushFrame(frame);
         }
         // The window that is open already.
         static void BringToFront()

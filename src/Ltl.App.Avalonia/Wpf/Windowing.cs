@@ -64,13 +64,13 @@ namespace Ltl
             bool l = p.X < t.Left, r = p.X >= Bounds.Width - t.Right, u = p.Y < t.Top, d = p.Y >= Bounds.Height - t.Bottom;
             return u ? l ? WindowEdge.NorthWest : r ? WindowEdge.NorthEast : WindowEdge.North : d ? l ? WindowEdge.SouthWest : r ? WindowEdge.SouthEast : WindowEdge.South : l ? WindowEdge.West : r ? WindowEdge.East : null;
         }
-        bool edgeCursor;
+        WindowEdge? edgeCursor; static readonly Dictionary<StandardCursorType, Cursor> cursors = new();   // (one of each: every one made is kept by the X server)
         void EdgeCursor(Avalonia.Input.PointerEventArgs e)
         {
             var at = EdgeAt(e.GetPosition(this));
-            if (at == null) { if (edgeCursor) { edgeCursor = false; Cursor = null; } return; }
-            edgeCursor = true;
-            Cursor = new Cursor(at switch { WindowEdge.North or WindowEdge.South => StandardCursorType.SizeNorthSouth, WindowEdge.West or WindowEdge.East => StandardCursorType.SizeWestEast, WindowEdge.NorthWest => StandardCursorType.TopLeftCorner, WindowEdge.NorthEast => StandardCursorType.TopRightCorner, WindowEdge.SouthWest => StandardCursorType.BottomLeftCorner, _ => StandardCursorType.BottomRightCorner });
+            if (at == edgeCursor) return; edgeCursor = at; if (at == null) { Cursor = null; return; }
+            var kind = at switch { WindowEdge.North or WindowEdge.South => StandardCursorType.SizeNorthSouth, WindowEdge.West or WindowEdge.East => StandardCursorType.SizeWestEast, WindowEdge.NorthWest => StandardCursorType.TopLeftCorner, WindowEdge.NorthEast => StandardCursorType.TopRightCorner, WindowEdge.SouthWest => StandardCursorType.BottomLeftCorner, _ => StandardCursorType.BottomRightCorner };
+            Cursor = cursors.TryGetValue(kind, out var c) ? c : cursors[kind] = new Cursor(kind);
         }
         void Pressed(object s, PointerPressedEventArgs e)
         {

@@ -13,6 +13,12 @@ namespace Ltl
     public static class U
     {
         public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        // When the PC was started. (.NET's tick count stands still on Linux while the PC sleeps; the kernel's uptime does not)
+        public static DateTime PcStarted()
+        {
+            if (File.Exists("/proc/uptime") && double.TryParse(File.ReadAllText("/proc/uptime").Split(' ')[0], NumberStyles.Float, Inv, out var s)) return DateTime.Now.AddSeconds(-s);
+            return DateTime.Now.AddMilliseconds(-Environment.TickCount64);
+        }
 
         public static string Read(string path)
         {

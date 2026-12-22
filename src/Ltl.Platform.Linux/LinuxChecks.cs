@@ -101,6 +101,12 @@ namespace Ltl
                 b.Person = 1006000000; b.Click = 0; Must(PresentMonRows.Person(b) == ",14.0000,NA" && PresentMonRows.Person(new FrameRing.Frame { Person = 5 }) == ",NA,NA" && PresentMonRows.PersonHead(4).Split(',').Length == 3 && PresentMonRows.PersonHead(0) == "", "a person's input until the screen");
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
             });
+            step("linux: when the PC and a program were started, sleep counted", () =>
+            {
+                var btime = DateTimeOffset.FromUnixTimeSeconds(long.Parse(File.ReadLines("/proc/stat").First(l => l.StartsWith("btime ")).Substring(6))).LocalDateTime;
+                Must(Math.Abs((U.PcStarted() - btime).TotalSeconds) < 5, $"the PC's start: {U.PcStarted()} (the kernel says {btime})");
+                using var me = System.Diagnostics.Process.GetCurrentProcess(); var s = LinuxProcesses.Started(me.Id); Must(s <= DateTime.Now && (DateTime.Now - s).TotalMinutes < 30 && Math.Abs((s - me.StartTime).TotalSeconds) < 5, $"this program's start: {s} (.NET says {me.StartTime})");
+            });
             step("linux: what a program lacks, told from the loader's list", () =>
             {
                 void Says(string ldd, string part) { var got = LinuxProcesses.Lacks(ldd, "2.35"); Must(part == null ? got == null : got != null && got.Contains(part), $"{got ?? "nothing"} (expected {part ?? "nothing"})"); }

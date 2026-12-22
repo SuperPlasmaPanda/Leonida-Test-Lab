@@ -13,6 +13,9 @@
 - Linux: the Test Lab's own logo in the taskbar for every copy of it, also one started on another Lab folder, in seven sizes. Such a copy never takes the place of the person's own Lab in the menus
 - Relay: anonymous stats keep the system they came from
 - Linux: input latency from the key, click or mouse movement itself, as PresentMon counts it, for games under X11 (only the time is kept, never which key)
+- Linux: a Lab folder that cannot be written is told in a window, as on Windows, not only in a terminal
+- Linux: start times of programs and of the PC are right after the PC has slept
+- Linux: moving the mouse along a window's edge no longer uses up a little memory each time
 - Test copies of 3.0 call themselves 2.99.0, so their results no longer say 2.0.12
 - Linux card timer: says when the game is making shaders (the hook's "pipelines being made"), as a build with the Lab hook does
 - Linux: the Lab hook's other half with nothing in the build. The Lab's add-on goes into every game beside the card timer and, while the Lab reads in detail, times the title's recording of each render phase ("title records phase 35: g-buffer") and splits the card's time by the phase its work was recorded in, counts the game's own frames and tells menu from world, in the same block. Cost in nativ64: about 2%, inside the change from run to run. `PHASES=0` leaves it out.
