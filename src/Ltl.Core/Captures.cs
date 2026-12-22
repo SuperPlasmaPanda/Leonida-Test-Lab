@@ -78,7 +78,7 @@ namespace Ltl
             U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
         // Linux, without Hotspot: the game's samples as text beside the recording (made once), opened by Firefox' profiler, a web page
-        // that reads the file in the browser itself and sends nothing unless asked. The folder opens with the file, to drop it on the page.
+        // that reads the file in the browser itself and sends nothing unless asked. The page fetches it from this PC (HandOver.cs).
         static string OpenInBrowser(string file)
         {
             string text = file + ".txt";
@@ -90,8 +90,8 @@ namespace Ltl
                 }
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException) { return "The recording could not be turned into text for the browser (" + e.Message + "). Hotspot opens it: open_tool_page hotspot."; }
-            U.Open(Path.GetDirectoryName(text)); U.Open("https://profiler.firefox.com/");
-            return $"opened Firefox' profiler in the browser and the folder with {Path.GetFileName(text)}: drop the file on the page (it is read in the browser and sent nowhere)";
+            const string site = "https://profiler.firefox.com"; U.Open(site + "/from-url/" + Uri.EscapeDataString(HandOver.Offer(text, site)));
+            return $"opened the recording in Firefox' profiler, in the browser: the page reads it from this PC and sends it nowhere. If the browser asks whether the page may reach this PC, allow it, or drop {text} on the page";
         }
 
         // A run's capture (agents' show_to_user): wpr (-wpr.etl or .perf), rgp (.rgp).

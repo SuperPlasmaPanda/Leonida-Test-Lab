@@ -35,6 +35,7 @@ namespace Ltl
                 }
                 finally { try { Directory.Delete(dir, true); } catch { } }
             });
+            step("a file handed to one page of this PC's browser, once", HandOver.Check);
             step("hook: parse", () =>
             {
                 var s = HookReader.Parse(HookReader.Fake(2, 4 | 1, new HookEntry { Name = "phase 47: ray-traced directional shadows", A = 9.1f, B = 1, C = 9.5f, Kind = HookReader.Phase, Extra = 0 },

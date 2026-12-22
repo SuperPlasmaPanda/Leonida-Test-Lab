@@ -817,12 +817,12 @@ namespace Ltl
                 return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
             });
 
-            Add("open_capture", "Opens a run's raw recording in the program made for it: " + (OnLinux ? "a Linux recording in Hotspot" : "the Windows recording in Windows Performance Analyzer, an AMD capture in Radeon GPU Profiler") + ". On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:wpr, rgp or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
+            Add("open_capture", "Opens a run's raw recording in the program made for it: " + (OnLinux ? "a Linux recording in Hotspot, or without it in Firefox' profiler in the browser" : "the Windows recording in Windows Performance Analyzer, an AMD capture in Radeon GPU Profiler") + ". On this PC's screen, for a person to look at.", new[] { "label:string:The run's name", "kind:string:wpr, rgp or after_wpr (default: the first there is)" }, new[] { "label" }, a =>
             {
                 var caps = Report.Captures(S(a, "label")); if (caps.Count == 0) return $"The run '{S(a, "label")}' has no raw recording (queue it with AFTER=1, or with the WPR tool on).";
                 string kind = S(a, "kind") ?? caps.Keys.First(); if (!caps.ContainsKey(kind)) return $"No '{kind}' recording for this run. There is: {string.Join(", ", caps.Keys)}.";
                 var file = Convert.ToString(caps[kind]); var viewer = file.EndsWith(".perf") ? global::Ltl.Tools.TraceViewer() : null;   // (a Linux recording: no program is set to open it, so its viewer is named here)
-                if (file.EndsWith(".perf") && viewer == null) return $"Hotspot, which opens Linux recordings, is not on this PC (open_tool_page hotspot). The recording: {file}";
+                if (file.EndsWith(".perf") && viewer == null) return Captures.OpenFile("wpr", file);
                 Process.Start(viewer != null ? new ProcessStartInfo(viewer) { ArgumentList = { file } } : new ProcessStartInfo(file) { UseShellExecute = true }); return new D { ["opened"] = file, ["what"] = Report.CaptureName(kind, file) };
             });
 
