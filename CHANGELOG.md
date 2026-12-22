@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Performance overlay: the blue CPU line in the graph is drawn over the frame time's line, in dashes, so it shows also when the CPU takes the whole frame (it lay hidden under the orange line)
 - A frame cap of 1000 or more is called Uncapped wherever a run's settings are shown or compared (it is how a build without "unlimited" is run with no cap). Lower caps keep their number
 - Runs of LMB, VODKA and Beer are no longer marked "Not at standard settings" or "?" for frame generation or the picture shape: frame generation off is read from the build's own settings line, and the ultrawide add-on asked off is confirmed by a log without its line
 - A build put into the Builds folder by hand shows in Play on a new Test Lab at once, not only after the first run

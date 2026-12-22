@@ -239,14 +239,15 @@ namespace Ltl
             area.Points.Add(new Point(0, H));
             for (int i = 0; i < ms.Length; i++) { var p = new Point(X(i), Y(ms[i])); pl.Points.Add(p); area.Points.Add(p); }
             area.Points.Add(new Point(W, H));
-            cv.Children.Add(area);
+            cv.Children.Add(area); cv.Children.Add(pl);
             if (cpu.Length == ms.Length)
             {
-                var cl = new Polyline { Stroke = CpuLine, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round };
+                // (over the frame time's line and in dashes: where the CPU takes the whole frame the two lie on each other, and
+                //  the blue one was hidden under the orange one; now both show)
+                var cl = new Polyline { Stroke = CpuLine, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round, StrokeDashArray = new DoubleCollection { 3, 3 } };
                 for (int i = 0; i < cpu.Length; i++) if (!double.IsNaN(cpu[i])) cl.Points.Add(new Point(X(i), Y(cpu[i])));
                 cv.Children.Add(cl);
             }
-            cv.Children.Add(pl);
             foreach (var m in marks.Where(m => m.Key < ms.Length))
                 cv.Children.Add(new Rectangle { Width = 3, Height = 5, RadiusX = 1, RadiusY = 1, Fill = KindBrush(m.Value), Margin = new Thickness(Math.Max(0, Math.Min(W - 3, X(m.Key) - 1.5)), Math.Max(0, Y(ms[m.Key]) - 8), 0, 0) });
             // (the key: the two lines, then each cause marked)
