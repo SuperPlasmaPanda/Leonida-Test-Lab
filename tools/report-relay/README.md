@@ -22,6 +22,8 @@ puts a "Known bug" tag on that build's Play card.
 
 ## Linux Labs (3.0)
 
+**To put the 3.0 relay online: `sh put-online.sh` in this folder** (after `npx wrangler login` once). It runs the tests, adds the database's 3.0 column if it is not there yet, and deploys.
+
 Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (Max's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
 
 ## Community results
