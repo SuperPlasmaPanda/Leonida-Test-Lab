@@ -109,7 +109,7 @@ namespace Ltl
             var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
             srcInfo = src ?? new Dictionary<string, SetInfo>();
             var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
-            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series;
+            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse();
             if (sig == setsFor) return; setsFor = sig;
             if (k == null) { E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
             ui["PlayAddBtn"].IsEnabled = true;
@@ -312,7 +312,7 @@ namespace Ltl
         // The settings a player changes, in cards (Display, Picture, Controller, Overlay and effects): each row a name, a
         // one-line hint and the control; shown only when the build has that setting. A row changed from the build's own has an
         // accent stripe, and each card a Reset.
-        class FriendlyRow { public string Label, Hint, Tip; public PlaySet Row; public FrameworkElement Control; public bool Changed, AtDefault; public Action Reset; }
+        class FriendlyRow { public string Label, Hint, Tip; public PlaySet Row; public FrameworkElement Control; public bool Changed, AtDefault, Told; public Action Reset; }   // (Told: tells something, sets nothing)
         static readonly HashSet<string> keptHints = new HashSet<string> { "Extra ray tracing (RT Ultra)", "Experimental ray tracing", "HDR" };
         static readonly Dictionary<string, string> friendlyHints = new Dictionary<string, string>
         {
@@ -333,7 +333,6 @@ namespace Ltl
             ["HDR paper white"] = "How bright white menus and text are, in nits.",
             ["DualSense triggers"] = "Resistance in a DualSense's triggers.",
             ["DualSense light bar"] = "The coloured light on a DualSense.",
-            ["Performance overlay"] = "Frame rate and timings over the game.",
             ["Motion blur"] = "Blur when the camera moves.",
         };
         HashSet<string> FillFriendly(List<PlaySet> rows, KnownBuild k)
@@ -423,14 +422,18 @@ namespace Ltl
             }
             card("Controller");
             switches(new[] { @"DS_TRIGGERS?$", "DualSense triggers" }, new[] { @"DS_LIGHT(BAR)?$", "DualSense light bar" });
-            card("Effects");
-            // (no "Performance overlay": the build's own panel is always off, Engine.OwnPanels; the Lab's overlay is the ~ key)
+            card("Overlay and effects");
+            // (the Lab's overlay, the same in every build: a build's own panel is always off, Engine.OwnPanels)
+            cards[cards.Count - 1].Value.Add(new FriendlyRow { Label = "Performance overlay", Hint = OverlayModes.KeyHint(OverlayMode, OverlayKey.InUse()), Told = true, Control = KeyCap(OverlayKey.InUse()),
+                Tip = "The Test Lab's own readings over the game: frame rate, frame times, the graphics card and the CPU.\nThe key, and whether it shows from the start: Settings, Overlay." });
             switches(new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" });
             // (a build without a motion blur setting gets no row: nothing to set)
             foreach (var c in cards.Where(c => c.Value.Count > 0)) host.Children.Add(FriendlyCard(c.Key, c.Value));
             TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. Hover a name to see whether the last Play's log shows it took effect.";
             return used;
         }
+        static FrameworkElement KeyCap(string key) => new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#3A3346"), BorderThickness = new Thickness(1, 1, 1, 2), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 3, 9, 3), MinWidth = 28,
+            Child = new TextBlock { Text = key, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Brush("#EEE8F2"), HorizontalAlignment = HorizontalAlignment.Center } };
         // One card: its heading and Reset (when something in it is changed), then its rows.
         FrameworkElement FriendlyCard(string title, List<FriendlyRow> items)
         {
@@ -447,7 +450,7 @@ namespace Ltl
             var chev = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = LabFont.Icons, FontSize = 9, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
             head.Children.Add(chev);
             var tt = new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center };
-            if (!open) { var ch = items.Count(i => i.Changed); tt.Inlines.Add(new Run("   " + items.Count + " setting" + (items.Count == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
+            if (!open) { int ch = items.Count(i => i.Changed), all = items.Count(i => !i.Told); if (all > 0) tt.Inlines.Add(new Run("   " + all + " setting" + (all == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
             head.Children.Add(tt);
             var bar = new Border { Child = head, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = open ? "Click to fold " + title : "Click to open " + title };
             bar.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is TextBlock t0 && t0.Text == "Reset") return; Lab.Set("PlayCard." + title, open ? "0" : "1"); setsFor = null; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
@@ -464,9 +467,9 @@ namespace Ltl
                 var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 12, 0), ToolTip = tip, Background = Brushes.Transparent }; Grid.SetColumn(text, 1);
                 text.Children.Add(new TextBlock { Text = it.Label, FontSize = 13, Foreground = Brush("#EEE8F2"), TextTrimming = TextTrimming.CharacterEllipsis });
                 // (most names say enough: their hint goes in the tooltip; it stays under the name only where the name does not say it all, or it tells about this build)
-                bool hintShown = !string.IsNullOrEmpty(it.Hint) && (keptHints.Contains(it.Label) || !friendlyHints.TryGetValue(it.Label, out var stock) || stock != it.Hint);
+                bool hintShown = !string.IsNullOrEmpty(it.Hint) && (it.Told || keptHints.Contains(it.Label) || !friendlyHints.TryGetValue(it.Label, out var stock) || stock != it.Hint);
                 if (!hintShown && !string.IsNullOrEmpty(it.Hint)) text.ToolTip = it.Hint + "\n\n" + tip;
-                if (hintShown) text.Children.Add(new TextBlock { Text = it.Hint, FontSize = 11, Foreground = Brush("#8E86A0"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+                if (hintShown) text.Children.Add(new TextBlock { Text = it.Hint, FontSize = 11, Foreground = Brush("#8E86A0"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = it.Told ? TextWrapping.Wrap : TextWrapping.NoWrap, Margin = new Thickness(0, 1, 0, 0) });
                 g.Children.Add(text);
                 if (it.AtDefault) { var d = new TextBlock { Text = "Default", FontSize = 10, Foreground = Brush("#6E667E"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }; Grid.SetColumn(d, 2); g.Children.Add(d); }
                 it.Control.VerticalAlignment = VerticalAlignment.Center; it.Control.Margin = new Thickness(0); Grid.SetColumn(it.Control, 3); g.Children.Add(it.Control);

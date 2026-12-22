@@ -24,7 +24,9 @@ namespace Ltl
         // along with the run's own reader: nothing more is captured, and the hook stays at the run's level.
         readonly string bench;
         // (Settings read at most twice a second: every row asks, and a timed run's disk should stay quiet)
-        string Mode { get { var n = DateTime.UtcNow; if (n > modeAt) { modeNow = bench != null ? MainUi.BenchOverlayMode : MainUi.OverlayMode; modeAt = n.AddMilliseconds(500); } return modeNow; } }
+        string Mode { get { var n = DateTime.UtcNow; if (n > modeAt) { modeNow = bench != null ? MainUi.BenchOverlayMode : OverlayModes.InGame(MainUi.OverlayMode, pressed, pressedOver); modeAt = n.AddMilliseconds(500); } return modeNow; } }
+        // (the key is for this game alone: the next one starts as Settings says. A change in Settings meanwhile wins.)
+        volatile string pressed, pressedOver;
         volatile string modeNow = "off"; DateTime modeAt = DateTime.MinValue;
         // (read from Settings once a second, not per row: the overlay must not keep the disk busy while a run is timed)
         static volatile string hide = "," + Lab.Get("OverlayHide", "") + ",";
@@ -51,8 +53,8 @@ namespace Ltl
         void Cycle()
         {
             if (bench != null) return;
-            var next = MainUi.OverlayMode == "off" ? "small" : MainUi.OverlayMode == "small" ? "detailed" : "off";
-            Lab.Set("Overlay", next); modeAt = DateTime.MinValue; Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
+            var set = MainUi.OverlayMode; var next = OverlayModes.Next(OverlayModes.InGame(set, pressed, pressedOver));
+            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
         }
 
         // Over the game's top left corner while it is in front and the mode is on; hidden otherwise.

@@ -41,17 +41,17 @@ namespace Ltl
         }
         public void Shortcut(string name, string program, string arguments, string about)
         {
-            // (a Lab whose folder is not the program's own is started with that folder named)
-            if (Path.GetFullPath(Lab.Root).TrimEnd('/') != Path.GetDirectoryName(program)) arguments = "--lab " + U.Quote(Lab.Root) + " " + arguments;
-            Icon(); Entry(Path.Combine(DesktopDir(), name + ".desktop"), name, program, arguments, about);
+            Icon(); Entry(Path.Combine(DesktopDir(), name + ".desktop"), name, program, OfFolder(program, arguments), about);
         }
+        // (a Lab whose folder is not the program's own is started with that folder named)
+        static string OfFolder(string program, string arguments) => Path.GetFullPath(Lab.Root).TrimEnd('/') == Path.GetDirectoryName(program) ? arguments : ("--lab " + U.Quote(Lab.Root) + " " + arguments).Trim();
         // The Lab among the person's programs: a taskbar on Linux knows a window's name and picture only from there. Gone from the
         // menus by itself when the program is (TryExec).
         // guest: a copy that is not the person's own Lab. Without any entry COSMIC shows its default picture for the window.
         internal static void InMenu(string program, bool guest)
         {
             Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (guest && Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
-            Entry(file, "Leonida Test Lab", program, "", "Plays and measures builds", guest);
+            Entry(file, "Leonida Test Lab", program, OfFolder(program, ""), "Plays and measures builds", guest, true);
         }
         // The desktop's services know a program by an entry whose name has a dot in it: a second one, in no menu.
         internal static void ForPortals(string program) { try { Icon(); Entry(Path.Combine(Data(), "applications", PortalShortcut.AppId + ".desktop"), "Leonida Test Lab", program, "", "Plays and measures builds", true); } catch (Exception ex) { Runner.Event("overlay: the Test Lab's entry for the desktop's services could not be written: " + ex.Message); } }
@@ -59,11 +59,11 @@ namespace Ltl
         internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\"); return p != null && p != program && there(p); }
         const string Name = "leonida-test-lab";
         static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Environment.GetEnvironmentVariable("HOME"), ".local/share") : d; }
-        static void Entry(string file, string name, string program, string arguments, string about, bool hidden = false)
+        static void Entry(string file, string name, string program, string arguments, string about, bool hidden = false, bool window = false)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string plain(string s) => s.Replace("\\", "\\\\").Replace("\n", " ");
-            var text = $"[Desktop Entry]\nType=Application\nName={plain(name)}\nComment={plain(about)}\nExec={plain(("\"" + program + "\" " + arguments).Trim().Replace("%", "%%"))}\nTryExec={plain(program)}\nPath={plain(Path.GetDirectoryName(program))}\nIcon={Name}\n{(arguments == "" ? "StartupWMClass=" + Name + "\n" : "")}Terminal=false\n{(hidden ? "NoDisplay=true\n" : "")}";
+            var text = $"[Desktop Entry]\nType=Application\nName={plain(name)}\nComment={plain(about)}\nExec={plain(("\"" + program + "\" " + arguments).Trim().Replace("%", "%%"))}\nTryExec={plain(program)}\nPath={plain(Path.GetDirectoryName(program))}\nIcon={Name}\n{(window || arguments == "" ? "StartupWMClass=" + Name + "\n" : "")}Terminal=false\n{(hidden ? "NoDisplay=true\n" : "")}";
             if (File.Exists(file) && File.ReadAllText(file) == text) return;
             File.WriteAllText(file, text);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead);   // (desktops only start one that may be run)

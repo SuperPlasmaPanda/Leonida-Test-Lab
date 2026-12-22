@@ -38,5 +38,12 @@ namespace Ltl
     {
         public static string Of(string key, string otherwise) => Pick(Lab.Get(key, otherwise), otherwise);
         internal static string Pick(string set, string otherwise) { set = (set ?? "").Trim().ToLowerInvariant(); return set == "off" || set == "small" || set == "detailed" ? set : set == "0" ? "off" : otherwise; }
+        // What the overlay's key does in a game: off, small, detailed, off again.
+        public static string Next(string mode) => mode == "off" ? "small" : mode == "small" ? "detailed" : "off";
+        // The mode in a game: what the key last chose there, over the setting it was pressed under; else the setting.
+        public static string InGame(string set, string pressed, string pressedOver) => pressed != null && set == pressedOver ? pressed : set;
+        // How the key works, for the Play settings: from what a game starts with.
+        public static string KeyHint(string start, string key) => start == "off" ? $"Press {key} in the game to show it, again for more detail, and once more to hide it."
+            : start == "small" ? $"Shown from the start. Press {key} in the game for more detail, and again to hide it." : $"Shown from the start. Press {key} in the game to hide it.";
     }
 }

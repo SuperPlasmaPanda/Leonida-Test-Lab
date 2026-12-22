@@ -3,6 +3,7 @@
 ## Unreleased: warm-ups and update marks
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
+- Play settings say how to show the performance overlay in a game, with the key you use. What the key chose is for that game alone: the next one starts as Settings says (off, unless you changed it)
 - The icons are the same on Windows and Linux too: drawn from Microsoft's open Fluent icons, and carried in the program
 - Linux: the game's own share of the card's drawing, compute and copying, and its card memory in PC RAM, are measured on NVIDIA cards too, in every timed run and without costing fps
 - Linux: a recording opens in Firefox' profiler in the browser in one click; the page reads it from this PC and sends it nowhere

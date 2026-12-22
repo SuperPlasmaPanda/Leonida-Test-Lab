@@ -46,6 +46,8 @@ namespace Ltl
     static class OverlayKey
     {
         public static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
+        // (a key in Settings.txt that is none: "~", as Settings itself keeps)
+        public static string InUse() => Parse(Shown(), out _, out _) ? Shown() : "~";
         public static bool Parse(string text, out uint mods, out uint vk)
         {
             mods = 0; vk = 0; if (string.IsNullOrWhiteSpace(text)) return false;

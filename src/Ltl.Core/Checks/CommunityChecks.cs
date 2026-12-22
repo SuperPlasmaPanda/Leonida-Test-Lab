@@ -131,6 +131,15 @@ namespace Ltl
                 if (SettingsCheck.Run(asked, new[] { "I x what=fg_active mode=2x multiplier=2x" }).Items.First(i => i.Name == "Frame generation").Ok != false) throw new Exception("frame generation on in the log was missed");
             });
             step("overlay: a setting that is no mode is the default one", () => { foreach (var (set, want) in new[] { ("1", "detailed"), ("", "detailed"), ("0", "off"), ("Off", "off"), ("small", "small"), ("detailed", "detailed") }) if (OverlayModes.Pick(set, "detailed") != want) throw new Exception($"\"{set}\" gave {OverlayModes.Pick(set, "detailed")}, not {want}"); });
+            step("overlay: its key steps through in one game, and the next starts as Settings says", () =>
+            {
+                string set = "off", pressed = null, over = null, seen = "";
+                for (int i = 0; i < 4; i++) { pressed = OverlayModes.Next(OverlayModes.InGame(set, pressed, over)); over = set; seen += OverlayModes.InGame(set, pressed, over) + " "; }
+                if (seen != "small detailed off small ") throw new Exception("the key gave " + seen);
+                if (OverlayModes.InGame(set, null, null) != "off") throw new Exception("the next game does not start as set");
+                if (OverlayModes.InGame("detailed", pressed, over) != "detailed") throw new Exception("a change in Settings did not win");
+                foreach (var start in new[] { "off", "small", "detailed" }) if (!OverlayModes.KeyHint(start, "F8").Contains("Press F8")) throw new Exception("no key told for " + start);
+            });
             step("community: only Community tests go out on their own", () =>
             {
                 // (every timed benchmark has the no-cap line now: a Community test is the run with COMMUNITY=1, run.json "community")
