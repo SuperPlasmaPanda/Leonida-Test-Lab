@@ -2,6 +2,8 @@
      the same here. Over Avalonia's own plain theme (Program.cs), which draws whatever is not named below. -->
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Ltl.BaseLook">
   <Styles.Resources>
+    <!-- (the Lab's own styles dim what is turned off, as on Windows: Avalonia's theme does not dim it a second time) -->
+    <x:Double x:Key="ThemeDisabledOpacity">1</x:Double>
     <ControlTheme x:Key="{x:Type Window}" TargetType="Window">
       <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="Black"/><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="12"/>
       <Setter Property="Template"><ControlTemplate>

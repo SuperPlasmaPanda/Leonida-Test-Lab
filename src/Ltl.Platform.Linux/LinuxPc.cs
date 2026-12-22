@@ -77,9 +77,11 @@ namespace Ltl
             d["cpu_governor"] = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
             // (the CPU's guards against Spectre and its kin: Linux' nearest to Windows' virtualization security, a few percent of CPU)
             d["cpu_mitigations"] = System.Text.RegularExpressions.Regex.IsMatch(" " + (Sys.Text("/proc/cmdline") ?? "") + " ", @"\smitigations=off\s") ? "off" : "on";
-            d["game_mode"] = Sys.Ask("gamemoded", "--status") is { } gm ? (gm.Contains("inactive") ? "installed, not in use now" : "in use now") : "not installed";
+            d["game_mode"] = GameMode(Sys.Ask("gamemoded", "--status"));
             return d;
         }
+        // (its answer may be an error, such as with no session to ask: that is not "in use")
+        internal static string GameMode(string said) => said == null ? "not installed" : said.Contains("inactive") ? "installed, not in use now" : said.Contains("is active") ? "in use now" : "installed, not told whether it is in use";
         public List<Tuple<string, double, string>> Gpus() => cards.All().Select(c => Tuple.Create(c.Name, c.VramMb / 1024, c.DriverShown)).ToList();
         public double CardMemoryMb() => cards.All().Select(c => c.VramMb).DefaultIfEmpty(0).Max();
         // In use: RAM and swap that are taken and cannot simply be dropped. (Linux's own "Committed_AS" counts memory programs

@@ -107,6 +107,11 @@ namespace Ltl
                 Must(Math.Abs((U.PcStarted() - btime).TotalSeconds) < 5, $"the PC's start: {U.PcStarted()} (the kernel says {btime})");
                 using var me = System.Diagnostics.Process.GetCurrentProcess(); var s = LinuxProcesses.Started(me.Id); Must(s <= DateTime.Now && (DateTime.Now - s).TotalMinutes < 30 && Math.Abs((s - me.StartTime).TotalSeconds) < 5, $"this program's start: {s} (.NET says {me.StartTime})");
             });
+            step("linux: GameMode's answers", () =>
+            {
+                foreach (var (said, want) in new[] { (null, "not installed"), ("gamemode is inactive", "installed, not in use now"), ("gamemode is active", "in use now"), ("GameMode ERROR: Could not connect to bus", "installed, not told whether it is in use") })
+                    Must(LinuxPcFacts.GameMode(said) == want, $"\"{said}\": {LinuxPcFacts.GameMode(said)}");
+            });
             step("linux: what a program lacks, told from the loader's list", () =>
             {
                 void Says(string ldd, string part) { var got = LinuxProcesses.Lacks(ldd, "2.35"); Must(part == null ? got == null : got != null && got.Contains(part), $"{got ?? "nothing"} (expected {part ?? "nothing"})"); }
