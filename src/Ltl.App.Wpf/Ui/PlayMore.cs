@@ -152,7 +152,7 @@ namespace Ltl
                 // the controller Play will hand to the game: a quiet status at the end of the row
                 var pad = Pad.Describe();
                 var pc = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 6), Background = Brushes.Transparent, ToolTip = pad == "" ? "No DualSense, DualShock 4 or Xbox controller found. Keyboard and mouse work." : "The controller the game gets: " + pad };
-                pc.Children.Add(new TextBlock { Text = "\uE7FC", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush(pad == "" ? Txt3C : GoodC), VerticalAlignment = VerticalAlignment.Center });
+                pc.Children.Add(new TextBlock { Text = "\uE7FC", FontFamily = LabFont.Icons, FontSize = 12, Foreground = Brush(pad == "" ? Txt3C : GoodC), VerticalAlignment = VerticalAlignment.Center });
                 pc.Children.Add(new TextBlock { Text = pad == "" ? "no controller" : pad, FontSize = 11, Foreground = Brush(pad == "" ? Txt3C : Txt2C), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
                 playTools.Children.Add(pc);
             }
@@ -231,7 +231,7 @@ namespace Ltl
         Button Tool(string text, string icon, Action click, string tip)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            sp.Children.Add(new TextBlock { Text = icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = icon, FontFamily = LabFont.Icons, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             sp.Children.Add(new TextBlock { Text = text, FontSize = 12, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             var b = new Button { Content = sp, Style = (Style)win.FindResource("Tool"), Height = 28, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 6), Background = Brush(SurfC), Foreground = Brush(Txt2C), ToolTip = tip, Cursor = Cursors.Hand };
             if (click != null) b.Click += (s, e) => click();

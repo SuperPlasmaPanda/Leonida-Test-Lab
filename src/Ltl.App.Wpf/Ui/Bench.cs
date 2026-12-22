@@ -183,7 +183,7 @@ namespace Ltl
         Button Flat(string text, string icon, Action click, string tip = null, bool primary = false)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            if (icon != null) sp.Children.Add(new TextBlock { Text = icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, text == "" ? 0 : 6, 0), Foreground = Brush(primary ? "#17131F" : Txt2C) });
+            if (icon != null) sp.Children.Add(new TextBlock { Text = icon, FontFamily = LabFont.Icons, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, text == "" ? 0 : 6, 0), Foreground = Brush(primary ? "#17131F" : Txt2C) });
             if (text != "") sp.Children.Add(new TextBlock { Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(primary ? "#17131F" : TxtC), FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal });
             var b = new Button { Style = (Style)win.FindResource("Tool"), Content = sp, Height = 30, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 0), ToolTip = tip, Background = Brush(primary ? AccC : RaisedC) };
             b.Click += (s, e) => click(); return b;
@@ -348,7 +348,7 @@ namespace Ltl
             Put(g, BoundChip(ln.Bound, ln.BoundPct), "bound");
             Put(g, cell(ln.Runs.ToString()), "runs");
             Put(g, FairBadge(Timed(b).LastOrDefault()), "fair");
-            var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = benchOpen.Contains(ln.Build) ? "Hide its runs" : "Show its runs", Child = new TextBlock { Text = benchOpen.Contains(ln.Build) ? "\uE70E" : "\uE70D", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!benchOpen.Remove(ln.Build)) benchOpen.Add(ln.Build); benchSig = null; ShowBench(); };
             Put(g, chev, "chev");
             var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(0, 4, 0, 4), ToolTip = b.Tip + NotShown(ln) };
@@ -433,7 +433,7 @@ namespace Ltl
             var f = label == null ? null : FairCached(label);
             string text = f == null ? "…" : f.Ok == true ? "\uE73E" : f.Ok == false ? "\uE7BA" : "?", fg = f == null ? Txt3C : f.Ok == true ? GoodC : f.Ok == false ? WarnC : Txt3C;
             var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            sp.Children.Add(new TextBlock { Text = text, FontFamily = f != null && f.Ok != null ? new FontFamily("Segoe MDL2 Assets") : LabFont.Family, FontSize = f?.Ok != null ? 12 : 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = text, FontFamily = f != null && f.Ok != null ? LabFont.Icons : LabFont.Family, FontSize = f?.Ok != null ? 12 : 12, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             if (f?.Ok == false && big) sp.Children.Add(new TextBlock { Text = " " + (big ? Regex.Replace(f.Why, "^.*?: ", "") : FairTag(f.Why)), FontSize = 11, Foreground = Brush(WarnC), VerticalAlignment = VerticalAlignment.Center });
             else if (big && f != null) sp.Children.Add(new TextBlock { Text = "  " + (f.Ok == true ? "Fair: its settings show in the log" : f.Ok == null ? "Can't confirm every setting" : ""), FontSize = 13, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center });
             var b = new Border { Child = sp, Background = Brush(f?.Ok == true ? "#14302A" : f?.Ok == false ? "#33261A" : RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
@@ -462,7 +462,7 @@ namespace Ltl
                 var dx = DeepView.DeepOf(x.l); Put(g, c(dx?.SmoothPct != null ? U.F(dx.SmoothPct.Value, "0") + "%" : "–"), "smooth"); Put(g, c(dx?.LatencyMs != null ? U.F(dx.LatencyMs.Value, "0") : "–"), "lat");
                 Put(g, BoundChip(BoundOfRun(x.l, out var bpx), bpx), "bound");
                 Put(g, FairBadge(x.l), "fair");
-                var open = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Open this test's page", Child = new TextBlock { Text = "\uE8A7", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }; Put(g, open, "chev");
+                var open = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Open this test's page", Child = new TextBlock { Text = "\uE8A7", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }; Put(g, open, "chev");
                 var row = new Border { Child = g, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5) };
                 row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
                 var lab = x.l; row.MouseLeftButtonUp += (s, e) => { e.Handled = true; benchDetail = lab; benchSig = null; ShowBench(); };
@@ -485,7 +485,7 @@ namespace Ltl
         {
             var sp = new StackPanel();
             var h = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var shut = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Hide recent tests and the queue", Width = 22, Child = new TextBlock { Text = "\uE76C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            var shut = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Hide recent tests and the queue", Width = 22, Child = new TextBlock { Text = "\uE76C", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             shut.MouseLeftButtonUp += (s, e) => { railShut = true; Lab.Set("RailShut", "1"); benchSig = null; ShowBench(); };
             DockPanel.SetDock(shut, Dock.Right); h.Children.Add(shut);
             h.Children.Add(Tx("Recent tests", 13, TxtC, FontWeights.SemiBold)); sp.Children.Add(h);
@@ -523,7 +523,7 @@ namespace Ltl
         UIElement RailStrip()
         {
             var b = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Show recent tests and the queue", Padding = new Thickness(0, 4, 0, 0),
-                Child = new TextBlock { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top } };
+                Child = new TextBlock { Text = "\uE76B", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top } };
             b.MouseLeftButtonUp += (s, e) => { railShut = false; Lab.Set("RailShut", "0"); benchSig = null; ShowBench(); };
             return b;
         }

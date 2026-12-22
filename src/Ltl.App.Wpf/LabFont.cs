@@ -11,13 +11,16 @@ namespace Ltl
         // (as the screens' files name it, {FONT}. WPF parts a list of fonts at its commas and reads two as one that belongs to a
         //  name, so the three of a program's own address are written twice: FontFamilyIdentifier.FindToken)
         public const string Name = "pack://application:,,,,,,/Fonts/#LTL Sans, Segoe UI";
-        public static readonly System.Windows.Media.FontFamily Family = Make();
-        static System.Windows.Media.FontFamily Make()
+        // The icons: LTL Icons (drawn from Microsoft's open Fluent UI System Icons, under the numbers Segoe MDL2 Assets has them
+        // under), the same on Windows and Linux ({ICONS} in the screens' files). Segoe MDL2 Assets stands behind it.
+        public const string IconsName = "pack://application:,,,,,,/Fonts/#LTL Icons, Segoe MDL2 Assets";
+        public static readonly System.Windows.Media.FontFamily Family = Make(Name), Icons = Make(IconsName);
+        static System.Windows.Media.FontFamily Make(string name)
         {
             _ = System.IO.Packaging.PackUriHelper.UriSchemePack;   // (makes such an address known, also before there is an Application)
-            return new System.Windows.Media.FontFamily(Name);
+            return new System.Windows.Media.FontFamily(name);
         }
-        internal static void Check(Action<string, Action> step) => step("the Lab's own font is in the program, in every weight", () =>
+        internal static void Check(Action<string, Action> step) => step("the Lab's own font and icons are in the program, in every weight", () =>
         {
             foreach (var w in new[] { System.Windows.FontWeights.Light, System.Windows.FontWeights.Normal, System.Windows.FontWeights.SemiBold, System.Windows.FontWeights.Bold })
             {
@@ -26,6 +29,8 @@ namespace Ltl
                 var name = g.FamilyNames.Values.Concat(g.Win32FamilyNames.Values).FirstOrDefault(n => n.StartsWith("LTL Sans"));
                 if (name == null || g.Weight != w || !g.CharacterToGlyphMap.ContainsKey('a')) throw new Exception(w + " is drawn with " + string.Join(", ", g.FamilyNames.Values) + " " + g.Weight);
             }
+            var icons = new System.Windows.Media.Typeface(Icons, System.Windows.FontStyles.Normal, System.Windows.FontWeights.Normal, System.Windows.FontStretches.Normal);
+            if (!icons.TryGetGlyphTypeface(out var i) || !i.FamilyNames.Values.Contains("LTL Icons") || !i.CharacterToGlyphMap.ContainsKey(0xE768)) throw new Exception("the icons are drawn with " + (i == null ? "nothing" : string.Join(", ", i.FamilyNames.Values)));
         });
     }
 }

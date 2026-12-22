@@ -3,6 +3,7 @@
 ## Unreleased: warm-ups and update marks
 
 - The Lab looks the same on Windows and Linux: its window, overlay, charts and saved pictures are written in one font that comes with it (LTL Sans, made from Microsoft's open Selawik). Nothing to install
+- The icons are the same on Windows and Linux too: drawn from Microsoft's open Fluent icons, and carried in the program
 - Linux: the game's own share of the card's drawing, compute and copying, and its card memory in PC RAM, are measured on NVIDIA cards too, in every timed run and without costing fps
 - Linux: a recording opens in Firefox' profiler in the browser in one click; the page reads it from this PC and sends it nowhere
 - Linux: text is laid out in whole pixels as on Windows. The overlay's key works on KDE and GNOME through the desktop's own shortcuts service. On COSMIC a notification says when the tests are done

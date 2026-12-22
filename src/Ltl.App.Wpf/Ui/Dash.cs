@@ -399,11 +399,11 @@ namespace Ltl
             {
                 var l = U.Lines(f); var name = l.Length > 0 ? l[0].Trim('﻿') : System.IO.Path.GetFileNameWithoutExtension(f); var why = l.Skip(1).FirstOrDefault(x => x.StartsWith("WHY=")); i++;
                 var g = new DockPanel { Height = 34 };
-                var rm = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Take it out of the queue", Width = 24, Child = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                var rm = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Take it out of the queue", Width = 24, Child = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 10, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
                 var file = f; rm.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { var dest = Lab.R("queue-cancelled"); Directory.CreateDirectory(dest); var to = System.IO.Path.Combine(dest, System.IO.Path.GetFileName(file)); if (File.Exists(to)) File.Delete(to); File.Move(file, to); } catch { } benchSig = null; SafeRefresh(); };
                 DockPanel.SetDock(rm, Dock.Right); g.Children.Add(rm);
                 var eta = Tx("~" + (i * 3) + " min", 11, Txt3C); eta.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(eta, Dock.Right); g.Children.Add(eta);
-                var grip = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.SizeNS, ToolTip = "Drag to reorder" };
+                var grip = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.SizeNS, ToolTip = "Drag to reorder" };
                 DockPanel.SetDock(grip, Dock.Left); g.Children.Add(grip);
                 var nm = Tx(name, 13, TxtC); nm.ToolTip = why != null ? why.Substring(4) : null; g.Children.Add(nm);
                 var row = new Border { Child = g, Tag = f, Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 0, 0), AllowDrop = true };

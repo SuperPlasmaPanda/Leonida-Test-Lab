@@ -23,7 +23,7 @@
         <ControlTemplate TargetType="CheckBox">
           <Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border x:Name="b" Width="18" Height="18" CornerRadius="5" Background="#120F18" BorderBrush="#3A3048" BorderThickness="1" VerticalAlignment="Top" Margin="0,1,0,0">
-              <TextBlock x:Name="t" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/></Border>
+              <TextBlock x:Name="t" Text="&#xE73E;" FontFamily="{ICONS}" FontSize="11" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/></Border>
             <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -50,7 +50,7 @@
         <TextBlock x:Name="DlgTitle" Text="{TITLE}" FontSize="14" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
       </StackPanel>
       <Button x:Name="DlgClose" HorizontalAlignment="Right" Width="44" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" Foreground="#C4BBD1">
-        <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" Background="Transparent"><TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/></Border>
+        <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" Background="Transparent"><TextBlock Text="&#xE8BB;" FontFamily="{ICONS}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/></Border>
           <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#C42B1C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
     </Grid>
     <StackPanel Margin="20,16,20,18">

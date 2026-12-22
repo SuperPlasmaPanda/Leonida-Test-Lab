@@ -63,7 +63,7 @@ namespace Ltl
             var imgA = new Image { Source = pa, Stretch = Stretch.UniformToFill }; var imgB = new Image { Source = pb, Stretch = Stretch.UniformToFill };
             var line = new Rectangle { Width = 2, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.9 };
             var knob = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = " ", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Brush("#120F18"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                Child = new TextBlock { Text = " ", FontFamily = LabFont.Icons, FontSize = 9, Foreground = Brush("#120F18"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             Func<string, string, HorizontalAlignment, Border> tag = (t, col, al) => new Border { Background = Brush(col), CornerRadius = new CornerRadius(13), Padding = new Thickness(10, 4, 12, 4), Margin = new Thickness(12), HorizontalAlignment = al, VerticalAlignment = VerticalAlignment.Top,
                 Child = new TextBlock { Text = t, Foreground = Brush("#120F18"), FontWeight = FontWeights.Bold, FontSize = 12 } };
             foreach (UIElement el in new UIElement[] { imgA, imgB, line, knob, tag($"A  {a.Key} · {a.Fps} fps", ColA, HorizontalAlignment.Left), tag($"B  {b.Key} · {b.Fps} fps", ColB, HorizontalAlignment.Right) }) host.Children.Add(el);

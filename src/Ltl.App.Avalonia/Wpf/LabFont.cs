@@ -4,6 +4,7 @@ namespace Ltl
     static class LabFont
     {
         public const string Name = "LTL Sans";   // (as the screens' files name it, {FONT}; where it is: Program.cs)
-        public static readonly FontFamily Family = new(Name);
+        public const string IconsName = "LTL Icons";   // ({ICONS} in the screens' files)
+        public static readonly FontFamily Family = new(Name), Icons = new(IconsName);
     }
 }

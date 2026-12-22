@@ -82,7 +82,7 @@ namespace Ltl
             left.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             bar.Children.Add(left);
             var x = new Button { HorizontalAlignment = HorizontalAlignment.Right, Width = 44, Cursor = Cursors.Hand, Foreground = Brush("#C4BBD1"), ToolTip = "Close",
-                Template = (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"Transparent\"><TextBlock Text=\"&#xE8BB;\" FontFamily=\"Segoe MDL2 Assets\" FontSize=\"10\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Foreground=\"{TemplateBinding Foreground}\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#C42B1C\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>") };
+                Template = (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType=\"Button\" xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"b\" Background=\"Transparent\"><TextBlock Text=\"&#xE8BB;\" FontFamily=\"" + LabFont.IconsName + "\" FontSize=\"10\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Foreground=\"{TemplateBinding Foreground}\"/></Border><ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"b\" Property=\"Background\" Value=\"#C42B1C\"/></Trigger></ControlTemplate.Triggers></ControlTemplate>") };
             WindowChrome.SetIsHitTestVisibleInChrome(x, true); x.Click += (s, e) => w.Close(); bar.Children.Add(x);
             dock.Children.Add(bar); w.Content = dock;
             w.KeyDown += (s, e) => { if (e.Key == Key.Escape) w.Close(); };
@@ -127,7 +127,7 @@ namespace Ltl
             var marks = names.Select(n =>
             {
                 var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-                var m = new TextBlock { Width = 22, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center, Text = "" };
+                var m = new TextBlock { Width = 22, FontFamily = LabFont.Icons, FontSize = 12, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center, Text = "" };
                 var d = new TextBlock { FontSize = 12, Foreground = Brush(Txt2C), VerticalAlignment = VerticalAlignment.Center };
                 DockPanel.SetDock(d, Dock.Right);
                 row.Children.Add(m); row.Children.Add(d); row.Children.Add(new TextBlock { Text = n, FontSize = 13, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center });

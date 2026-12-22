@@ -31,7 +31,7 @@ namespace Ltl
             {
                 DefaultFamilyName = Fonts + "LTL Sans",
                 // Windows' fonts, which the screens name, and the Lab's own that stand in for them (Fonts/make-fonts.py)
-                FontFamilyMappings = new[] { ("LTL Sans", "LTL Sans"), ("Segoe MDL2 Assets", "LTL Icons"), ("Segoe Fluent Icons", "LTL Icons"), ("Cascadia Mono", "Cascadia Mono"), ("Consolas", "Cascadia Mono") }
+                FontFamilyMappings = new[] { ("LTL Sans", "LTL Sans"), ("LTL Icons", "LTL Icons"), ("Segoe MDL2 Assets", "LTL Icons"), ("Segoe Fluent Icons", "LTL Icons"), ("Cascadia Mono", "Cascadia Mono"), ("Consolas", "Cascadia Mono") }
                     .ToDictionary(f => f.Item1, f => new FontFamily(Fonts + f.Item2)),
             });
         // What WPF and Avalonia start from differently.

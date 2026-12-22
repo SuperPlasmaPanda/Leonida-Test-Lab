@@ -444,7 +444,7 @@ namespace Ltl
             }
             // the heading folds the card open and closed (remembered per card)
             bool open = Lab.Get("PlayCard." + title, "1") != "0";
-            var chev = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
+            var chev = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = LabFont.Icons, FontSize = 9, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
             head.Children.Add(chev);
             var tt = new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("#8E86A0"), VerticalAlignment = VerticalAlignment.Center };
             if (!open) { var ch = items.Count(i => i.Changed); tt.Inlines.Add(new Run("   " + items.Count + " setting" + (items.Count == 1 ? "" : "s") + (ch > 0 ? $", {ch} changed" : "")) { FontWeight = FontWeights.Normal, Foreground = Brush("#6E667E") }); }
@@ -565,7 +565,7 @@ namespace Ltl
             text.Children.Add(new TextBlock { Text = r.Key, FontSize = 10, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#5E5670"), Margin = new Thickness(0, 2, 0, 0) });
             var ctl = ControlFor(r); ctl.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ctl, 2);
             var reset = new Button { Style = (Style)win.FindResource("Tool"), Width = 26, Height = 26, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0), Visibility = r.IsChanged ? Visibility.Visible : Visibility.Hidden,
-                Content = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Brush("#B5ACC4") }, ToolTip = "Back to the build's own: " + (r.Own != "" ? ValueText(r, r.Own) : DefaultText(r)) };
+                Content = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 12, Foreground = Brush("#B5ACC4") }, ToolTip = "Back to the build's own: " + (r.Own != "" ? ValueText(r, r.Own) : DefaultText(r)) };
             reset.Click += (s, e) => { r.Value = r.Own ?? ""; win.Dispatcher.BeginInvoke(new Action(SafeRefresh)); };
             Grid.SetColumn(reset, 3);
             g.Children.Add(mark); g.Children.Add(text); g.Children.Add(ctl); g.Children.Add(reset);

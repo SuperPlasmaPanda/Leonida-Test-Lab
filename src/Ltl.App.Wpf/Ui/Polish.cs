@@ -98,7 +98,7 @@ namespace Ltl
             var g = new DockPanel();
             g.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Brush(color), Margin = new Thickness(0, 5, 12, 0), VerticalAlignment = VerticalAlignment.Top });
             DockPanel.SetDock(g.Children[0], Dock.Left);
-            var x = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Brush(Txt3C), Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Close" };
+            var x = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 10, Foreground = Brush(Txt3C), Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Close" };
             DockPanel.SetDock(x, Dock.Right); g.Children.Add(x);
             var sp = new StackPanel(); sp.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrEmpty(meta)) sp.Children.Add(new TextBlock { Text = meta, FontSize = 11, Foreground = Brush(Txt2C), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
@@ -163,7 +163,7 @@ namespace Ltl
             var host = E<Grid>("KHost");
             var box = new TextBox { FontSize = 15, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), Padding = new Thickness(36, 0, 12, 0), VerticalContentAlignment = VerticalAlignment.Center, Height = 46 };
             var hint = new TextBlock { Text = "Find a build, or type an action…", FontSize = 15, Foreground = Brush(Txt3C), Margin = new Thickness(38, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-            var icon = new TextBlock { Text = "\uE721", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brush(Txt3C), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var icon = new TextBlock { Text = "\uE721", FontFamily = LabFont.Icons, FontSize = 14, Foreground = Brush(Txt3C), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             var top = new Grid(); top.Children.Add(icon); top.Children.Add(hint); top.Children.Add(box);
             var list = new StackPanel { Margin = new Thickness(6) };
             var foot = new TextBlock { Text = "↑↓ move   Enter pick   Ctrl+Enter play / open its row   Esc close", FontSize = 11, Foreground = Brush(Txt3C), Margin = new Thickness(16, 2, 16, 10) };
@@ -220,7 +220,7 @@ namespace Ltl
                 {
                     var it = items[i]; int idx = i;
                     var row = new DockPanel { Margin = new Thickness(0) };
-                    row.Children.Add(new TextBlock { Text = it.Icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = Brush(i == sel ? AccC : Txt2C), Width = 26, VerticalAlignment = VerticalAlignment.Center });
+                    row.Children.Add(new TextBlock { Text = it.Icon, FontFamily = LabFont.Icons, FontSize = 13, Foreground = Brush(i == sel ? AccC : Txt2C), Width = 26, VerticalAlignment = VerticalAlignment.Center });
                     var meta = new TextBlock { Text = it.Meta, FontSize = 11, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(meta, Dock.Right); row.Children.Add(meta);
                     row.Children.Add(new TextBlock { Text = it.Title, FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                     var b = new Border { Child = row, Padding = new Thickness(10, 9, 12, 9), CornerRadius = new CornerRadius(8), Background = i == sel ? Brush("#2E2639") : Brushes.Transparent, Cursor = Cursors.Hand };

@@ -39,11 +39,11 @@
             <Border x:Name="b" CornerRadius="6" Padding="8,7,12,7" Background="Transparent">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="chk" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center" Visibility="Hidden"/>
+                <TextBlock x:Name="chk" Text="&#xE73E;" FontFamily="{ICONS}" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center" Visibility="Hidden"/>
                 <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center">
                   <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources>
                 </ContentPresenter>
-                <TextBlock x:Name="arrow" Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="12,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="arrow" Grid.Column="2" Text="&#xE76C;" FontFamily="{ICONS}" FontSize="10" Margin="12,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center" Visibility="Collapsed"/>
               </Grid>
             </Border>
             <Popup x:Name="pop" Placement="Right" HorizontalOffset="4" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"

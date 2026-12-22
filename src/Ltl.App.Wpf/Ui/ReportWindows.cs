@@ -23,10 +23,10 @@ namespace Ltl
         static TextBlock Heading(string t) => new TextBlock { Text = t, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), TextWrapping = TextWrapping.Wrap };
         static TextBlock Para(string t, string color = Txt2C) => new TextBlock { Text = t, FontSize = 13, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
         static TextBlock Meta(string t, string color = Txt3C) => new TextBlock { Text = t, FontSize = 11, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap };
-        static TextBlock Glyph(string g, double size, string color) => new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center };
+        static TextBlock Glyph(string g, double size, string color) => new TextBlock { Text = g, FontFamily = LabFont.Icons, FontSize = size, Foreground = Brush(color), VerticalAlignment = VerticalAlignment.Center };
         static Border Card(UIElement child, double pad = 16) => new Border { Background = Brush(SurfC), CornerRadius = new CornerRadius(10), Padding = new Thickness(pad), Child = child };
         // A round badge with a glyph: the window's subject at a glance.
-        static Border Badge(string g, string color) => new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) { Opacity = 0.16 }, HorizontalAlignment = HorizontalAlignment.Left, Child = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 18, Foreground = Brush(color), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        static Border Badge(string g, string color) => new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) { Opacity = 0.16 }, HorizontalAlignment = HorizontalAlignment.Left, Child = new TextBlock { Text = g, FontFamily = LabFont.Icons, FontSize = 18, Foreground = Brush(color), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         static ControlTemplate actTpl;
         // A dialog button: the main one in the accent (one per window), the others raised.
         static Button Act(string text, bool main = false)
