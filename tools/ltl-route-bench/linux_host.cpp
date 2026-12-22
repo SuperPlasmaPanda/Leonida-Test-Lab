@@ -338,12 +338,15 @@ PhaseSum g_phase[256]; std::string g_phase_name[256]; std::atomic<int> g_phase_l
 uint32_t g_phase_id_at = 0, g_frame_phase = 0; std::atomic<bool> g_phases_on{false};
 using PhaseFn = MS uint64_t (*)(void*, void*, void*, void*);
 PhaseFn g_phase_orig = nullptr;
+thread_local uint32_t t_phase = 0xFFFFFFFF;   // the phase this thread records now (the card timer tags the card's work with it)
 
 MS uint64_t phase_detour(void* record, void* b, void* c, void* d)
 {
     if (g_phase_level.load(std::memory_order_relaxed) < 2) return g_phase_orig(record, b, c, d);
     const uint32_t id = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(record) + g_phase_id_at);
+    const uint32_t outer = t_phase; t_phase = id;
     const int64_t from = now_ns(); const uint64_t r = g_phase_orig(record, b, c, d); const uint64_t ns = uint64_t(now_ns() - from);
+    t_phase = outer;
     if (id < 256) {
         auto& s = g_phase[id]; s.ns.fetch_add(ns, std::memory_order_relaxed); s.calls.fetch_add(1, std::memory_order_relaxed);
         uint64_t was = s.longest.load(std::memory_order_relaxed); while (ns > was && !s.longest.compare_exchange_weak(was, ns)) {}
@@ -482,6 +485,8 @@ OUT int ltlhost_phases_take(LtlPhase* out, int max, uint64_t* game_frames)
     if (game_frames) *game_frames = g_game_frames.exchange(0, std::memory_order_relaxed);
     return n;
 }
+
+OUT uint32_t ltlhost_phase_now() { return t_phase; }
 
 // "phase 35: g-buffer", or "phase 35" for a number the table does not name.
 OUT const char* ltlhost_phase_name(uint32_t id) { static thread_local std::string s; s = "phase " + std::to_string(id); if (id < 256 && !g_phase_name[id].empty()) s += ": " + g_phase_name[id]; return s.c_str(); }

@@ -57,12 +57,14 @@ namespace {
 // ---- the block (as hook/SPEC.md) ----
 constexpr size_t SIZE = 131072, PID_AT = 12, WRITER_AT = 16, READER_AT = 24, SEQ_AT = 32, BUILD_AT = 40, LEVEL_AT = 104;
 constexpr size_t SNAP_AT = 4096, ENTRIES_AT = SNAP_AT + 64, ENTRY = 80, NAME = 64, MAX_ENTRIES = 1024;
-constexpr uint16_t WORK = 2, JOB = 3, PLOT = 4, NO_PHASE = 0xFFFF;
+constexpr uint16_t PHASE = 1, WORK = 2, JOB = 3, PLOT = 4, NO_PHASE = 0xFFFF;
 // The Lab hook's Linux half, when the Lab's flight add-on is in the game too (tools/ltl-route-bench/linux_host.cpp,
 // LTL_PHASES=1): the game's render phases, timed on the CPU as the title records them, and its own frames. Found by name.
 struct LtlPhase { uint32_t id, calls; uint64_t ns, longest; };
-using PhasesTake = int (*)(LtlPhase*, int, uint64_t*); using PhasesLevel = void (*)(int); using PhaseName = const char* (*)(uint32_t);
+using PhasesTake = int (*)(LtlPhase*, int, uint64_t*); using PhasesLevel = void (*)(int); using PhaseName = const char* (*)(uint32_t); using PhaseNow = uint32_t (*)();
 PhasesTake g_phasesTake = nullptr; PhasesLevel g_phasesLevel = nullptr; PhaseName g_phaseName = nullptr;
+// The phase the title is recording on this thread now (0xFFFFFFFF: none): the card's work recorded in it is its phase's.
+PhaseNow g_phaseNow = nullptr; std::atomic<uint64_t> g_phaseMarks{0};
 constexpr size_t MSGS_AT = ENTRIES_AT + ENTRY * MAX_ENTRIES, MSG = 128, MAX_MSGS = 64;
 constexpr uint64_t STALE_MS = 1000, PUBLISH_MS = 250, SAMPLE_EVERY = 4;
 
@@ -102,7 +104,7 @@ struct Acc { double ms = 0, longest = 0; uint64_t n = 0; };
 struct Sums
 {
     uint64_t presents = 0, sampled = 0, intervals = 0; double frameMsSum = 0, frameMsMax = 0;
-    std::unordered_map<std::string, Acc> works;
+    std::unordered_map<std::string, Acc> works; std::unordered_map<uint32_t, Acc> phases[2];   // (phases: by queue, 0 graphics, 1 compute)
 };
 std::mutex g_sumsLock; auto& g_sums = *new Sums; double g_lastPresent = 0;
 
@@ -191,13 +193,13 @@ int TakeChunk(Dev* d)
 struct Chunk { int idx; uint32_t used; };
 struct Rec   // (kept until its stamps are read and, where the game may send it again, until it is recorded anew)
 {
-    Dev* d; bool compute = false, again = false; std::atomic<bool> sent{false}; std::vector<Chunk> chunks; std::vector<uint32_t> marks;   // mark i: the work from stamp i to i+1
+    Dev* d; bool compute = false, again = false; std::atomic<bool> sent{false}; std::vector<Chunk> chunks; std::vector<uint32_t> marks, phases;   // mark i: the work from stamp i to i+1, recorded in phases[i]
     ~Rec() { for (auto& c : chunks) d->chunkBusy[c.idx].store(0); }
 };
 struct Cmd
 {
     Dev* d; VkCommandBuffer it; VkCommandPool pool; uint32_t family; bool primary, compute, canStamp;
-    std::shared_ptr<Rec> rec; uint32_t key = NONE;            // the kind of work now (of the stamps)
+    std::shared_ptr<Rec> rec; uint32_t key = NONE, phase = NONE;            // the kind of work now (of the stamps), and the game's phase it is recorded in
     int targets = 0; uint32_t w = 0, h = 0; bool depth = false, inside = false, quiet = false; uint32_t targetsKey = NONE;   // what it draws into now. quiet: nothing may be written here now (several views at once, or a pass made of other lists)
     VkRenderPass pass = VK_NULL_HANDLE; uint32_t subpass = 0;
     Trail* trail = nullptr; uint32_t slot = 0, step = 0, stepKey = NONE;
@@ -214,7 +216,7 @@ Cmd* CmdOf(VkCommandBuffer c)
 // A time stamp now: the start of work of kind `key`.
 void Stamp(Cmd* m, uint32_t key)
 {
-    Rec* r = m->rec.get(); if (!r || m->key == key || m->quiet) return;
+    Rec* r = m->rec.get(); if (!r || m->quiet) return; const uint32_t phase = g_phaseNow ? g_phaseNow() : NONE; if (m->key == key && m->phase == phase) return;
     if (r->chunks.empty() || r->chunks.back().used >= CHUNK)
     {
         if (r->chunks.size() >= (r->again ? 1u : 8u)) return;   // (a very long one: the rest is the last kind's)
@@ -224,7 +226,7 @@ void Stamp(Cmd* m, uint32_t key)
     }
     auto& c = r->chunks.back();
     m->d->CmdWriteTimestamp(m->it, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m->d->pool, (uint32_t)c.idx * CHUNK + c.used); c.used++;
-    r->marks.push_back(key); m->key = key;
+    r->marks.push_back(key); r->phases.push_back(phase); m->key = key; m->phase = phase; if (phase != NONE) g_phaseMarks.fetch_add(1, std::memory_order_relaxed);
 }
 // The crash trail: "step n begins" once the card's front reads it, "the one before is finished" once all work before it is done.
 void Step(Cmd* m, uint32_t key)
@@ -323,6 +325,8 @@ void Land(Dev* d)
             if (name.compare(0, 6, "draws ") == 0) last = name; else if (k == g_keyCompute) name = r->compute ? std::string("async compute") : "compute after " + (last.empty() ? std::string("the frame's start") : last);
             if (r->compute && name != "async compute") name += " (compute queue)";
             auto& a = g_sums.works[name]; a.ms += ms; a.n++; a.longest = std::max(a.longest, ms);
+            // (the game's phase: its card time, and how many times it ran, a run being a stretch of it after another phase's)
+            if (i < r->phases.size() && r->phases[i] != NONE) { auto& p = g_sums.phases[r->compute ? 1 : 0][r->phases[i]]; p.ms += ms; p.longest = std::max(p.longest, ms); if (i == 0 || r->phases[i - 1] != r->phases[i]) p.n++; }
         }
         g_landed.fetch_add(1, std::memory_order_relaxed); waiting.pop_front();
     }
@@ -368,7 +372,7 @@ CALL(VkResult, ResetCommandBuffer, VkCommandBuffer c, VkCommandBufferResetFlags 
 CALL(VkResult, BeginCommandBuffer, VkCommandBuffer c, const VkCommandBufferBeginInfo* i)
 {
     Dev* d = DevOf(c); VkResult r = d->BeginCommandBuffer(c, i); Cmd* m = CmdOf(c); if (r || !m) return r;
-    Forget(m); m->targets = 0; m->w = m->h = 0; m->targetsKey = NONE; m->labels.clear(); if (!m->canStamp) return r; g_begun.fetch_add(1, std::memory_order_relaxed);
+    Forget(m); m->targets = 0; m->w = m->h = 0; m->targetsKey = NONE; m->phase = NONE; m->labels.clear(); if (!m->canStamp) return r; g_begun.fetch_add(1, std::memory_order_relaxed);
     if (d->crumbs)
     {
         uint64_t serial = d->nextTrail.fetch_add(1) + 1; m->slot = (uint32_t)(serial % CRUMBS); m->trail = &d->trails[m->slot]; m->step = 0;
@@ -689,14 +693,21 @@ void Publish(double elapsed)
         jobs.push_back({"title records " + n, (float)((double)ph[k].ns / 1e6 / perFrame), (float)((double)ph[k].calls / perFrame), (float)((double)ph[k].longest / 1e6)});
     }
     std::sort(jobs.begin(), jobs.end(), [](auto& a, auto& b) { return a.a > b.a; });
+    // (the card's time by the game's phase its work was recorded in: the hook's first kind; its extra, the queue)
+    struct PhaseCard { std::string n; float a, b, c; uint16_t queue; }; std::vector<PhaseCard> cardPhases;
+    for (int q = 0; q < 2; q++) for (auto& [id, a] : s.phases[q]) cardPhases.push_back({g_phaseName ? std::string(g_phaseName(id)) : "phase " + std::to_string(id), (float)(a.ms / timed), (float)((double)a.n / timed), (float)a.longest, (uint16_t)q});
+    std::sort(cardPhases.begin(), cardPhases.end(), [](auto& a, auto& b) { return a.a > b.a; }); if (cardPhases.size() > 200) cardPhases.resize(200);
+    if (phases >= 0) p.push_back({"lab hook: card work recorded in a phase", (float)g_phaseMarks.exchange(0), 0, 0});
     if (phases >= 0) p.push_back({"lab hook: render phases", 1, (float)phases, 0});
-    if (w.size() + jobs.size() + p.size() > MAX_ENTRIES) w.resize(MAX_ENTRIES - p.size() - std::min(jobs.size(), (size_t)256));
-    if (w.size() + jobs.size() + p.size() > MAX_ENTRIES) jobs.resize(MAX_ENTRIES - p.size() - w.size()); std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
+    const size_t fixed = p.size() + cardPhases.size();
+    if (w.size() + jobs.size() + fixed > MAX_ENTRIES) w.resize(MAX_ENTRIES - fixed - std::min(jobs.size(), (size_t)256));
+    if (w.size() + jobs.size() + fixed > MAX_ENTRIES) jobs.resize(MAX_ENTRIES - fixed - w.size()); std::vector<std::pair<uint64_t, std::string>> msgs; { std::lock_guard<std::mutex> l(g_msgLock); msgs.assign(g_msgs.begin(), g_msgs.end()); }
 
     auto& seq = At<uint64_t>(SEQ_AT); uint64_t q = seq.load(std::memory_order_relaxed); seq.store(q + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
-    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, (uint32_t)gameFrames, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, (making > 0 ? 1u : 0u) | drawn, (uint32_t)(w.size() + jobs.size() + p.size()), (uint32_t)msgs.size() };
+    struct { float period; uint32_t presents, gameFrames; float avg, max; uint32_t state, entries, messages; } head = { (float)elapsed, (uint32_t)s.presents, (uint32_t)gameFrames, s.intervals ? (float)(s.frameMsSum / (double)s.intervals) : 0.f, (float)s.frameMsMax, (making > 0 ? 1u : 0u) | drawn, (uint32_t)(cardPhases.size() + w.size() + jobs.size() + p.size()), (uint32_t)msgs.size() };
     memcpy(g_block + SNAP_AT, &head, sizeof head); size_t at = 0;
-    auto entry = [&](const std::string& n, float a, float b, float c, uint16_t kind) { uint8_t* e = g_block + ENTRIES_AT + at++ * ENTRY; memset(e, 0, ENTRY); memcpy(e, n.data(), std::min(n.size(), NAME - 1)); float v[3] = { a, b, c }; memcpy(e + 64, v, 12); memcpy(e + 76, &kind, 2); const uint16_t extra = kind == WORK ? NO_PHASE : 0; memcpy(e + 78, &extra, 2); };
+    uint16_t queue = 0; auto entry = [&](const std::string& n, float a, float b, float c, uint16_t kind) { uint8_t* e = g_block + ENTRIES_AT + at++ * ENTRY; memset(e, 0, ENTRY); memcpy(e, n.data(), std::min(n.size(), NAME - 1)); float v[3] = { a, b, c }; memcpy(e + 64, v, 12); memcpy(e + 76, &kind, 2); const uint16_t extra = kind == WORK ? NO_PHASE : kind == PHASE ? queue : 0; memcpy(e + 78, &extra, 2); };
+    for (auto& x : cardPhases) { queue = x.queue; entry(x.n, x.a, x.b, x.c, PHASE); }
     for (auto& x : w) entry(x.first, (float)(x.second.ms / timed), (float)((double)x.second.n / timed), (float)x.second.longest, WORK); for (auto& x : jobs) entry(x.n, x.a, x.b, x.c, JOB); for (auto& x : p) entry(x.n, x.a, x.b, x.c, PLOT);
     for (size_t i = 0; i < msgs.size(); i++) { uint8_t* m = g_block + MSGS_AT + i * MSG; memset(m, 0, MSG); memcpy(m, &msgs[i].first, 8); memcpy(m + 8, msgs[i].second.data(), std::min(msgs[i].second.size(), MSG - 9)); }
     At<uint64_t>(WRITER_AT).store((uint64_t)NowMs(), std::memory_order_relaxed); seq.store(q + 2, std::memory_order_release);
@@ -722,7 +733,7 @@ void* Keep(void*)
 }
 void Start()
 {
-    g_phasesTake = (PhasesTake)dlsym(RTLD_DEFAULT, "ltl_phases_take"); g_phasesLevel = (PhasesLevel)dlsym(RTLD_DEFAULT, "ltl_phases_level"); g_phaseName = (PhaseName)dlsym(RTLD_DEFAULT, "ltl_phase_name");
+    g_phasesTake = (PhasesTake)dlsym(RTLD_DEFAULT, "ltl_phases_take"); g_phasesLevel = (PhasesLevel)dlsym(RTLD_DEFAULT, "ltl_phases_level"); g_phaseName = (PhaseName)dlsym(RTLD_DEFAULT, "ltl_phase_name"); g_phaseNow = (PhaseNow)dlsym(RTLD_DEFAULT, "ltl_phase_now");
     g_startMs = NowMs(); if (const char* p = getenv("LTL_TIMER_LOG")) g_log = fopen(p, "ae"); if (const char* p = getenv("LTL_DRED")) g_crumbsWanted = *p != '0'; if (const char* p = getenv("LTL_TEST_REMOVE_DEVICE")) g_removeAt = atof(p);
     g_keyStart = NameIdx("(start)"); g_keyCompute = NameIdx("compute"); g_keyCopies = NameIdx("copies"); g_keyFills = NameIdx("clears and fills"); g_keyRays = NameIdx("rays sent"); g_keyBuilds = NameIdx("ray tracing structure builds"); g_keyDriver = NameIdx("driver programs (upscaler)"); g_keyLists = NameIdx("lists inside a list");
     snprintf(g_blockName, sizeof g_blockName, "/LTL-timer-%d", getpid()); int f = shm_open(g_blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, SIZE)) { Log("no block: %m"); if (f >= 0) close(f); return; }

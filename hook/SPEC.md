@@ -114,9 +114,9 @@ On Linux the Lab tells most of this for a build that does not carry the hook, fr
 | the game's own frames | the Lab's add-on (`libltl-flight.so`) counts the phase that begins each of the game's frames |
 | state: compiling shaders | the card timer: pipelines being made (the plot `pipelines being made`) |
 | state: menu, world | from the game's render phases the add-on saw: "front end", "g-buffer" |
-| 1: card time by the game's phase | not told: the card's time is by kind of work and by the game's own debug labels; the Lab guesses phases from what is drawn (`Names/passes.txt`, said to be a guess) |
+| 1: card time by the game's phase | the add-on tells the card timer which phase each thread is recording; the card's work recorded in it is that phase's (where a build records the card's work later on its own threads, that work is by kind only) |
 | 2: kinds of card work | the card timer, one frame in four |
-| 3: CPU jobs | the add-on times the title's recording of each render phase ("title records phase 35: g-buffer"), as larp-family builds name it. A build's other named jobs are not told; the Lab's recorder has each thread's CPU time by its name |
+| 3: CPU jobs | the add-on times the title's recording of each render phase ("title records phase 35: g-buffer"), as larp-family builds name it. A build's own named jobs are its own code, with no map to find them from outside: not told; the Lab's recorder has each thread's CPU time by its name |
 | 4: plots | the card timer: shaders made, memory by kind, waits, ray tracing, render and output size |
 | messages | the card timer's own; not the build's |
 

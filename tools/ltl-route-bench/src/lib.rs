@@ -87,6 +87,7 @@ unsafe extern "C" {
     fn ltlhost_phases_level(level: i32);
     fn ltlhost_phases_take(out: *mut c_void, max: i32, game_frames: *mut u64) -> i32;
     fn ltlhost_phase_name(id: u32) -> *const c_char;
+    fn ltlhost_phase_now() -> u32;
 }
 
 // The Lab hook's Linux half, for the Lab's card timer in the same game (timer/linux/ltl-cardtimer.cpp), which finds them
@@ -105,6 +106,11 @@ pub unsafe extern "C" fn ltl_phases_take(out: *mut c_void, max: i32, game_frames
 #[unsafe(no_mangle)]
 pub extern "C" fn ltl_phase_name(id: u32) -> *const c_char {
     unsafe { ltlhost_phase_name(id) }
+}
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ltl_phase_now() -> u32 {
+    unsafe { ltlhost_phase_now() }
 }
 
 // Linux: started as the library is loaded, in a game the Test Lab starts for a camera flight (LD_PRELOAD reaches every
