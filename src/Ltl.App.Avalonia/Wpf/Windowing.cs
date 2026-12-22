@@ -37,8 +37,8 @@ namespace Ltl
         // WPF counts a window's place in its own units (96 to the inch); Avalonia in the screen's pixels.
         double Units => Application.Screens.Primary?.Scaling ?? 1;
         // (what was asked for last counts until the window is there: X11 tells it later, and Left would be forgotten when Top is set)
-        PixelPoint? asked;
-        void Ask(int? x, int? y) { WindowStartupLocation = WindowStartupLocation.Manual; var p = asked ?? Position; asked = p = new PixelPoint(x ?? p.X, y ?? p.Y); Position = p; }
+        PixelPoint? asked, before;   // (before: asked for before it was open)
+        void Ask(int? x, int? y) { WindowStartupLocation = WindowStartupLocation.Manual; var p = asked ?? Position; asked = p = new PixelPoint(x ?? p.X, y ?? p.Y); if (!shown) before = p; Position = p; }
         public double Left { get => Position.X / Units; set => Ask((int)Math.Round(value * Units), null); }
         public double Top { get => Position.Y / Units; set => Ask(null, (int)Math.Round(value * Units)); }
         public double ActualWidth => Bounds.Width; public double ActualHeight => Bounds.Height;
@@ -94,6 +94,8 @@ namespace Ltl
         {
             base.OnOpened(e); if (shown) return; shown = true;
             RequestAnimationFrame(_ => ContentRendered?.Invoke(this, EventArgs.Empty));
+            // (a desktop may open it on the screen in use, wherever it was asked to be)
+            if (before is { } p && ShowInTaskbar && TryGetPlatformHandle()?.Handle is { } own) System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.BackTo(own, p.X, p.Y); } catch { } });
         }
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c) { base.OnPropertyChanged(c); if (c.Property == WindowStateProperty) StateChanged?.Invoke(this, EventArgs.Empty); if (c.Property == BoundsProperty) Placed(); }
         // Where it was, and how big, before it was maximized.

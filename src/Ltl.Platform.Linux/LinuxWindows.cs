@@ -95,12 +95,26 @@ namespace Ltl
         Process awake; DateTime awakeAt;
         public void KeepAwake(bool wake = true)
         {
-            if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; StayOn.Ask(); if (wake && Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500);   // (until its screens are on)
+            if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; StayOn.Ask(); WaylandWindows.NoteScreens = true; try { _ = Desktop; } catch { } if (wake && Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500);   // (until its screens are on)
             var tool = Sys.Program("systemd-inhibit"); if (tool == null) throw LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)");
             var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });   // (its own output: it would keep the Lab's open for 90 s)
             before?.Dispose();   // (the earlier one ends by itself)
         }
-        public void LetSleep() { StayOn.LetGo(); awakeAt = default; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch { } a.Dispose(); } }
+        public void LetSleep() { StayOn.LetGo(); WaylandWindows.NoteScreens = false; awakeAt = default; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch { } a.Dispose(); } }
+        // COSMIC opens every window on the screen in use, and does not read the place it asks for: the Lab's goes back to the
+        // screen where the person last had it. A place on a screen that is gone is left to the desktop. Never another window's.
+        public void BackTo(IntPtr w, int x, int y)
+        {
+            var to = ScreenAt(XScreens.All(), x, y); if (to == null) return;
+            for (int i = 0; i < 20; i++)
+            {
+                System.Threading.Thread.Sleep(150); if (!x11.Exists(w)) return; var o = InDesktopList(w); if (o.Count > 1) return;
+                if (o.Count == 0 || Desktop.ScreenOf(o[0])?.Name is not { } on) continue;
+                if (on != to) Desktop.MoveTo(o[0], to); return;
+            }
+        }
+        // (a hand's breadth into the title bar, as the Lab asks before it uses the place)
+        internal static string ScreenAt(List<XScreen> all, int x, int y) => all.FirstOrDefault(s => x + 60 >= s.X && x + 60 < s.X + s.Width && y + 20 >= s.Y && y + 20 < s.Y + s.Height)?.Name;
         // COSMIC opens a full-screen window on the screen in use (where the Lab is), whichever screen the game asked for.
         public void FillScreen(uint pid, string screen)
         {

@@ -42,6 +42,8 @@ namespace Ltl
                 yield return (kv[0], v, on);
             }
         }
+        // The screen a person set for the game themselves, by its name alone (DP-2 27" is DP-2); null: none.
+        public static string ScreenNamed(string value) { var s = (value ?? "").Trim().Split(' ')[0]; return s == "" ? null : s; }
         public static string MainScreen() { var s = Os.Desktop.ScreenSize(); return s.Width > 0 ? Os.Desktop.ScreenOfSize(s.Width, s.Height) : null; }
         public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0], Own = new string[0];
         public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks;

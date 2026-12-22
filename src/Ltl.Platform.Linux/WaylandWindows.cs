@@ -71,10 +71,11 @@ namespace Ltl
                 {
                     var id = w.New((op, r) => { if (op == 4) s.Name = r.S(); }); w.Send(registry, 0, o.name, "wl_output", 4u, id); screens[id] = s;
                     if (sizes != 0) { var of = w.New((op, r) => { if (op == 1) { s.Width = r.I(); s.Height = r.I(); } }); w.Send(sizes, 1, of, id); }
-                    if (power != 0) { var of = w.New((op, r) => { if (op == 0) s.On = r.U() == 1; }); w.Send(power, 0, of, id); s.Switch = of; }
+                    if (power != 0) { var of = w.New((op, r) => { if (op != 0) return; bool on = r.U() == 1; if (on != s.On && NoteScreens) { var line = $"screen {s.Name}: the desktop turned it {(on ? "on" : "off")}"; ThreadPool.QueueUserWorkItem(_ => { try { Runner.Event(line); } catch { } }); } s.On = on; }); w.Send(power, 0, of, id); s.Switch = of; }
                 }
             }
         }
+        public static volatile bool NoteScreens;   // (while a game is open: a picture that stands still can be explained afterwards)
         public List<Screen> Screens() { w.Sync(); lock (w.Lock) return screens.Values.ToList(); }
         public void Power(Screen s, bool on) { if (s.Switch != 0) w.Send(s.Switch, 0, on ? 1u : 0u); }
         public Screen ScreenOf(Window x) { lock (w.Lock) return screens.GetValueOrDefault(x.Screen); }
@@ -128,13 +129,32 @@ namespace Ltl
         uint Need(string what, uint newest, string job) { var id = Bind(what, newest, null); return id != 0 ? id : throw LinuxPlatform.Not(job + " (this desktop does not let programs do it: " + what + ")"); }
         public void BringForward(Window x)
         {
-            var manager = Need("zcosmic_toplevel_manager_v1", 1, "bringing a window forward"); lock (w.Lock) { if (x.Closed) return; w.Send(manager, 2, x.Cosmic, Need("wl_seat", 5, "bringing a window forward")); } w.Sync();
+            var manager = Need("zcosmic_toplevel_manager_v1", 4, "bringing a window forward"); lock (w.Lock) { if (x.Closed) return; w.Send(manager, 2, x.Cosmic, Need("wl_seat", 5, "bringing a window forward")); } w.Sync();
+        }
+
+        // A window goes to another screen, into the workspace shown there (as COSMIC's own shortcut does). The workspaces are asked for only here.
+        public bool MoveTo(Window x, string screen)
+        {
+            if (!offered.TryGetValue("zcosmic_toplevel_manager_v1", out var m) || m.version < 4) return false; var manager = Bind("zcosmic_toplevel_manager_v1", 4, null); if (manager == 0) return false;
+            var groups = new List<(HashSet<uint> on, HashSet<uint> spaces)>(); var shown = new HashSet<uint>();
+            var list = Bind("ext_workspace_manager_v1", 1, (op, r) =>
+            {
+                if (op == 0) { var g = (on: new HashSet<uint>(), spaces: new HashSet<uint>()); groups.Add(g); w.Listen(r.U(), (o, e) => { if (o == 1) g.on.Add(e.U()); else if (o == 2) g.on.Remove(e.U()); else if (o == 3) g.spaces.Add(e.U()); else if (o == 4) g.spaces.Remove(e.U()); }); }
+                else if (op == 1) { var id = r.U(); w.Listen(id, (o, e) => { if (o != 3) return; if ((e.U() & 1) != 0) shown.Add(id); else shown.Remove(id); }); }
+            });
+            if (list == 0) return false; w.Sync(); w.Sync();
+            lock (w.Lock)
+            {
+                var s = screens.FirstOrDefault(y => y.Value.Name == screen).Key; var space = groups.Where(g => g.on.Contains(s)).SelectMany(g => g.spaces).FirstOrDefault(shown.Contains); if (x.Closed || s == 0 || space == 0) return false;
+                w.Send(manager, 13, x.Cosmic, space, s);
+            }
+            w.Sync(); return true;
         }
 
         // A full-screen window fills another screen. It must leave full screen first: COSMIC leaves one where it is otherwise.
         public bool FillScreen(Window x, string screen)
         {
-            var manager = Bind("zcosmic_toplevel_manager_v1", 1, null); if (manager == 0) return false;
+            var manager = Bind("zcosmic_toplevel_manager_v1", 4, null); if (manager == 0) return false;
             lock (w.Lock)
             {
                 var s = screens.FirstOrDefault(y => y.Value.Name == screen); if (x.Closed || s.Key == 0) return false;

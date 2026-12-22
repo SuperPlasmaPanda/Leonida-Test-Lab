@@ -125,6 +125,7 @@ namespace Ltl
         void LetSleep();                    // (the game closed)
         bool Locked();                       // the PC's lock screen is up, and keeps the keyboard from every window
         int PrimaryHz();                     // the main screen's refresh rate; 0: not told
+        void BackTo(IntPtr window, int x, int y) { }   // the Lab's own window, on the screen that has this place, where the desktop opened it on another
         void FillScreen(uint pid, string screen);   // a full-screen game that the desktop opened on another screen fills this one (waits for its window)
         // The game's picture alone, as a JPEG. withoutOverlay runs what it is given with the Lab's overlay hidden.
         void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error);
