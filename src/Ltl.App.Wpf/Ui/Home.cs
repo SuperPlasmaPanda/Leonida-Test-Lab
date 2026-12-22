@@ -56,7 +56,7 @@ namespace Ltl
             {
                 double text = 0;
                 foreach (var o in opts) text = Math.Max(text, Paint.TextWidth(o.ToString(), new Typeface(sort.FontFamily, sort.FontStyle, sort.FontWeight, sort.FontStretch), sort.FontSize, sort));
-                var arrow = Paint.TextWidth("\uE70D", new Typeface(LabFont.IconsName), 8, sort);
+                var arrow = Paint.TextWidth("\uE70D", new Typeface(LabFont.Icons, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 8, sort);
                 sort.Width = Math.Ceiling(10 + text + 8 + arrow + 10 + 2);   // (+2: the border)
             };
             libSort = Lab.Get("LibSort", "fps"); sort.SelectedIndex = Math.Max(0, Array.FindIndex(opts, o => o.Key == libSort));
