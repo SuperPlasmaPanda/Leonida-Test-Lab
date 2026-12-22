@@ -191,6 +191,43 @@ namespace Ltl
             }
         }
 
+        // The game's CPU samples, with their call stacks, as text in the layout of `perf script` (what Firefox' profiler, at
+        // profiler.firefox.com, opens in the browser itself, without sending it anywhere, and Hotspot's and perf's own tools read): so a
+        // Linux recording can be looked through with nothing installed. At most `most` samples, the first ones. Returns how many were written.
+        public static int Script(string file, string program, string into, int most = 400000)
+        {
+            var rec = Open(file); var d = rec.D; int game = Game(rec); var names = new Dictionary<int, string>(); var maps = new List<Map>(); var kernel = new List<Map>(); int written = 0;
+            string Frame(ulong a)
+            {
+                if (a >> 63 != 0) { var k = Find(kernel, a); return $"{a:x} [unknown] ({(k == null || k.File.StartsWith("[kernel") ? "[kernel.kallsyms]" : k.File)})"; }
+                var m = Find(maps, a); if (m == null) return $"{a:x} [unknown] ([unknown])";
+                string fn = Symbols.Of(m.File).At(a - m.At + m.Off, true); return $"{a:x} {(fn ?? "[unknown]").Replace('\n', ' ')} ({m.File.Replace(" (deleted)", "")})";
+            }
+            using (var w = new StreamWriter(into, false, new UTF8Encoding(false), 1 << 20))
+            {
+                foreach (var e in rec.Events)
+                {
+                    int at = e.At, type = I32(d, at), size = U16(d, at + 6), stop = at + size;
+                    if (type == Comm) { names[I32(d, at + 12)] = Text(d, at + 16, stop - 32); continue; }
+                    if (type == Mmap2)
+                    {
+                        int pid = I32(d, at + 8); if (pid != game && pid != -1) continue; ulong from = U64(d, at + 16), len = U64(d, at + 24), off = U64(d, at + 32); string name = Text(d, at + 72, stop - 32);
+                        if (pid == game && (from == 0 || (U32(d, at + 64) & 4) == 0)) continue;   // (an open file, or not code)
+                        var to = pid == -1 ? kernel : maps; to.RemoveAll(m => m.At < from + len && m.End > from); to.Add(new Map { At = from, End = from + len, Off = off, File = name }); continue;
+                    }
+                    if (type != Sample || !rec.Kind.TryGetValue(U64(d, at + 8), out var kind) || kind != "cpu-clock" || I32(d, at + 24) != game) continue;
+                    int tid = I32(d, at + 28), body = at + 48, depth = (int)U64(d, body); ulong ip = U64(d, at + 16);
+                    string comm = names.TryGetValue(tid, out var n) ? n : program; if (comm == "") comm = program;
+                    w.Write($"{comm.Replace(' ', '_')} {game}/{tid} [{I32(d, at + 40):000}] {(e.Time / 1e9).ToString("0.000000", U.Inv)}: 1000000 cpu-clock:\n");
+                    bool any = false;
+                    for (int i = 0; i < depth && body + 16 + i * 8 <= stop; i++) { ulong a = U64(d, body + 8 + i * 8); if (a >= FirstMark) continue; w.Write("\t" + Frame(a) + "\n"); any = true; }
+                    if (!any) w.Write("\t" + Frame(ip) + "\n");
+                    w.Write("\n"); if (++written >= most) break;
+                }
+            }
+            return written;
+        }
+
         static Map Find(List<Map> maps, ulong a) { foreach (var m in maps) if (a >= m.At && a < m.End) return m; return null; }
         static string Leaf(Map m) => m.File.StartsWith("[kernel") ? "Linux kernel" : m.File.StartsWith("//anon") || m.File.StartsWith("[anon") || m.File.StartsWith("/memfd:") ? "Unknown" : Path.GetFileName(m.File.Replace(" (deleted)", ""));
         static string Name(ulong ip, List<Map> maps, List<Map> kernel, bool functions)

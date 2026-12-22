@@ -72,10 +72,28 @@ namespace Ltl
         {
             if (!File.Exists(file)) return "The capture file is not there any more (" + file + ").";
             var v = Viewer(kind);
+            if (v == null && Os.Name == "Linux" && file.EndsWith(".perf")) return OpenInBrowser(file);
             if (v == null) return (kind == "rgp" ? "Radeon GPU Profiler" : Os.Name == "Linux" ? "Hotspot, which opens Linux recordings," : "Windows Performance Analyzer") + " is not on this PC.";
             // (WPA: -i <trace>, as Microsoft's answers show; the others take the file as their argument)
             U.Open(v, (kind == "wpr" && Os.Name == "Windows" ? "-i " : "") + U.Quote(file)); return "opened " + file;
         }
+        // Linux, without Hotspot: the game's samples as text beside the recording (made once), opened by Firefox' profiler, a web page
+        // that reads the file in the browser itself and sends nothing unless asked. The folder opens with the file, to drop it on the page.
+        static string OpenInBrowser(string file)
+        {
+            string text = file + ".txt";
+            try
+            {
+                if (!File.Exists(text) || File.GetLastWriteTimeUtc(text) < File.GetLastWriteTimeUtc(file))
+                {
+                    PerfData.Script(file, "game", text + ".new"); File.Move(text + ".new", text, true);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException) { return "The recording could not be turned into text for the browser (" + e.Message + "). Hotspot opens it: open_tool_page hotspot."; }
+            U.Open(Path.GetDirectoryName(text)); U.Open("https://profiler.firefox.com/");
+            return $"opened Firefox' profiler in the browser and the folder with {Path.GetFileName(text)}: drop the file on the page (it is read in the browser and sent nowhere)";
+        }
+
         // A run's capture (agents' show_to_user): wpr (-wpr.etl or .perf), rgp (.rgp).
         public static string Open(string kind, string label)
         {

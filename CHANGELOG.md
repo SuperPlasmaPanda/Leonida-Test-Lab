@@ -2,6 +2,7 @@
 
 ## Unreleased: warm-ups and update marks
 
+- Linux: a recording opens with nothing installed. Without Hotspot, the Lab writes the game's samples beside it as text in perf script's layout (0.4 million samples at most) and opens Firefox' profiler, a web page that reads the file in the browser and sends nothing
 - Linux card timer: in runs that read the card in detail, the game's own names for its work (Vulkan debug labels) name the card's time, with no hook in the build. Checked in nativ64: its DLSS work is named by NVIDIA's own label; nativ64 does not label its own passes yet
 - Linux, AMD and Intel cards: the game's memory in the PC's RAM through the card (Windows' "shared") is read and recorded as on Windows
 - Linux: This PC shows whether the kernel's CPU guards (Spectre and its kin) are on, Linux' nearest to Windows' virtualization security

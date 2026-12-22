@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**337 rows: 322 done, 12 in progress, 3 not started. 29 cannot be exactly the same.**
+**337 rows: 323 done, 12 in progress, 2 not started. 29 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -233,7 +233,7 @@ same code on both systems.
 | PIX timing capture (PIX=1) | taken out | taken out on both systems | Lab, optional extra | done | **removed on both, 21 Dec 2026**: each capture made the build compile its shaders again (hours). `PIX=1` is refused on both; old runs keep their numbers |
 | PIX graphics capture (PIXGPU=1) | taken out | taken out on both systems | optional | done | **removed on both, 21 Dec 2026**, with the PIX timing capture; `PIXGPU=1` is refused on both |
 | Radeon GPU Profiler (RGP=1) | AMD's tool suite | AMD's tool suite for Linux | optional | not started | works with AMD cards RX 5000 and newer; none here to check with |
-| Open a capture in its program (WPA, RGP) | WPA, RGP | the Lab's own timeline page; optional: Hotspot, RGP | optional | not started · not 1:1 | WPA is **Windows only** |
+| Open a capture in its program (WPA, RGP) | WPA, RGP | the Lab's own timeline page; optional: Hotspot, RGP | optional | done · not 1:1 | A Linux recording opens in Hotspot when it is on the PC. **With nothing installed**, the Lab writes the game's samples beside the recording as text in `perf script`'s layout and opens Firefox' profiler (profiler.firefox.com), which reads the file in the browser and sends nothing; checked on a real recording (5,170 samples with call stacks and function names in 2.3 s). The AMD half (RGP) is its own row |
 | Storage limit for recordings | Captures.cs | same code | Lab | done | command works on Linux |
 | NVIDIA driver recording (Nsight Systems) | taken out | stays out | Lab | done | not in the Windows version either |
 
@@ -320,7 +320,7 @@ same code on both systems.
 | `recordings_storage` | agent command | `ltl recordings_storage` | Lab | done |  |
 | `note_run` | agent command | `ltl note_run` | Lab | done |  |
 | `export_run` | agent command | `ltl export_run` | Lab | done |  |
-| `open_capture` | agent command | opens a Linux recording in Hotspot, or says where the file is when Hotspot is not here | Lab | done | Hotspot itself is optional and not on this PC, so its window has not been seen |
+| `open_capture` | agent command | opens a Linux recording in Hotspot, or says where the file is when Hotspot is not here | Lab | done | opens a Linux recording in Hotspot, or without it as text in Firefox' profiler in the browser |
 | `wait_for_runs` | agent command | `ltl wait_for_runs` | Lab | done |  |
 | `cancel_queued` | agent command | `ltl cancel_queued` | Lab | done |  |
 | `pause_queue` | agent command | `ltl pause_queue` | Lab | done |  |
