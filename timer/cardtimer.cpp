@@ -910,7 +910,7 @@ const char* OpName(int op)
 std::string Narrow(const char* a, const wchar_t* w)
 {
     if (a && *a) return a;
-    if (w && *w) { char b[256]; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b, nullptr, nullptr); return b; }
+    if (w && *w) { char b[256]{}; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b - 1, nullptr, nullptr); return b; }   // (a longer name: its start)
     return "";
 }
 void CardLost(HRESULT why)
