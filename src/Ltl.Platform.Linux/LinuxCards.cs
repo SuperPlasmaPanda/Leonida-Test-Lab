@@ -145,8 +145,8 @@ namespace Ltl
             {
                 try
                 {
-                    var rows = new List<string> { CardFacts.Columns }; var end = DateTime.Now.AddSeconds(seconds);
-                    while (DateTime.Now < end && !stop()) { rows.Add(CardFacts.Row(DateTime.Now, Reading(c), c)); Thread.Sleep(everyMs); }
+                    var rows = new List<string> { CardFacts.Columns }; var end = LinuxGameCounters.Clock() + TimeSpan.FromSeconds(seconds);
+                    while (LinuxGameCounters.Clock() < end && !stop()) { rows.Add(CardFacts.Row(DateTime.Now, Reading(c), c)); Thread.Sleep(everyMs); }
                     File.WriteAllLines(file, rows);
                 }
                 catch (Exception e) { Diagnostics.Log("the card's readings", e); }

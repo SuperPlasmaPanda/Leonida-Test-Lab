@@ -46,9 +46,11 @@ namespace Ltl
         // ---- once a second ----
         const string Columns = "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb,game_shader_write_mb_s";
 
+        // (time since the PC started: the clock on the wall goes back an hour in autumn, and is set right now and then)
+        internal static TimeSpan Clock() => Stopwatch.GetElapsedTime(0);
         sealed class Snapshot
         {
-            public DateTime At = DateTime.Now; public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long? DiskBusyMs, DiskQueue;   // (null: not told of this drive)
+            public TimeSpan At = Clock(); public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long? DiskBusyMs, DiskQueue;   // (null: not told of this drive)
            
             public Snapshot(int pid, string disk)
             {
@@ -75,7 +77,7 @@ namespace Ltl
                 var counted = ring?.Counted() ?? default;
                 for (int i = 1; i <= seconds && !stop(); i++)
                 {
-                    var wait = (t0.AddSeconds(i) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
+                    var wait = (t0 + TimeSpan.FromSeconds(i) - Clock()).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
                     if (!Os.Processes.Alive(pid)) break;
                     var b = new Snapshot(pid, disk); double s = Math.Max(0.001, (b.At - a.At).TotalSeconds);
                     double? rate(string name) => b.Vm.TryGetValue(name, out var y) && a.Vm.TryGetValue(name, out var x) ? (y - x) / s : (double?)null;
@@ -135,8 +137,8 @@ namespace Ltl
         }
         static void Waits(int pid, int seconds, string outFile, Func<bool> stop)
         {
-            var seen = new Dictionary<int, Dictionary<string, int>>(); var first = Tasks(pid, true).ToDictionary(t => t.Id); var last = new Dictionary<int, Task>(first); var t0 = DateTime.Now; var end = t0.AddSeconds(seconds);
-            while (DateTime.Now < end && !stop() && Os.Processes.Alive(pid))
+            var seen = new Dictionary<int, Dictionary<string, int>>(); var first = Tasks(pid, true).ToDictionary(t => t.Id); var last = new Dictionary<int, Task>(first); var t0 = Clock(); var end = t0 + TimeSpan.FromSeconds(seconds);
+            while (Clock() < end && !stop() && Os.Processes.Alive(pid))
             {
                 foreach (var d in Sys.Folders($"/proc/{pid}/task"))
                 {
@@ -146,7 +148,7 @@ namespace Ltl
                 Thread.Sleep(100);
             }
             foreach (var t in Tasks(pid, true)) { last[t.Id] = t; if (!first.ContainsKey(t.Id)) first[t.Id] = new Task { Id = t.Id }; }
-            double secs = Math.Max(0.5, (DateTime.Now - t0).TotalSeconds); var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", Groups.Select(g => g + "_pct")) + ",source" };
+            double secs = Math.Max(0.5, (Clock() - t0).TotalSeconds); var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", Groups.Select(g => g + "_pct")) + ",source" };
             foreach (var k in seen.Where(k => last.ContainsKey(k.Key)).OrderByDescending(k => last[k.Key].CpuS - first[k.Key].CpuS))
             {
                 Task a = first[k.Key], b = last[k.Key]; int looks = k.Value.Values.Sum(); double wanted = Math.Min(100, 100 * Math.Max(0, b.WaitedS - a.WaitedS) / secs);
