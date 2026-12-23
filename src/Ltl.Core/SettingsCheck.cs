@@ -245,7 +245,7 @@ namespace Ltl
         // Lab's no-cap and pack lines, then the test's own). Asked both ways, a setting was judged on two values at once.
         public static List<string> Asked(IEnumerable<string> lines)
         {
-            var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
+            var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\((from its launcher|the Lab's own)\)\s*$", ""))
                 .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
             // (KEY= is a setting the Lab took out of the environment, a launcher's own: nothing was asked by it)
             return kept.Where((l, i) => !kept.Skip(i + 1).Any(x => x.Split('=')[0] == l.Split('=')[0]) && !l.EndsWith("=")).ToList();
@@ -255,8 +255,9 @@ namespace Ltl
         public static List<string> AsGiven(IEnumerable<string> switches, IEnumerable<string> uncapped, IEnumerable<string> pack)
         {
             var all = switches.ToList(); bool fromLauncher(string l) => Regex.IsMatch(l, @"\(from its launcher\)\s*$");
-            return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat(uncapped ?? new string[0]).Concat(pack ?? new string[0]).ToList();
+            return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat((uncapped ?? new string[0]).Select(l => FrameGenOff.Key(l.Split('=')[0]) && !l.EndsWith("=") ? l + LabsOwn : l)).Concat(pack ?? new string[0]).ToList();
         }
+        const string LabsOwn = "   (the Lab's own)";   // (generated frames kept off by the Lab: a log that shows them on is told, one that says nothing leaves no doubt about what the test asked)
         // The part of a log a check reads: its first 5000 lines and its last 400.
         public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole
             : whole.Take(5000).Concat(whole.Skip(5000).Take(whole.Length - 5400).Where(l => l.Length < 1000 && Regex.IsMatch(l, Upscale.AtWork)).Take(4)).Concat(whole.Skip(whole.Length - 400)).ToArray();   // (and the upscaler's own first lines: it starts with the world, which can be far into the log)
@@ -281,7 +282,8 @@ namespace Ltl
             var heap = log.FirstOrDefault(HeapNote.LogSaysMissing);
             if (heap != null) { bad.Add("NVIDIA profile"); r.Items.Add(new Item { Name = "NVIDIA profile", Asked = { "the build's shader-heap setting" }, Said = heap.Trim(), Ok = false, Proof = { heap.Length > 300 ? heap.Substring(0, 300) + "…" : heap } }); }
             r.Upscaler = Upscale.Read(log); r.Started = StartedWith.Read(log);
-            var unsure = r.Items.Where(x => x.Asked.Count > 0 && x.Ok == null).Select(x => x.Name).ToList();
+            var given = asked.GroupBy(l => l.Trim('\uFEFF').Trim().Split('=')[0]).ToDictionary(g => g.Key, g => g.Last()); bool labs(string l) => given.TryGetValue(l.Split('=')[0], out var g) && g.EndsWith(LabsOwn);
+            var unsure = r.Items.Where(x => x.Ok == null && x.Asked.Any(l => !labs(l))).Select(x => x.Name).ToList();
             r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
             r.Why = bad.Count > 0 ? "The game's log" + (r.Items.Any(x => x.Ok == false && x.Said.StartsWith("measured: ")) ? " or its measured frames show " : " shows ") + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
                 : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + ", so " + (unsure.Count == 1 ? "it is" : "they are") + " not confirmed." + (checkedN > 0 ? " The rest show in the log." : "")

@@ -30,6 +30,12 @@ namespace Ltl
                 foreach (var l in new[] { "INI=hdr = off; frame_generation = 2x", "INI=frame_generation=3x", "ARGS=--console series-x --frame-generation 2x" }) Must(put(l) == "", "overruled: " + l);
                 foreach (var l in new[] { "INI=frame_generation = off", "INI=frame_generator = fsr", "INI=hdr = off", "ARGS=--console series-x", "ARGS=--frame-generation off" }) Must(put(l) == "NEW_FRAME_GENERATION=off", "not kept off: " + l);
             });
+            step("settings check: the Lab's own line leaves no doubt about what the test asked", () =>
+            {
+                SettingsCheck.Result run(string log, string pack = "") => SettingsCheck.Run(SettingsCheck.AsGiven(new[] { "NEW_UPSCALER=dlss" + pack }, new[] { "NEW_XESS_FG=", "NEW_FRAME_GENERATION=off" }, null), new[] { "dlss: upscaler: made render=1485x835 output=2560x1440", log });
+                Must(run("nothing more").Ok == true, "a silent log: " + run("nothing more").Why);
+                Must(run("frame generation by DLSS: 1 generated to each frame of the title (2x)").Ok == false, "generated frames were missed");
+            });
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
                 int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();
