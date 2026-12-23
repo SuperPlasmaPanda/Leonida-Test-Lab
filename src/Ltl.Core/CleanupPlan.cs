@@ -10,7 +10,7 @@ namespace Ltl
     internal sealed class CleanupPlan
     {
         readonly Dictionary<string, (long size, long modified)> files =
-            new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
+            new Dictionary<string, (long, long)>();   // (by exact name: on Linux "readme" and "README" are two files, and one folder can hold both)
         readonly Dictionary<string, int> entryCounts = new Dictionary<string, int>();
         readonly List<string> dirs = new List<string>();
         internal long Bytes { get; private set; }
@@ -70,8 +70,17 @@ namespace Ltl
                     f.Length != pair.Value.size || f.LastWriteTimeUtc.Ticks != pair.Value.modified)
                     throw new IOException("Changed since preview: " + pair.Key);
             }
-            foreach (var path in files.Keys) File.Delete(path);
-            foreach (var dir in dirs) Directory.Delete(dir, false);
+            foreach (var path in files.Keys) { Writable(path); File.Delete(path); }
+            foreach (var dir in dirs) { Writable(dir); Directory.Delete(dir, false); }
+        }
+
+        // Windows deletes nothing that is marked read-only, as every file git keeps (.git\objects) is: a build made from source
+        // was left half deleted there.
+        static void Writable(string path)
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var marks = File.GetAttributes(path);
+            if ((marks & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, marks & ~FileAttributes.ReadOnly);
         }
     }
 }

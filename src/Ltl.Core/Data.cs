@@ -68,7 +68,7 @@ namespace Ltl
         public static void ResetIndex() { imgIndex = null; }
         public static Dictionary<string, List<FileInfo>> Index()
         {
-            if (imgIndex != null) return imgIndex;
+            var had = imgIndex; if (had != null) return had;   // (read once: a refresh of the window empties it at any moment)
             var d = new Dictionary<string, List<FileInfo>>();
             try
             {
@@ -345,7 +345,7 @@ namespace Ltl
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
-                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there)
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there; nor is one that is gone: an update can bring a program of another name)
                         if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));

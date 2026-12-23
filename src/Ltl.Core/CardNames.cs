@@ -199,14 +199,16 @@ namespace Ltl
         // from reports reach every Lab without a new version. This PC's own learned lines win over it.
         public static string SharedFile => Path.Combine(Lab.Data, "Names", "shared-passes.txt");
         public static string SharedUrl => "https://raw.githubusercontent.com/" + Report.Repo + "/main/app/Names/passes.txt";
-        static int fetching;
+        static int fetching; static DateTime asked = DateTime.MinValue;
         static void FetchShared()
         {
             try
             {
                 var f = SharedFile;
                 if (File.Exists(f) && DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < TimeSpan.FromDays(1)) return;
+                if (DateTime.UtcNow - asked < TimeSpan.FromHours(1)) return;   // (offline: not again for every name of every frame, while a test is timed)
                 if (System.Threading.Interlocked.Exchange(ref fetching, 1) == 1) return;
+                asked = DateTime.UtcNow;
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     try

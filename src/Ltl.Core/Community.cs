@@ -26,7 +26,7 @@ namespace Ltl
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
         static string Relay(string path) => BugReport.Relay.TrimEnd('/') + "/" + path;
-        static readonly object gate = new object();
+        static readonly object gate = new object(), sendGate = new object();   // (gate: the outbox's files; sendGate: the sending, so that a slow network never holds up the runner, which adds a run)
 
         // Frame rates that caps and screens hold a game at.
         static readonly double[] Rates = { 30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 175, 180, 200, 240, 280, 360 };
@@ -151,6 +151,8 @@ namespace Ltl
             return ratio > 0 ? "other" : null;
         }
 
+        // The Lab that measured the run, not the one that sends it: community_share also sends runs from earlier versions, which measured in other ways.
+        static string MeasuredBy(object run) => Json.S(run, "test_lab_version") is string v && Regex.IsMatch(v, @"^\d+\.\d+\.\d+$") ? v : Report.Version;
         public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
@@ -161,7 +163,7 @@ namespace Ltl
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             var up = new Dictionary<string, object>
             {
-                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
+                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = MeasuredBy(run), ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
                 ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
@@ -206,12 +208,16 @@ namespace Ltl
                 var m = Regex.Match(l ?? "", @"^\s*([A-Z][A-Z0-9]*_)([A-Z0-9_]+)\s*=(.*)$"); if (!m.Success) continue;
                 string key = m.Groups[1].Value + m.Groups[2].Value, value = m.Groups[3].Value.Trim();
                 if (Regex.IsMatch(m.Groups[2].Value, StandardRx) || given.Contains(key + "=" + value)) continue;
-                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = value };
-                if (why.TryGetValue(key, out var w)) c["why"] = w;
+                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = Public(key, value) };
+                if (why.TryGetValue(key, out var w)) c["why"] = Public("", w);
                 list.Add(c);
             }
             return list;
         }
+
+        // A setting's value as the public board may show it: a name or an account is "(private)", a folder in it "(path)" (the relay takes no < or >). Not the
+        // PC's own names, which could be a word of a setting ("max").
+        static string Public(string key, string value) => Regex.IsMatch(key, "(^|_)(GAMERTAG|NAME|USER|USERNAME|ACCOUNT|XUID|TOKEN|PASSWORD)$") ? "(private)" : BugReport.Scrub(value, "", "").Replace('<', '(').Replace('>', ')');
 
         // What a build does when nothing is set: its pack's own= lines, and its launcher's defaults.
         public static List<string> OwnDefaults(string exe) => LauncherDefaults(exe).Concat(Engine.OfExe(exe)?.Own ?? new string[0]).ToList();
@@ -294,7 +300,7 @@ namespace Ltl
             try
             {
                 if (!On || !BugReport.RelayOk(Relay("results")) || !Directory.Exists(Outbox)) return 0;
-                lock (gate)
+                lock (sendGate)
                     foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(File.GetLastWriteTime))
                     {
                         var req = (HttpWebRequest)WebRequest.Create(Relay("results")); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
@@ -310,7 +316,7 @@ namespace Ltl
                             string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
                             refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
-                        Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to);
+                        lock (gate) { Directory.CreateDirectory(Sent); File.Move(f, Path.Combine(Sent, Path.GetFileName(f)), true); }
                         if (!refused) { Log($"sent {Path.GetFileName(f)}"); n++; }
                     }
             }
