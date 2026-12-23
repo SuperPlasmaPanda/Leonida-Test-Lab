@@ -224,7 +224,7 @@ namespace Ltl
                 var c = new StackPanel();
                 UIElement chart = null; if (fp.Spec != null) { try { chart = ChartView.Make(fp.Spec); } catch { } }
                 if (chart == null && fp.Chart != null) chart = Picture(Path.Combine(dir, fp.Chart), 0);
-                if (chart != null) c.Children.Add(chart); row.Children.Add(panel(c));
+                if (chart != null) { c.Children.Add(chart); row.Children.Add(panel(c)); }
             }
             // the picture when the timing started (the deck, or the first screenshot) and when it ended
             var shots = new[] { File.Exists(Path.Combine(dir, "screenshot-deck.jpg")) ? Path.Combine(dir, "screenshot-deck.jpg") : Directory.GetFiles(dir, "screenshot-at-*.jpg").OrderBy(x => x.Length).ThenBy(x => x).FirstOrDefault(), Path.Combine(dir, "screenshot-end.jpg") }.Where(File.Exists).ToList();
