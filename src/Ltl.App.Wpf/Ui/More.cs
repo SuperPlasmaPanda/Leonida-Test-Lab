@@ -109,6 +109,7 @@ namespace Ltl
             {
                 try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f) && File.ReadAllText(f) == text) return; Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f, text); } catch { }
             };
+            string was = null; try { was = Json.S(Json.At(Json.At(Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))), "mcpServers"), "leonida-test-lab"), "command"); } catch { }   // (where the Lab was when it last wrote these)
             put(".mcp.json", AgentJson()); put(".cursor/mcp.json", AgentJson()); put(".vscode/mcp.json", AgentJson(true));
             // (hidden, so the folder stays tidy: AI programs find them all the same)
             foreach (var h in new[] { ".mcp.json", ".cursor", ".vscode" }) { try { var hp = Path.Combine(Lab.Root, h); if (File.Exists(hp) || Directory.Exists(hp)) File.SetAttributes(hp, File.GetAttributes(hp) | FileAttributes.Hidden); } catch { } }
@@ -116,6 +117,7 @@ namespace Ltl
             var old = File.ReadAllText(md); string exe = Words.LabProgram;
             var now = Regex.Replace(old, @"[A-Za-z]:\\\\[^""\r\n]*?Leonida Test Lab\.exe", m => exe.Replace("\\", "\\\\"));
             now = Regex.Replace(now, @"[A-Za-z]:\\(?!\\)[^""\r\n]*?Leonida Test Lab\.exe", m => exe);
+            if (Os.Name == "Linux" && !string.IsNullOrEmpty(was) && was != exe) now = now.Replace(was, exe);   // (a Linux path has no start and end of its own to find it by)
             now = Regex.Replace(now, @"Replace `[^`\r\n]*` with where the Test Lab is\.", "These lines have this PC's path already (the Test Lab writes it at each start). Opened in this folder, Claude Code, Cursor and VS Code find the Test Lab by themselves (.mcp.json).");
             if (now != old) File.WriteAllText(md, now);
         }
