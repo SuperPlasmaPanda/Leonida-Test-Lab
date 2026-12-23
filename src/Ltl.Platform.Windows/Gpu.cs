@@ -179,10 +179,10 @@ namespace Ltl
                     using (var w = new StreamWriter(file, false, new UTF8Encoding(false)) { AutoFlush = true })
                     {
                         w.WriteLine(CardFacts.Columns);
-                        var t0 = DateTime.Now;
-                        for (int i = 1; !stop() && (DateTime.Now - t0).TotalSeconds < seconds + 1; i++)
+                        var ran = Stopwatch.StartNew();   // (never the PC's clock: summer time moves it by an hour)
+                        for (int i = 1; !stop() && ran.Elapsed.TotalSeconds < seconds + 1; i++)
                         {
-                            var wait = (t0.AddMilliseconds((double)i * everyMs) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
+                            var wait = (double)i * everyMs - ran.Elapsed.TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
                             w.WriteLine(CardFacts.Row(DateTime.Now, Read(c, keep), c));
                         }
                     }

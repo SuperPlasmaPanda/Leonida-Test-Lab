@@ -56,8 +56,8 @@ namespace Ltl
                 var id = $"{Process.GetCurrentProcess().Id}-{Interlocked.Increment(ref seq)}";
                 var tmp = Path.Combine(Dir, id + ".tmp"); var req = Path.Combine(Dir, id + ".req"); var res = Path.Combine(Dir, id + ".res");
                 File.WriteAllLines(tmp, new[] { kind }.Concat(lines).ToArray()); File.Move(tmp, req);
-                var end = DateTime.Now.AddMilliseconds(timeoutMs);
-                for (int i = 0; DateTime.Now < end; i++)
+                var waited = Stopwatch.StartNew();   // (never the PC's clock: summer time moves it by an hour)
+                for (int i = 0; waited.ElapsedMilliseconds < timeoutMs; i++)
                 {
                     if (File.Exists(res)) { Thread.Sleep(30); var a = U.Read(res).Trim(); try { File.Delete(res); } catch { } return a; }
                     // (a helper that is gone answers nothing: said within seconds, not after the whole wait)
@@ -121,7 +121,7 @@ namespace Ltl
         static int NextWindow()
         {
             var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Leonida Test Lab.exe"); int me = Process.GetCurrentProcess().Id;
-            for (var end = DateTime.Now.AddSeconds(60); DateTime.Now < end; Thread.Sleep(500))
+            for (var waited = Stopwatch.StartNew(); waited.ElapsedMilliseconds < 60000; Thread.Sleep(500))
                 foreach (var p in Process.GetProcessesByName("Leonida Test Lab"))
                     try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) return p.Id; } catch { }
             return 0;

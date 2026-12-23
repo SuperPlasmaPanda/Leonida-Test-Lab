@@ -94,14 +94,14 @@ namespace Ltl
             try { PMC c0; if (GetProcessMemoryInfo(game.Handle, out c0, Marshal.SizeOf(typeof(PMC)))) { pf0 = c0.PageFaultCount; pfOk = true; } } catch { }
             try { ioOk = GetProcessIoCounters(game.Handle, out io0); } catch { }
             Func<double?> gameCpuS = () => { try { game.Refresh(); return game.TotalProcessorTime.TotalSeconds; } catch { return null; } };
-            var t0 = DateTime.Now; var lastCpu = gameCpuS(); var lastT = t0; var lastT2 = t0;
+            var ran = Stopwatch.StartNew(); double lastT = 0, lastT2 = 0; var lastCpu = gameCpuS();   // (seconds since the start; never the PC's clock: summer time moves it by an hour)
             for (int i = 1; i <= seconds && !stop(); i++)
             {
-                var wait = (t0.AddSeconds(i) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
+                var wait = i * 1000.0 - ran.Elapsed.TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
                 if (!LabProc.Alive(gamePid)) break;
                 if (i % 10 == 0) refreshGpu();
-                var now = DateTime.Now; var cpuNow = gameCpuS();
-                double? gameCpu = cpuNow != null && lastCpu != null ? 100 * (cpuNow - lastCpu) / Math.Max(0.001, (now - lastT).TotalSeconds) : null; lastCpu = cpuNow; lastT = now;
+                var now = ran.Elapsed.TotalSeconds; var cpuNow = gameCpuS();
+                double? gameCpu = cpuNow != null && lastCpu != null ? 100 * (cpuNow - lastCpu) / Math.Max(0.001, now - lastT) : null; lastCpu = cpuNow; lastT = now;
                 Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => k.Key.EndsWith("engtype_" + ty) && mine(k.Key)).Sum(k => V(k.Value) ?? 0));
                 double ded = 0, sh = 0; foreach (var k in gpuMem.Values) { ded += V(k[0]) ?? 0; sh += V(k[1]) ?? 0; }
                 var perf = V(cpuPerf); var freq = V(cpuFreq);
@@ -109,7 +109,7 @@ namespace Ltl
                 double? vram = null; foreach (var c in adMem) { var v = V(c); if (v != null && (vram == null || v > vram)) vram = v; }
                 int? threads = null; double? ram = null; try { threads = game.Threads.Count; ram = Math.Round(game.PrivateMemorySize64 / 1048576.0); } catch { }
                 // Each of the game's threads: its share of one core this second (which thread holds the frames back).
-                double el = Math.Max(0.001, (now - lastT2).TotalSeconds); lastT2 = now; double topTh = 0; int hot = 0; int? handles = null;
+                double el = Math.Max(0.001, now - lastT2); lastT2 = now; double topTh = 0; int hot = 0; int? handles = null;
                 try
                 {
                     handles = game.HandleCount;
@@ -129,7 +129,7 @@ namespace Ltl
                 var extra = string.Join(",", new[] { rd, wr, handles, R1(topTh), hot }.Select(x => x == null ? "" : x.Value.ToString(U.Inv))) + "," + string.Join(";", each) + ","
                     + string.Join(",", new[] { R1(V(dpc)), R1(V(intr)), R0(V(ctx)), R1(V(hardFaults)), R0(V(softFaults)), R1(Cap(V(disk))), R1(V(diskQ)) }.Select(x => x == null ? "" : x.Value.ToString(U.Inv)));
                 var row = new double?[] {
-                    Math.Round((now - t0).TotalSeconds, 1), R1(Cap(V(cpuTotU))), R1(Cap(busiest)), R1(perf), perf > 0 && freq > 0 ? Math.Round(freq.Value * perf.Value / 100) : (double?)null,
+                    Math.Round(now, 1), R1(Cap(V(cpuTotU))), R1(Cap(busiest)), R1(perf), perf > 0 && freq > 0 ? Math.Round(freq.Value * perf.Value / 100) : (double?)null,
                     R1(gameCpu), threads, ram, V(memFree), R1(eng("3D")), R1(eng("Copy")), R1(eng("Compute")),
                     Math.Round(ded / 1048576), vram != null ? Math.Round(vram.Value / 1048576) : (double?)null, Math.Round(sh / 1048576) };
                 double? gpf = null, gpeak = null; try { PMC c1; if (pfOk && GetProcessMemoryInfo(game.Handle, out c1, Marshal.SizeOf(typeof(PMC)))) { gpf = Math.Round((c1.PageFaultCount - pf0) / el); pf0 = c1.PageFaultCount; gpeak = Math.Round((double)c1.PeakWorkingSetSize / 1048576); } } catch { }
@@ -221,10 +221,10 @@ namespace Ltl
         static void Waits(int gamePid, int seconds, string outFile, Func<bool> stop)
         {
             var count = new Dictionary<int, Dictionary<string, int>>(); var names = new Dictionary<int, string>(); var cpu = new Dictionary<int, long[]>(); var sw = new Dictionary<int, uint[]>();
-            int samples = 0; var t0 = DateTime.Now; var end = t0.AddSeconds(seconds); bool exact = true;
+            int samples = 0; var ran = Stopwatch.StartNew(); bool exact = true;
             // (the layout is checked once against .NET's own thread list)
             try { var probe = NtThreads(gamePid); var ids = new HashSet<int>(); using (var p = Process.GetProcessById(gamePid)) foreach (ProcessThread pt in p.Threads) ids.Add(pt.Id); exact = probe != null && probe.Count > 0 && probe.Count(x => ids.Contains(x.Id)) >= probe.Count * 0.8; } catch { exact = false; }
-            while (DateTime.Now < end && !stop())
+            while (ran.Elapsed.TotalSeconds < seconds && !stop())
             {
                 if (!LabProc.Alive(gamePid)) break;
                 var list = exact ? NtThreads(gamePid) : null;
@@ -244,7 +244,7 @@ namespace Ltl
                 }
                 Thread.Sleep(100);
             }
-            double secs = Math.Max(0.5, (DateTime.Now - t0).TotalSeconds);
+            double secs = Math.Max(0.5, ran.Elapsed.TotalSeconds);
             Func<string, string> q = x => "\"" + (x ?? "").Replace("\"", "'") + "\"";
             var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", WaitCols.Select(k => k + "_pct")) + ",source" };
             foreach (var k in count.OrderByDescending(k => cpu.ContainsKey(k.Key) ? cpu[k.Key][1] - cpu[k.Key][0] : 0))
