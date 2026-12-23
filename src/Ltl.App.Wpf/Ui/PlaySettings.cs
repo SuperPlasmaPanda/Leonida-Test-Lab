@@ -178,7 +178,7 @@ namespace Ltl
             }
             if (blur != null && blur.Key.StartsWith("INI:"))
             {
-                blurKey = blur.Key; blur.Info.Kind = "bool";
+                blurKey = blur.Key; blur.Info.Kind = "bool"; blur.Dflt = "1";
                 // (Play keeps blur off here too: the game's own default is on)
                 if (!mine.ContainsKey(blur.Key)) { blur.Value = "0"; blurForced = true; blur.Tip += "\nPlay turns motion blur off (the game's default is on)."; }
             }
@@ -221,7 +221,8 @@ namespace Ltl
         void SetValue(PlaySet row, string v)
         {
             // (picking the default itself means "pass nothing of your own": the row goes back to the build's)
-            if (row.Own == "" && row.Dflt != null && SameVal(v, row.Dflt)) v = "";
+            // (motion blur turned on is kept as picked: Play turns off a blur nobody picked)
+            if (row.Own == "" && row.Key != blurKey && row.Dflt != null && SameVal(v, row.Dflt)) v = "";
             row.Value = v; win.Dispatcher.BeginInvoke(new Action(SafeRefresh));
         }
         FrameworkElement DropFor(PlaySet row, List<KeyValuePair<string, string>> opts, double width)
@@ -647,8 +648,8 @@ namespace Ltl
         void SavePlaySets(PlaySet _)
         {
             var k = FindBuild(playPick); var rows = allSets; if (k == null || rows == null) return;
-            // only what differs from the build's own is kept (an empty value: not passed at all)
-            var lines = rows.Where(r => r.IsChanged && !(r.Own == "" && r.Value == "")).Select(r => r.Key + "=" + r.Value).ToList();
+            // only what differs from the build's own is kept (an empty value: not passed at all), and a motion blur that is on
+            var lines = rows.Where(r => (r.IsChanged && !(r.Own == "" && r.Value == "")) || (r.Key == blurKey && r.On)).Select(r => r.Key + "=" + r.Value).ToList();
             try
             {
                 var f = PlaySetFile(k.Name); Directory.CreateDirectory(Path.GetDirectoryName(f));
