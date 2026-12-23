@@ -115,13 +115,14 @@ namespace Ltl
                 }
                 catch (Exception x) when (x is InvalidDataException || x is FormatException || x is OverflowException || x is IndexOutOfRangeException) { throw new InvalidDataException($"the route's line \"{raw.Trim()}\" cannot be read: {x.Message}"); }
             }
-            return lua + Flight;
+            return lua + Flight;   // (its clock and weather lines in any order, as bench.rs takes them)
         }
 
         const string Flight = @"
 local function say(...) bench.note('bench route: ' .. string.format(...)) end
 local function fail(text) say('FAILED: %s', text); error(text) end
 for i, z in ipairs(route.zones) do assert(#z.points >= 2, 'zone ' .. z.name .. ' needs a path of two points or more') end
+for _, z in ipairs(route.zones) do for _, lines in ipairs({ z.clock, z.weather }) do table.sort(lines, function(a, b) return a[1] < b[1] end) end end
 assert(#route.zones > 0, 'no zones')
 
 -- The game's functions the camera library does not have (the same ones bench.rs calls).
