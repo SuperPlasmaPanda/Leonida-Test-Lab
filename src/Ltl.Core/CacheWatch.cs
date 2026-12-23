@@ -17,7 +17,7 @@ namespace Ltl
     sealed class CacheWatch : IDisposable
     {
         readonly List<FileSystemWatcher> watchers = new List<FileSystemWatcher>();
-        long lastTicks = -1, files;
+        double last = -1; long files;   // (last: by Runner.Clock, as every time here but the files' own)
         // How many bytes of shaders were made: what the changed shader files grew by (asked for with ShaderBytes).
         readonly object gate = new object(); readonly HashSet<string> changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, long> size = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +26,7 @@ namespace Ltl
         // Files looked at each time, with when they last grew: Windows tells nothing about a file that is kept open and
         // written to (LMB 0.8.0 keeps all its shaders in one blobs.data and one shaders.data: 0.9 MB/s, no event). So the
         // big ones there at the start, and every changed one for a minute after it last grew (a big one: always).
-        readonly Dictionary<string, DateTime> look = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, double> look = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Folders = new List<string>();
 
         // driver: the graphics driver's own cache folders (watched too, but they say nothing about where the build keeps its shaders).
@@ -54,7 +54,7 @@ namespace Ltl
                     foreach (var fi in new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories))
                     {
                         if (NotShaders(fi.FullName)) continue; if (o) have += fi.Length;
-                        if (fi.Length >= PackAt) lock (gate) { size[fi.FullName] = new FileInfo(fi.FullName).Length; look[fi.FullName] = begun; }
+                        if (fi.Length >= PackAt) lock (gate) { size[fi.FullName] = new FileInfo(fi.FullName).Length; look[fi.FullName] = Runner.Clock; }
                     }
                 }
                 catch { }
@@ -68,13 +68,13 @@ namespace Ltl
             {
                 lock (gate)
                 {
-                    var at = DateTime.UtcNow; foreach (var p in changed) look[p] = at;
+                    double at = Runner.Clock; foreach (var p in changed) look[p] = at;
                     foreach (var p in look.Keys.ToList())
                         try
                         {
                             var fi = new FileInfo(p); if (!fi.Exists) { look.Remove(p); continue; } long now = fi.Length;
                             if (!size.TryGetValue(p, out var was)) was = fi.CreationTimeUtc >= begun ? 0 : now;
-                            size[p] = now; if (now <= was) { if (now < PackAt && (at - look[p]).TotalSeconds > 60) look.Remove(p); continue; }
+                            size[p] = now; if (now <= was) { if (now < PackAt && at - look[p] > 60) look.Remove(p); continue; }
                             look[p] = at; if (!changed.Contains(p)) Grew();   // (grown without a word from Windows)
                             bytes += now - was; if (own.Any(o => p.StartsWith(o, StringComparison.OrdinalIgnoreCase))) ownBytes += now - was;
                         }
@@ -96,10 +96,10 @@ namespace Ltl
             catch { return false; }
         }
         void Seen(string path) { try { if (NotShaders(path)) return; lock (gate) changed.Add(path); Grew(); } catch { } }
-        void Grew() { Interlocked.Increment(ref files); Interlocked.Exchange(ref lastTicks, DateTime.UtcNow.Ticks); }
+        void Grew() { Interlocked.Increment(ref files); Interlocked.Exchange(ref last, Runner.Clock); }
 
         // Seconds since a file in the caches last changed; null when none has since the watch began (or nothing is watched).
-        public double? QuietSeconds { get { long t = Interlocked.Read(ref lastTicks); return t < 0 ? (double?)null : (DateTime.UtcNow.Ticks - t) / 1e7; } }
+        public double? QuietSeconds { get { double t = Volatile.Read(ref last); return t < 0 ? (double?)null : Runner.Clock - t; } }
         public long Changes => Interlocked.Read(ref files);
         public bool Watching => watchers.Count > 0;
 

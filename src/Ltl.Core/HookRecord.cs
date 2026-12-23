@@ -40,14 +40,14 @@ namespace Ltl
             var timer = r.Outside ? null : HookReader.OpenTimer(gamePid, HookReader.Frames);   // (a build with its own hook: the timer's readings too)
             var t = new Thread(() =>
             {
-                var snaps = new List<HookSnapshot>(); var tsnaps = new List<HookSnapshot>(); var at = new List<long>(); var tat = new List<long>(); long began = Stopwatch.GetTimestamp(); var until = DateTime.UtcNow.AddSeconds(seconds);
+                var snaps = new List<HookSnapshot>(); var tsnaps = new List<HookSnapshot>(); var at = new List<long>(); var tat = new List<long>(); long began = Stopwatch.GetTimestamp(); double until = Runner.Clock + seconds;
                 try
                 {
                     using (r)
                     using (var csv = new StreamWriter(Lab.R(label + "-hook.csv"), false, new UTF8Encoding(false)))
                     {
                         csv.WriteLine("utc,period_ms,presents,game_frames,frame_ms_avg,frame_ms_max,state,top_phase,top_phase_ms");
-                        while (DateTime.UtcNow < until && !stop())
+                        while (Runner.Clock < until && !stop())
                         {
                             if (timer != null) { var ts = timer.Read(); if (ts != null) { tsnaps.Add(ts); tat.Add(Stopwatch.GetTimestamp()); } }
                             var s = r.Read();
