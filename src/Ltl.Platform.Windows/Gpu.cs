@@ -2,7 +2,7 @@
 //
 // Cards are listed by Windows' own graphics kernel (D3DKMT: each card's LUID, the id Windows' GPU counters name it by,
 // its PCI ids and bus), matched to their names and drivers (WMI, the display class in the registry). The card a game
-// draws on is the one holding its video memory (Windows' "GPU Process Memory" counters, per LUID), so on a PC with two
+// draws on is the one holding its graphics memory (Windows' "GPU Process Memory" counters, per LUID), so on a PC with two
 // cards every reading is of that card.
 //
 // Readings, once a second while a run is timed, written as <run>-gpu.csv with nvidia-smi's column names, whatever the
@@ -116,7 +116,8 @@ namespace Ltl
             return byLast ?? real.OrderByDescending(c => c.VramMb).FirstOrDefault() ?? Cards().FirstOrDefault();
         }
 
-        // The card a running game draws on: where its video memory is (most dedicated memory, then the busiest 3D engine).
+        // The card a running game draws on: where its memory for graphics is. (its own and the PC's together: a chip in the CPU
+        // has no memory of its own to count, and the other card of a laptop holds a few MB of any game)
         public static Card GameCard(int pid)
         {
             var tag = $"pid_{pid}_"; var by = new Dictionary<string, double>();
@@ -124,7 +125,8 @@ namespace Ltl
             {
                 var cat = new PerformanceCounterCategory("GPU Process Memory");
                 foreach (var n in cat.GetInstanceNames().Where(n => n.StartsWith(tag)))
-                    try { using (var c = new PerformanceCounter("GPU Process Memory", "Dedicated Usage", n, true)) { var l = LuidIn(n); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + c.RawValue; } } catch { }
+                    foreach (var kind in new[] { "Dedicated Usage", "Shared Usage" })
+                        try { using (var c = new PerformanceCounter("GPU Process Memory", kind, n, true)) { var l = LuidIn(n); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + c.RawValue; } } catch { }
             }
             catch { }
             var best = by.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).Select(kv => ByLuid(kv.Key)).FirstOrDefault(c => c != null);
@@ -179,10 +181,10 @@ namespace Ltl
                     using (var w = new StreamWriter(file, false, new UTF8Encoding(false)) { AutoFlush = true })
                     {
                         w.WriteLine(CardFacts.Columns);
-                        var t0 = DateTime.Now;
-                        for (int i = 1; !stop() && (DateTime.Now - t0).TotalSeconds < seconds + 1; i++)
+                        var ran = Stopwatch.StartNew();   // (never the PC's clock: summer time moves it by an hour)
+                        for (int i = 1; !stop() && ran.Elapsed.TotalSeconds < seconds + 1; i++)
                         {
-                            var wait = (t0.AddMilliseconds((double)i * everyMs) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
+                            var wait = (double)i * everyMs - ran.Elapsed.TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
                             w.WriteLine(CardFacts.Row(DateTime.Now, Read(c, keep), c));
                         }
                     }
@@ -405,7 +407,7 @@ namespace Ltl
             const int InitSize = 36, PropsSize = 320, TeleSize = 1024, ItemSize = 24;
             const int TypeInt64 = 6, TypeUInt64 = 7, TypeDouble = 9, DeviceGraphics = 1;
             const int TimeStamp = 8, GpuEnergy = 32, GpuVoltage = 56, GpuClock = 80, GpuTemp = 104, GlobalBusy = 128, RenderBusy = 152,
-                PowerLimited = 200, TempLimited = 201, CurrentLimited = 202, VramClock = 256, VramEffective = 280, VramTemp = 352, CardEnergy = 384, Fans = 688, FanCount = 5;
+                PowerLimited = 200, TempLimited = 201, CurrentLimited = 202, VramClock = 256, VramTemp = 352, CardEnergy = 384, Fans = 688, FanCount = 5;
 
             static IntPtr api; static bool tried; static readonly object gate = new object();
             static readonly Dictionary<string, IntPtr> byLuid = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
@@ -507,7 +509,7 @@ namespace Ltl
                 var busy = rate(rb, prev?.HasRender == true, prev?.Render ?? 0) ?? rate(gb, prev?.HasBusy == true, prev?.Busy ?? 0);
                 if (busy != null) r.Busy = Math.Max(0, Math.Min(100, busy.Value * 100));
                 var v = item(GpuClock); if (v > 0) { r.CoreMhz = Math.Round(v.Value, 1); seen.Add("clock"); }
-                v = item(VramEffective) ?? item(VramClock); if (v > 0) { r.MemMhz = Math.Round(v.Value, 1); seen.Add("vram_clock"); }
+                v = item(VramClock); if (v > 0) { r.MemMhz = Math.Round(v.Value, 1); seen.Add("vram_clock"); }
                 v = item(GpuTemp); if (v > 0) { r.Temp = v; seen.Add("temp"); }
                 v = item(VramTemp); if (v > 0) { r.MemTemp = v; seen.Add("vram_temp"); }
                 v = item(GpuVoltage); if (v > 0) { r.Volts = v; seen.Add("volts"); }

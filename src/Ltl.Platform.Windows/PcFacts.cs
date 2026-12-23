@@ -132,23 +132,7 @@ namespace Ltl
             return d;
         }
 
-        // The largest graphics card's own memory, from where Windows keeps it for every make of card. 0: not known.
-        static double CardMemoryMb()
-        {
-            double best = 0;
-            try
-            {
-                using (var cls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    if (cls != null)
-                        foreach (var n in cls.GetSubKeyNames().Where(x => Regex.IsMatch(x, @"^\d{4}$")))
-                            using (var k = cls.OpenSubKey(n))
-                            {
-                                var mb = CardFacts.Bytes(k?.GetValue("HardwareInformation.qwMemorySize")) ?? CardFacts.Bytes(k?.GetValue("HardwareInformation.MemorySize"));
-                                if (mb > 0) best = Math.Max(best, mb.Value / 1048576.0);
-                            }
-            }
-            catch { }
-            return best;
-        }
+        // The largest graphics card's own memory, of the cards in this PC now (Windows also keeps the cards it had before). 0: not known.
+        static double CardMemoryMb() => Gpu.Cards().Where(c => !c.Software).Select(c => c.VramMb).DefaultIfEmpty(0).Max();
     }
 }
