@@ -1,5 +1,12 @@
 # Changes
 
+## Next version
+
+- A finished test is never played again because the Test Lab could not write its result. The runner stopped on that error, started again and played the same test again, without end. The result is now saved another way, or the test ends with a line that says why
+- Events say so when a test is run again because the Test Lab was closed or stopped in the middle, and when the test runner itself stopped on an error
+- Automatic bug reports (only if you turned them on) are also sent when a test ends without a result for a reason that is not yours, with why each try was run again, and when the test runner stops on an error
+- The bug button also attaches the Test Lab's own errors and the list of tests that were not counted
+
 ## 3.0.0
 
 The Test Lab now runs on Linux as well as Windows, with the same window, tests and results on both. Everything new and fixed since 2.0.12:

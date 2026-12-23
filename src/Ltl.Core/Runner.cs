@@ -79,7 +79,7 @@ namespace Ltl
             if (Running) return;
             stop = false;
             Os.OwnGames.Keep(Lab.R("runner-games.txt"));   // (games of an earlier window's run that still run are the runner's)
-            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); } finally { Current = null; } }) { IsBackground = true, Name = "runner" };
+            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; } }) { IsBackground = true, Name = "runner" };
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
             new Thread(() => { try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); } }) { IsBackground = true, Name = "packs" }.Start();   // (the packs agreed to: GitHub's newer copy)
@@ -360,6 +360,39 @@ namespace Ltl
             return !File.Exists(cur);
         }
 
+        // The test taken last whose game is over (it ran, or could not be started). Its queue claim is only waiting to be
+        // given back: whatever goes wrong after this, its game is not played again. Null while a test is going on.
+        static volatile string over;
+
+        // A finished game: its report is written and the queue claim (cur) given back. The claim goes once the run is safe in
+        // its pending file. When even that file cannot be written the claim goes too, and the report is written straight away
+        // or the run is lost with a line that says why: until 3.0.0 the claim stayed, the runner stopped on the error, was
+        // started again by the window, and played the same game again without end.
+        internal static void Finish(RunFacts facts, string cur, Action<string> status, Action writing = null)
+        {
+            bool kept = true;
+            try { RunRecovery.Save(facts); }
+            catch (Exception e) { kept = false; Diagnostics.Log("keep the finished run", e, facts.Label); BugReport.FromLabError(e.ToString()); }
+            // (not removable and not kept: the report is written first, or the result would be lost with the claim still there)
+            bool gone = DropCur(cur); if (!gone && kept) throw new IOException("Cannot release completed run " + facts.Label);
+            try
+            {
+                writing?.Invoke();
+                RunRecovery.Publish(facts);
+                Event(DoneLine(facts.Label, facts.Result));
+            }
+            catch (StopRunner) { throw; }
+            catch (Exception e)
+            {
+                Diagnostics.Log("publish report", e, facts.Label);
+                status((kept ? "Report pending after an error: " : "not saved: its result could not be written: ") + e.Message);
+                Event($"done: {facts.Label} (failed: " + (kept ? "its report is written at the next start: " : "its result could not be written: ") + e.Message + ")");
+                BugReport.FromLabError(e.ToString());
+            }
+            BugReport.FromRun(facts);
+            if (!gone && !DropCur(cur)) throw new IOException("Cannot release completed run " + facts.Label);
+        }
+
         static void Loop()
         {
             Directory.CreateDirectory(Lab.Export); Directory.CreateDirectory(Lab.Queue);
@@ -373,13 +406,13 @@ namespace Ltl
             {
                 U.KillGame(); // OwnGames restores only matching process IDs and creation times.
                 var label = File.ReadLines(cur).FirstOrDefault();
-                if (RunRecovery.Completed(label, sum) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
+                if ((label != null && label == over || RunRecovery.Completed(label, sum)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
             }
             RemoveInputStubs();
             RunRecovery.Retry();
             // A run cut off (the window closed in the middle) goes back in the queue.
             held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
-            if (File.Exists(cur)) { try { File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); } catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; } }
+            if (File.Exists(cur)) { try { var again = U.First(cur); File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished"); } catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; } }
             while (true)
             {
                 Check();
@@ -431,11 +464,10 @@ namespace Ltl
                 if (lines.Count == 0) { DropCur(cur); continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
                 CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
-                RunFacts facts = null;
-                var run = RunLifetime.Open(r.Label);
-                lifetime = run;
+                RunFacts facts = null; RunLifetime run = null; over = null;
                 try
                 {
+                    lifetime = run = RunLifetime.Open(r.Label);
                     run.Advance(RunLifetime.Phase.Prepare);
                     Os.OwnGames.Keep(run.Games);
                     facts = OneTest(r);
@@ -454,29 +486,14 @@ namespace Ltl
                     catch (Exception ex) { Diagnostics.Log("clean benchmark resources", ex, r.Label); }
                     finally { lifetime = null; }
                 }
+                over = r.Label;
                 if (facts == null && !DropCur(cur)) throw new IOException("Cannot release current-run.txt");
-                if (facts == null) { run.Retire(); Current = null; continue; }
-                else
+                if (facts != null)
                 {
-                    try
-                    {
-                        // Checkpoint before releasing the queue claim. A restart can finish the export without replaying the game.
-                        run.Advance(RunLifetime.Phase.Publish);
-                        RunRecovery.Save(facts);
-                        if (!DropCur(cur)) throw new IOException("Cannot release completed run " + r.Label);
-                        if (!stop) r.Progress("Writing the results", 99);
-                        RunRecovery.Publish(facts);
-                        run.Retire();
-                        Event(DoneLine(facts.Label, facts.Result));
-                    }
-                    catch (StopRunner) { throw; }
-                    catch (Exception e)
-                    {
-                        Diagnostics.Log("publish report", e, r.Label);
-                        r.Done("Report pending after an error: " + e.Message);
-                        if (File.Exists(cur)) throw;
-                    }
+                    try { run.Advance(RunLifetime.Phase.Publish); } catch (Exception e) { Diagnostics.Log("run journal", e, r.Label); }
+                    Finish(facts, cur, r.Done, () => { if (!stop) r.Progress("Writing the results", 99); });
                 }
+                try { run?.Retire(); } catch (Exception e) { Diagnostics.Log("run journal", e, r.Label); }
                 Current = null;
             }
         }

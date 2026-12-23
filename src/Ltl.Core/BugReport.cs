@@ -1,5 +1,6 @@
 // Automatic bug reports (opt-in: Settings > Send bug reports, off by default).
-//   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred.
+//   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred,
+//                        a test ended without a result for a reason that is not the person's doing (FromRun).
 //   Make     builds the report (scrubbed: no user name, PC name, folders, network addresses or emails)
 //   Queue    puts it in Results\Internal\reports\outbox (one per fingerprint; it waits there while offline)
 //   SendPending  posts the outbox to the relay (DefaultRelay, or ReportRelay= in Settings.txt; empty: they stay), automatic
@@ -140,6 +141,22 @@ namespace Ltl
             Queue(Make("lab-error", "lab error: " + Regex.Replace(first, @"\d+", "#") + (at != "" ? " " + at : ""), null, null, "", first, what.Split('\n').Take(6).Select(l => l.Trim())));
         }
 
+        // A test that ended without a result, and is not run again: why, or null when that is no bug (the person skipped it,
+        // used the PC or had another window over the game) or is reported already (a crash or a freeze: FromCrash).
+        internal static string NoResult(RunFacts x)
+        {
+            if (x.Rejection == null || Regex.IsMatch(x.Result ?? "", "run again|run once more")) return null;
+            var m = Regex.Match(x.Rejection, "recorded no frames|could not be cut to the flight|capture timed out|invalid route summary|stuck on a menu|never opened a window|shaders were compiled|the deck was not recognised");
+            return m.Success ? m.Value : null;
+        }
+        public static void FromRun(RunFacts x)
+        {
+            if (!On) return; var why = NoResult(x); if (why == null) return;
+            // (what the Lab wrote about this test: each try and why it was run again)
+            var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
+            Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
+        }
+
         // ---------------- sending ----------------
         // (automatic reports sent today: the person's own, from the bug button, are not counted)
         public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => !IsUser(f) && File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
@@ -210,6 +227,8 @@ namespace Ltl
             try
             {
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
+                // (one entry: the relay takes 8 at most)
+                add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)));
                 add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
                 var play = Lab.R("play");
                 var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();

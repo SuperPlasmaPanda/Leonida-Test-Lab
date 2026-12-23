@@ -547,6 +547,25 @@ namespace Ltl
                 }
                 finally { File.Delete(path); }
             });
+            step("a finished game is never played again", () =>
+            {
+                // Its result cannot be written (a folder has its file's name, and its row is wrong): the claim on the queue goes all the same, and the status says why.
+                var label = "selftest-over-" + Guid.NewGuid().ToString("N"); var cur = Lab.R(label + "-current.txt"); string said = null;
+                var blocked = Lab.R(label + "-pending-export.json");
+                var facts = new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done", SummaryRow = "another run,time" };
+                try
+                {
+                    U.Write(cur, label); Directory.CreateDirectory(blocked);
+                    Runner.Finish(facts, cur, s => said = s);
+                    if (File.Exists(cur)) throw new Exception("the test stayed claimed: its game would be played again");
+                    if (said == null || !said.StartsWith("not saved")) throw new Exception("the person is not told: " + said);
+                }
+                finally { if (Directory.Exists(blocked)) Directory.Delete(blocked); File.Delete(cur); }
+                RunFacts no(string rejection, string result = "done") => new RunFacts { Label = label, Rejection = rejection, Result = result };
+                if (BugReport.NoResult(no("not timed: PresentMon recorded no frames (see x)")) == null) throw new Exception("a test with no frames is not reported");
+                foreach (var x in new[] { no(null), no("skipped"), no("the game's window had a person's keyboard or mouse"), no("not counted: shaders were compiled while it flew", "done (not counted: shaders were compiled while it flew; run once more)") })
+                    if (BugReport.NoResult(x) != null) throw new Exception("reported, and no bug: " + (x.Rejection ?? "a good run"));
+            });
             step("archive retention", () =>
             {
                 var root = Lab.R("selftest-storage-" + Guid.NewGuid().ToString("N"));
