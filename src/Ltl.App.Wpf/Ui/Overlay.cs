@@ -292,13 +292,14 @@ namespace Ltl
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
             var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
-            var o = new OverlayLines(); var cardTimes = new CardSplit(); var memoryKinds = new SteadyOrder(); string was = "off"; bool ready = false;
+            var o = new OverlayLines(); var cardTimes = new CardSplit(); var memoryKinds = new SteadyOrder(); string was = "off", failed = null; bool ready = false;
             void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
             try { card = Os.Cards.GameCard(pid) ?? Os.Cards.Main(); cardMb = card?.VramMb ?? 0; if (card != null) cardNow = Os.Cards.Reader(card); } catch { }
             try
             {
                 while (!closing)
+                try
                 {
                     wake.WaitOne(250); var mode = Mode; bool detailed = mode == "detailed";   // (at once when the key is pressed)
                     if (mode == "off") { text = new string[0]; was = mode; ready = false; continue; }
@@ -526,8 +527,8 @@ namespace Ltl
                     bool first = !ready || was != mode; ready = true; was = mode;
                     text = t.ToArray(); if (first && !closing) Dispatcher.BeginInvoke(new Action(Place));
                 }
+                catch (Exception ex) { text = new string[0]; ready = false; if (ex.Message != failed) Runner.Event("overlay: a reading failed: " + (failed = ex.Message)); }   // (hidden until the next good one: never old numbers)
             }
-            catch (Exception ex) { Runner.Event("overlay: stopped reading: " + ex.Message); }
             finally { hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch { } }
         }
     }
