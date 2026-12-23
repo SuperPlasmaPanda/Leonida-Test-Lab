@@ -373,6 +373,19 @@ namespace Ltl
                     !Runner.IsPlayName("ltl_play") || Runner.IsPlayName("display") || Runner.IsPlayName("replay"))
                     throw new Exception("A helper such as display.ps1 is taken for a play file.");
             });
+            step("a launcher that is a window is known, and not opened (issue #36)", () =>
+            {
+                foreach (var t in new[] { "$window = [Windows.Markup.XamlReader]::Parse($xaml)", "$Win = [System.Windows.Markup.XamlReader]::Load($reader)", "$form = New-Object System.Windows.Forms.Form",
+                    "$f = [System.Windows.Forms.Form]::new()", "$w = New-Object -TypeName System.Windows.Window", "x\r\n[void][System.Windows.Forms.Application]::Run($form)" })
+                    if (!Runner.DrawsWindow(t)) throw new Exception("not taken for a window: " + t);
+                foreach (var t in new[] { "", "$env:LARP_RT = '1'\r\n& $exe run $game --execute", "$d = New-Object System.Windows.Forms.FolderBrowserDialog\r\nif ($d.ShowDialog() -eq 'OK') { }",
+                    "[System.Windows.Forms.MessageBox]::Show('no game')", "# $form = New-Object System.Windows.Forms.Form", "Add-Type -AssemblyName System.Windows.Forms" })
+                    if (Runner.DrawsWindow(t)) throw new Exception("taken for a window: " + t);
+                DateTime? since = null; var t0 = new DateTime(2026, 12, 23);
+                if (Runner.WaitsForClick(true, t0, ref since) || Runner.WaitsForClick(true, t0.AddSeconds(4), ref since)) throw new Exception("a window just opened is taken for one that waits");
+                if (Runner.WaitsForClick(false, t0.AddSeconds(4.5), ref since) || Runner.WaitsForClick(true, t0.AddSeconds(6), ref since)) throw new Exception("a window that closed still counts");
+                if (!Runner.WaitsForClick(true, t0.AddSeconds(11), ref since)) throw new Exception("a window that stays open is not told");
+            });
             step("optional WPR CSV", () =>
             {
                 if (Runner.WprStopArguments("test", false)[2] != "etl-only" ||

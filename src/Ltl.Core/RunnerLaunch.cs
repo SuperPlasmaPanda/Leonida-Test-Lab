@@ -205,6 +205,20 @@ namespace Ltl
                 .Where(x => File.Exists(ResolvedScript(x)) && string.Equals(Path.GetFullPath(ResolvedScript(x)), Path.GetFullPath(ps1), StringComparison.OrdinalIgnoreCase))
                 .OrderBy(x => IsPlayName(Path.GetFileNameWithoutExtension(x)) ? 0 : 1).ThenBy(x => Path.GetFileName(x).Length).FirstOrDefault();
         }
+        // Is this launcher script a window of its own, with buttons (WPF or Windows Forms)? It starts the game only when a person
+        // presses its button, so it cannot tell the Test Lab anything by being run. A folder picker or a message box alone is not one.
+        internal static bool DrawsWindow(string script) => Regex.IsMatch(script ?? "", @"(?im)^(?!\s*#).*(Markup\.XamlReader\]|New-Object\s+(-TypeName\s+)?['""]?(System\.)?Windows\.(Window|Forms\.Form)\b(?!\.)|\[(System\.)?Windows\.(Window|Forms\.Form)\]::new|\.Application\]::Run\s*\()");
+        // Launchers found, in this session, to wait for a person's click (known by their window): not opened again for each test.
+        static readonly HashSet<string> clickLaunchers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A window that stays open this long with no game started is waiting for a click.
+        internal const double ClickWaitSeconds = 5;
+        // Told every half second whether a window is open: true once one has been open for ClickWaitSeconds in a row.
+        internal static bool WaitsForClick(bool window, DateTime now, ref DateTime? since)
+        {
+            if (!window) { since = null; return false; }
+            since = since ?? now; return (now - since.Value).TotalSeconds >= ClickWaitSeconds;
+        }
+        static bool OwnWindowOpen() => Os.OwnGames.Pids().Any(id => Os.Windows.Largest((uint)id) != IntPtr.Zero);
         static string ResolvedScript(string cmd)
         {
             var m = Regex.Match(U.Read(cmd), @"(?i)-File\s+""?(?:%~dp0)?([^""\r\n]+?\.ps1)"); if (!m.Success) return "";
@@ -254,6 +268,10 @@ namespace Ltl
             try
             {
                 r.Progress($"Reading how its launcher ({Path.GetFileName(f)}) starts the game", 6);
+                // (a launcher that waits for a click is not opened: it stood there before every test of a set until somebody
+                //  pressed its button, and the game that started was closed again: issue #36. Its text is read instead)
+                if (clickLaunchers.Contains(f) || DrawsWindow(U.Read(f)) || (Regex.IsMatch(f, @"(?i)\.(cmd|bat)$") && DrawsWindow(U.Read(ResolvedScript(f)))))
+                { Event($"{r.Label}: its launcher ({Path.GetFileName(f)}) is a window that waits for a click: its settings are read from its file, and it is not opened"); throw new NotSupportedException("a launcher with a window is read, not run"); }
                 WaitForThePlayer(r, 6); U.KillGame();
                 var env = EnvBlock.With(OwnSave(new Dictionary<string, string> { ["VICTORY_GAME_DIR"] = Lab.GameDir, ["LOCALAPPDATA"] = cacheDir }));
                 var dir = Path.GetDirectoryName(f);
@@ -265,13 +283,17 @@ namespace Ltl
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) { run = CmdFor(f, r.Tree); if (run == null) throw new NotSupportedException("a .ps1 launcher with no .cmd is read, not run"); dir = Path.GetDirectoryName(run); }
                 GameDirFile(run, f);
                 lid = Os.Processes.StartScript(run, dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
-                Process g = null; var t0 = DateTime.Now;
+                Process g = null; var t0 = DateTime.Now; DateTime? windowSince = null;
                 while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
                 {
                     Sleep(500);
-                    // (the game this launcher started: in the runner's job; never a game the person runs)
-                    g = Engine.ProcNames.SelectMany(n => Os.Processes.Named(n)).FirstOrDefault(p => (p.ProcessName.Equals("victory", StringComparison.OrdinalIgnoreCase) || U.GameProc(p)) && Os.OwnGames.Is(p.Id));
+                    // (the game this launcher started: in the runner's job; never a game the person runs. Known by that alone, not by
+                    //  its folder: a build can be added from outside the Builds folder)
+                    g = Engine.ProcNames.SelectMany(n => Os.Processes.Named(n)).FirstOrDefault(p => Os.OwnGames.Is(p.Id));
                     if (g == null && !Os.Processes.Alive(lid)) break;
+                    // (a window its text did not give away, such as a program of its own)
+                    if (g == null && WaitsForClick(OwnWindowOpen(), DateTime.Now, ref windowSince))
+                    { clickLaunchers.Add(f); Event($"{r.Label}: its launcher ({Path.GetFileName(f)}) opened a window and waits for a click: it is closed, and its settings are read from its file"); break; }
                 }
                 if (g != null)
                 {
