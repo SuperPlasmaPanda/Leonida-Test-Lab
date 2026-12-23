@@ -16,6 +16,7 @@ opt = dict(zip(sys.argv[3::2], sys.argv[4::2])); screen = opt.get("--screen", ":
 program = os.environ.get("LAB_PROGRAM", str(root / "src/Ltl.App.Avalonia/bin/Release/net10.0/leonida-test-lab"))
 x = dict(os.environ, DISPLAY=screen); internal = lab / "Data/Results/Internal"
 box = out / "box"; (box / "work/work").chmod(0o700) if (box / "work/work").exists() else None   # (the kernel leaves it locked)
+if out.exists() and any(out.iterdir()) and not (out / "log.txt").exists(): sys.exit(f"{out} holds files that are not an earlier round's: give a folder of its own, it is emptied first")
 shutil.rmtree(out, ignore_errors=True)
 for d in ("requests/done", "shots", "bin", "home", "run", "kept", "work"): (box / d).mkdir(parents=True)
 (box / "errors.txt").touch(); (box / "opened.txt").touch()

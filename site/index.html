@@ -47,7 +47,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .btn:hover { filter: brightness(1.08); }
 
   main { padding: 40px 0 80px; min-height: 70vh; }
-  h1 { font-size: 32px; line-height: 1.2; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
+  h1 { overflow-wrap: anywhere; font-size: 32px; line-height: 1.2; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
   h2 { font-size: 20px; font-weight: 600; margin: 48px 0 6px; }
   h3 { font-size: 15px; font-weight: 600; margin: 24px 0 6px; }
   p { max-width: 72ch; }
@@ -157,6 +157,8 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
     table.board td.b { position: relative; }
     table.board details.chg { position: static; }
     table.board details.chg > div { max-width: none; width: calc(100vw - 32px); }
+    .answer { position: relative; } .answer details.chg { position: static; }
+    .answer details.chg > div { left: 0; right: 0; top: auto; max-width: none; }
     .finder .ask { font-size: 20px; } .finder select { font-size: 18px; }
     .answer { grid-template-columns: 1fr; }
     /* (the name above its bar: long build names have no room beside it) */
@@ -208,16 +210,20 @@ const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
 let ROWS = [], MADE = null, ALL = [];
 // The system whose board is shown: Linux and Windows results are never on one board (Windows measures with PresentMon, Linux
 // with the Lab's own Vulkan layer). A row with no system is from a Lab before 3.0, which ran on Windows alone.
-let SYS = localStorage.getItem("ltl-system") === "linux" ? "linux" : "windows";
+// (a browser that keeps nothing for a website, cookies blocked, throws at both: the board then forgets the choice, no more)
+const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+let SYS = remembered("ltl-system") === "linux" ? "linux" : "windows";
 const systemOf = r => r.system || "windows";
 const SYSTEMS = { windows: "Windows", linux: "Linux" };
 function showSystem() { ROWS = ALL.filter(r => systemOf(r) === SYS); }
+// what each choice of the address picks from a row
+const PICKS = { build: r => buildOf(r), pic: r => picOf(r), gpu: r => r.gpu, cpu: r => r.cpu };
 function setSystem(s) {
-  SYS = s; localStorage.setItem("ltl-system", s); showSystem();
+  SYS = s; remember("ltl-system", s); showSystem();
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   // (a choice the other system's results don't have would leave an empty board)
-  const has = { build: buildOf, pic: picOf, gpu: r => r.gpu, cpu: r => r.cpu };
-  for (const [k, of] of Object.entries(has)) if (q.has(k) && !ROWS.some(r => of(r) === q.get(k))) q.delete(k);
+  for (const [k, of] of Object.entries(PICKS)) if (q.has(k) && !ROWS.some(r => of(r) === q.get(k))) q.delete(k);
   q.delete("b"); setQuery(q); route(); document.getElementById("system")?.focus();
 }
 const SYSTEM_TIP = "Windows and Linux results are measured in different places, so they are never ranked together";
@@ -238,6 +244,10 @@ const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinit
 const f1 = x => x == null ? "–" : x.toFixed(1);
 const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
 const plainVersion = v => String(v ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
+// Versions, oldest first. A release comes after its own release candidates and before its hotfixes, which a plain sort of the text mixes up.
+const beforeRelease = v => /(^|[^a-z])(alpha|beta|preview|pre|rc|dev|nightly)(?![a-z])/i.test(v);
+const versions = rows => uniq(rows.map(r => r.build_version)).map(v => ({ v, no: /^[\d.]*/.exec(v)[0], kind: beforeRelease(v) ? 0 : /^[\d.]+$/.test(v) ? 1 : 2 }))
+  .sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }) || a.kind - b.kind || a.v.localeCompare(b.v, undefined, { numeric: true })).map(x => x.v);
 const buildOf = r => `${r.build_name} ${r.build_version}`;
 // What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
 const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ") + (r.timing === "old" ? " old timing" : "");
@@ -260,7 +270,9 @@ const buildLink = r => [sysMark(r), toBuild(r, buildOf(r)), changesMark(r), timi
 const TIMING = { adjusted: ["Adjusted", "Timed by an older Lab that counted the black screen after loading. That part was taken out of this result."], old: ["May read high", "Timed by an older Lab that counted the black screen after loading. That part couldn't be taken out of this result."] };
 const timingMark = t => t in TIMING ? h("span", { class: "meta", title: TIMING[t][1] }, " · " + TIMING[t][0]) : null;
 const timingOf = g => g.timing || ((g.rows || [g]).some(r => (r.all || []).some(x => x.timing === "adjusted")) ? "adjusted" : null);
-const picOf = r => `${r.height}p ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
+// (1440p is a 16:9 picture: any other shape is written out, or an ultrawide's rows read as the same picture)
+const sizeOf = r => Math.abs(r.width / r.height / (16 / 9) - 1) < 0.01 ? `${r.height}p` : `${r.width}x${r.height}`;
+const picOf = r => `${sizeOf(r)} ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const LIMIT_TIP = { CPU: "The processor was busy longer than the graphics card each frame: a faster card won't help this build here.", GPU: "The graphics card was busy longer than the processor each frame.", both: "The processor and the graphics card were busy about the same." };
@@ -276,7 +288,7 @@ function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PIC
   return [...by.values()].map(g => {
     const n = x => x.runs || 1, avg = k => { const v = g.filter(x => typeof x[k] === "number"), w = v.reduce((a, x) => a + n(x), 0); return w ? v.reduce((a, x) => a + x[k] * n(x), 0) / w : null; };
     const f = runsOf({ rows: g }).map(x => x.fps_median);
-    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: new Set(g.map(x => x.pc)).size, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
+    return { ...g[0], rows: g, key: systemOf(g[0]) + "\u0001" + keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: new Set(g.map(x => x.pc)).size, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
       min: Math.min(...f), max: Math.max(...f), limited: limitedBy(avg("cpu_busy_ms"), avg("gpu_busy_ms")), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
       ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
@@ -288,14 +300,15 @@ const runsOf = g => g.rows.flatMap(r => (r.all || [{ at: r.last, lab_version: r.
 const OPENED = new Set();   // the rows that are open (kept while the page is sorted or filtered)
 
 // ---------- routing: #/page/arg?query ----------
+const decoded = s => { try { return decodeURIComponent(s); } catch { return s; } };
 function route() {
   const [path, q] = location.hash.replace(/^#\/?/, "").split("?");
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const parts = path.split("/").filter(Boolean).map(decoded);
   const query = new URLSearchParams(q || "");
   if (query.get("sys") in SYSTEMS) { SYS = query.get("sys"); showSystem(); }
   document.querySelectorAll("nav.main a").forEach(a => a.removeAttribute("aria-current"));
   const page = parts[0] || "";
-  const nav = document.querySelector(`nav.main a[href="#/${page === "build" ? "builds" : page}"]`); if (nav) nav.setAttribute("aria-current", "page");
+  const nav = [...document.querySelectorAll("nav.main a")].find(a => a.getAttribute("href") === "#/" + (page === "build" ? "builds" : page)); if (nav) nav.setAttribute("aria-current", "page");
   const view = document.getElementById("view"); view.replaceChildren();
   const pages = { "": home, board, builds, build, gpu: part("gpu"), cpu: part("cpu"), compare, how };
   (pages[page] || home)(view, parts.slice(1), query);
@@ -306,7 +319,7 @@ function setQuery(q) { q.set("sys", SYS); const [path] = location.hash.replace(/
 // ---------- Find my PC (home) ----------
 function home(view, _, query) {
   const gpus = uniq(ROWS.map(r => r.gpu)), cpus = uniq(ROWS.map(r => r.cpu));
-  const saved = JSON.parse(localStorage.getItem("ltl-pc") || "{}");
+  const saved = JSON.parse(remembered("ltl-pc") || "{}");
   // (first visit: the card + processor pair most PCs have, so the answer isn't empty)
   const pairs = group(ROWS, ["gpu", "cpu"]).sort((a, b) => new Set(b.rows.map(r => r.pc)).size - new Set(a.rows.map(r => r.pc)).size);
   const has = (g, c) => pairs.some(p => p.gpu === g && p.cpu === c);
@@ -326,7 +339,7 @@ function home(view, _, query) {
     const p = pairs.find(p => p.gpu === g && p.cpu === c) || pairs.find(p => keep === "cpu" ? p.cpu === c : p.gpu === g) || pairs.find(p => p.gpu === g || p.cpu === c) || pairs[0];
     gpu = p?.gpu; cpu = p?.cpu;
     swap.textContent = p && g && c && !has(g, c) ? `No results yet for ${g} with ${c} on ${SYSTEMS[SYS]}. Showing ${gpu} with ${cpu} instead.` : "";
-    if (p) { localStorage.setItem("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu })); }
+    if (p) { remember("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu })); }
     const focused = ask.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     ask.replaceChildren("I have ", sel(names("gpu"), gpu, "Graphics card", v => has(v, cpu), v => choose(v, cpu, "gpu")), h("br"),
       "and ", sel(names("cpu"), cpu, "Processor", v => has(gpu, v), v => choose(gpu, v, "cpu")), h("br"),
@@ -444,11 +457,16 @@ function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort
 }
 function sorted(groups, sort, desc) {
   const get = COLS.find(c => c[0] === sort)[2];
-  return groups.sort((a, b) => { const x = get(a), y = get(b); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return desc ? -c : c; });
+  const none = x => x == null || x === "";   // (a row without the number is last, whichever way it is sorted)
+  return groups.sort((a, b) => { const x = get(a), y = get(b); if (none(x) || none(y)) return none(x) - none(y); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return desc ? -c : c; });
 }
 
 function board(view, _, query) {
   const st = { test: query.get("test") || "deck-spin", gpu: query.get("gpu") || "", cpu: query.get("cpu") || "", build: query.get("build") || "", pic: query.get("pic") || "", limited: query.get("limited") || "", sort: query.get("sort") || "fps", desc: query.get("desc") !== "0" };
+  if (!Object.hasOwn(TESTS, st.test)) st.test = "deck-spin"; if (!COLS.some(c => c[0] === st.sort)) st.sort = "fps";
+  const inTest = () => ROWS.filter(r => r.test === st.test);
+  // (a choice this test's results don't have is let go: its list can't show it, and the board would be empty for no reason to be seen)
+  for (const [k, of] of Object.entries(PICKS)) if (st[k] && !inTest().some(r => of(r) === st[k])) st[k] = "";
   const out = h("div");
   const draw = () => {
     setQuery(new URLSearchParams(Object.entries(st).filter(([k, v]) => v !== "" && !(k === "desc" && v)).map(([k, v]) => [k, k === "desc" ? "0" : v])));
@@ -461,7 +479,6 @@ function board(view, _, query) {
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
   };
-  const inTest = () => ROWS.filter(r => r.test === st.test);
   const pick = (key, label, values, all) => h("label", {}, label, h("select", { onchange: e => { st[key] = e.target.value; draw(); } },
     h("option", { value: "" }, all), values.map(v => h("option", { value: v, selected: st[key] === v }, v))));
   view.append(
@@ -480,33 +497,46 @@ function board(view, _, query) {
 }
 
 // ---------- builds ----------
+// What held each PC back, every PC once however many picture settings it ran (n: the PCs it is known of).
+function heldBack(rows) {
+  const by = { CPU: 0, GPU: 0, both: 0, n: 0 }; for (const g of group(rows, ["pc"])) if (g.limited) { by[g.limited]++; by.n++; }
+  return { ...by, most: !by.n ? null : by.CPU > by.GPU + by.both ? "CPU" : by.GPU > by.CPU + by.both ? "GPU" : "both" };
+}
+// The change from one row to another, on PCs that ran both alike: each PC once, the middle of its pictures. pairs: [{ pc, change }]
+function middleChange(pairs) {
+  const by = new Map(); for (const p of pairs) (by.get(p.pc) || by.set(p.pc, []).get(p.pc)).push(p.change);
+  return { pcs: by.size, change: median([...by.values()].map(median)) };
+}
+// (alike: the same picture, the same parts, as a PC can get a new card, and the same settings changed from the build's defaults)
+const alike = r => [picKey(r), r.gpu, r.cpu, chKey(r)].join("|");
 function builds(view) {
   // (both systems in one list: nothing is ranked here, and each build has its system's mark)
   const list = Object.keys(SYSTEMS).flatMap(s => uniq(ALL.filter(r => systemOf(r) === s).map(r => r.build_name)).map(n => ALL.filter(r => systemOf(r) === s && r.build_name === n)))
     .sort((a, b) => a[0].build_name.localeCompare(b[0].build_name));
   view.append(h("h1", {}, "Builds"), h("p", { class: "lede" }, "Every Windows and Linux build on the board, with its newest version and how many PCs ran it."),
     boardLike(list.map(rows => {
-      const vers = uniq(rows.map(r => r.build_version));
+      const vers = versions(rows);
       const newest = vers[vers.length - 1], nr = rows.filter(r => r.build_version === newest && r.test === "deck-spin");
-      const lim = group(nr, ["build_name"])[0];
-      return [[sysMark(rows[0]), toBuild(rows[0], rows[0].build_name)], newest, plural(vers.length, "version"), plural(new Set(rows.map(r => r.pc)).size, "PC"), lim ? pill(lim.limited) : ""];
+      const lim = heldBack(nr);
+      return [[sysMark(rows[0]), toBuild(rows[0], rows[0].build_name)], newest, plural(vers.length, "version"), plural(new Set(rows.map(r => r.pc)).size, "PC"), lim.n ? pill(lim.most) : ""];
     }), ["Build", "Newest version", "Versions", "PCs", "Newest version mostly held back by"]));
 }
-function boardLike(rows, heads) {
+// named: from which column on a phone, where the headings are not shown, says its heading beside its value
+function boardLike(rows, heads, named = heads.length) {
   return h("table", { class: "board" }, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))),
-    h("tbody", {}, rows.map(r => h("tr", {}, r.map((c, i) => h("td", { class: i === 0 ? "b" : "" }, c))))));
+    h("tbody", {}, rows.map(r => h("tr", {}, r.map((c, i) => h("td", { class: i === 0 ? "b" : "", "data-l": i >= named ? heads[i] : null }, c))))));
 }
 
 // Did a version get faster? Only on PCs that ran both, with the same picture setting: the middle change across those PCs.
 function versionChanges(rows) {
-  const vers = uniq(rows.map(r => r.build_version)), out = [];
+  const vers = versions(rows), out = [];
   for (let i = 1; i < vers.length; i++) {
     const a = vers[i - 1], b = vers[i], d = [];
-    for (const r of rows.filter(x => x.build_version === b)) {
-      const o = rows.find(x => x.build_version === a && x.pc === r.pc && picKey(x) === picKey(r));
-      if (o) d.push((r.fps_median / o.fps_median - 1) * 100);
+    for (const r of rows.filter(x => x.build_version === b && !x.unconfirmed)) {
+      const o = rows.find(x => x.build_version === a && !x.unconfirmed && x.pc === r.pc && alike(x) === alike(r));
+      if (o) d.push({ pc: r.pc, change: (r.fps_median / o.fps_median - 1) * 100 });
     }
-    out.push({ a, b, pcs: d.length, change: median(d) });
+    out.push({ a, b, ...middleChange(d) });
   }
   return out;
 }
@@ -519,13 +549,13 @@ function changeText(c) {
 function build(view, [name]) {
   const rows = ROWS.filter(r => r.build_name === name);
   if (!rows.length) { view.append(h("h1", {}, name || "Build"), h("p", { class: "empty" }, "No results for this build.")); return; }
-  const vers = uniq(rows.map(r => r.build_version)), newest = vers[vers.length - 1];
+  const vers = versions(rows), newest = vers[vers.length - 1];
   const nr = rows.filter(r => r.build_version === newest && r.test === "deck-spin");
-  const lim = { CPU: 0, GPU: 0, both: 0 }; for (const r of nr) { const l = limitedBy(r.cpu_busy_ms, r.gpu_busy_ms); if (l) lim[l]++; }
+  const lim = heldBack(nr);
   view.append(
     h("h1", {}, name),
     h("p", { class: "lede" }, sysMark(rows[0]), `${SYSTEMS[SYS]} build. ${plural(vers.length, "version")} on the board, newest ${newest}. ${plural(new Set(rows.map(r => r.pc)).size, "PC")} ran it.`),
-    nr.length ? h("p", {}, `On the newest version, ${lim.CPU} of ${nr.length} PCs were held back by the processor and ${lim.GPU} by the graphics card` + (lim.both ? `, ${lim.both} by both.` : ".") + (lim.CPU > lim.GPU ? " A faster processor matters more than a faster card for this build." : "")) : "",
+    lim.n ? h("p", {}, `On the newest version, ${lim.CPU} of ${plural(lim.n, "PC")} ${lim.n === 1 ? "was" : "were"} held back by the processor and ${lim.GPU} by the graphics card` + (lim.both ? `, ${lim.both} by both.` : ".") + (lim.CPU > lim.GPU ? " A faster processor matters more than a faster card for this build." : "")) : "",
     h("h2", {}, "Version to version"),
     vers.length < 2 ? h("p", { class: "t2" }, "Only one version so far.") : h("ul", {}, versionChanges(rows).map(c => h("li", {}, `${c.a} → ${c.b}: `, changeText(c)))),
     h("h2", {}, `${newest} by PC`),
@@ -536,8 +566,9 @@ function build(view, [name]) {
 // ---------- a card's or a processor's page ----------
 function part(kind) {
   return (view, [name]) => {
-    const rows = ALL.filter(r => r[kind] === name && r.test === "deck-spin"), on = Object.keys(SYSTEMS).filter(s => rows.some(r => systemOf(r) === s));
-    view.append(h("h1", {}, name || ""), h("p", { class: "lede" }, `Every build on ${kind === "gpu" ? "this graphics card" : "this processor"}, fastest first (Deck spin). ${plural(new Set(rows.map(r => r.pc)).size, "PC")} with it shared results.`));
+    // (the deck spin, or the flight if that is all they ran)
+    const every = ALL.filter(r => r[kind] === name), test = !every.length || every.some(r => r.test === "deck-spin") ? "deck-spin" : "camera-flight", rows = every.filter(r => r.test === test), on = Object.keys(SYSTEMS).filter(s => rows.some(r => systemOf(r) === s));
+    view.append(h("h1", {}, name || ""), h("p", { class: "lede" }, `Every build on ${kind === "gpu" ? "this graphics card" : "this processor"}, fastest first (${TESTS[test]}). ${plural(new Set(rows.map(r => r.pc)).size, "PC")} with it shared results.`));
     if (!rows.length) { view.append(h("p", { class: "empty" }, "No results yet.")); return; }
     for (const s of on) view.append(on.length > 1 ? h("h2", {}, SYSTEMS[s]) : "", boardTable(sorted(group(rows.filter(r => systemOf(r) === s)), "fps", true), { sortable: false }));
     view.append(h("p", { class: "note" }, kind === "gpu" ? "Rows held back by the processor say more about that processor than about this card." : "Rows held back by the graphics card say more about that card than about this processor."));
@@ -552,10 +583,10 @@ function compare(view, _, query) {
   const out = h("div");
   const draw = () => {
     setQuery(new URLSearchParams({ b: picked.filter(Boolean).join(",") }));
-    const sel = picked.filter(Boolean);
+    const sel = [...new Set(picked.filter(Boolean))];
     const byPc = new Map();
-    for (const r of ROWS.filter(r => r.test === "deck-spin" && sel.includes(buildOf(r)))) {
-      const k = r.pc + "|" + picKey(r); (byPc.get(k) || byPc.set(k, {}).get(k))[buildOf(r)] = r;
+    for (const r of ROWS.filter(r => r.test === "deck-spin" && !r.unconfirmed && sel.includes(buildOf(r)))) {
+      const k = r.pc + "|" + alike(r); (byPc.get(k) || byPc.set(k, {}).get(k))[buildOf(r)] = r;
     }
     const both = [...byPc.values()].filter(m => sel.every(b => m[b]));
     const kids = [];
@@ -565,12 +596,12 @@ function compare(view, _, query) {
     else {
       const base = sel[0];
       kids.push(h("div", { class: "verdict" }, sel.slice(1).map(b => {
-        const d = both.map(m => (m[b].fps_median / m[base].fps_median - 1) * 100), c = median(d);
-        const word = both.length < 2 || Math.abs(c) < 2 ? h("span", { class: "t2" }, "about the same as") : h("span", { class: c > 0 ? "up" : "down" }, `${Math.abs(c).toFixed(1)}% ${c > 0 ? "faster" : "slower"} than`);
+        const { pcs, change: c } = middleChange(both.map(m => ({ pc: m[b].pc, change: (m[b].fps_median / m[base].fps_median - 1) * 100 })));
+        const word = pcs < 2 || Math.abs(c) < 2 ? h("span", { class: "t2" }, "about the same as") : h("span", { class: c > 0 ? "up" : "down" }, `${Math.abs(c).toFixed(1)}% ${c > 0 ? "faster" : "slower"} than`);
         return h("div", { class: "big" }, b, " is ", word, " ", base);
-      }), h("div", { class: "t2 small" }, `Middle change across ${plural(both.length, "PC")} that ran ${sel.length === 2 ? "both" : "all three"} with the same picture setting. Under 2%, or one PC, is called the same: that's within run-to-run noise.`)));
+      }), h("div", { class: "t2 small" }, `Middle change across ${plural(new Set(both.map(m => m[base].pc)).size, "PC")} that ran ${sel.length === 2 ? "both" : "all three"} with the same picture setting. Under 2%, or one PC, is called the same: that's within run-to-run noise.`)));
       kids.push(boardLike(both.map(m => { const f = m[base]; return [f.gpu, f.cpu, picOf(f), ...sel.map(b => h("span", {}, f1(m[b].fps_median), " ", pill(limitedBy(m[b].cpu_busy_ms, m[b].gpu_busy_ms))))]; }),
-        ["Graphics card", "Processor", "Picture", ...sel.map(b => b + " fps")]));
+        ["Graphics card", "Processor", "Picture", ...sel.map(b => b + " fps")], 3));
     }
     out.replaceChildren(...kids);
   };

@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS results (
   original TEXT                  -- adjusted: the numbers as they were sent, JSON
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
+CREATE INDEX IF NOT EXISTS results_pc ON results(pc);   -- (finds a run that is sent a second time)
+
+-- How much each address sent today (worker.js tooMany): only a salted hash of the address and the day, gone the next day.
+CREATE TABLE IF NOT EXISTS sent (day TEXT NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who, what));
 
 -- Anonymous stats (POST /stats, src/Ltl.Core/Stats.cs): one row per event. Add to an existing database the same way (IF NOT EXISTS).
 CREATE TABLE IF NOT EXISTS stats (

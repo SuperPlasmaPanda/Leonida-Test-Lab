@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 [vars]
 REPO = "SuperPlasmaPanda/Leonida-Test-Lab"
 
-# Rate limits and the per-bug PC count (hashed ids only). Make it with `wrangler kv namespace create REPORTS_KV`
+# The per-bug PC count (hashed ids only) and the PCs hidden from the board. (What an address sent today is in the database.) Make it with `wrangler kv namespace create REPORTS_KV`
 # and put the id it prints here.
 [[kv_namespaces]]
 binding = "REPORTS_KV"
