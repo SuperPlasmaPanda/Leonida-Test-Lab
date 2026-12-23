@@ -198,15 +198,15 @@ namespace Ltl
         // disk, and builds that make shaders while playing make them more slowly (VODKA, for one, drops to 2 threads), so
         // the game stutters and loads slowly. One toast says so and what helps, at most every 10 minutes; the events get
         // the numbers.
-        DateTime playMemCheck, playMemWarned;
+        long playMemCheck, playMemWarned = -600000;   // (Environment.TickCount64: the PC's clock may be set back while a game is played, at the end of summer time)
         void PlayMemoryCheck()
         {
-            if (playProc == null || playProc.HasExited || DateTime.Now - playMemCheck < TimeSpan.FromSeconds(10)) return;
-            playMemCheck = DateTime.Now; try { Os.Windows.KeepAwake(false); } catch { }   // (a controller does not count as use: without this the screens go off in the middle of a game)
-            if (!Os.Pc.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
+            if (playProc == null || playProc.HasExited || Environment.TickCount64 - playMemCheck < 10000) return;
+            playMemCheck = Environment.TickCount64; try { Os.Windows.KeepAwake(false); } catch { }   // (a controller does not count as use: without this the screens go off in the middle of a game)
+            if (!Os.Pc.Memory(out var cm, out var lim, out var free) || Environment.TickCount64 - playMemWarned < 600000) return;
             bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
             if (!lowRam && !lowCommit) return;
-            playMemWarned = DateTime.Now;
+            playMemWarned = Environment.TickCount64;
             string what = lowRam ? $"Only {free / 1024:0.0} GB of RAM is free" : $"{Os.Name} has {cm / 1024:0.0} of its {lim / 1024:0.0} GB committed";
             Runner.Event($"play: {playName}: the PC is short of memory ({what}; {free / 1024:0.0} GB of RAM free, {cm / 1024:0.0} of {lim / 1024:0.0} GB committed)");
             Toast("Your PC is low on memory", what + ": the game makes its shaders more slowly and may stutter. Closing other programs (browser, Discord, music) helps.", WarnC, null);
@@ -915,7 +915,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             string shapeNote = null; try { shapeNote = ApplyShape(k, eng, psi, PlayOverrides(k.Name)); } catch (Exception ex) { shapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 5 of each build; PlayRecord), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
-            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object(); var passed = new List<string>();
+            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var clock = Stopwatch.StartNew(); var gate = new object(); var passed = new List<string>();
             try
             {
                 var dir = Lab.R("play"); Directory.CreateDirectory(dir);
@@ -969,7 +969,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 {
                     try
                     {
-                        System.Threading.Thread.Sleep(300); int secs = (int)(DateTime.Now - started).TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
+                        System.Threading.Thread.Sleep(300); int secs = (int)clock.Elapsed.TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
                         double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"{Os.Name} had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code} ({PlayRecord.Why(code)}). " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
