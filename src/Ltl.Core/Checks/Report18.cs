@@ -45,11 +45,11 @@ namespace Ltl
             });
             step("report #18: a number a run did not record is not 0", () =>
             {
-                if (!double.IsNaN(Guard.MidOf(new string[] { null, "", "NA" }))) throw new Exception("missing numbers read as a value");
-                if (Guard.MidOf(new[] { null, "25", "NA", "25" }) != 25 || Guard.MidOf(new[] { "0" }) != 0) throw new Exception("recorded numbers misread");
-                var c = Guard.Higher("1% low fps", Guard.MidOf(new string[] { null }), 25, 1);
+                if (!double.IsNaN(Guard.AverageOf(new string[] { null, "", "NA" }))) throw new Exception("missing numbers read as a value");
+                if (Guard.AverageOf(new[] { null, "25", "NA", "25" }) != 25 || Guard.AverageOf(new[] { "0" }) != 0) throw new Exception("recorded numbers misread");
+                var c = Guard.Higher("1% low fps", Guard.AverageOf(new string[] { null }), 25, 1);
                 if (c.Verdict != null) throw new Exception("a missing 1% low was judged: " + c.Verdict);
-                if (Guard.Overall(new List<Guard.Check> { Guard.Higher("fps", 30, 30, 1), c, Guard.Lower("stutters", Guard.MidOf(new string[] { null }), 2, 1) }).StartsWith("better")) throw new Exception("missing stutters read as an improvement");
+                if (Guard.Overall(new List<Guard.Check> { Guard.Higher("fps", 30, 30, 1), c, Guard.Lower("stutters", Guard.AverageOf(new string[] { null }), 2, 1) }).StartsWith("better")) throw new Exception("missing stutters read as an improvement");
             });
             step("report #18: ab_summary gives no verdict across consoles, timers or unrecorded work", () =>
             {
