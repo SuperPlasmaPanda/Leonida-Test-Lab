@@ -288,7 +288,7 @@ namespace Ltl
             HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
             try { timerZero = game.StartTime.ToUniversalTime(); } catch { }
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
-            int stutterTotal = 0, stutterSeen = 0, ownTries = 0; DateTime ownTry = DateTime.MinValue;
+            DateTime framesAt = DateTime.UtcNow; int stutterTotal = 0, stutterSeen = 0, ownTries = 0; DateTime ownTry = DateTime.MinValue;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
             var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
@@ -350,6 +350,7 @@ namespace Ltl
                         }
                     }
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
+                    if (added.Count > 0 || was == "off") framesAt = DateTime.UtcNow; bool still = (DateTime.UtcNow - framesAt).TotalSeconds > 5;   // (a frozen game: its last fps is not its fps now)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
                     if (tnew != null)   // (the card timer says what happened in each stutter: its word, not a guess)
@@ -377,7 +378,8 @@ namespace Ltl
                     var outE = tsnap?.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == "output size");
                     if (outE != null && outE.A > 0 && outE.B > 0) outAspect = outE.A / outE.B;
                     var w30 = live.Last(30000).Select(f => f.Ms).ToList();
-                    if (sec.Count > 0)
+                    if (still && sec.Count > 0) t.Add("T|No new frames|");
+                    else if (sec.Count > 0)
                     {
                         // Now (the last second), then the average and lows of the same last 30 s: a low is never set
                         // against a different stretch of time than its average.
@@ -386,7 +388,7 @@ namespace Ltl
                         t.Add($"T|{fps:0}|{avg:0}|" + (lows ? $"{low:0}|" : OverlayLines.None + "|") + (double.IsNaN(low01) ? OverlayLines.None : $"{low01:0}"));
                     }
                     else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0}|{OverlayLines.None}|{OverlayLines.None}|{OverlayLines.None}");
-                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Starting frame timing\u2026" : "Starting frame timing\u2026") + "|");
+                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : liveAsked && !liveOk && bench == null ? "No frame times" : "Starting frame timing\u2026") + "|");
                     // A benchmark's timing: how far it is, and this run so far against the best earlier run of the same test.
                     if (bench != null && onBench)
                     {
