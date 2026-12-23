@@ -1111,7 +1111,7 @@ DWORD WINAPI Keep(void*)
         if (now - lastLog >= 5000) { lastLog = now; Log("frames %llu, list resets %llu, timed %llu, run %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_resets.load(), (unsigned long long)g_stampedLists.load(), (unsigned long long)g_executed.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || elapsed < PUBLISH_MS) continue;
         Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); } since = t;
-        double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled && s.presents ? frames * (double)s.sampled / (double)s.presents : frames;
+        double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY;   // (none timed among so few frames: the work read back is that of an earlier one)
         std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end());
         std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; });
         if (w.size() > 512) w.resize(512);
