@@ -252,6 +252,19 @@ namespace Ltl
                 var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
                 if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
             });
+            step("the bug button's logs hold the last benchmark's game log", () =>
+            {
+                var label = "selftest-log-" + Guid.NewGuid().ToString("N"); var log = Lab.R(label + "-ztrx.log"); var err = Lab.R(label + "-ztrx.err");
+                try
+                {
+                    U.Write(log, "printed by the game\r\n"); U.Write(err, string.Join("\r\n", Enumerable.Range(1, 200).Select(i => $@"line {i} " + new string('x', 300) + @" C:\Users\someone\secret.sav")) + "\r\nthe last line\r\n");
+                    var logs = BugReport.RecentLogs(null, "x"); var t = logs.FirstOrDefault(l => l.Key.StartsWith("Last benchmark")).Value;
+                    if (t == null || !t.Contains("the last line")) throw new Exception("not attached: " + t);
+                    if (t.Contains("someone") || t.Length > BugReport.LogMax + 1) throw new Exception("not scrubbed or too long: " + t.Length);
+                    if (logs.Count > 8 || logs.Any(l => l.Key.Length > 80)) throw new Exception("more than the relay takes: " + logs.Count);
+                }
+                finally { File.Delete(log); File.Delete(err); }
+            });
             step("anonymous stats", () =>
             {
                 var k = Stats.Knobs(new[] { @"VICTORY_GAME_DIR=E:\Games\GTA 6", "VICTORY_UPSCALER_MODE=quality", "LARP_FRAME_RATE=60", "VICTORY_RT=1", "VICTORY_DLSS_PRESET=" + new string('x', 40), "VICTORY_PLAYER_NAME=maxp" });
@@ -546,6 +559,25 @@ namespace Ltl
                         saved.SummaryRow != facts.SummaryRow || saved.Result != "done") throw new Exception("Recovery lost run data");
                 }
                 finally { File.Delete(path); }
+            });
+            step("a finished game is never played again", () =>
+            {
+                // Its result cannot be written (a folder has its file's name, and its row is wrong): the claim on the queue goes all the same, and the status says why.
+                var label = "selftest-over-" + Guid.NewGuid().ToString("N"); var cur = Lab.R(label + "-current.txt"); string said = null;
+                var blocked = Lab.R(label + "-pending-export.json");
+                var facts = new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done", SummaryRow = "another run,time" };
+                try
+                {
+                    U.Write(cur, label); Directory.CreateDirectory(blocked);
+                    Runner.Finish(facts, cur, s => said = s);
+                    if (File.Exists(cur)) throw new Exception("the test stayed claimed: its game would be played again");
+                    if (said == null || !said.StartsWith("not saved")) throw new Exception("the person is not told: " + said);
+                }
+                finally { if (Directory.Exists(blocked)) Directory.Delete(blocked); File.Delete(cur); }
+                RunFacts no(string rejection, string result = "done") => new RunFacts { Label = label, Rejection = rejection, Result = result };
+                if (BugReport.NoResult(no("not timed: PresentMon recorded no frames (see x)")) == null) throw new Exception("a test with no frames is not reported");
+                foreach (var x in new[] { no(null), no("skipped"), no("the game's window had a person's keyboard or mouse"), no("not counted: shaders were compiled while it flew", "done (not counted: shaders were compiled while it flew; run once more)") })
+                    if (BugReport.NoResult(x) != null) throw new Exception("reported, and no bug: " + (x.Rejection ?? "a good run"));
             });
             step("archive retention", () =>
             {
