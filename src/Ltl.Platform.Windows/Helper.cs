@@ -71,8 +71,6 @@ namespace Ltl
         }
 
         // PresentMon: the copy that comes with the Test Lab (App\PresentMon), else one in Tools.
-        // Ends the Play overlay's PresentMon capture (Ui\Overlay.cs) and its trace session. Killing PresentMon leaves the
-        // session running in Windows with nothing reading it, and a later capture then gets no frames.
         // PresentMon's standard output is UTF-16 (with its mark); every reader of a run's CSV expects the UTF-8 its own file was.
         internal static void Utf8Csv(string csv)
         {
@@ -85,15 +83,30 @@ namespace Ltl
             }
             catch (Exception e) { Diagnostics.Log("PresentMon CSV to UTF-8", e); }
         }
-        static void EndLiveSession()
+        const string RunSession = "LeonidaTestLab", LiveSession = "LeonidaTestLabLive";   // (Live: the Play overlay's, Ui\Overlay.cs)
+        // Ends a PresentMon trace session. Killing PresentMon leaves its session running in Windows with nothing reading it
+        // (until the PC restarts), and a later capture then gets no frames.
+        static void EndSession(string name)
         {
-            var pm = PresentMon(); if (pm == null) return;
+            var pm = PresentMon(); if (pm == null || !Signed.By(pm, "Intel")) return;
             try
             {
-                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name LeonidaTestLabLive") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
+                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name " + name) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
                     if (!p.WaitForExit(10000)) try { p.Kill(); } catch { }
             }
-            catch (Exception e) { Diagnostics.Log("end the live PresentMon session", e); }
+            catch (Exception e) { Diagnostics.Log("end the PresentMon session " + name, e); }
+        }
+
+        static bool IsLive(string done) => string.Equals(done, Lab.R("live-presentmon.done"), StringComparison.OrdinalIgnoreCase);   // (the whole name: a run may be called "...-live")
+        // The overlay's live capture ended, its file free again.
+        static void EndLive(List<Tuple<LabProc.Child, string>> kids)
+        {
+            EndSession(LiveSession);
+            foreach (var k in kids.Where(k => IsLive(k.Item2)).ToArray())
+            {
+                try { if (!k.Item1.HasExited) k.Item1.Kill(); for (int i = 0; i < 20 && !k.Item1.HasExited; i++) Thread.Sleep(100); } catch (Exception e) { Diagnostics.Log("stop live PresentMon", e); }
+                kids.Remove(k); k.Item1.Dispose();
+            }
         }
 
         public static string PresentMon()
@@ -162,6 +175,7 @@ namespace Ltl
                 finally
                 {
                     foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("close capture", e); } finally { k.Item1.Dispose(); } }
+                    foreach (var s in kids.Select(k => IsLive(k.Item2) ? LiveSession : RunSession).Distinct()) EndSession(s);
                     if (activeWpr != null)
                         try { Do("wpr", new[] { "cancel", activeWpr }, kids); }
                         catch (Exception ex) { Diagnostics.Log("close WPR", ex); }
@@ -186,7 +200,7 @@ namespace Ltl
                             Lab.R(l[0] + "-presentmon.done")
                         };
                         foreach (var child in kids.Where(k => names.Contains(k.Item2)).ToArray())
-                            if (!child.Item1.HasExited) child.Item1.Kill();
+                            if (!child.Item1.HasExited) { child.Item1.Kill(); EndSession(RunSession); }
                         if (activeWpr == l[0] || activeWpr == l[0] + "-after")
                             return Do("wpr", new[] { "cancel", activeWpr }, kids);
                         return "ok";
@@ -198,26 +212,20 @@ namespace Ltl
                         var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
                         if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
                         // (never beside a benchmark's own capture: the second would leave the first with no frames)
-                        if (kids.Any(k => !k.Item1.HasExited && k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase) && !k.Item2.EndsWith("live-presentmon.done", StringComparison.OrdinalIgnoreCase)))
+                        if (kids.Any(k => !k.Item1.HasExited && k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase) && !IsLive(k.Item2)))
                             return "error: a benchmark's frame timing is running";
-                        Do("live_stop", new string[0], kids);
+                        EndLive(kids);
                         var csv = Lab.R("live-presentmon.csv"); var done = Lab.R("live-presentmon.done");
                         File.Delete(done); File.Delete(csv);
                         // (to its standard output, which goes to a file others may read while it is written: its own
                         // --output_file is opened for it alone until it closes, so it cannot be read live)
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name LeonidaTestLabLive", Lab.Results, csv, Lab.R("live-presentmon.err"));
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name {LiveSession}", Lab.Results, csv, Lab.R("live-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
                 case "live_stop":
                     {
-                        var done = Lab.R("live-presentmon.done");
-                        EndLiveSession();
-                        foreach (var child in kids.Where(k => string.Equals(k.Item2, done, StringComparison.OrdinalIgnoreCase)).ToArray())
-                        {
-                            try { if (!child.Item1.HasExited) child.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("stop live PresentMon", e); }
-                            kids.Remove(child);
-                        }
+                        EndLive(kids);
                         return "ok";
                     }
                 case "time":
@@ -231,12 +239,10 @@ namespace Ltl
                         File.Delete(csv);
                         // The overlay's live capture (Play's, or a benchmark's own overlay before its timing) is ended first:
                         // it takes the graphics events this one needs (it would then see no frames at all).
-                        EndLiveSession();
-                        var liveDone = Lab.R("live-presentmon.done");
-                        foreach (var k in kids.Where(k => string.Equals(k.Item2, liveDone, StringComparison.OrdinalIgnoreCase)).ToArray()) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch { } kids.Remove(k); }
+                        EndLive(kids);
                         // (its CSV through its standard output, into a file others may read while it is written: the overlay over
                         //  the run reads it live; PresentMon's own --output_file is held shut. Made UTF-8 when it ends: Utf8Csv)
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + (l.Length > 3 && l[3] == "qpc" ? " --qpc_time" : "") + " --stop_existing_session --session_name LeonidaTestLab", Lab.Results, csv, Lab.R(l[2] + "-presentmon.err"));
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + (l.Length > 3 && l[3] == "qpc" ? " --qpc_time" : "") + " --stop_existing_session --session_name " + RunSession, Lab.Results, csv, Lab.R(l[2] + "-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
@@ -247,7 +253,7 @@ namespace Ltl
                         // file complete, its done file written).
                         var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
                         if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
-                        using (var stopper = LabProc.StartTracked(pm, "--terminate_existing_session --session_name LeonidaTestLab", Lab.Results, Lab.R("presentmon-stop.log"), Lab.R("presentmon-stop.err")))
+                        using (var stopper = LabProc.StartTracked(pm, "--terminate_existing_session --session_name " + RunSession, Lab.Results, Lab.R("presentmon-stop.log"), Lab.R("presentmon-stop.err")))
                         {
                             for (int i = 0; i < 150 && !stopper.HasExited; i++) Thread.Sleep(100);
                             return stopper.HasExited ? "ok" : "error: PresentMon did not stop its session";
