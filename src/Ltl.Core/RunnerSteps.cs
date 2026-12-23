@@ -515,7 +515,7 @@ namespace Ltl
             var flight = new RouteProgress();
             // (TIMED=: how many seconds are timed; 30 unless the test says otherwise)
             int timedSecs = Report.TimedSeconds(r.Key("TIMED")); limit += Math.Max(0, timedSecs - 30);
-            var ext = routeMode ? null : r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; }
+            var ext = routeMode ? null : r.Key("EXTERNAL"); if (int.TryParse(ext, out var fixedAt)) { byDeck = false; extAt = fixedAt; limit = Math.Max(limit, fixedAt); }   // (asked to be timed later than its limit: it was always closed before)
             // EXTERNAL=world[:N]: for any engine. The world is told by GameWatch.CheckWorld; timing starts when nothing is
             // being compiled any more, min(N, 30) s after the world at the earliest, max(N, 180) s at the latest.
             bool byWorld = false; int worldWait = 30; double? worldSeen = null; bool worldTimed = false;   // (worldTimed: a deck run timed from the world, its deck not recognised)
