@@ -160,6 +160,13 @@ namespace Ltl
                 }
                 finally { if (had != null) File.WriteAllBytes(sum, had); else File.Delete(sum); }
             });
+            step("the Analysis summary: what stands out is shown beside the top findings, with the person's note", () =>
+            {
+                var parts = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "Top findings", Text = "The largest", Table = new List<string> { "| | Finding |", "| 1 | the card |" } },
+                    new Analysis.Part { Category = "Summary", Title = "Summary", Text = "", Table = new List<string> { "- Note: windows open", "- 61.5 fps, 1% low 40.2", "- The card held it back" } } };
+                var got = string.Join("; ", StandsOut(parts)); if (got != "Note: windows open; The card held it back") throw new Exception(got);
+                got = string.Join("; ", StandsOut(new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = "disk full" } })); if (got != "The analysis could not be made: disk full") throw new Exception(got);
+            });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>
             {

@@ -170,6 +170,12 @@ namespace Ltl
             foreach (var x in t) { var s = Stat(x.Item1, x.Item2, 22, x.Item3 ? WarnC : TxtC); s.Margin = new Thickness(0, 0, 14, 0); strip.Children.Add(s); }
             return new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 6, 0, 6), Child = strip };
         }
+        // (the summary part's lines, a person's note with them; "Top findings", put before it, has none. An analysis that failed says why.)
+        static List<string> StandsOut(List<Analysis.Part> parts)
+        {
+            var p = parts.FirstOrDefault(x => x.Title == "Summary"); if (p == null) return parts.Where(x => x.Category == "Summary" && x.Table.Count == 0 && !string.IsNullOrEmpty(x.Text)).Select(x => x.Title + ": " + x.Text).ToList();
+            return p.Table.Where(l => l.StartsWith("- ") && !Regex.IsMatch(l, @"^- [\d.]+ fps, 1% low")).Select(l => l.Substring(2)).ToList();
+        }
         UIElement RunDashboard(object run, string dir, List<Analysis.Part> parts, Action toProblems)
         {
             var sp = new StackPanel(); var fr = Json.At(run, "frames"); string label = Json.S(run, "label") ?? "";
@@ -276,7 +282,7 @@ namespace Ltl
             }
             sp.Children.Add(two);
             // 5. what stands out (the analysis' own findings, minus the numbers already shown)
-            var sum = parts.FirstOrDefault(x => x.Category == "Summary")?.Table.Where(l => l.StartsWith("- ")).Skip(fr != null ? 1 : 0).Select(l => l.Substring(2)).ToList();
+            var sum = StandsOut(parts);
             if (sum != null && sum.Count > 0)
             {
                 var c = new StackPanel(); c.Children.Add(head("What stands out"));
