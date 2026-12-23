@@ -165,7 +165,7 @@ namespace Ltl
         // Returns the run's facts when a game run happened (its results folder is then written).
         static RunFacts OneTest(Run r)
         {
-            bool prepare = r.Has("PREPARE=1"); long skipStart = Interlocked.Read(ref skipAsked);
+            bool prepare = r.Has("PREPARE=1");
             if (r.Lines.Any(l => l.StartsWith("ENGINE="))) { r.Done("not run: this kind of test is no longer supported"); return null; }
             // (GET=advanced, queued by versions before Tracy was taken out: nothing to get any more.)
             if (r.Key("GET") == "advanced") { r.Done("not run: nothing to get (Tracy was taken out of the Test Lab)"); return null; }
@@ -249,7 +249,7 @@ namespace Ltl
             else if (r.Has("PRELOAD=1")) Preload(r, rtExe, cacheDir, userHome);
 
             // (Skip pressed while it was being built, its launcher read or its shaders preloaded: the game is not started)
-            if (Interlocked.Read(ref skipAsked) != skipStart) { r.Done("not run: skipped before its game started"); Event($"done: {r.Label} (skipped)"); return null; }
+            if (r.Skipped) throw new SkipTest();
             // 4. The game, from a fresh copy of the benchmark save.
             var saveCopies = Path.Combine(Lab.Cache, "Save copy");
             try { if (Directory.Exists(saveCopies)) foreach (var d in Directory.GetDirectories(saveCopies)) Directory.Delete(d, true); } catch { }
@@ -407,7 +407,7 @@ namespace Ltl
             if (asIs.Count > 0) Event($"{r.Label}: {asIs.Count} setting{(asIs.Count == 1 ? "" : "s")} the Test Lab does not know, passed to the game as written: {string.Join(", ", asIs.Select(QueueCheck.Key))}");
             // The build's own shader preparation (precompile / prepare-shaders / preload), once per program and cache, before
             // its first benchmark (BuildPrep.cs). With the run's environment so far: its switches and caches, no input script.
-            { var prepWhy = PrepareBuild(r, exe, gameArgs, workDir, env, eng.Env); if (prepWhy != null) { r.Done(prepWhy); Event($"done: {r.Label} ({prepWhy})"); return null; } }
+            { var prepWhy = PrepareBuild(r, exe, gameArgs, workDir, env, eng.Env); if (r.Skipped) throw new SkipTest(); if (prepWhy != null) { r.Done(prepWhy); return null; } }   // (Skip closes the program that prepares them)
             var presetScript = r.Key("INPUT_SCRIPT");
             if (presetScript != null && !string.IsNullOrEmpty(eng.Env) && !env.Keys.Any(k => k.EndsWith("_INPUT_SCRIPT", StringComparison.OrdinalIgnoreCase)))
             {
@@ -452,6 +452,7 @@ namespace Ltl
             facts.Measurement = Measurement.Capture(routeFile, workDir, env, !r.Has("PRESS=0"));
             KeyScripts.ForBuild(eng, env);   // (after the measurement: it keeps the script file's checksum)
             lifetime.Advance(RunLifetime.Phase.Launch);
+            if (r.Skipped) throw new SkipTest();
             var game = LaunchGame(r, exe, gameArgs, workDir, env);
             // (as Play does: a desktop that opens a full-screen game beside the Lab, whichever screen the game asked for; nothing on Windows)
             if (game is int started && exactScreen != null) { var fill = exactScreen; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen((uint)started, fill); } catch { } }); }
@@ -525,7 +526,7 @@ namespace Ltl
             // for far longer than the 240 s after which a run is timed without its deck, behind a black screen, 21 Dec 2026).
             bool warmUp = IsWarmUp(r.Label), patient = agentRun || warmUp, warmWaits = false;
             double? deckSeen = null; int timedFrom = -1; bool focusBack = false; double timingStart = 0;
-            Thread tele = null, cardRec = null, hookT = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null; long skip0 = Interlocked.Read(ref skipAsked);
+            Thread tele = null, cardRec = null, hookT = null; bool cardStop = false; int smiPid = 0; Dictionary<int, double> cpuA = null;
             var doneFile = Lab.R(r.Label + "-presentmon.done"); double[] ms = null; var captionMs = new List<double>(); bool adopted = false;
             // A build without VICTORY_KEYS cannot press through its own start screens: Enter is then sent to
             // the game's window (to that window only) every 2 s until the deck is seen, 150 s at most.
@@ -805,8 +806,9 @@ namespace Ltl
                         if (watch.State != watchTold && (watchSame >= 3 || watch.State == "closed")) { watchTold = watch.State; Event($"{r.Label}: the game is {watchTold} ({(int)secs} s)"); watchSave(); }
                         else if (watchRows.Count % 15 == 0) watchSave();
                     }
+                    if (r.Skipped) U.KillGame();   // (pressed just as the game was started: Skip had none to close)
                     Os.Processes.WatchExit(pid);   // (a game adopted from its launcher gets its handle here)
-                    if (!Os.Processes.Alive(pid)) { watchSave(); if (Interlocked.Read(ref skipAsked) == skip0) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct, Os.Processes.ExitCode(pid)); why = Interlocked.Read(ref skipAsked) != skip0 ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
+                    if (!Os.Processes.Alive(pid)) { watchSave(); if (!r.Skipped) Crash.Collect(Lab.R(r.Label + "-crash.txt"), r.Label, exe, r.Tree, started, new[] { Lab.R(r.Label + "-ztrx.err"), Lab.R(r.Label + "-ztrx.log") }, watch.Last, memLastPct, Os.Processes.ExitCode(pid)); why = r.Skipped ? "skipped" : $"the game closed by itself after {(int)secs} s" + (memLastPct >= 90 ? $" (Windows was nearly out of memory: {memSysPeak / 1024:0.0} of {memLimit / 1024:0.0} GB committed)" : ""); break; }
                     if (routeMode)
                     {
                         session.Flight?.Poll();
@@ -988,7 +990,7 @@ namespace Ltl
                 finally { try { watch.Close(); } finally { cacheWatch.Dispose(); } }
             }
             { var went = GameWatch.Summary(watchRows); if (went != null) Event($"{r.Label}: how it went: {went}"); }
-            bool interrupted = Interlocked.Read(ref skipAsked) != skip0;
+            bool interrupted = r.Skipped;
             if (!interrupted && !File.Exists(Lab.R(r.Label + "-crash.txt")) && (ms == null || ms.Length == 0) && Crash.CardLost(r.Label, started))
             {
                 why = "the graphics card crashed, and the game hung"; Event($"{r.Label}: {why}");

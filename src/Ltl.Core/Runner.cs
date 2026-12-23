@@ -13,6 +13,7 @@ using System.Threading;
 namespace Ltl
 {
     class StopRunner : Exception { }
+    class SkipTest : StopRunner { }   // (this test only: every step puts its own things away as when the runner stops)
     class NeedAdmin : Exception { }
 
     public static partial class Runner
@@ -130,12 +131,13 @@ namespace Ltl
                 if (was != null && !quiet) Event("queued tests go on: the game is closed");
             }
         }
-        // Before the runner starts a game (or a program that starts one): it waits while the person's game runs.
+        // Before the runner starts a game (or a program that starts one): it waits while the person's game runs, or until the test is skipped.
         static void WaitForThePlayer(Run r, double pct)
         {
             bool waited = false;
-            for (string why; (why = GameHold()) != null; waited = true) { Hold(why); r.Progress($"Waiting: {why}; this test starts when it is closed", pct); Sleep(2000); }
-            if (waited) Hold(null);
+            for (string why; (why = GameHold()) != null; waited = true) { Hold(why); r.Progress($"Waiting: {why}; this test starts when it is closed", pct); if (r.Skipped) break; Sleep(2000); }
+            if (waited) Hold(null, r.Skipped);
+            if (r.Skipped) throw new SkipTest();
         }
 
         // ---- queue files are checked when they come in (QueueCheck.cs) ----
@@ -348,6 +350,7 @@ namespace Ltl
         {
             public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now;
             readonly double begun = Clock; public TimeSpan Took => TimeSpan.FromSeconds(Clock - begun);
+            readonly long skips = Interlocked.Read(ref skipAsked); public bool Skipped => Interlocked.Read(ref skipAsked) != skips;   // (Skip pressed since the test was taken)
             public bool Has(string l) => Lines.Contains(l);
             public string Key(string k) => U.Key(Lines, k);
             public void Progress(string phase, double pct)
@@ -357,7 +360,8 @@ namespace Ltl
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
-            public void Done(string s) { try { U.Write(Status, s); } catch (Exception e) { Diagnostics.Log("write status", e, Label); } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({s})"); } catch { } } }
+            // (said: how the events tell it, when not as the status does)
+            public void Done(string s, string said = null) { try { U.Write(Status, s); } catch (Exception e) { Diagnostics.Log("write status", e, Label); } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({said ?? s})"); } catch { } } }
         }
 
         // current-run.txt removed (read-only too); false when it is still there.
@@ -492,6 +496,7 @@ namespace Ltl
                     Os.OwnGames.Keep(run.Games);
                     facts = OneTest(r);
                 }
+                catch (SkipTest) { r.Done("not run: skipped before its game started", "skipped before its game started"); }
                 catch (StopRunner) { throw; }   // the run stays in current-run.txt: queued again next time
                 catch (NeedAdmin)
                 {
@@ -499,7 +504,7 @@ namespace Ltl
                     try { File.Move(cur, Data.FreePath(Lab.Queue, Path.GetFileName(item))); } catch { try { Data.Enqueue(Path.GetFileName(item), lines); } catch (Exception e) { Err($"{r.Label} could not be queued again: {e.Message}"); } }
                     r.Done("waiting: fps timing needs Windows' permission (press Start tests)"); NeedsAdmin = true;
                 }
-                catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); Event($"done: {r.Label} (failed: {e.Message})"); }
+                catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); }
                 finally
                 {
                     try { CleanRun(run); }
@@ -511,7 +516,7 @@ namespace Ltl
                 if (facts != null)
                 {
                     try { run.Advance(RunLifetime.Phase.Publish); } catch (Exception e) { Diagnostics.Log("run journal", e, r.Label); }
-                    Finish(facts, cur, r.Done, () => { if (!stop) r.Progress("Writing the results", 99); });
+                    Finish(facts, cur, s => r.Done(s), () => { if (!stop) r.Progress("Writing the results", 99); });
                 }
                 try { run?.Retire(); } catch (Exception e) { Diagnostics.Log("run journal", e, r.Label); }
                 Current = null;
