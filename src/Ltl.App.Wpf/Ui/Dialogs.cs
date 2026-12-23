@@ -87,7 +87,8 @@ namespace Ltl
             + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
         void BenchmarkDialog() => BenchmarkDialog(false);
         // tutorial: shown whether or not it was seen before (window request open tutorial, for a picture).
-        void BenchmarkDialog(bool tutorial)
+        // check: a self-check that gets the window with what it would queue, in place of a person (nothing is shown or queued).
+        void BenchmarkDialog(bool tutorial, Action<Dlg, Func<BenchmarkAsk>> check = null)
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
@@ -103,7 +104,8 @@ namespace Ltl
             Action setBuild = () =>
             {
                 k = (pickBox.SelectedItem as ComboBoxItem)?.Tag as KnownBuild ?? k; tree = Data.TreeOf(k.Dir);
-                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; freeName();
+                bool typed = made != null && name.Text != made && name.Text.Trim() != "";   // (a name of the person's own stays)
+                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; if (!typed) freeName();
             };
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
@@ -190,19 +192,20 @@ namespace Ltl
             var community = d.Get<CheckBox>("CommunityRun");
             List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeWords.Has(k.Exe, w)); }
             List<string> communityLines = null;   // (the ones the box was last ticked for, by the build picked then)
-            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var its = NoCap(); bool on = its.All(lines.Contains); if (on) communityLines = its; community.IsChecked = on; }
-            // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity unticks the box until every line is there)
+            // (ticked is what the run is: COMMUNITY=1 alone makes it a Community test, also from a preset saved for a build with other setting names)
+            bool IsCommunity() => U.Key(editor.Text.Split('\n'), "COMMUNITY") == "1";
+            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var its = NoCap(); if (its.All(lines.Contains)) communityLines = its; community.IsChecked = IsCommunity(); }
+            // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity sets the box by what is there so far)
             community.Click += (s, e) => { bool on = community.IsChecked == true; foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], on ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
             // (another build names its settings another way, LARP_ for VICTORY_: the tick's lines are written anew for it)
             pickBox.SelectionChanged += (s, e) =>
             {
-                var had = communityLines; bool on = had != null && had.All(l => editor.Text.Split('\n').Select(x => x.Trim()).Contains(l));
-                if (!on) { SyncCommunity(); return; }
-                foreach (var l in had) SetWprOption(l.Split('=')[0], null);
+                if (!IsCommunity()) { SyncCommunity(); return; }
+                foreach (var l in communityLines ?? new List<string>()) SetWprOption(l.Split('=')[0], null);
                 foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], kv[1]); }
             };
-            SyncWprOptions(); SyncTest();
+            SyncWprOptions(); SyncTest(); SyncCommunity();   // (that one asks what the build's program knows, so the answer is there when the box is ticked)
             if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
             BenchmarkPreset chosen = null;
             string Mode() => d.Get<RadioButton>("ModeS").IsChecked == true ? "series-s" : "series-x";
@@ -238,6 +241,18 @@ namespace Ltl
                 catch (Exception ex) { err.Text = ex.Message; }
             };
 
+            // What is asked for now, as "Queue it" reads the window; Problem: why it cannot be queued.
+            BenchmarkAsk Asked()
+            {
+                var a = new BenchmarkAsk { Name = Data.Clean(name.Text), Build = k.Name, Tree = tree, Mode = Mode(), Runs = SegIndex(d.Get<Panel>("Runs")) + 1, Warm = d.Get<CheckBox>("Warm").IsChecked == true };
+                try { a.Settings = BenchmarkPreset.WithDefaults(BenchmarkPreset.Parse(editor.Text), false); }
+                catch (InvalidDataException ex) { a.Problem = ex.Message; return a; }
+                if (chosen != null && chosen.Mode == a.Mode && a.Settings.SequenceEqual(chosen.Settings)) a.Settings.Add("BENCHMARK_PRESET=" + chosen.Name);
+                var problems = BenchmarkFiles(a).SelectMany(f => QueueCheck.Problems(f)).Distinct().ToList();   // (every file as it is queued, its first lines too)
+                if (problems.Count > 0) a.Problem = string.Join("\n", problems);
+                return a;
+            }
+
             // Said up front: Windows asks once when the first test starts.
             if (!Os.Helper.Running())   // (never on Linux: timing asks for nothing there)
                  { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
@@ -250,23 +265,14 @@ namespace Ltl
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
-                List<string> settings;
-                try { settings = BenchmarkPreset.WithDefaults(BenchmarkPreset.Parse(editor.Text), false); }
-                catch (InvalidDataException ex) { err.Text = ex.Message; return; }
-                string mode = Mode();
-                int runs = SegIndex(d.Get<Panel>("Runs")) + 1;
-                bool warm = d.Get<CheckBox>("Warm").IsChecked == true;
-                if (chosen != null && chosen.Mode == mode && settings.SequenceEqual(chosen.Settings))
-                    settings.Add("BENCHMARK_PRESET=" + chosen.Name);
-                var proposed = new[] { n + "-r1", "REPO=" + tree, "ARGS=--console " + mode }.Concat(settings).ToList();
-                var problems = QueueCheck.Problems(proposed);
-                if (problems.Count > 0) { err.Text = string.Join("\n", problems); return; }
-                var preflight = Runner.CheckBenchmark(proposed);
+                var ask = Asked(); if (ask.Problem != null) { err.Text = ask.Problem; return; }
+                var preflight = Runner.CheckBenchmark(BenchmarkFiles(ask).Last());
                 if (!preflight.Ready) { err.Text = preflight.Message; return; }
                 if (preflight.Warnings.Count > 0 && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
-                var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
-                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); if (d.W.Content is not DockPanel) Lab.Set("BenchmarkExplained", "1");   /* (queued from the tutorial's last step, without its "Got it") */ d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
+                var flown = (U.Key(ask.Settings, "ROUTE") ?? "").Trim();
+                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(ask); if (d.W.Content is not DockPanel) Lab.Set("BenchmarkExplained", "1");   /* (queued from the tutorial's last step, without its "Got it") */ d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
+            if (check != null) { try { check(d, Asked); } finally { d.W.Close(); } return; }
             // The tutorial: once, for a person with no finished test yet; the ? button shows it again.
             if (tutorial || (Lab.Get("BenchmarkExplained", "0") != "1" && !Data.AnyFinished()))
             {
@@ -276,19 +282,17 @@ namespace Ltl
             d.W.ShowDialog();
         }
 
-        public static List<string> QueueBenchmark(string name, string buildName, string tree, string mode, int n, bool warm, IEnumerable<string> settings, string why = null)
+        sealed class BenchmarkAsk { public string Name, Build, Tree, Mode, Problem; public int Runs; public bool Warm; public List<string> Settings; }
+        // The queue files of a benchmark: the warm-up when it is asked for, then each run.
+        static List<List<string>> BenchmarkFiles(BenchmarkAsk a)
         {
-            var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var runs = new List<string>(); if (warm) runs.Add("warm"); for (int r = 1; r <= n; r++) runs.Add("r" + r);
-            int i = 0; var labels = new List<string>();
-            var runSettings = BenchmarkPreset.WithDefaults(settings, false);
-            foreach (var r in runs)
-            {
-                i++;
-                var lines = new List<string> { $"{name}-{r}", $"WHY={(why ?? "Benchmark of " + buildName)} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {n}")})", "REPO=" + tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) };
-                lines.AddRange(runSettings);
-                Data.Enqueue($"t{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
-            }
-            return labels;
+            var runs = new List<string>(); if (a.Warm) runs.Add("warm"); for (int r = 1; r <= a.Runs; r++) runs.Add("r" + r);
+            return runs.Select(r => new List<string> { $"{a.Name}-{r}", $"WHY=Benchmark of {a.Build} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {a.Runs}")})", "REPO=" + a.Tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + a.Mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) }.Concat(a.Settings).ToList()).ToList();
+        }
+        static void QueueBenchmark(BenchmarkAsk a)
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0;
+            foreach (var lines in BenchmarkFiles(a)) Data.Enqueue($"t{stamp}-{++i:D2}.txt", lines);
         }
     }
 }

@@ -458,9 +458,7 @@ namespace Ltl
                 var older = new HashSet<string>(every.Where(b => every.Any(o => BuildVersion.Newer(o.Build, b.Build))).Select(b => b.Key));
                 int nArch = every.Count(b => arch.Contains(m + "|" + b.Key) || older.Contains(b.Key));
                 var ab = E<Button>("Arch" + m); ab.Visibility = nArch > 0 ? Visibility.Visible : Visibility.Collapsed; ab.Content = showArchived ? "hide archived" : $"archived ({nArch})";
-                var filter = filters[m];
-                var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key)))
-                    .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();   // (all of them: a build's average, its Play card and the agents' lists are made from these rows)
+                var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key))).ToList();   // (all of them, whatever the search says: a build's average and place, its Play card and the agents' lists are made from these rows)
                 double top = list.Count > 0 ? list[0].Med : 1, bl = list.Count > 0 ? list[list.Count - 1].Med : 0;
                 int i = 0; var items = new List<BoardRow>();
                 var allRuns = list.SelectMany(b => b.Fpss).ToList(); double axLo = allRuns.Count > 0 ? allRuns.Min() : 0, axHi = allRuns.Count > 0 ? allRuns.Max() : 1; if (axHi - axLo < 1) { axLo -= 0.5; axHi += 0.5; }
@@ -650,7 +648,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
                 if (playProc != null && !playProc.HasExited && Environment.TickCount64 - playAt < 5000) return;   // (a double click: it is starting)
-                if (U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
+                if (warming == null && U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
                 try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
                 catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
             };
@@ -810,6 +808,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         {
             if (Runner.Cleaning) { Msg("Wait for Free up space to finish.", "Play"); return; }
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
+            if (warming != null) { Toast("Not now", $"{U.Pretty(warming)[0]}'s shaders are being warmed up: play when that is done, or stop it", Txt2C, null); return; }   // (also while it still downloads: else the game and the warm-up started together)
             if (runtimesFor != null && (runtimesFor == k.Name || Runtimes.Missing(k.Exe))) { Toast("Still downloading runtimes", $"{runtimesFor} starts when they are there.", Txt2C, null); return; }
             if (Runtimes.Missing(k.Exe))
             {
@@ -823,7 +822,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     {
                         runtimesFor = null;
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        if (Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts)
+                        if (err != null && Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts; downloaded and "missing" again: Get runtimes was pressed since, and StartPlay waits for that)
                         if (U.GameRunning()) { Toast("Runtimes downloaded", $"The game is running (a test, or one you started), so {k.Name} was not started. Press Play when it is closed.", WarnC, null); return; }
                         try { StartPlay(k, mode); SafeRefresh(); } catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
                     }));
@@ -849,31 +848,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {savedArgs}".Trim() : eng.Args(null, Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Concat(eng.Console ? new[] { "--console", mode } : new string[0]).ToList()))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
-            foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
-            // For Larp/Popstar builds with an options.ini beside the build folder, apply its defaults when not already set by a preset.
-            if (eng.Env == "LARP_")
-            {
-                var optFile = new[] { System.IO.Path.Combine(k.Dir, "options.ini"), System.IO.Path.Combine(System.IO.Path.GetDirectoryName(k.Exe) ?? k.Dir, "..", "options.ini") }.FirstOrDefault(File.Exists);
-                if (optFile != null)
-                {
-                    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["frame_rate"] = "LARP_FRAME_RATE", ["upscaler"] = "LARP_UPSCALER", ["resolution"] = "LARP_RESOLUTION",
-                        ["rr_model"] = "LARP_RR_MODEL", ["stream_budget"] = "LARP_STREAM_BUDGET", ["upscaler_scale"] = "LARP_UPSCALER_SCALE",
-                    };
-                    foreach (var raw in U.Lines(optFile))
-                    {
-                        var line = raw.Split(';')[0].Split('#')[0].Trim();
-                        var kv = line.Split(new[] { '=' }, 2);
-                        if (kv.Length == 2 && map.TryGetValue(kv[0].Trim(), out var envKey))
-                        {
-                            var val = kv[1].Trim();
-                            if (val != "" && !val.Equals("default", StringComparison.OrdinalIgnoreCase) && !psi.EnvironmentVariables.ContainsKey(envKey))
-                                psi.EnvironmentVariables[envKey] = val;
-                        }
-                    }
-                }
-            }
+            // (the values in its launcher's options.ini first, then its saved ones: the later one wins)
+            foreach (var l in LauncherOptions(k).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
             // the player's own play settings for this build (Play mode's PLAY SETTINGS; empty value: not passed)
             foreach (var kv in PlayOverrides(k.Name)) { if (!(kv.Key.StartsWith("VICTORY_") || kv.Key.StartsWith(eng.Env))) continue; if (kv.Value == "") psi.EnvironmentVariables.Remove(kv.Key); else psi.EnvironmentVariables[kv.Key] = kv.Value; }
             // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game)
@@ -1215,6 +1191,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     if (exe != null && Shell.VersionOf(exe)?.ToString(3) == Report.Version) CopyParts(Path.GetDirectoryName(exe));
                     Directory.Delete(files, true);
                 }
+                var before = Path.Combine(dir, "before"); if (Directory.Exists(before)) Directory.Delete(before, true);   // (what Update.cs kept while it installed)
                 foreach (var f in new[] { "update.zip", "update.tar.gz" }) File.Delete(Path.Combine(dir, f));
             }
             catch (DirectoryNotFoundException) { }   // (no update yet)
@@ -1224,7 +1201,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         internal static void UnswapProgram(string old)
         {
             var exe = ProgramPath; var bad = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".new" + Path.GetExtension(exe)); try { File.Delete(bad); } catch { }
-            File.Move(exe, bad); File.Move(old, exe); try { File.Delete(bad); } catch { }
+            File.Move(exe, bad); try { File.Move(old, exe); } catch { File.Move(bad, exe); throw; } try { File.Delete(bad); } catch { }
         }
     }
 

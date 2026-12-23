@@ -256,7 +256,13 @@ namespace Ltl
                         {
                             CopyParts(from);
                         }
-                        catch (Exception ex) { try { UnswapProgram(kept); } catch { } PutBack(before, here); EnsureRunner(false); end("Could not install its files (" + ex.Message + "). The program in use was kept.", false); return; }
+                        catch (Exception ex)
+                        {
+                            // (the new program stays when the old one's name cannot be given back: it puts its own files in at its first start, FinishUpdate)
+                            Exception stays = null; try { UnswapProgram(kept); } catch (Exception e) { stays = e; }
+                            PutBack(before, here); EnsureRunner(false);
+                            end("Could not install its files (" + ex.Message + "). " + (stays == null ? "The program in use was kept." : "The new program is in place already (" + stays.Message + "): close the Test Lab and open it again, and it finishes the update."), false); return;
+                        }
                         try { Directory.Delete(before, true); } catch { }
                         step(3, "ok");
                         // restart: the Test Lab swaps its program and opens again

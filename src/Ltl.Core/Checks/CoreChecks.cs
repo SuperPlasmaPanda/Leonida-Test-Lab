@@ -816,6 +816,7 @@ namespace Ltl
             DeepBuildsChecks.Run(step);
             DeepSharedCoreChecks.Run(step);
             DeepFlightTimingChecks.Run(step);
+            DeepQueueChecks.Run(step);
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });

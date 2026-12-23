@@ -45,7 +45,7 @@ namespace Ltl
     // The overlay's key in Play: "~", "F8", "Ctrl+Shift+O"... (setting OverlayKey).
     static class OverlayKey
     {
-        public static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
+        static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
         // (a key in Settings.txt that is none: "~", as Settings itself keeps)
         public static string InUse() => Parse(Shown(), out _, out _) ? Shown() : "~";
         public static bool Parse(string text, out uint mods, out uint vk)

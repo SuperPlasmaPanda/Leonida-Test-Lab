@@ -140,12 +140,12 @@ namespace Ltl
             send.Click += (s, e) =>
             {
                 send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
-                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true;
-                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) issue = BugReport.SendNow(f, out why); })
+                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true, refused = false;
+                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) { issue = BugReport.SendNow(f, out why); refused = issue == 0 && File.Exists(Path.Combine(BugReport.Refused, Path.GetFileName(f))); } })
                     .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (saved) { SetFrameContent(w, BugSent(w, issue, why)); return; }
-                        pubText.Text = "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
+                        if (saved && !refused) { SetFrameContent(w, BugSent(w, issue, why)); return; }
+                        pubText.Text = refused ? $"It was not taken: {why}. What you wrote is still here: change it and press Send again." : "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
                         send.Content = "Send"; cancel.IsEnabled = true; ready();
                     })));
             };

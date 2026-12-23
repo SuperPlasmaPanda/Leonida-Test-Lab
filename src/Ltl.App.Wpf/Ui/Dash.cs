@@ -142,8 +142,8 @@ namespace Ltl
         }
 
         // ---------- the tools under the leaderboard ----------
-        List<BuildLine> benchLines = new List<BuildLine>();
-        BoardRow DashPick() => cmp[0] ?? benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
+        List<BuildLine> benchLines = new List<BuildLine>(), foundLines = new List<BuildLine>();   // (every build of the board, and those the search leaves)
+        BoardRow DashPick() => cmp[0] ?? foundLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
         UIElement Dashboard()
         {
             var sel = DashPick(); var first = benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
@@ -295,7 +295,7 @@ namespace Ltl
         }
         UIElement BottleneckTool(string sel)
         {
-            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx("No GPU busy time for this run (PresentMon's GPU columns are missing).", 13, Txt3C);
+            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx($"No GPU busy time for this run ({SystemWords.Of(sel).Timer}'s GPU columns are missing).", 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
