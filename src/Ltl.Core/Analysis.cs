@@ -85,6 +85,14 @@ namespace Ltl
         {
             var w = writtenPages.Where(v => v != null).Select(v => v.Value).ToList(); return w.Count > 0 && w.Average() > 200 && w.Count(v => v > 200) >= Math.Max(2, w.Count / 10.0);
         }
+        // How much a reading (MB) grew in each second since the last second that had one. A second without one, and the first that has
+        // one, is 0: on Linux the first second can be blank, and all the game held then read as 6 GB loaded in one second.
+        internal static double[] Grown(double?[] v)
+        {
+            var o = new double[v.Length]; double? last = null;
+            for (int i = 0; i < v.Length; i++) { if (v[i] == null) continue; o[i] = last == null ? 0 : Math.Max(0, v[i].Value - last.Value); last = v[i]; }
+            return o;
+        }
         static double Shader(Dictionary<string, string> second) => U.TryD(second.Get("game_shader_write_mb_s"), out var v) ? v : -1;
         public static List<Part> Write(string dir)
         {
@@ -246,7 +254,7 @@ namespace Ltl
                 // the seconds that stuttered. Bursts that line up with stutters are streaming stutters.
                 if (telRows.Count > 5)
                 {
-                    var rd = Col(telRows, "game_disk_read_mb_s").Select(v => v ?? 0).ToArray(); var vm = Col(telRows, "game_vram_mb").Select(v => v ?? 0).ToArray(); var grow = vm.Select((v, i) => i == 0 ? 0 : Math.Max(0, v - vm[i - 1])).ToArray();
+                    var rd = Col(telRows, "game_disk_read_mb_s").Select(v => v ?? 0).ToArray(); var grow = Grown(Col(telRows, "game_vram_mb"));
                     var stSec = new HashSet<int>(); for (int i = 0; i < ft.Length; i++) if (ft[i] > 2 * med) stSec.Add(Math.Max(0, Math.Min(telRows.Count - 1, (int)Math.Round(times[i] - t0) - 1)));
                     double rmed = Med(rd); Func<int, bool> burst = i => (rd[i] > 2 * rmed && rd[i] >= 20) || grow[i] >= 50; var bursts = Enumerable.Range(0, rd.Length).Where(burst).ToList(); int both = bursts.Count(stSec.Contains);
                     add("Upload traffic: data loaded while timed", $"The game read {rd.Average():0.0} MB a second from disk on average ({rd.Max():0} MB in its heaviest second) and its memory on the card grew by {grow.Sum():0} MB in all. " + (bursts.Count == 0 ? "No bursts: nothing large was loaded while it was timed." : $"{bursts.Count} seconds had a burst (a read over twice the usual, or 50 MB more on the card)" + (stSec.Count > 0 ? $"; {both} of the {stSec.Count} seconds that stuttered were burst seconds" + (both >= 0.5 * stSec.Count ? ": the stutters are streaming stutters." : ": most stutters have another cause.") : "; none of them stuttered: the build streams without hitching.")), null, null, "upload");
