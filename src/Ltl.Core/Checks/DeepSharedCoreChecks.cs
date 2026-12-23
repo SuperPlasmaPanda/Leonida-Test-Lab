@@ -174,6 +174,10 @@ namespace Ltl
                 foreach (var ok in new[] { "vodka-0.9.1-r1", "a_b.c", new string('a', 114) }) Must(QueueCheck.NameProblem(ok) == null, QueueCheck.NameProblem(ok));
                 foreach (var no in new[] { "my test-r1", "caf\u00e9-r1", "a,b", "a+b", "a'b", "a/b", "", "con-r1", "nul.x-r1", "a.-r1", new string('a', 115) }) Must(QueueCheck.Problems(new[] { no, "REPO=x" }, out _).Count > 0, no + " was let in");
             });
+            step("a run over an hour long still reads as going on", () =>
+            {
+                Must(Data.Going("Timing (85%, 125:00)") && Data.Going("Timing (85%, 05:00)") && !Data.Going("external: timed"), "read wrong"); Must(!Data.Over("Timing (85%, 125:00)"), "read as over");
+            });
         }
     }
 }

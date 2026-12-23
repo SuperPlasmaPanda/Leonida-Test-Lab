@@ -356,7 +356,7 @@ namespace Ltl
             public void Progress(string phase, double pct)
             {
                 int p = (int)Math.Max(0, Math.Min(100, pct));
-                try { U.Write(Status, $"{phase} ({p}%, {Took:mm\\:ss})"); } catch { }
+                try { U.Write(Status, $"{phase} ({p}%, {Minutes(Took)})"); } catch { }
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
