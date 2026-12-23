@@ -21,7 +21,7 @@ namespace Ltl
                 var longAgo = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
                 void Unpacked(string to, string code, string shader)
                 {
-                    foreach (var (name, text) in new[] { ("Cargo.toml", "[workspace]"), (Path.Combine("src", "main.rs"), code), (Path.Combine("src", "sky.slang"), shader) }) { var f = Path.Combine(to, name); U.Write(f, text); File.SetLastWriteTimeUtc(f, longAgo); }
+                    foreach (var (name, text) in new[] { ("downloaded-from.txt", Runner.TimesTold + "\r\n"), ("Cargo.toml", "[workspace]"), (Path.Combine("src", "main.rs"), code), (Path.Combine("src", "sky.slang"), shader) }) { var f = Path.Combine(to, name); U.Write(f, text); File.SetLastWriteTimeUtc(f, longAgo); }
                 }
                 void Again(string code, string shader)
                 {
@@ -33,6 +33,9 @@ namespace Ltl
                     Unpacked(dest, "one", "blue"); U.Write(exe, "built"); File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddMinutes(-5));
                     if (Runner.ChangedSince(dest, exe) != null) throw new Exception("compiled again with nothing changed");
                     Again("one", "blue"); if (Runner.ChangedSince(dest, exe) != null) throw new Exception("the same code again counts as changed");
+                    U.Write(Path.Combine(dest, "downloaded-from.txt"), "link: x\r\n"); Again("one", "blue"); if (Runner.ChangedSince(dest, exe) == null) throw new Exception("a game an older Test Lab may have left behind its code is not compiled");
+                    File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddSeconds(5)); Again("one", "blue"); if (Runner.ChangedSince(dest, exe) != null) throw new Exception("compiled again every time");
+                    File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddMinutes(-5)); foreach (var f in Directory.GetFiles(dest, "*", SearchOption.AllDirectories)) if (f != exe) File.SetLastWriteTimeUtc(f, longAgo);
                     Again("two", "blue"); if (Path.GetFileName(Runner.ChangedSince(dest, exe)) != "main.rs") throw new Exception("new code with an old time is not compiled: the old game is tested");
                     File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddSeconds(5));
                     Again("two", "red"); File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddMinutes(-5)); File.SetLastWriteTimeUtc(Path.Combine(dest, "src", "main.rs"), longAgo);
@@ -51,6 +54,8 @@ namespace Ltl
                     // (a file that cannot be moved, on every system: its name is taken there, and _02 makes it longer than a name may be)
                     U.Write(cur, "zq-warm\r\n"); U.Write(Path.Combine(queue, stuck), "zq-a\r\n"); U.Write(Path.Combine(paused, stuck), "zq-c\r\n"); U.Write(Path.Combine(queue, "2.txt"), "zq-b\r\n");
                     if (RunRecovery.HoldWarmUp(cur, queue, paused) != 2 || File.Exists(cur) || File.Exists(Path.Combine(queue, "2.txt")) || !File.Exists(Path.Combine(queue, stuck))) throw new Exception("the warm-up, or the tests that need it, would start");
+                    U.Write(cur, "zq-warm\r\n"); U.Write(Path.Combine(queue, "a-retry-zq-warm.txt"), "zq-warm\r\nRETRY=1\r\n");
+                    if (RunRecovery.HoldWarmUp(cur, queue, paused) != 1 || File.Exists(cur) || !File.Exists(Path.Combine(paused, "a-retry-zq-warm.txt"))) throw new Exception("a warm-up whose next try was queued would start by itself");
                 }
                 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
             });

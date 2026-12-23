@@ -30,6 +30,8 @@ namespace Ltl
             foreach (var f in Lab.QueueFiles(queue))
                 try { File.Move(f, Data.FreePath(paused, Path.GetFileName(f))); moved++; }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("hold a queued test", e, Path.GetFileName(f)); }
+            // (its next try was queued already, and waits now too: that one stands for it)
+            if (QueuedAgain(U.First(cur), paused, queue)) { File.Delete(cur); return moved; }
             File.Move(cur, Data.FreePath(paused, $"0-again-{DateTime.Now:HHmmss}.txt"));
             return moved + 1;
         }
@@ -47,6 +49,8 @@ namespace Ltl
             if (!(was.Length > 2 && was[0] == label && was[2] == "closed")) n++;
             Note(note, $"{label}\r\n{n}\r\n"); return n;
         }
+        // The status of a test that waits for the person after that.
+        internal const string CutTwice = "waiting: cut off twice, it does not start by itself";
         static void Note(string note, string text) { try { U.Write(note, text); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("note a test cut off", e); } }
         internal static void Closed(string note, string label)
         {

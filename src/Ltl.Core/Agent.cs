@@ -902,11 +902,12 @@ namespace Ltl
                     st = labels.Select(l => { var s = Status(l) ?? ""; bool fin = Data.Over(s); var pm = fin ? Data.PmStats(l) : null; return new D { ["label"] = l, ["status"] = s == "" ? null : s, ["finished"] = fin, ["fps"] = pm != null ? (object)Math.Round(pm[0], 2) : null }; }).ToList();
                     // (a name that is nowhere, cancelled or misspelt, never finishes. Looked at twice: a test is between two folders for a moment)
                     var was = gone; gone = st.Where(x => !(bool)x["finished"] && NameInUse((string)x["label"]) == null).Select(x => (string)x["label"]).ToList();
-                    bool nothing = st.All(x => (bool)x["finished"] || (was.Contains((string)x["label"]) && gone.Contains((string)x["label"])));
+                    bool nothing = st.All(x => (bool)x["finished"] || (string)x["status"] == RunRecovery.CutTwice || (was.Contains((string)x["label"]) && gone.Contains((string)x["label"])));
                     if (nothing || DateTime.Now >= end) break;
                     Thread.Sleep(5000);
                 }
                 var o = new D { ["all_finished"] = st.All(x => (bool)x["finished"]), ["runs"] = st, ["current_run"] = CurrentRun(), ["window_open"] = WindowOpen() };
+                var held = st.Where(x => (string)x["status"] == RunRecovery.CutTwice).Select(x => (string)x["label"]).ToList(); if (held.Count > 0) o["held"] = $"Cut off twice in a row (did the PC freeze or go off?): {string.Join(", ", held)}. {RunRecovery.Resume}";
                 if (gone.Count > 0) o["not_there"] = $"No test of this name is queued, going on or finished (cancelled, or misspelt): {string.Join(", ", gone)}";
                 return o;
             });

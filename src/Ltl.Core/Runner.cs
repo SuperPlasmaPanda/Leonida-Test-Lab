@@ -427,7 +427,7 @@ namespace Ltl
             {
                 U.KillGame(); // OwnGames restores only matching process IDs and creation times.
                 var label = File.ReadLines(cur).FirstOrDefault();
-                if ((label != null && label == over || RunRecovery.Completed(label, sum) || RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
+                if ((label != null && label == over || RunRecovery.Completed(label, sum) || !IsWarmUp(label) && RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
             }
             RemoveInputStubs();
             RunRecovery.Retry(); retryAt = Clock + 300;
@@ -442,7 +442,7 @@ namespace Ltl
                     if (!wait) Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished");
                     else
                     {
-                        File.Delete(CutNote); try { U.Write(Lab.R(again + "-status.txt"), "waiting: cut off twice, it does not start by itself"); } catch (Exception e) { Diagnostics.Log("write status", e, again); }
+                        File.Delete(CutNote); try { U.Write(Lab.R(again + "-status.txt"), RunRecovery.CutTwice); } catch (Exception e) { Diagnostics.Log("write status", e, again); }
                         Event($"{again}: cut off for the second time in a row without the Test Lab being closed (did the PC freeze or go off?). It does not start by itself again: {RunRecovery.Resume}. The other tests go on.");
                     }
                 }
