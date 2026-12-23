@@ -280,7 +280,8 @@ namespace Ltl
                 if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
                 if (dryRun) return null;
                 var route = (Json.S(run, "route") ?? "") != "";
-                var save = SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
+                // (the save the test was made with; not kept in runs from before 24 Dec 2026: then the one here now)
+                var save = Json.S(run, "save_fingerprint") is { Length: > 0 } kept ? kept : SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
                 var r = Make(run, check, BugReport.LabId(), save, ms);
                 lock (gate)
                 {

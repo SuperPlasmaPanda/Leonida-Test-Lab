@@ -22,6 +22,7 @@ namespace Ltl
         public string Label, Tree, Exe, Background, ExternalAt, Result, Stage, Memory, StageTimes, Cache;
         public string[] Lines = new string[0];
         public DateTime Started;
+        public string Save;   // (the save it started from: Community.SaveFingerprint)
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
         public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
         public double? InFrontS, TimedSeenS, CoveredS; public string ShownOn; public int ScreenHz;   // (the game's window in front while timed: seconds of the seconds looked at; the screen's refresh)
@@ -154,7 +155,7 @@ namespace Ltl
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
                 ["measured"] = measured, ["method"] = method, ["route"] = route,
-                ["measurement"] = x.Measurement?.Describe(),
+                ["measurement"] = x.Measurement?.Describe(), ["save_fingerprint"] = x.Save,
                 ["frames"] = stats,
                 // (a flight's own numbers from the route benchmark, beside PresentMon's: a cross-check)
                 ["route_bench"] = flightPm ? result?.Stats() : null,

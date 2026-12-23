@@ -259,6 +259,7 @@ namespace Ltl
             if (Directory.Exists(bench)) U.CopyDir(bench, data);
             var saveCheck = SaveEntry(data);
             if (!File.Exists(saveCheck) && !Directory.Exists(saveCheck)) { r.Done("not run: the benchmark save is missing (Benchmark save folder)"); return null; }
+            string save = null; try { save = Community.SaveFingerprint(data); } catch (Exception ex) { Err($"{r.Label}: the save's fingerprint could not be made: {ex.Message}"); }   // (now: the game writes into this copy)
             // INI=key = value; key = value: options for builds that read them only from their settings file (settings.ini beside
             // the title's saves, e.g. CNF 1.0.9 dropped its LARP_ switches). Written into this run's own save copy, never the benchmark save.
             if (!string.IsNullOrWhiteSpace(r.Key("INI"))) Ini.Set(Path.Combine(data, "7952987A", "settings.ini"), r.Key("INI"), Event);
@@ -362,7 +363,7 @@ namespace Ltl
                     Event($"{r.Label}: warm-up: {inWorld}={n} (shaders made in the world on up to {n} of {Environment.ProcessorCount} threads, as many as the build's own {all} allows for this PC's memory; the timed runs keep the build's own)");
                 }
             }
-            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
+            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Save = save, Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Os.Helper.PresentMon() == null) GetPresentMon(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
