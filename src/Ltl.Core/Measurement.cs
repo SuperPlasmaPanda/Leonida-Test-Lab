@@ -38,8 +38,12 @@ namespace Ltl
             };
         }
 
+        // A camera flight's kind since its timing waits for the game's picture (Lab 3.0.1). Flights before it (v1) were timed
+        // through a black screen and read too high: never compared with these.
+        internal const string Flight = "v2";
+
         internal string Key => Trigger == "untimed" || RouteHash == "unknown" || ScriptHash.Contains("unknown")
-            ? null : $"v1/{Trigger}/{Seconds}/{RouteHash}/{ScriptHash}/{(Press ? 1 : 0)}";
+            ? null : $"{(string.IsNullOrEmpty(RouteHash) ? "v1" : Flight)}/{Trigger}/{Seconds}/{RouteHash}/{ScriptHash}/{(Press ? 1 : 0)}";
 
         internal Dictionary<string, object> Describe() => new Dictionary<string, object>
         {
@@ -73,7 +77,7 @@ namespace Ltl
             {
                 var digest = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key.ToUpperInvariant()));
                 var id = BitConverter.ToString(digest, 0, 8).Replace("-", "");
-                return "Route / " + name + " / " + (key.StartsWith("v1/") ? "" : "legacy ") + id + (tools == "" ? "" : " / " + tools);
+                return "Route / " + name + " / " + (key.StartsWith(Flight + "/") ? "" : "legacy ") + id + (tools == "" ? "" : " / " + tools);
             }
         }
 

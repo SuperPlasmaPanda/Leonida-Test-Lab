@@ -58,7 +58,8 @@ namespace Ltl
             foreach (var x in U.Lines(Lab.R(last + "-switches.txt")))
             {
                 var t = x.Trim('﻿').TrimEnd();
-                if (t == "" || t.EndsWith("(from its launcher)") || RunTools.ToolKey.IsMatch(t) || Regex.IsMatch(t, "^(WHY|COMPILE|PREPARE|FETCH|ENGINE|CMD|PROFILE|UPROF|REFERENCE|WORLDROWS|VISUAL|PRESENTMON)=")) continue;
+                if (t == "" || t.EndsWith("(from its launcher)") || RunTools.ToolKey.IsMatch(t) || Regex.IsMatch(t, "^(WHY|FROM|REDO|RETRY|COMPILE|PREPARE|FETCH|ENGINE|CMD|PROFILE|UPROF|REFERENCE|WORLDROWS|VISUAL|PRESENTMON)=")) continue;
+                if (t == "LAUNCHER=capture") t = "LAUNCHER=1";   // (its launcher as it is now; and REDO=, RETRY= are the runner's marks on that one run, as in the agent's clone_run)
                 if (t.StartsWith("REPO="))
                 {
                     // (a build measured in another folder before: the one of the same name in Builds)

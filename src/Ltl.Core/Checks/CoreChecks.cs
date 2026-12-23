@@ -234,6 +234,8 @@ namespace Ltl
             });
             step("bug report scrubber", () =>
             {
+                foreach (var (from, to) in new[] { (@"opened \\?\C:\Users\John Smith\Private Stuff\x.rpf", "opened <path>"), (@"a \\?\D:\Private\a.dll b", @"a <path>\a.dll b"), (@"'\\\\?\\C:\\Users\\John\\a.log'", @"'<path>\a.log'") })
+                { var got = BugReport.Scrub(from, "maxp", "DESKTOP-ABC"); if (got != to) throw new Exception($"\"{from}\" became \"{got}\""); }
                 var s = BugReport.Scrub(@"E:\Games\GTA 6\Leonida Test Lab\Data\My save\7952987A\settings.ini, C:\Users\maxp\AppData\x\_nvngx.dll on DESKTOP-ABC at 192.168.1.20 mac 00:1A:2B:3C:4D:5E maxp@example.com \\server\share\x S-1-5-21-1-2-3 driver 32.0.15.6614 at 05:08:26 maxp", "maxp", "DESKTOP-ABC");
                 foreach (var w in new[] { "Games", "Leonida", "My save", "7952987A", "AppData", "maxp", "DESKTOP-ABC", "192.168", "00:1A", "example.com", "server", "S-1-5" }) if (s.Contains(w)) throw new Exception($"left \"{w}\" in: {s}");
                 if (!s.Contains("<path>\\_nvngx.dll") || !s.Contains("32.0.15.6614") || !s.Contains("05:08:26")) throw new Exception("scrubbed too much: " + s);
@@ -251,6 +253,19 @@ namespace Ltl
                 var u1 = BugReport.MakeUser(true, "Play does nothing", @"Clicked Play, see C:\Users\maxp\x.txt", "a-1.0", null, logs); var u2 = BugReport.MakeUser(false, "Play does nothing", "x", "a-1.0", null, logs);
                 var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
                 if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
+            });
+            step("the bug button's logs hold the last benchmark's game log", () =>
+            {
+                var label = "selftest-log-" + Guid.NewGuid().ToString("N"); var log = Lab.R(label + "-ztrx.log"); var err = Lab.R(label + "-ztrx.err");
+                try
+                {
+                    U.Write(log, "printed by the game\r\n"); U.Write(err, string.Join("\r\n", Enumerable.Range(1, 200).Select(i => $@"line {i} " + new string('x', 300) + @" C:\Users\someone\secret.sav")) + "\r\nthe last line\r\n");
+                    var logs = BugReport.RecentLogs(null, "x"); var t = logs.FirstOrDefault(l => l.Key.StartsWith("Last benchmark")).Value;
+                    if (t == null || !t.Contains("the last line")) throw new Exception("not attached: " + t);
+                    if (t.Contains("someone") || t.Length > BugReport.LogMax + 1) throw new Exception("not scrubbed or too long: " + t.Length);
+                    if (logs.Count > 8 || logs.Any(l => l.Key.Length > 80)) throw new Exception("more than the relay takes: " + logs.Count);
+                }
+                finally { File.Delete(log); File.Delete(err); }
             });
             step("anonymous stats", () =>
             {
@@ -359,6 +374,19 @@ namespace Ltl
                 if (!Runner.IsPlayName("Play") || !Runner.IsPlayName("play-x") || !Runner.IsPlayName("Play Series S") ||
                     !Runner.IsPlayName("ltl_play") || Runner.IsPlayName("display") || Runner.IsPlayName("replay"))
                     throw new Exception("A helper such as display.ps1 is taken for a play file.");
+            });
+            step("a launcher that is a window is known, and not opened (issue #36)", () =>
+            {
+                foreach (var t in new[] { "$window = [Windows.Markup.XamlReader]::Parse($xaml)", "$Win = [System.Windows.Markup.XamlReader]::Load($reader)", "$form = New-Object System.Windows.Forms.Form",
+                    "$f = [System.Windows.Forms.Form]::new()", "$w = New-Object -TypeName System.Windows.Window", "x\r\n[void][System.Windows.Forms.Application]::Run($form)" })
+                    if (!Runner.DrawsWindow(t)) throw new Exception("not taken for a window: " + t);
+                foreach (var t in new[] { "", "$env:LARP_RT = '1'\r\n& $exe run $game --execute", "$d = New-Object System.Windows.Forms.FolderBrowserDialog\r\nif ($d.ShowDialog() -eq 'OK') { }",
+                    "[System.Windows.Forms.MessageBox]::Show('no game')", "# $form = New-Object System.Windows.Forms.Form", "Add-Type -AssemblyName System.Windows.Forms" })
+                    if (Runner.DrawsWindow(t)) throw new Exception("taken for a window: " + t);
+                DateTime? since = null; var t0 = new DateTime(2026, 12, 23);
+                if (Runner.WaitsForClick(true, t0, ref since) || Runner.WaitsForClick(true, t0.AddSeconds(4), ref since)) throw new Exception("a window just opened is taken for one that waits");
+                if (Runner.WaitsForClick(false, t0.AddSeconds(4.5), ref since) || Runner.WaitsForClick(true, t0.AddSeconds(6), ref since)) throw new Exception("a window that closed still counts");
+                if (!Runner.WaitsForClick(true, t0.AddSeconds(11), ref since)) throw new Exception("a window that stays open is not told");
             });
             step("optional WPR CSV", () =>
             {
@@ -546,6 +574,25 @@ namespace Ltl
                         saved.SummaryRow != facts.SummaryRow || saved.Result != "done") throw new Exception("Recovery lost run data");
                 }
                 finally { File.Delete(path); }
+            });
+            step("a finished game is never played again", () =>
+            {
+                // Its result cannot be written (a folder has its file's name, and its row is wrong): the claim on the queue goes all the same, and the status says why.
+                var label = "selftest-over-" + Guid.NewGuid().ToString("N"); var cur = Lab.R(label + "-current.txt"); string said = null;
+                var blocked = Lab.R(label + "-pending-export.json");
+                var facts = new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done", SummaryRow = "another run,time" };
+                try
+                {
+                    U.Write(cur, label); Directory.CreateDirectory(blocked);
+                    Runner.Finish(facts, cur, s => said = s);
+                    if (File.Exists(cur)) throw new Exception("the test stayed claimed: its game would be played again");
+                    if (said == null || !said.StartsWith("not saved")) throw new Exception("the person is not told: " + said);
+                }
+                finally { if (Directory.Exists(blocked)) Directory.Delete(blocked); File.Delete(cur); }
+                RunFacts no(string rejection, string result = "done") => new RunFacts { Label = label, Rejection = rejection, Result = result };
+                if (BugReport.NoResult(no("not timed: PresentMon recorded no frames (see x)")) == null) throw new Exception("a test with no frames is not reported");
+                foreach (var x in new[] { no(null), no("skipped"), no("the game's window had a person's keyboard or mouse"), no("not counted: shaders were compiled while it flew", "done (not counted: shaders were compiled while it flew; run once more)") })
+                    if (BugReport.NoResult(x) != null) throw new Exception("reported, and no bug: " + (x.Rejection ?? "a good run"));
             });
             step("archive retention", () =>
             {
@@ -742,6 +789,7 @@ namespace Ltl
             });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
+            BuildSettingsChecks.Run(step);
             Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
@@ -880,6 +928,12 @@ namespace Ltl
                 must("card at the end: 90% busy, the game held 16000 MB of video memory (98% of the card's 16303 MB)\nexception: 0x887a0005 in d3d12.dll (10:00:00)", "video memory ran out");
                 must("exception: 0xc0000005 in nvwgf2umx.dll (10:00:00)", "the graphics driver (nvwgf2umx.dll) read or wrote");
                 must("exception: 0xc0000005 in game-image-1.dll (10:00:00)", "the build's own code (game-image-1.dll)");
+                // (the makers' upscaler files start with their names too: FSR's and DLSS's are not the driver)
+                must("exception: 0xc0000005 in amd_fidelityfx_upscaler_dx12.dll (10:00:00)", "the upscaler (amd_fidelityfx_upscaler_dx12.dll)");
+                must("exception: 0xc0000005 in nvngx_dlss.dll (10:00:00)", "the upscaler (nvngx_dlss.dll)");
+                must("exception: 0xc0000005 in libxess.dll (10:00:00)", "the upscaler (libxess.dll)");
+                must("exception: 0xc0000005 in amdxc64.dll (10:00:00)", "the graphics driver (amdxc64.dll)");
+                must("exception: 0xc0000005 in atidxx64.dll (10:00:00)", "the graphics driver (atidxx64.dll)");
                 must("windows memory at the end: 97% of the commit limit", "ran out of memory");
                 must("last lines of the game's own output:\n  thread 'main' panicked at src/x.rs", "panic");
                 must("the game's own crash report: nativ64: fatal SIGSEGV (11) at address 0x3e80005fa70, rip 0x794b360a0ac2\nlast lines of the game's own output:\n  nativ64: rip 0x794b360a0ac2", "read or wrote memory it must not (SIGSEGV), by its own crash report (it caught");
@@ -1025,6 +1079,14 @@ namespace Ltl
                 Directory.CreateDirectory(Path.Combine(rdir, "dlss")); File.WriteAllText(Path.Combine(rdir, "dlss", "nvngx_dlss.dll"), ""); Directory.CreateDirectory(Path.Combine(rdir, "fsr"));
                 var told = string.Join(";", Runtimes.Folders(rexe, "LARP_").Select(kv => kv.Key + "=" + kv.Value));
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
+                // (a download that stopped after DirectX, or a card of another maker since: the card's own upscaler is still to be fetched)
+                const string fetches = "param([string[]]$Components = @('D3D12','FSR','DLSS','XeSS'))";
+                if (!Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("an AMD card without the FSR files: not noticed");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "nvidia")) throw new Exception("DLSS files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler("param($Components = @('D3D12'))", new[] { rdir }, "amd")) throw new Exception("a build whose script has no FSR: asked for it");
+                File.WriteAllText(Path.Combine(rdir, "fsr", "amd_fidelityfx_loader_dx12.dll"), "");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("FSR files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "")) throw new Exception("an unknown card: asked for an upscaler");
                 Directory.Delete(rdir, true);
             });
             step("analysis: the card timer's parts, the upload traffic, the files read and a card crash each have their category (what has none lands in Setup)", () =>
@@ -1046,6 +1108,67 @@ namespace Ltl
         // What the runner decides a game is doing, and whether it is making shaders: in both the regression checks and the self test.
         static void WatchChecks(Action<string, Action> step, List<string> log)
         {
+            step("a run is over only when its last status says so, never while a camera flight's capture is finishing", () =>
+            {
+                foreach (var (st, over) in new[] { ("done (external: timed by PresentMon from 117 s, 02:22 in all)", true), ("external: timed by PresentMon for 30 s", true), ("not run: no game", true), ("build failed", true), ("not done: no game was built", true),
+                    ("Flight done: PresentMon finishing (96%, 04:10)", false), ("Writing the results (99%, 04:20)", false), ("waiting: fps timing needs Windows' permission (press Start tests)", false), ("Report pending after an error: the disk is full, not done", false), ("", false) })
+                    if (Data.Over(st) != over) throw new Exception($"\"{st}\" is read as {(over ? "still going" : "over")}");
+            });
+            step("a run done again under its name is read again, never shown with its earlier try's frames", () =>
+            {
+                // (each run's answers were kept until the Lab closed, also when the run was repeated and its files were new)
+                var label = "selftest-again-" + Guid.NewGuid().ToString("N"); var pm = Lab.R(label + "-presentmon.csv"); var sum = Lab.R("summary.csv"); bool made = !File.Exists(sum);
+                void Try(double ms)
+                {
+                    File.WriteAllLines(pm, new[] { "CPUStartTimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 100).Select(i => U.F(i * ms, "0.0") + "," + U.F(ms, "0.0"))));
+                    RunRecovery.Publish(new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done (external: timed)" });
+                }
+                try
+                {
+                    if (made) U.Write(sum, "label,when\r\n");
+                    foreach (var ms in new[] { 20.0, 40.0 })
+                    {
+                        Try(ms); var f = Data.FramesOf(label); var p = Data.PmStats(label);
+                        if (f == null || f.Ms[0] != ms) throw new Exception($"frames of {ms} ms are shown as {(f == null ? "none" : U.F(f.Ms[0], "0.0"))}");
+                        if (p == null || Math.Abs(p[0] - 1000 / ms) > 0.01) throw new Exception($"{1000 / ms} fps is shown as {(p == null ? "none" : U.F(p[0], "0.0"))}");
+                    }
+                }
+                finally
+                {
+                    foreach (var f in Directory.GetFiles(Lab.Results, label + "*")) File.Delete(f); if (made) File.Delete(sum);
+                    var kept = Lab.R("pm-cache.csv"); if (File.Exists(kept)) File.WriteAllLines(kept, File.ReadAllLines(kept).Where(l => !l.StartsWith(label + ",")));
+                    var dir = Path.Combine(Lab.Export, Report.BuildName(label)); if (dir.Contains("selftest-again-") && Directory.Exists(dir)) Directory.Delete(dir, true);
+                }
+            });
+            step("a name the Test Lab makes itself is always free, also for a second test in the same minute", () =>
+            {
+                // (the name is the build and the time to the minute: "Queue it" refused the Lab's own name for the second test)
+                var name = "selftest-name-" + Guid.NewGuid().ToString("N"); var held = Lab.R("queue-held"); bool made = !Directory.Exists(held); var f = Path.Combine(held, name + ".txt");
+                void Is(string want) { var got = Data.FreeName(name); if (got != want) throw new Exception($"{got} instead of {want}"); }
+                try
+                {
+                    Is(name);
+                    File.WriteAllText(Lab.R(name + "-r1-status.txt"), "done"); Is(name + "_2");
+                    if (Data.NameUsed(name + "_2")) throw new Exception("a free name counts as used");
+                    Directory.CreateDirectory(held); File.WriteAllText(f, name + "_2-warm\r\n"); Is(name + "_3");
+                    if (!Data.NameUsed(name)) throw new Exception("a used name counts as free");
+                }
+                finally { File.Delete(Lab.R(name + "-r1-status.txt")); if (File.Exists(f)) File.Delete(f); if (made && Directory.Exists(held)) Directory.Delete(held); }
+            });
+            step("benchmark again: a repeated run's own marks are not copied to the new test", () =>
+            {
+                // (REDO=2 or RETRY=1 copied along: the new test is never run again after a touched mouse, and one crash sets the build aside)
+                var key = "selftest-marks-" + Guid.NewGuid().ToString("N"); var sw = Lab.R(key + "-r1-switches.txt"); var tree = Path.Combine(Path.GetTempPath(), key); Directory.CreateDirectory(tree);
+                try
+                {
+                    File.WriteAllLines(sw, new[] { "REPO=" + tree, "ARGS=--console series-x", "VODKA_VSYNC=0", "LAUNCHER=capture", "FROM=x", "RETRY=1", "REDO=2" });
+                    var lines = Setups.AgainLines(new Setup { Key = key, Mode = "X", Labels = key + "-r1" }, 2, "again", out var problem);
+                    if (lines == null) throw new Exception(problem);
+                    if (lines.FirstOrDefault(l => Regex.IsMatch(l, "^(REDO|RETRY|FROM)=")) is string mark) throw new Exception(mark + " was copied");
+                    if (!lines.Contains("LAUNCHER=1") || !lines.Contains("VODKA_VSYNC=0")) throw new Exception("settings lost: " + string.Join(" ", lines));
+                }
+                finally { File.Delete(sw); Directory.Delete(tree, true); }
+            });
             step("recorded runs", () =>
             {
                 // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start
@@ -1084,6 +1207,59 @@ namespace Ltl
                     if (Data.GroupKey("zz-a") != "zz" || Data.GroupKey("zz-b-r2") != "zz" || Data.GroupKey("zz-c") != "zz-c" || Data.GroupKey("yy-r3") != "yy") throw new Exception("GroupKey: " + Data.GroupKey("zz-a") + ", " + Data.GroupKey("zz-b-r2") + ", " + Data.GroupKey("zz-c") + ", " + Data.GroupKey("yy-r3"));
                 }
                 finally { Data.SetHandRepeats(null); }
+            });
+            step("archived runs and notes stay with their runs when name-a and name-b become one row", () =>
+            {
+                KeyValuePair<string, string> R(string label) => new KeyValuePair<string, string>(label, "x");
+                var files = new[] { Lab.R("archived.txt"), Lab.R("notes.txt") }; var were = files.Select(f => File.Exists(f) ? File.ReadAllBytes(f) : null).ToArray();
+                void Group(params string[] labels) => Data.SetHandRepeats(Data.HandRepeats(labels.Select(R), l => Data.ArchivedRun("X", l)));
+                void Is(bool ok, string what) { if (!ok) throw new Exception(what + " | " + string.Join(", ", U.Lines(files[0])) + " | " + string.Join(", ", U.Lines(files[1]))); }
+                bool Arch(string key) => Data.Archived().Contains("X|" + key);
+                try
+                {
+                    // archived and noted run by run (all of 2.0): the one row they are now is archived and has the note
+                    U.Write(files[0], "X|zq-a\r\nX|zq-b\r\n"); U.Write(files[1], "X|zq-a\tthe first\r\nX|zq-b\tthe first\r\n");
+                    Group("zq-a", "zq-b"); Is(Data.GroupKey("zq-a") == "zq" && Arch("zq"), "archived run by run, and the row is back"); Is(Data.Note("X", "zq") == "the first", "the note is gone: " + Data.Note("X", "zq"));
+                    // one of them archived: it stays away and is not in the others' average
+                    U.Write(files[0], "X|zq-a\r\n"); Group("zq-a", "zq-b", "zq-c");
+                    Is(Data.GroupKey("zq-a") == "zq-a" && Arch("zq-a") && Data.GroupKey("zq-b") == "zq" && Data.GroupKey("zq-c") == "zq" && !Arch("zq"), "one archived run of three");
+                    // the row archived, noted and brought back: kept by the runs' own names, so it holds however they are grouped
+                    U.Write(files[0], ""); U.Write(files[1], ""); Group("zq-a", "zq-b"); Data.ToggleArchived("X", "zq"); Data.SetNote("X", "zq", "both");
+                    Is(Arch("zq"), "the row is not archived"); Data.SetHandRepeats(null); Is(Arch("zq-a") && Arch("zq-b") && Data.Note("X", "zq-b") == "both", "lost once they are rows of their own");
+                    Group("zq-a", "zq-b"); Data.ToggleArchived("X", "zq"); Data.SetNote("X", "zq", ""); Is(!Arch("zq") && !Arch("zq-a") && !Arch("zq-b") && Data.Note("X", "zq") == "", "not brought back whole");
+                    // archived as a row by 3.0.0 (the row's name in the file)
+                    U.Write(files[0], "X|zq\r\n"); Is(Arch("zq"), "archived by 3.0.0"); Data.ToggleArchived("X", "zq"); Is(!Arch("zq"), "archived by 3.0.0, not brought back");
+                }
+                finally { Data.SetHandRepeats(null); for (int i = 0; i < files.Length; i++) if (were[i] == null) File.Delete(files[i]); else File.WriteAllBytes(files[i], were[i]); }
+            });
+            step("a shader warm-up cut off by closing the Lab waits, and never starts by itself", () =>
+            {
+                var root = Lab.R("selftest-hold-" + Guid.NewGuid().ToString("N")); string cur = Path.Combine(root, "current.txt"), queue = Path.Combine(root, "q"), paused = Path.Combine(root, "p");
+                try
+                {
+                    U.Write(cur, "zq-warm\r\nWHY=x\r\n"); U.Write(Path.Combine(queue, "1.txt"), "zq-a\r\n");
+                    if (RunRecovery.HoldWarmUp(cur, queue, paused) != 2 || File.Exists(cur) || Directory.GetFiles(queue).Length != 0) throw new Exception("the warm-up, or the tests that need it, would start");
+                    var held = Lab.QueueFiles(paused).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).Select(U.First).ToArray(); if (string.Join(",", held) != "zq-warm,zq-a") throw new Exception("waiting: " + string.Join(",", held));
+                    U.Write(cur, "zq-b\r\n"); if (RunRecovery.HoldWarmUp(cur, queue, paused) != 0 || !File.Exists(cur)) throw new Exception("a benchmark is not a warm-up");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
+            step("the build list goes by name, the newest version of a build first", () =>
+            {
+                var got = string.Join(",", KnownBuild.ByName(new[] { "vodka-0.9.1", "bandaid-0.0.4", "vodka-0.9.0-rc.2", "beer-0.13.2", "vodka-0.10.0", "tequila-0.5.1", "vodka-0.9.0", "dilih-1.5-rc6", "CNF-1.0.17" }.Select(n => new KnownBuild { Name = n })).Select(b => b.Name));
+                if (got != "bandaid-0.0.4,beer-0.13.2,CNF-1.0.17,dilih-1.5-rc6,tequila-0.5.1,vodka-0.10.0,vodka-0.9.1,vodka-0.9.0,vodka-0.9.0-rc.2") throw new Exception(got);
+            });
+            step("a build is listed once, and a work folder (_name) is no build", () =>
+            {
+                var id = "zq" + Guid.NewGuid().ToString("N").Substring(0, 8); var made = new List<string>(); string one = Path.Combine(Lab.Builds, id), work = Path.Combine(Lab.Builds, "_" + id);
+                void Record(string name, string folder, string set) { var exe = Path.Combine(folder, "bin", "larp.exe"); U.Write(exe, "x"); var f = Lab.R(Path.Combine("launchers", name + ".txt")); made.Add(f); U.Write(f, $"launch.ps1\r\n{exe}\r\n\r\n{folder}{Path.DirectorySeparatorChar}\r\n{set}\r\n"); }
+                try
+                {
+                    Record(id, one, "LARP_RR=off"); Record(id + "_bin", one, "LARP_RR=on"); File.SetLastWriteTimeUtc(made[0], DateTime.UtcNow.AddHours(-1)); Record("_" + id, work, "LARP_RR=on");
+                    var all = Data.KnownBuilds(); var mine = all.Where(b => (b.Dir ?? "").Contains(id)).ToList();
+                    if (mine.Count != 1 || mine[0].Name != id || !mine[0].Settings.Contains("LARP_RR=on")) throw new Exception("listed: " + string.Join(", ", mine.Select(b => b.Name + " " + string.Join(" ", b.Settings))));
+                }
+                finally { foreach (var f in made) File.Delete(f); foreach (var d in new[] { one, work }) if (Directory.Exists(d)) Directory.Delete(d, true); }
             });
             step("game watch", () =>
             {

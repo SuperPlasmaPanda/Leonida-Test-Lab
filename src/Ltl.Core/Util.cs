@@ -31,6 +31,13 @@ namespace Ltl
             var a = t.Replace("\r\n", "\n").Split('\n');
             return a[a.Length - 1] == "" ? a.Take(a.Length - 1).ToArray() : a;
         }
+        // The lines in a file's first bytes, also while a game is writing it (none: no such file).
+        public static string[] Head(string path, int bytes)
+        {
+            if (!File.Exists(path)) return new string[0];
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            { var b = new byte[Math.Min(bytes, f.Length)]; int n = 0, got; while (n < b.Length && (got = f.Read(b, n, b.Length - n)) > 0) n += got; return Encoding.UTF8.GetString(b, 0, n).Split('\n').Select(l => l.TrimEnd('\r')).ToArray(); }
+        }
         public static string[] Tail(string path, int n) { var l = Lines(path); return l.Skip(Math.Max(0, l.Length - n)).ToArray(); }
         public static string First(string path) { var l = Lines(path); return l.Length > 0 ? l[0].Trim('﻿').Trim() : ""; }
         public static void Write(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text, new UTF8Encoding(false)); }

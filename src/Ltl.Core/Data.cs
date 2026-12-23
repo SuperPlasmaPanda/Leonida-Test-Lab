@@ -40,7 +40,28 @@ namespace Ltl
             return Lab.R(label + "-gpu.csv");
         }
         public static string CardCsvIn(string dir) { var g = Path.Combine(dir, "gpu.csv"); return File.Exists(g) ? g : Path.Combine(dir, "nvidia.csv"); }
-        public static bool Done(string label) => Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "done|stopped|not run");
+        // A run is over when its last status is its result: not a phase of a run going on ("Flight done: PresentMon finishing
+        // (96%, 04:10)"), not one that waits, nor one whose report is still to be written.
+        public static bool Done(string label) => label != Runner.Current && Over(U.Read(Lab.R(label + "-status.txt")));
+        internal static bool Over(string status)
+        {
+            var s = (status ?? "").Trim();
+            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Regex.IsMatch(s, @"\(\d+%, \d\d:\d\d\)$");
+        }
+
+        // What was read of a run is kept until the Lab closes. A run done again under its name has new files: when a try starts
+        // (the earlier one's files are deleted) and when it ends, all that was kept of it is dropped, here and in the window.
+        public static Action<string> Forgotten;
+        internal static void Forget(string label)
+        {
+            lock (infoCache) infoCache.Remove(label);
+            lock (frameCache) frameCache.Remove(label);
+            lock (picCache) { picCache.Remove(label); picSoft.Remove(label); }
+            lock (pmGate) pmCache?.Remove(label);
+            lock (DeepView.deepCache) DeepView.deepCache.Remove(label);
+            RunTools.Forget(label); SavedResult.Forget(label);
+            Forgotten?.Invoke(label);
+        }
 
         // Pictures by run name (rebuilt on every refresh).
         static Dictionary<string, List<FileInfo>> imgIndex;
@@ -133,16 +154,20 @@ namespace Ltl
         }
 
         // PresentMon's median fps and 1% low for a run (cached in pm-cache.csv once it is over).
-        static Dictionary<string, double[]> pmCache;
+        static Dictionary<string, double[]> pmCache; static readonly object pmGate = new object();   // (the window, its workers and the runner all ask)
         public static double[] PmStats(string label)
         {
             var cf = Lab.R("pm-cache.csv");
-            if (pmCache == null)
+            lock (pmGate)
             {
-                pmCache = new Dictionary<string, double[]>();
-                foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) pmCache[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+                if (pmCache == null)
+                {
+                    var kept = new Dictionary<string, double[]>();
+                    foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) kept[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+                    pmCache = kept;
+                }
+                if (pmCache.TryGetValue(label, out var c)) return c;
             }
-            if (pmCache.TryGetValue(label, out var c)) return c;
             double[] r = null; var f = Lab.R(label + "-presentmon.csv");
             if (File.Exists(f))
             {
@@ -160,7 +185,7 @@ namespace Ltl
             }
             if (Done(label))
             {
-                pmCache[label] = r;
+                lock (pmGate) pmCache[label] = r;
                 U.Append(cf, label + "," + (r != null ? U.F(r[0], "0.00") : "") + "," + (r != null ? U.F(r[1], "0.00") : ""));
             }
             return r;
@@ -190,23 +215,46 @@ namespace Ltl
         }
 
         // Notes on setups (Results\Internal\notes.txt: "mode|setup<tab>note") and the archived ones (archived.txt: "mode|setup").
-        public static Dictionary<string, string> Notes()
+        // Both are kept under the runs' own names ("name-a", "name-b"), never under the name of the row such repeats share
+        // (HandRepeats): that name comes and goes with the runs there are. What a row has is worked out from its runs: archived
+        // when all of them are, its note theirs. (3.0.0 looked for the row's name alone, so archived runs came back and notes
+        // were gone; what it wrote under a row's name still counts.)
+        static Dictionary<string, string> NotesKept()
         {
             var d = new Dictionary<string, string>();
             foreach (var l in U.Lines(Lab.R("notes.txt"))) { var i = l.IndexOf('\t'); if (i > 0 && l.Substring(i + 1).Trim() != "") d[l.Substring(0, i)] = l.Substring(i + 1).Trim(); }
             return d;
         }
+        public static Dictionary<string, string> Notes()
+        {
+            var d = NotesKept();
+            foreach (var row in Rows()) foreach (var mode in new[] { "X", "S" })
+            {
+                var said = row.Where(k => d.ContainsKey(mode + "|" + k)).Select(k => d[mode + "|" + k]).Distinct().ToList();
+                if (said.Count > 0 && !d.ContainsKey(mode + "|" + row.Key)) d[mode + "|" + row.Key] = string.Join("; ", said);
+            }
+            return d;
+        }
         public static string Note(string mode, string key) => Notes().TryGetValue(mode + "|" + key, out var n) ? n : "";
         public static void SetNote(string mode, string key, string note)
         {
-            var d = Notes(); note = (note ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
-            if (note == "") d.Remove(mode + "|" + key); else d[mode + "|" + key] = note;
+            var d = NotesKept(); note = (note ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
+            d.Remove(mode + "|" + key); foreach (var k in RunsOf(key)) { if (note == "") d.Remove(mode + "|" + k); else d[mode + "|" + k] = note; }
             U.Write(Lab.R("notes.txt"), string.Join("\r\n", d.Select(kv => kv.Key + "\t" + kv.Value)) + "\r\n");
         }
-        public static HashSet<string> Archived() => new HashSet<string>(U.Lines(Lab.R("archived.txt")).Select(l => l.Trim()).Where(l => l != ""));
+        public static HashSet<string> ArchivedKept() => new HashSet<string>(U.Lines(Lab.R("archived.txt")).Select(l => l.Trim()).Where(l => l != ""));
+        public static HashSet<string> Archived()
+        {
+            var a = ArchivedKept();
+            foreach (var row in Rows()) foreach (var mode in new[] { "X", "S" }) if (row.All(k => a.Contains(mode + "|" + k))) a.Add(mode + "|" + row.Key);
+            return a;
+        }
+        // Whether this run itself is archived, whatever row it is in.
+        public static bool ArchivedRun(string mode, string label, HashSet<string> kept = null) => (kept ?? ArchivedKept()).Contains(mode + "|" + OwnKey(label));
         public static void ToggleArchived(string mode, string key)
         {
-            var a = Archived(); if (!a.Remove(mode + "|" + key)) a.Add(mode + "|" + key);
+            bool back = Archived().Contains(mode + "|" + key); var a = ArchivedKept();
+            a.Remove(mode + "|" + key); foreach (var k in RunsOf(key)) { if (back) a.Remove(mode + "|" + k); else a.Add(mode + "|" + k); }
             U.Write(Lab.R("archived.txt"), string.Join("\r\n", a) + "\r\n");
         }
         public static double? Sd(IEnumerable<double> v)
@@ -224,16 +272,21 @@ namespace Ltl
         public static string GroupKey(string label) { var k = OwnKey(label); return handRepeats.TryGetValue(k, out var stem) ? stem : k; }
         static string OwnKey(string label) => Regex.Replace(label, @"(-r\d+|-round\d+)$", "");
         static volatile Dictionary<string, string> handRepeats = new Dictionary<string, string>();
+        // The rows made of repeats named by hand, each with its runs' own names; and the own names behind one row's name.
+        static IEnumerable<IGrouping<string, string>> Rows() => handRepeats.GroupBy(kv => kv.Value, kv => kv.Key);
+        static List<string> RunsOf(string key) { var l = handRepeats.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList(); return l.Count > 0 ? l : new List<string> { key }; }
         public static void SetHandRepeats(Dictionary<string, string> map) => handRepeats = map ?? new Dictionary<string, string>();
         // Pure. runs: each run's label and everything that must be the same for two runs to be repeats (console, build,
         // tools, what was timed, the settings); null for a run that does not tell. Names that differ only in a last "-a",
         // "-b" ... and are the same in all of it count as one setup, named without the letter: the board showed each as a
         // row of its own, and a build's best row was its luckiest run, not its usual one (22 Dec 2026). An A/B test's "-a"
-        // and "-b" differ in what they ran with and stay apart.
-        public static Dictionary<string, string> HandRepeats(IEnumerable<KeyValuePair<string, string>> runs)
+        // and "-b" differ in what they ran with and stay apart. archived: whether a run is archived by its own name. Where only
+        // some of the repeats are, those stay rows of their own: hidden, and out of the others' average.
+        public static Dictionary<string, string> HandRepeats(IEnumerable<KeyValuePair<string, string>> runs, Func<string, bool> archived = null)
         {
             var map = new Dictionary<string, string>();
-            var named = runs.Where(r => r.Value != null).Select(r => new { Key = OwnKey(r.Key), Same = r.Value, M = Regex.Match(OwnKey(r.Key), @"^(.+)-([a-z])$") }).Where(r => r.M.Success);
+            var named = runs.Where(r => r.Value != null).Select(r => new { Key = OwnKey(r.Key), Same = r.Value, Hidden = archived != null && archived(r.Key), M = Regex.Match(OwnKey(r.Key), @"^(.+)-([a-z])$") }).Where(r => r.M.Success).ToList();
+            named = named.GroupBy(r => r.M.Groups[1].Value).SelectMany(g => g.All(r => r.Hidden) ? g : g.Where(r => !r.Hidden)).ToList();
             foreach (var g in named.GroupBy(r => r.M.Groups[1].Value + "\n" + r.Same))
                 if (g.Select(r => r.Key).Distinct().Count() > 1) foreach (var r in g) map[r.Key] = r.M.Groups[1].Value;
             // (a letter name whose settings are another's, or a plain run already named as the stem, keeps the stem free of doubt: all or none)
@@ -250,11 +303,14 @@ namespace Ltl
             var list = new List<KnownBuild>();
             var dir = Lab.R("launchers");
             // (a fresh Lab has no launchers folder until its first run: the builds put into Builds by hand are still listed below)
-            foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir, "*.txt") : new string[0])
+            // (one entry per program, from its newest record: tests queued from a build's folder and from the bin folder inside it
+            //  leave a record each, and the build was listed twice)
+            var programs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir, "*.txt").OrderByDescending(File.GetLastWriteTimeUtc).ToArray() : new string[0])
             {
                 var c = U.Lines(f); if (c.Length < 4) continue;
                 var exe = c[1]; var d = c[3].TrimEnd('\\', '/');
-                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe) || !programs.Add(Path.GetFullPath(exe))) continue;
                 if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) d = Path.GetDirectoryName(exe);
                 var folder = U.Leaf(Paths.OutOfTarget(d)); var name = U.BuildName(d);
                 string src = "";
@@ -300,6 +356,8 @@ namespace Ltl
                     }
             }
             catch { }
+            // (Builds\_name: a work folder with sources and tools, not a build to play or test; Free up space keeps it too)
+            list.RemoveAll(b => (U.BuildName(b.Dir) ?? "").StartsWith("_"));
             // two folders of one build (Builds\x\Larp\bin and Builds\x\src): the ready one keeps the name; a source tree (its exe
             // under target\) is "x (source)", listed last; any other is told apart by its own folder
             Func<KnownBuild, bool> built = b => Regex.IsMatch(b.Exe ?? "", @"[\\/]target[^\\/]*[\\/](release|debug)[\\/]", RegexOptions.IgnoreCase);
@@ -341,13 +399,25 @@ namespace Ltl
         public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");
         // A run's name that a finished run has (its status "done ..."): its files would be written over by another run.
         public static bool LabelTaken(string label) { try { return U.Read(Lab.R(label + "-status.txt")).TrimStart().StartsWith("done"); } catch { return false; } }
+        // Has any test finished on this PC?
+        public static bool AnyFinished() { try { return Directory.EnumerateFiles(Lab.Results, "*-status.txt").Any(f => LabelTaken(Path.GetFileName(f).Replace("-status.txt", ""))); } catch { return false; } }
         public static bool NameUsed(string name)
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
+            // (the test just taken from the queue: it has no status file for a moment)
+            try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).StartsWith(name + "-")) return true; } catch { }
             try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
             // (queued, paused or held: a set waiting anywhere has the name too)
             foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch { }
             return false;
+        }
+        // A name the Lab makes itself (a build and the time to the minute, say) that is free: as wanted, else with _2, _3, ...
+        // ('_', not '-': a set's tests are found by "<name>-", so x-2 would count as one of x's). Only for names the Lab made:
+        // one a person or an agent gave is refused when it is used, never changed. used: another test than NameUsed.
+        public static string FreeName(string wanted, Func<string, bool> used = null)
+        {
+            used = used ?? NameUsed; if (!used(Clean(wanted))) return wanted;
+            for (int i = 2; ; i++) if (!used(Clean($"{wanted}_{i}"))) return $"{wanted}_{i}";
         }
         public static string TreeOf(string dir) => Paths.OutOfTarget((dir ?? "").TrimEnd('\\', '/'));
 

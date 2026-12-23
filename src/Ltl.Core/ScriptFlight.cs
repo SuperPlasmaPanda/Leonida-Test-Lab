@@ -217,13 +217,24 @@ else say('the world is shown; the first zone in %.0f s', route.start); Wait(math
 -- draws at first, and is lost without a word when the game's own first shot of the world comes (the whole flight was then drawn from the porch): a new one
 -- is made then, and the time counts from the start again. So the world has had the whole time to load, as after the fade in on Windows.
 local cameras = 1
+-- (The game also fades to black and back once more some seconds after the world is first shown, and black pictures are drawn so fast that a flight timed
+-- through them reads too high: the picture has to be there as well.)
+local function black()
+  local ok, shown = try('see whether the screen has faded in', IS_SCREEN_FADED_IN)
+  return ok and not shown
+end
 local function hold(points, seconds)
-  local since, lost
+  seconds = math.max(seconds, 2)
+  local since, lost, dark
   while true do
     local now, why = bench_now(), place(points, 0)
     if not why then cam:fov(route.fov + WAITING) end
-    if not why and ours(route.fov + WAITING) then
-      lost = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
+    if not why and black() then
+      if since then since = nil; say('the game took the picture away') end
+      lost = nil; dark = dark or now
+      if now - dark > 60 then fail('the game\'s picture did not come back in a minute') end
+    elseif not why and ours(route.fov + WAITING) then
+      lost = nil; dark = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
       if now - since >= seconds then break end
     else
       if since then since = nil; say('the game took the picture back') end
@@ -241,20 +252,22 @@ local function hold(points, seconds)
   while not ours(route.fov) do if bench_now() - from > 1 then fail('the picture did not take the route\'s field of view') end; place(points, 0); Wait(0) end
 end
 
-local all = {}
+local all, again = {}, 0
 for i, z in ipairs(route.zones) do
+  ::begin::
   local settle, next = z.hold or route.settle, { clock = 1, weather = 1 }
   conditions(z, next, 0)
   say('zone %d %s: loading (%.0f s), then %.0f s', i, z.name, settle, z.seconds)
   hold(z.points, settle)
   conditions(z, { clock = 1, weather = 1 }, 0)   -- (the game sets its own as it starts the world: said again now that it is there)
   say('zone %d %s start', i, z.name)
-  local frames, astray, looks, look = {}, 0, 0, 0
+  local frames, astray, looks, look, went = {}, 0, 0, 0, nil
   bench.measure('zone-' .. i, function()
     local from = bench_now(); local last = from
     while true do
       local now = bench_now(); local t = now - from
-      if now > last then frames[#frames + 1] = (now - last) * 1000; all[#all + 1] = (now - last) * 1000 end
+      if t < 10 and again < 3 and black() then went = t; return end
+      if now > last then frames[#frames + 1] = (now - last) * 1000 end
       last = now
       conditions(z, next, t); place(z.points, t)
       if t >= look then   -- (once a second: is the picture the flight's? Every tenth is told with its place, to compare with the route's file)
@@ -265,6 +278,11 @@ for i, z in ipairs(route.zones) do
       Wait(0)
     end
   end)
+  if went then   -- (black in the first seconds: held and timed from its start again)
+    again = again + 1; say('zone %d %s begins again: the picture was black at %.1f s', i, z.name, went)
+    goto begin
+  end
+  for _, ms in ipairs(frames) do all[#all + 1] = ms end
   if astray > 0 then fail(string.format('the picture was not the flight\'s: at %d of %d looks another camera drew it', astray, looks)) end
   say('zone %d %s: the picture was the flight\'s at all %d looks', i, z.name, looks)
   local average, low, worst, median, p99, seconds = numbers(frames)

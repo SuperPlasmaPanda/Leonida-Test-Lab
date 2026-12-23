@@ -80,7 +80,7 @@ namespace Ltl
             }));
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
-            Data.Defer = ReadLater; ExeWords.Known = () => { playMoreSig = null; cardsSig = null; setsFor = null; ShowBest(); };
+            Data.Defer = ReadLater; Data.Forgotten = ForgetRun; ExeWords.Known = () => { playMoreSig = null; cardsSig = null; setsFor = null; ShowBest(); };
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)
@@ -409,23 +409,25 @@ namespace Ltl
             //  letter are read for it.)
             if (rows != repeatsOf)
             {
-                repeatsOf = rows; var lettered = rows.Where(r => Regex.IsMatch(r.Label, @"-[a-z](-r\d+|-round\d+)?$")).ToList();
+                repeatsOf = rows; var kept = Data.ArchivedKept(); var hidden = new HashSet<string>(rows.Where(r => Data.ArchivedRun(r.Mode, r.Label, kept)).Select(r => r.Label)); var lettered = rows.Where(r => Regex.IsMatch(r.Label, @"-[a-z](-r\d+|-round\d+)?$")).ToList();
                 Data.SetHandRepeats(Data.HandRepeats(lettered.GroupBy(r => Regex.Replace(r.Label, @"-[a-z](-r\d+|-round\d+)?$", "")).Where(g => g.Select(r => r.Label).Distinct().Count() > 1).SelectMany(g => g).Select(r =>
                 {
                     var work = Measurement.ForRun(r.Label); var set = Setups.SettingsOf(new Setup { Labels = r.Label });
                     return new KeyValuePair<string, string>(r.Label, work == null || set.Count == 0 ? null : string.Join("|", new[] { r.Mode, r.Build, r.Board, r.ToolSet, r.Method, work }.Concat(set.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value))));
-                })));
+                }), hidden.Contains));
             }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             Mark("  runs"); var idx = Data.Index(); Mark("  picture index");
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
             var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
-            boardSets = boardable.Select(r => r.Board).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+            // (the camera flight leaderboard last looked at may have no run left: the flights from before 3.0.1 moved to "older runs", or its runs were removed)
+            bool gone = IsFlightBoard(chosenSet) && chosenSet != NoFlights && !boardable.Any(r => r.Board == chosenSet);
+            boardSets = boardable.Select(r => r.Board).Concat(new[] { "", gone ? NoFlights : chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
             // (a camera flight queued from Run a test: its route's leaderboard once its first run is on it)
             var nextRoute = Lab.Get("BoardRouteNext", "");
             if (nextRoute != "" && FlightBoardFor(nextRoute) is string nb) { Lab.Set("BoardRouteNext", ""); if (nb != chosenSet) win.Dispatcher.BeginInvoke(new Action(() => ShowBoard(nb))); }
-            else if (chosenSet == NoFlights && boardSets.Any(b => IsFlightBoard(b) && b != NoFlights)) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(true)));
+            else if (gone || (chosenSet == NoFlights && boardSets.Any(b => IsFlightBoard(b) && b != NoFlights))) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(true)));
             foreach (var m0 in new[] { "S", "X" })
             {
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
@@ -772,22 +774,22 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (box.ItemsSource != null && selectWhenAdded == null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
-            // launcher); best first by its best fps on this series, never benchmarked after (a "new" tag), by name.
-            allBuilds = Data.KnownBuilds();
+            // launcher); by name, the newest version of a build first (KnownBuild.ByName).
+            allBuilds = Data.KnownBuilds(); BuildSettings.Notice(allBuilds);   // (a build that is new here, or updated, has its settings read)
             var fps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in BoardRows().Where(r => !r.Archived && r.Build != null)) if (!fps.TryGetValue(r.Build, out var v) || r.Med > v) fps[r.Build] = r.Med;
             double best(KnownBuild b) => fps.TryGetValue(b.Name, out var v) ? v : fps.TryGetValue(U.BuildName(b.Dir) ?? "", out var w) ? w : 0;
             var builds = allBuilds.Where(b => !b.Source).GroupBy(b => U.PrettyFull(b.Name), StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.OrderByDescending(best).ThenBy(b => (b.Info ?? "").StartsWith("not benchmarked") ? 1 : 0).First()).ToList();
             foreach (var b in builds) b.New = best(b) <= 0;
-            builds = builds.OrderBy(b => b.New).ThenByDescending(best).ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            builds = KnownBuild.ByName(builds); var fastest = builds.OrderByDescending(best).FirstOrDefault();   // (picked until the person picks one)
             var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
             if (box.Tag is string ts && ts == sig) return;
             var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;
             int i = builds.FindIndex(b => b.Dir == want);
             if (selectWhenAdded != null) { int j = builds.FindIndex(b => b.Name == selectWhenAdded); if (j >= 0) { i = j; selectWhenAdded = null; } }
-            box.SelectedIndex = i >= 0 ? i : builds.Count > 0 ? 0 : -1;
+            box.SelectedIndex = i >= 0 ? i : builds.IndexOf(fastest);
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
 
@@ -807,7 +809,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     win.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        else StartPlay(k, mode);
+                        if (!Runtimes.Missing(k.Exe)) StartPlay(k, mode);   // (without its upscaler alone the game still starts)
                     }));
                 });
                 return;
@@ -1078,8 +1080,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                         case "open":
                             {
                                 var what = Json.S(data, "what") ?? ""; Action act = null;
-                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Queue it"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "update-offer": act = () => { var n = NotesSince("2.0.9"); OfferUpdate(System.Text.RegularExpressions.Regex.Match(n, @"Version (\S+)").Groups[1].Value, n); }; break;   /* (a preview: the start box with the notes since 2.0.9) */ case "bug-form": act = BugForm; break; case "bug-reports-ask": act = AskReports; break; case "report-example": act = () => ReportView("An example bug report", "One report, exactly as it is sent.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) }); break; case "reports": act = ReportsWindow; break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
-                                if (act == null) { note = "open: add, benchmark, settings, cleanup, share, pictures, tools, events, thispc, first-run, how-benchmark, bug-form, bug-reports-ask, report-example or reports"; break; }
+                                switch (what) { case "add": act = AddBuildDialog; break; case "benchmark": act = BenchmarkDialog; break; case "tutorial": act = () => BenchmarkDialog(true); break; case "how-benchmark": act = () => Box(HowBenchmark, "How a benchmark runs", "Show tutorial", no: "Close"); break; case "settings": act = SettingsDialog; break; case "cleanup": act = CleanupDialog; break; case "share": act = ShareCard; break; case "pictures": act = PictureSlider; break; case "tools": act = () => ToolsDialog(); break; case "first-run": act = () => FirstRunOffer(true); break; case "update-offer": act = () => { var n = NotesSince("2.0.9"); OfferUpdate(System.Text.RegularExpressions.Regex.Match(n, @"Version (\S+)").Groups[1].Value, n); }; break;   /* (a preview: the start box with the notes since 2.0.9) */ case "bug-form": act = BugForm; break; case "bug-reports-ask": act = AskReports; break; case "report-example": act = () => ReportView("An example bug report", "One report, exactly as it is sent.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) }); break; case "reports": act = ReportsWindow; break; case "events": act = EventsWindow; break; case "thispc": act = ThisPcWindow; break; }
+                                if (act == null) { note = "open: add, benchmark, tutorial, settings, cleanup, share, pictures, tools, events, thispc, first-run, how-benchmark, bug-form, bug-reports-ask, report-example or reports"; break; }
                                 win.Dispatcher.BeginInvoke(act, DispatcherPriority.Background); note = "opening " + what; break;
                             }
                         case "slider": { double at; if (sliderAt != null && double.TryParse(Json.S(data, "at"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at)) { sliderAt(Math.Max(0, Math.Min(1, at))); note = "divider at " + at; } else note = "no Compare pictures window open (or no \"at\")"; break; }

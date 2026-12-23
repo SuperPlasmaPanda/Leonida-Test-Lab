@@ -49,6 +49,11 @@ namespace Ltl
             var ui = new MainUi();
             step("window", () => { ui.Build(); foreach (var kv in ui.ui) if (kv.Value == null) throw new Exception("missing in the window: " + kv.Key); });
             step("dialogs", () => { foreach (var b in new[] { "AddBuild.xaml", "Benchmark.xaml" }) XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res(b))); });
+            step("first test's tutorial: everything it lights up is in the Benchmark window", () =>
+            {
+                var w = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "t").Replace("{BODY}", Res("Benchmark.xaml")));
+                foreach (var n in TourSteps.SelectMany(t => new[] { t.From, t.To })) if (w.FindName(n) is not FrameworkElement) throw new Exception("not there: " + n);
+            });
             step("What's new: a section's version is the one in its heading, not a number in its text", () =>
             {
                 var notes = "# Notes\n\n## Unreleased: first\n- a\n\n## Unreleased: second\n- see migrate-2.0.13-x.sql\n\n## 2.0.12 (hotfix)\n- b\n\n## 2.0.11\n- c\n";

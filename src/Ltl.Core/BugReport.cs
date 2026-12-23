@@ -1,5 +1,6 @@
 // Automatic bug reports (opt-in: Settings > Send bug reports, off by default).
-//   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred.
+//   What triggers one: the settings check says a setting didn't apply, the game crashed or froze, the Lab itself erred,
+//                        a test ended without a result for a reason that is not the person's doing (FromRun).
 //   Make     builds the report (scrubbed: no user name, PC name, folders, network addresses or emails)
 //   Queue    puts it in Results\Internal\reports\outbox (one per fingerprint; it waits there while offline)
 //   SendPending  posts the outbox to the relay (DefaultRelay, or ReportRelay= in Settings.txt; empty: they stay), automatic
@@ -36,6 +37,7 @@ namespace Ltl
         // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
         const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
         static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
+        static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
         const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
@@ -61,6 +63,7 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
             user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            s = longPath.Replace(s, "");   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
             s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = linuxDump.Replace(s, "<path>"); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); foreach (var r in ipv6) s = r.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
             foreach (var w in new[] { user, pc }.Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
@@ -140,6 +143,22 @@ namespace Ltl
             Queue(Make("lab-error", "lab error: " + Regex.Replace(first, @"\d+", "#") + (at != "" ? " " + at : ""), null, null, "", first, what.Split('\n').Take(6).Select(l => l.Trim())));
         }
 
+        // A test that ended without a result, and is not run again: why, or null when that is no bug (the person skipped it,
+        // used the PC or had another window over the game) or is reported already (a crash or a freeze: FromCrash).
+        internal static string NoResult(RunFacts x)
+        {
+            if (x.Rejection == null || Regex.IsMatch(x.Result ?? "", "run again|run once more")) return null;
+            var m = Regex.Match(x.Rejection, "recorded no frames|could not be cut to the flight|capture timed out|invalid route summary|stuck on a menu|never opened a window|shaders were compiled|the deck was not recognised");
+            return m.Success ? m.Value : null;
+        }
+        public static void FromRun(RunFacts x)
+        {
+            if (!On) return; var why = NoResult(x); if (why == null) return;
+            // (what the Lab wrote about this test: each try and why it was run again)
+            var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
+            Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
+        }
+
         // ---------------- sending ----------------
         // (automatic reports sent today: the person's own, from the bug button, are not counted)
         public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => !IsUser(f) && File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
@@ -197,7 +216,7 @@ namespace Ltl
         public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000;
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
-        // (its settings check and the end of the game's log), the start-up self-test, the PC's state, the last buttons pressed.
+        // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
         public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
         {
             var o = new List<KeyValuePair<string, string>>();
@@ -210,6 +229,8 @@ namespace Ltl
             try
             {
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
+                // (one entry: the relay takes 8 at most)
+                add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)));
                 add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
                 var play = Lab.R("play");
                 var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();
@@ -218,8 +239,14 @@ namespace Ltl
                     add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
                     add("Last Play: end of the game's log (60 lines)", U.Tail(last + ".log", 60));
                 }
-                add("Start-up self-test", U.Lines(Lab.R("startup-check.txt")));
-                add("PC state", U.Tail(Lab.R("pc-state.txt"), 1));
+                // (the game's own log of the last benchmark, whatever became of it: what it printed, then its error stream)
+                var test = new DirectoryInfo(Lab.Results).EnumerateFiles("*-ztrx.*").Where(f => f.Extension == ".log" || f.Extension == ".err").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (test != null)
+                {
+                    var label = Path.GetFileNameWithoutExtension(test.Name); label = label.Substring(0, label.Length - "-ztrx".Length);
+                    add("Last benchmark: end of the game's log (60 lines)", new[] { "Test: " + label }.Concat(U.Tail(Lab.R(label + "-ztrx.log"), 30)).Concat(U.Tail(Lab.R(label + "-ztrx.err"), 30)));
+                }
+                add("Start-up self-test and PC state", U.Lines(Lab.R("startup-check.txt")).Concat(U.Tail(Lab.R("pc-state.txt"), 1)));
                 add("Last buttons pressed", new[] { clicks });
             }
             catch (Exception e) { Diagnostics.Log("bug report logs", e); }

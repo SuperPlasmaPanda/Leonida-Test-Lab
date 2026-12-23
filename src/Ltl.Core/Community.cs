@@ -85,10 +85,12 @@ namespace Ltl
             if (fps == null || low == null) return "no frame numbers";
             // (the board takes 20 s or more, as its relay checks: a shorter run was sent and refused there, 21 Dec 2026)
             if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0} s (the board takes {MinSeconds} s or more)";
+            if ((Json.S(run, "route") ?? "") != "" && !(Json.S(Json.At(run, "measurement"), "key") ?? "").StartsWith(Measurement.Flight + "/")) return "flown before Test Lab 3.0.1: its fps reads too high";
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
             if (Upscale(check) == null) return "can't tell the upscaler's mode from the game's log";
+            if (Upscaler(run, check) == null) return "can't tell from the game's log which upscaler made the picture (FSR or XeSS)";
             var asked = Asked(run); var u = Json.At(check, "upscaler"); int lw = (int)(Json.N(u, "output_width") ?? 0), lh = (int)(Json.N(u, "output_height") ?? 0);
             if (asked != null && lw > 0 && (asked.Item1 != lw || asked.Item2 != lh)) return $"the game's log shows {lw}x{lh}, not the {asked.Item1}x{asked.Item2} it was set to";
             if (Size(run, check) == null) return "can't tell the picture size from the game's log";
@@ -129,8 +131,13 @@ namespace Ltl
         public static bool IsCommunityTest(object run) => Json.B(run, "community");
 
         // which upscaler made the picture, as the relay names it (dlss, xess, fsr), from the game's log; a log that doesn't say
-        // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did
-        public static string Upscaler(object check) { var k = Json.S(Json.At(check, "upscaler"), "kind"); return k == "xess" || k == "fsr" ? k : "dlss"; }
+        // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did: but never on
+        // an AMD or Intel card, which cannot run DLSS (null: not known, and not shared: Why)
+        public static string Upscaler(object run, object check)
+        {
+            var k = Json.S(Json.At(check, "upscaler"), "kind"); if (k == "xess" || k == "fsr") return k;
+            var maker = Json.S(Json.At(run, "gpu_card"), "maker"); return maker == "amd" || maker == "intel" ? null : "dlss";
+        }
 
         // the upscaler's mode as the relay names it (its field is still called dlss_mode), from what the game's log showed
         // (null: the log didn't show one)
@@ -149,17 +156,19 @@ namespace Ltl
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
             var p = U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "");
             var size = Size(run, check); int w = size?.Item1 ?? 0, h = size?.Item2 ?? 0;
+            // (the PC's facts are of its main card: a game that drew on another one is sent with that card's memory and driver)
+            var other = Json.S(card, "name") is { Length: > 0 } drew && drew != Json.S(pc, "gpu") ? card : null;
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             var up = new Dictionary<string, object>
             {
                 ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
-                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(check), ["rr"] = Json.B(u, "ray_reconstruction"),
+                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
                 // (the card the game drew on, read while it ran; else the PC's main card)
-                ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
+                ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(other, "vram_mb") is double mb && mb > 0 ? Math.Round(mb / 1024) : Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
                 // (windows_build on Linux: the system's name and version, such as "Pop!_OS 26.04")
-                ["driver"] = Json.S(pc, "gpu_driver"), ["windows_build"] = Regex.Match(Json.S(pc, "windows") ?? "", @"\b\d{5}\b") is { Success: true } wb ? wb.Value : Words.SystemOf(pc as IDictionary<string, object> ?? new Dictionary<string, object>()),
+                ["driver"] = Json.S(other, "driver_windows") is { Length: > 0 } dw ? dw : Json.S(pc, "gpu_driver"), ["windows_build"] = Regex.Match(Json.S(pc, "windows") ?? "", @"\b\d{5}\b") is { Success: true } wb ? wb.Value : Words.SystemOf(pc as IDictionary<string, object> ?? new Dictionary<string, object>()),
                 ["fps_median"] = r1("fps_median"), ["fps_average"] = r1("fps_average"), ["low_1"] = r1("fps_1pct_low"), ["low_01"] = r1("fps_01pct_low"),
                 ["stutters"] = Json.N(fr, "stutters") is double s ? (object)(int)s : null, ["frametime_p99_ms"] = r1("frametime_p99_ms"), ["seconds"] = r1("seconds"),
                 // (how long the CPU and the card were busy per frame: what held this PC back)
@@ -290,6 +299,7 @@ namespace Ltl
                     {
                         var req = (HttpWebRequest)WebRequest.Create(Relay("results")); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                         var body = Encoding.UTF8.GetBytes(U.Read(f));
+                        bool refused = false;
                         try
                         {
                             using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
@@ -298,10 +308,10 @@ namespace Ltl
                         catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400)
                         {   // (refused for good: kept beside the sent ones so it isn't tried again)
                             string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
-                            Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
+                            refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
                         Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to);
-                        Log($"sent {Path.GetFileName(f)}"); n++;
+                        if (!refused) { Log($"sent {Path.GetFileName(f)}"); n++; }
                     }
             }
             catch (Exception e) { Log("send stopped: " + e.Message); }   // (offline or the relay busy: the rest wait for the next run)

@@ -18,18 +18,19 @@ namespace Ltl
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         // The zones' counter values from the route log, in order. Empty when the route benchmark logs none (an older DLL).
+        // A zone that began again (the game's picture went black in it) counts from its last start.
         internal static List<Tuple<long, long>> Clocks(IEnumerable<string> routeLog)
         {
-            var starts = new Dictionary<int, long>(); var zones = new List<Tuple<long, long>>();
+            var starts = new Dictionary<int, long>(); var zones = new SortedDictionary<int, Tuple<long, long>>();
             foreach (var l in routeLog ?? new string[0])
             {
                 var m = Regex.Match(l ?? "", @"bench route: clock (\d+) (start|end) (-?\d+)\s*$");
                 if (!m.Success) continue;
                 int z = int.Parse(m.Groups[1].Value); long v = long.Parse(m.Groups[3].Value);
-                if (m.Groups[2].Value == "start") starts[z] = v;
-                else if (starts.TryGetValue(z, out var s) && v > s) { zones.Add(Tuple.Create(s, v)); starts.Remove(z); }
+                if (m.Groups[2].Value == "start") { starts[z] = v; zones.Remove(z); }
+                else if (starts.TryGetValue(z, out var s) && v > s) { zones[z] = Tuple.Create(s, v); starts.Remove(z); }
             }
-            return zones;
+            return zones.Values.ToList();
         }
 
         // The capture's lines cut to the zones. Throws with the reason when it cannot be done exactly: no counter column,
@@ -90,6 +91,58 @@ namespace Ltl
 
         // The flight's seconds (the zones' lengths added up).
         internal static double Seconds(List<Tuple<long, long>> zones, double qpcPerSecond) => zones.Sum(z => (z.Item2 - z.Item1) / qpcPerSecond);
+
+        // The PC's readings (pc-activity: one row a second, numbered from 1, and read by their row) from the flight's start,
+        // `gap` seconds after they began, for `seconds`.
+        internal static List<string> CutPc(IList<string> lines, double gap, double seconds)
+        {
+            int skip = (int)Math.Round(gap), most = (int)Math.Ceiling(seconds);
+            return lines.Take(1).Concat(lines.Skip(1 + skip).Take(most).Select((l, i) => (i + 1).ToString(Inv) + l.Substring(Math.Max(0, l.IndexOf(','))))).ToList();
+        }
+
+        // The card's readings (each with this PC's time) that fall in the flight.
+        internal static List<string> CutCard(IList<string> lines, DateTime startUtc, double seconds)
+        {
+            int at = lines.Count == 0 ? -1 : Array.FindIndex(lines[0].Split(','), h => h.Trim() == "timestamp"); if (at < 0) return lines.ToList();
+            DateTime from = startUtc.ToLocalTime(), to = from.AddSeconds(seconds);
+            return lines.Take(1).Concat(lines.Skip(1).Where(l =>
+            {
+                var p = l.Split(',');
+                return p.Length > at && DateTime.TryParse(p[at], Inv, DateTimeStyles.None, out var t) && t >= from && t <= to;
+            })).ToList();
+        }
+
+        // <run>-timed.txt with the flight's own start and length in place of the capture's.
+        internal static List<string> Window(IList<string> lines, DateTime startUtc, double seconds)
+        {
+            DateTime.TryParse(U.Key(lines.ToArray(), "start_utc"), Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var began);
+            return lines.Select(l => l.StartsWith("start_utc=") ? $"start_utc={startUtc:o}"
+                : l.StartsWith("seconds=") ? "seconds=" + Math.Round(seconds).ToString(Inv)
+                : l.StartsWith("from_s=") && int.TryParse(l.Substring(7), out var from) ? "from_s=" + (from + (int)Math.Round((startUtc - began).TotalSeconds)).ToString(Inv) : l).Concat(new[] { "flight_only=1" }).ToList();
+        }
+
+        // The readings that began with the capture (the PC's, the card's, and the timed window everything else is lined up by)
+        // cut to the flight, as its frames are: they are read by the second, and second 0 of the frames is the flight's start.
+        // null when done, else why not (what is not cut yet is then left as it was).
+        internal static string CutReadings(string label, string routeLog)
+        {
+            try
+            {
+                var window = Lab.R(label + "-timed.txt"); var lines = U.Lines(window).Where(l => l != "").ToList();
+                if (lines.Contains("flight_only=1")) return null;
+                if (!DateTime.TryParse(U.Key(lines.ToArray(), "start_utc"), Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var began)) return "the start of the timing is not known";
+                var zones = Clocks(File.ReadAllLines(routeLog)); double perSecond = System.Diagnostics.Stopwatch.Frequency;
+                var start = DateTime.UtcNow.AddSeconds((zones[0].Item1 - System.Diagnostics.Stopwatch.GetTimestamp()) / perSecond);
+                double seconds = (zones[zones.Count - 1].Item2 - zones[0].Item1) / perSecond, gap = (start - began).TotalSeconds;
+                if (gap < 0) return "the flight began before the readings did";
+                var pc = Lab.R(label + "-telemetry.csv"); var card = Lab.R(label + "-gpu.csv");
+                if (File.Exists(pc)) File.WriteAllLines(pc, CutPc(File.ReadAllLines(pc), gap, seconds));
+                if (File.Exists(card)) File.WriteAllLines(card, CutCard(File.ReadAllLines(card), start, seconds));
+                File.WriteAllLines(window, Window(lines, start, seconds));
+                return null;
+            }
+            catch (Exception e) { return e.Message; }
+        }
 
         // Cuts <run>-presentmon.csv in place (the whole capture is kept as <run>-presentmon-whole.csv). null when done,
         // else why not (the file is then left as it was).

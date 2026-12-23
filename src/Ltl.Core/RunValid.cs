@@ -86,7 +86,7 @@ namespace Ltl
                 var lines = U.Lines(Lab.R(label + "-switches.txt")).ToList();
                 var timed = U.Lines(Lab.R(label + "-timed.txt")); double? moved = null;
                 if (File.Exists(states) && U.TryD(U.Key(timed, "from_s"), out var from) && U.TryD(U.Key(timed, "seconds"), out var secs))
-                    moved = Moved(U.Csv(states), from, secs, (Json.S(run, "route") ?? "") != "");
+                    moved = Moved(U.Csv(states), from, secs, (Json.S(run, "route") ?? "") != "" && U.Key(timed, "flight_only") == null);   // (flight_only: the window is the flight's own, its loading left out already: FlightTrim)
                 var why = Why(run, File.Exists(check) ? Json.Parse(U.Read(check)) : null, moved, lines);
                 lock (known) known[dir] = Tuple.Create(stamp, why);
                 return why;

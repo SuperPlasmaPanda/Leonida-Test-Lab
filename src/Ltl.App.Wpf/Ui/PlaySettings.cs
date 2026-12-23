@@ -109,9 +109,9 @@ namespace Ltl
             var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
             srcInfo = src ?? new Dictionary<string, SetInfo>();
             var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
-            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse();
+            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0);
             if (sig == setsFor) return; setsFor = sig;
-            if (k == null) { E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
+            if (k == null) { ui["PlayFriendlyNote"].Visibility = Visibility.Collapsed; E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
             ui["PlayAddBtn"].IsEnabled = true;
             // only what Play passes (StartPlay): VICTORY_ and the engine's own prefix; a test's queue keys (ARGS, KIND, FROM, ...) are not game settings
             Func<IEnumerable<string>, Dictionary<string, string>> kv = ls =>
@@ -210,6 +210,7 @@ namespace Ltl
             }
             FillAdvanced();
             note.Text = src == null ? "Reading what this build's settings do from its source…" : "";
+            var about = TB("PlayFriendlyNote"); about.Text = BuildSettings.Note(k.Name) ?? ""; about.Visibility = about.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             ui["PlaySetsNote"].Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             ui["PlaySetsReset"].Visibility = rows.Any(r => r.IsChanged) ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -429,7 +430,6 @@ namespace Ltl
             switches(new[] { @"MOTION_BLUR$|(^|_)BLUR$", "Motion blur" });
             // (a build without a motion blur setting gets no row: nothing to set)
             foreach (var c in cards.Where(c => c.Value.Count > 0)) host.Children.Add(FriendlyCard(c.Key, c.Value));
-            TB("PlayFriendlyNote").Text = "Saved at once and used the next time you press Play; tests keep their own. Hover a name to see whether the last Play's log shows it took effect.";
             return used;
         }
         static FrameworkElement KeyCap(string key) => new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#3A3346"), BorderThickness = new Thickness(1, 1, 1, 2), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 3, 9, 3), MinWidth = 28,

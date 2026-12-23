@@ -17,17 +17,17 @@ namespace Ltl
     {
         // A message (ok) or a question (yes text given): true when confirmed.
         // owner: the window it belongs to (a dialog opened from another dialog), else the main window.
-        bool Box(string text, string title, string yes = null, bool danger = false, Window owner = null)
+        bool Box(string text, string title, string yes = null, bool danger = false, Window owner = null, string no = "Cancel")
         {
             var body = $"<TextBlock x:Name=\"Text\" TextWrapping=\"Wrap\" FontSize=\"13\" Foreground=\"#D9CFE3\"/><StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\" Margin=\"0,20,0,0\">"
-                + (yes != null ? "<Button x:Name=\"No\" Content=\"Cancel\" Style=\"{StaticResource Btn}\" Margin=\"0,0,8,0\"/>" : "")
+                + (yes != null ? $"<Button x:Name=\"No\" Content=\"{SecurityElement.Escape(no)}\" Style=\"{{StaticResource Btn}}\" Margin=\"0,0,8,0\"/>" : "")
                 + $"<Button x:Name=\"Yes\" Content=\"{SecurityElement.Escape(yes ?? "OK")}\" Style=\"{{StaticResource Btn}}\" Background=\"{(danger ? "#E5484D" : "#FFA45C")}\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/></StackPanel>";
             var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title)).Replace("Width=\"640\"", "Width=\"480\"").Replace("{BODY}", body));
             if (owner != null && owner.IsVisible) d.Owner = owner; else if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ((TextBlock)d.FindName("Text")).Text = text; bool ok = false;
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
             ((Button)d.FindName("Yes")).Click += (s, e) => { ok = true; d.Close(); };
-            if (d.FindName("No") is Button no) no.Click += (s, e) => d.Close();
+            if (d.FindName("No") is Button refuse) refuse.Click += (s, e) => d.Close();
             d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); };
             d.ShowDialog(); return ok;
         }

@@ -23,7 +23,7 @@ namespace Ltl
         public static string FromLog(IEnumerable<string> lines)
         {
             foreach (var l in lines)
-                if (Regex.IsMatch(l, @"(?i)frame.?gen") && Regex.IsMatch(l, @"(?i)\b[1-5] generated to each frame\b|\bgenerating\b|\bgenerated frames? (are |is )?(on|shown)\b") && !Regex.IsMatch(l, @"(?i)available|at most|not there|=\s*false|\boff\b")) { var t = l.Trim(); return "its log says: " + (t.Length > 160 ? t.Substring(0, 160) : t); }
+                if (Regex.IsMatch(l, @"(?i)frame.?gen") && Regex.IsMatch(l, @"(?i)\b[1-5] generated to each frame\b|\bgenerating\b(?! failed)|\bdispatched its first generated frame\b|\bgenerated frames? (are |is )?(on|shown)\b") && !Regex.IsMatch(l, @"(?i)available|at most|not there|=\s*false|\boff\b")) { var t = l.Trim(); return "its log says: " + (t.Length > 160 ? t.Substring(0, 160) : t); }
             return null;
         }
         // PresentMon's FrameType column (PresentMon/CsvOutput.cpp, FrameTypeToString): "Application" for a frame the game

@@ -85,7 +85,9 @@ namespace Ltl
             + "3. On the deck of Jason's house, the camera turns by itself while " + (Os.Name == "Linux" ? "the Lab's own frame timer" : "Intel's PresentMon") + " times every frame. 44 s is two full turns; Settings sets the length.\n\n"
             + "4. The numbers go on the leaderboard and in Recent tests.\n\n"
             + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
-        void BenchmarkDialog()
+        void BenchmarkDialog() => BenchmarkDialog(false);
+        // tutorial: shown whether or not it was seen before (window request open tutorial, for a picture).
+        void BenchmarkDialog(bool tutorial)
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
@@ -96,11 +98,12 @@ namespace Ltl
             var builds = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild> { k };
             foreach (var b in builds) { var p = U.Pretty(b.Name); pickBox.Items.Add(new ComboBoxItem { Tag = b, ToolTip = b.Name, Content = p[1] == "" ? p[0] : p[0] + "   " + p[1] }); }
             pickBox.SelectedIndex = Math.Max(0, builds.IndexOf(k));
-            string tree = null;
+            string tree = null, wanted = null, made = null;   // (wanted: the name the Lab makes; made: the free one it filled in for it)
+            Action freeName = () => name.Text = made = Data.FreeName(wanted);
             Action setBuild = () =>
             {
                 k = (pickBox.SelectedItem as ComboBoxItem)?.Tag as KnownBuild ?? k; tree = Data.TreeOf(k.Dir);
-                name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
+                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; freeName();
             };
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
@@ -187,7 +190,8 @@ namespace Ltl
             var community = d.Get<CheckBox>("CommunityRun");
             List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeWords.Has(k.Exe, w)); }
             void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); community.IsChecked = NoCap().All(lines.Contains); }
-            community.Click += (s, e) => { foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], community.IsChecked == true ? kv[1] : null); } };
+            // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity unticks the box until every line is there)
+            community.Click += (s, e) => { bool on = community.IsChecked == true; foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], on ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
             SyncWprOptions(); SyncTest();
             if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
@@ -229,12 +233,11 @@ namespace Ltl
             if (!Os.Helper.Running())   // (never on Linux: timing asks for nothing there)
                  { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
-            d.Get<Button>("How").Click += (s, e) => Box(HowBenchmark, "How a benchmark runs", owner: d.W);
+            d.Get<Button>("How").Click += (s, e) => { if (Box(HowBenchmark, "How a benchmark runs", "Show tutorial", owner: d.W, no: "Close")) Tutorial(d); };
             d.Get<Button>("Ok").Click += (s, e) =>
             {
-                // (said once, before the first benchmark; the ? button shows it again)
-                if (Lab.Get("BenchmarkExplained", "0") != "1") { if (!Box(HowBenchmark, "How a benchmark runs", "Queue it", owner: d.W)) return; Lab.Set("BenchmarkExplained", "1"); }
                 err.Foreground = Brush("#FF8A8A");
+                if (name.Text == made) freeName();   // (the Lab's own name, used since this window opened: another one, not a refusal)
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
@@ -255,6 +258,12 @@ namespace Ltl
                 var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
                 BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
+            // The tutorial: once, for a person with no finished test yet; the ? button shows it again.
+            if (tutorial || (Lab.Get("BenchmarkExplained", "0") != "1" && !Data.AnyFinished()))
+            {
+                bool begun = false;   // (WPF says ContentRendered again when a window's content is replaced, which the tutorial does)
+                d.W.ContentRendered += (s, e) => { if (begun) return; begun = true; Tutorial(d); };
+            }
             d.W.ShowDialog();
         }
 
