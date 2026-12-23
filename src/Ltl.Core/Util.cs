@@ -215,14 +215,19 @@ namespace Ltl
                 if (dir != null) psi.WorkingDirectory = dir;
                 using (var p = Process.Start(psi))
                 {
-                    var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
+                    StringBuilder so = new StringBuilder(), se = new StringBuilder(); var read = new[] { Drain(p.StandardOutput, so), Drain(p.StandardError, se) };
                     // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
                     if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
-                    System.Threading.Tasks.Task.WaitAll(new[] { so, se }, 5000);
-                    return (so.IsCompleted ? so.Result : "") + (se.IsCompleted ? se.Result : "");
+                    System.Threading.Tasks.Task.WaitAll(read, 5000);
+                    lock (so) lock (se) return so.ToString() + se;   // (what was said until then, also when one left running still holds the output)
                 }
             }
             catch (Exception e) { return "error: " + e.Message; }
+        }
+        static async System.Threading.Tasks.Task Drain(StreamReader from, StringBuilder to)
+        {
+            var b = new char[4096]; int n;
+            while ((n = await from.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0) lock (to) to.Append(b, 0, n);
         }
         public static void Open(string target, string args = null)
         {

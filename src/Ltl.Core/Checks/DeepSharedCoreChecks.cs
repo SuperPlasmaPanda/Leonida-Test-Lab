@@ -168,6 +168,7 @@ namespace Ltl
                 }
                 finally { File.Delete(link); File.Delete(f); }
             });
+            if (!OperatingSystem.IsWindows()) step("what a program said is kept when it leaves another one running", () => Must((U.Run("/bin/sh", "-c \"echo said; sleep 30 &\"", null, 20000) ?? "").Contains("said"), "lost"));
         }
     }
 }
