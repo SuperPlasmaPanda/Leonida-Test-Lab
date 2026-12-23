@@ -218,7 +218,14 @@ assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer tha
 const good = { ...res, frame_hist: hist(24.27, 33.9, 1800) };
 assert.equal(typeof validateResult(good), "object", validateResult(good));
 assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p99_ms: 33.9, cpu_busy_ms: 18, gpu_busy_ms: 19, fps_average: 49 }), "fps_median doesn't fit the frame times");
-assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 200) }), "too few frames");
+assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 150) }), "too few frames");
+// a slow PC's shortest test (20 s, the Lab's own setting) counts, and so does a very fast one
+{ const at = (ms, slow, secs) => { const n = Math.round(secs * 1000 / ms), f = 1000 / ms, l = 1000 / slow; return validateResult({ ...res, fps_median: f, fps_average: f, low_1: l, low_01: l, frametime_p99_ms: slow, seconds: secs, cpu_busy_ms: ms * 0.9, gpu_busy_ms: ms * 0.5, frame_hist: hist(ms, slow, n) }); };
+  assert.equal(typeof at(40, 60, 20), "object", "25 fps for 20 s was refused: " + at(40, 60, 20)); assert.equal(typeof at(5, 7, 44), "object", "200 fps was refused: " + at(5, 7, 44)); }
+assert.equal(validateResult({ ...res, lab_version: "3.0." + "1".repeat(9000) }), "bad lab_version");
+assert.equal(validateResult({ ...res, build_name: "\u202eADKOV\u200b" }).build_name, "ADKOV", "a name can turn the board's text around");
+// two names without a Latin letter are two builds
+assert.equal(pcRows([{ ...rv, pc: "p1", received: "2", build_name: "\u041b\u0438\u0441\u0430" }, { ...rv, pc: "p1", received: "1", build_name: "\u0412\u043e\u043b\u043a" }]).length, 2);
 assert.equal(validateResult({ ...good, frame_hist: [[1, -5]] }), "bad frame_hist");
 // a new outlier waits; a second PC near it confirms it; hidden PCs leave
 const pr = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, runs: 1 });

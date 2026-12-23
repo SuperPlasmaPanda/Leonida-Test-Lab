@@ -105,11 +105,13 @@ export function checkHist(r) {
   const h = r.frame_hist;
   if (!Array.isArray(h) || h.length > 4000 || h.some(p => !Array.isArray(p) || p.length !== 2 || !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0] < 0 || p[0] > 20000 || p[1] < 1)) return "bad frame_hist";
   const sorted = [...h].sort((a, b) => a[0] - b[0]), n = sorted.reduce((a, p) => a + p[1], 0);
-  if (n < 30 * 20) return "too few frames";
+  if (n < 20 * 10) return "too few frames";   // (20 s, the shortest test, at 10 fps: a slow PC's run counts too)
   const at = q => { let c = 0; for (const [b, k] of sorted) { c += k; if (c > n * q) return b / 2 + 0.25; } return sorted[sorted.length - 1][0] / 2 + 0.25; };
   const med = at(0.5), p99 = at(0.99), secs = sorted.reduce((a, [b, k]) => a + (b / 2 + 0.25) * k, 0) / 1000;
-  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3) return "fps_median doesn't fit the frame times";
-  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3) return "low_1 doesn't fit the frame times";
+  // (a bucket is half a millisecond wide, its middle up to 0.25 ms off: at 200 fps that alone is 10 fps)
+  const off = fps => fps * fps * 0.25 / 1000;
+  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3 + off(r.fps_median)) return "fps_median doesn't fit the frame times";
+  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3 + off(r.low_1)) return "low_1 doesn't fit the frame times";
   if (Math.abs(secs - r.seconds) > r.seconds * 0.1 + 1) return "seconds don't fit the frame times";
   return null;
 }
