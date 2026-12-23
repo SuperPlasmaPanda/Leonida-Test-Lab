@@ -5,7 +5,7 @@
     <RootNamespace>Ltl</RootNamespace>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>3.0.1</Version>
+    <Version>3.0.2</Version>
     <Company>Leonida Test Lab</Company>
     <Product>Leonida Test Lab</Product>
     <Copyright>Leonida Test Lab, open source</Copyright>
