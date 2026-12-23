@@ -262,7 +262,7 @@ namespace Ltl
                 add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)));
                 add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
                 var play = Lab.R("play");
-                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();
+                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
                 if (last != null)
                 {
                     add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
