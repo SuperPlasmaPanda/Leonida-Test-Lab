@@ -69,6 +69,19 @@ namespace Ltl
                     var spec = parts.First(p => p.Chart == "analysis-nvidia.png").Spec; if (Math.Abs(spec.Xs.Last() - 9.9) > 0.001) throw new Exception($"100 readings in 10 s end at {spec.Xs.Last()} s");
                 });
             });
+            step("results: frames.md second by second shows a freeze as 0 and leaves the cut-off second out", () =>
+            {
+                var dir = Lab.R("deep-results-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    // Frames in seconds 0, 1 and 3 (none in second 2), and three frames of second 4.
+                    var csv = Path.Combine(dir, "f.csv"); File.WriteAllLines(csv, new[] { "CPUStartTimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 203).Where(i => i < 100 || i >= 150).Select(i => $"{20 * i},20")));
+                    Frames.WriteDetail(csv, Path.Combine(dir, "none"), Path.Combine(dir, "none"), dir);
+                    var rows = string.Join(" ", U.Lines(Path.Combine(dir, "frames.md")).SkipWhile(l => l != "## Second by second").TakeWhile(l => !l.StartsWith("## Every stutter")).Select(l => l.Split('|')).Where(c => c.Length > 3 && int.TryParse(c[1].Trim(), out _)).Select(c => c[1].Trim() + "=" + c[2].Trim()));
+                    if (rows != "0=50 1=50 2=0 3=50") throw new Exception(rows);
+                }
+                finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+            });
         }
     }
 }
