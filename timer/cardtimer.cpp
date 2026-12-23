@@ -139,7 +139,7 @@ SRWLOCK g_recsLock = SRWLOCK_INIT;
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_open;     // recording now
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_closed;   // closed, not yet run
 // Goes up each time g_open changes for a list. One count for a group of lists, not one for all: with one, every list a game began or
-// closed made all its threads look theirs up again, behind the lock, at every draw (about 6% of VODKA's fps).
+// closed made all its threads look theirs up again, behind the lock, at every draw.
 struct alignas(64) Gen { std::atomic<uint64_t> n{0}; };
 Gen g_openGens[1024];
 std::atomic<uint64_t>& GenOf(ID3D12GraphicsCommandList* l) { return g_openGens[((uintptr_t)l * 0x9E3779B97F4A7C15ull) >> 54].n; }

@@ -915,7 +915,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             }
             catch { log = null; }
             psi.EnvironmentVariables["LTL_HOOK"] = "1";   // (the Lab hook, hook\SPEC.md: the overlay reads it; a build without it ignores this)
-            var timerDll = Os.Processes.CardTimer();   // (the Lab's card timer: the overlay's card rows in any build; costs nothing unless read in detail)
+            var timerDll = Os.Processes.CardTimer();   // (the Lab's card timer: the overlay's card rows in any build, and what the card was doing when it crashed)
             if (timerDll != null) { psi.EnvironmentVariables["LTL_TIMER_LOG"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-timer.log")); psi.EnvironmentVariables["LTL_GPU_CRASH"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-gpu-crash.txt")); }
             Os.Cards.PreferFast(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
