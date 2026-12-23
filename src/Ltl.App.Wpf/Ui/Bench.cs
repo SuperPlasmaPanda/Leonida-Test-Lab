@@ -388,19 +388,47 @@ namespace Ltl
         // Delete a build's files (to the Recycle Bin, so it can be brought back) after asking; its results stay, hidden with the archived.
         void DeleteBuild(string build, KnownBuild k, List<Tuple<string, string>> setups)
         {
-            var dir = k?.Dir; if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var dir = BuildFolder(k); if (dir == null) return;
             if (playProc != null && !playProc.HasExited && playName == k.Name) { Msg("Close the game first: it is being played.", "Delete build"); return; }
             if (warming == k.Name || Runner.Current != null) { Msg("Wait until the warm-up or the test going on is over.", "Delete build"); return; }
+            var keep = NotOnlyThisBuild(k, dir); if (keep != null) { Msg($"{U.Pretty(build)[0]} is not deleted: {keep}.\n\nIts files are in {dir}", "Delete build"); return; }
+            var bin = Os.Name == "Linux" ? "Trash" : "Recycle Bin";
             long size = 0; try { size = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
-            if (!Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the Recycle Bin, where you can restore it. Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)) return;
+            if (!Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the {bin}, where you can restore it. Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)) return;
             try
             {
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                if (Os.Name == "Linux") LinuxTrash(dir);
+                else Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                 foreach (var a in setups) Data.ToggleArchived(a.Item1, a.Item2);
                 if (playPick == build) playPicked = false; cardsSig = null; buildsStamp = null; refChanged = true; SafeRefresh();
-                Toast("Build deleted", U.Pretty(build)[0] + " is in the Recycle Bin", Txt2C, null);
+                Toast("Build deleted", U.Pretty(build)[0] + " is in the " + bin, Txt2C, null);
             }
             catch (Exception e) { Msg("Could not delete it: " + e.Message, "Delete build"); }
+        }
+        // The folder that is a build: its own under Builds, whole (its program may lie deep in it, in bin or target); elsewhere the folder it was added from.
+        static string BuildFolder(KnownBuild k)
+        {
+            if (string.IsNullOrEmpty(k?.Dir)) return null;
+            var dir = Paths.In(k.Dir, Lab.Builds) ? SettingsInfo.TopDir(k.Dir) : k.Dir; return Directory.Exists(dir ?? "") ? dir : null;
+        }
+        // Why a build's folder may not be deleted: it holds more than that build (a program picked straight from Downloads has that whole
+        // folder as its own). Null: it may.
+        string NotOnlyThisBuild(KnownBuild k, string dir)
+        {
+            if ((k.Info ?? "").StartsWith("preset of ")) return "it is a " + k.Info + ", with no files of its own";
+            bool holds(string f) => !string.IsNullOrEmpty(f) && Paths.In(f, dir);
+            if (holds(Lab.Root) || holds(Lab.Data) || holds(Lab.Builds) || holds(Lab.MySave) || holds(Lab.BenchSave)) return "its folder also holds the Test Lab's files";
+            if (holds(Lab.GameDir) || holds(Lab.Ps5Dir)) return "its folder also holds the game's files";
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (Path.GetDirectoryName(dir) == null || new[] { home, Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) }.Any(holds)) return "its folder also holds other files of yours";
+            var other = (allBuilds ?? new List<KnownBuild>()).FirstOrDefault(b => b.Name != k.Name && U.BuildName(b.Dir) != U.BuildName(k.Dir) && holds(b.Dir));
+            return other == null ? null : $"its folder also holds {U.PrettyFull(other.Name)}";
+        }
+        // (gio is part of GLib, which every desktop has; it says itself why it could not)
+        static void LinuxTrash(string dir)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio") { UseShellExecute = false, RedirectStandardError = true }; foreach (var a in new[] { "trash", "--", dir }) psi.ArgumentList.Add(a);
+            using (var p = System.Diagnostics.Process.Start(psi)) { var said = p.StandardError.ReadToEnd(); p.WaitForExit(); if (p.ExitCode != 0) throw new IOException(said.Trim()); }
         }
         // Open folder, Rename, Archive; a row adds what is about that setup.
         ContextMenu BuildMenu(string build, BoardRow r)
@@ -436,7 +464,7 @@ namespace Ltl
             var all = new[] { "X", "S" }.SelectMany(s => (E<ItemsControl>("Board" + s).ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
             add(isArch ? "Bring back" : playMode ? "Hide" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
-            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), k != null && Directory.Exists(k.Dir ?? ""));
+            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), BuildFolder(k) != null);
             if (r == null) return m;
             // about this setup
             m.Items.Add(new Separator());
@@ -772,7 +800,7 @@ namespace Ltl
             top.Children.Add(stats); body.Children.Add(top);
             // frame times
             var fc = Caps("Frame times"); fc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(fc);
-            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
+            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx(Runner.Current != null ? "Its frame times are read when the test that is running is over." : readPending > 0 ? "Reading its frame times…" : "No frame times for this run (not timed by " + (Os.Name == "Linux" ? "the Lab's frame timer" : "PresentMon") + ").", 13, Txt3C));
             if (f != null)
             {
                 var two = new Grid { Margin = new Thickness(0, 18, 0, 0) }; two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); two.ColumnDefinitions.Add(new ColumnDefinition());
