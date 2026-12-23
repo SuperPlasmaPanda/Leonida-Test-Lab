@@ -584,7 +584,7 @@ namespace Ltl
                 foreach (var l in U.Lines(Path.Combine(Data.TreeOf(k.Dir), "downloaded-from.txt"))) if (l.StartsWith("downloaded: ")) DateTime.TryParse(l.Substring(12), out got);
                 var repo = UpdateRepo(k); if (repo == null) return null;
                 var key = "UpdChk:" + repo; var known = Lab.Get(key, null)?.Split('|');
-                if (known == null || known.Length < 4 || !DateTime.TryParse(known[0], out var when) || (DateTime.Now - when).TotalHours >= 24) { CheckReleasesLater(repo, key); if (known == null || known.Length < 4) return null; }
+                if (known == null || known.Length < 4 || !DateTime.TryParse(known[0], out var when) || (DateTime.Now - when).TotalHours >= 24) { CheckReleasesLater(repo, key, known != null && known.Length >= 4 ? string.Join("|", known.Skip(1)) : "|||"); if (known == null || known.Length < 4) return null; }
                 DateTime.TryParse(known[2], out var rel);
                 if (rel <= got || got == DateTime.MinValue) return null;
                 var ver = U.Pretty(k.Name)[1]; if (ver != "" && known[1].IndexOf(ver, StringComparison.OrdinalIgnoreCase) >= 0) return null;
@@ -593,7 +593,7 @@ namespace Ltl
             catch { return null; }
         }
         string updateNote; readonly HashSet<string> checking = new HashSet<string>();
-        void CheckReleasesLater(string repo, string key)
+        void CheckReleasesLater(string repo, string key, string known)
         {
             if (!checking.Add(repo)) return;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
@@ -605,7 +605,7 @@ namespace Ltl
                         var e = Data.NewestRelease(atom);
                         Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e != null ? e.Name.Replace("|", "/") + "|" + e.Updated + "|" + e.Page : "|||")); }
                 }
-                catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
+                catch { Lab.Set(key, DateTime.Now.ToString("s") + "|" + known); }   // (no answer: what was known stays)
                 win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; cardsSig = null; }));   // (asked again when its answer is a day old)
             });
         }
