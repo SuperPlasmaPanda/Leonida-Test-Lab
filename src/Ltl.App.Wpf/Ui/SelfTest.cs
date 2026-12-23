@@ -125,6 +125,17 @@ namespace Ltl
                     finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }
             });
+            step("a finished test of a queue is not told as failed while the next one runs", () =>
+            {
+                var sum = Lab.R("summary.csv"); var had = File.Exists(sum) ? File.ReadAllBytes(sum) : null;
+                try
+                {
+                    File.WriteAllLines(sum, new[] { "label,when,world_rows,fps,ms_per_frame,result", "selftest-a-1.0-1,2026-12-23 10:00:00,1,61.5,16.2,done", "selftest-b-1.0-1,2026-12-23 10:05:00,,,,crashed" });
+                    if (!TimedInIndex("selftest-a-1.0-1")) throw new Exception("the timed run counts as failed");
+                    if (TimedInIndex("selftest-b-1.0-1") || TimedInIndex("selftest-c-1.0-1")) throw new Exception("a run with no fps counts as timed");
+                }
+                finally { if (had != null) File.WriteAllBytes(sum, had); else File.Delete(sum); }
+            });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>
             {

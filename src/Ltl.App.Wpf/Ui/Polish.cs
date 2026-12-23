@@ -115,6 +115,9 @@ namespace Ltl
             Animate(b, UIElement.OpacityProperty, 0, 1, 180); Animate(t, TranslateTransform.YProperty, 10, 0, 180);
         }
 
+        // The run is in the index with its fps. (the boards are read again only when nothing runs, so between two tests of a
+        // queue a finished one is not in runInfo yet: its "Test finished" comes then)
+        static bool TimedInIndex(string label) => U.Csv(Lab.R("summary.csv")).LastOrDefault(r => r.Get("label") == label) is { } row && U.D(row.Get("fps")) > 0;
         // Called on every refresh: what is new since the last one.
         void ToastTick()
         {
@@ -145,7 +148,7 @@ namespace Ltl
             toastCur = cur;
             foreach (var w in toastWait.Where(w => (DateTime.UtcNow - w.Value).TotalSeconds > 30).ToList())
             {
-                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key)) continue; toastRuns.Add(w.Key);
+                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key) || TimedInIndex(w.Key)) continue; toastRuns.Add(w.Key);
                 Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, EventsWindow);
             }
             foreach (var n in builds.Where(n => !toastBuilds.Contains(n)).ToList())
