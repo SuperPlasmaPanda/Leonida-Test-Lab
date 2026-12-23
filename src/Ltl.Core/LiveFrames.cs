@@ -19,15 +19,15 @@ namespace Ltl
                 : w.Contains("stream") || w.Contains("disk") || w.Contains("load") || w.Contains("memory made") || w.Contains("video memory") ? "streaming"
                 : w.Contains("cpu") ? "cpu" : w.Contains("card") || w.Contains("graphics") || w.Contains("present") ? "card" : "other";
         }
-        // The best earlier result of the same test (its label without the last "-a", "-b" or number), warm-ups left out; NaN when none.
+        // The best earlier result of the same test (its label without the last "-r2", "-a", "-b" or number), warm-ups left out; NaN when none.
         public static double BestEarlier(string label)
         {
-            var stem = System.Text.RegularExpressions.Regex.Replace(label, @"-(?:[a-z]|\d+)$", "");
-            double best = double.NaN;
+            string Test(string l) => System.Text.RegularExpressions.Regex.Replace(l, @"-(?:r\d+|round\d+|[a-z]|\d+)$", "");
+            var test = Test(label); double best = double.NaN;
             foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1))
             {
                 var c = l.Split(','); if (c.Length < 4 || c[0] == label || c[0].Contains("warm")) continue;
-                if (!(c[0] == stem || c[0].StartsWith(stem + "-"))) continue;
+                if (Test(c[0]) != test) continue;
                 if (double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && f > 0 && !(f <= best)) best = f;
             }
             return best;

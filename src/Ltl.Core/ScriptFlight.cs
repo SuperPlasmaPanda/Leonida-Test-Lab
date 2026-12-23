@@ -115,13 +115,14 @@ namespace Ltl
                 }
                 catch (Exception x) when (x is InvalidDataException || x is FormatException || x is OverflowException || x is IndexOutOfRangeException) { throw new InvalidDataException($"the route's line \"{raw.Trim()}\" cannot be read: {x.Message}"); }
             }
-            return lua + Flight;
+            return lua + Flight;   // (its clock and weather lines in any order, as bench.rs takes them)
         }
 
         const string Flight = @"
 local function say(...) bench.note('bench route: ' .. string.format(...)) end
 local function fail(text) say('FAILED: %s', text); error(text) end
 for i, z in ipairs(route.zones) do assert(#z.points >= 2, 'zone ' .. z.name .. ' needs a path of two points or more') end
+for _, z in ipairs(route.zones) do for _, lines in ipairs({ z.clock, z.weather }) do table.sort(lines, function(a, b) return a[1] < b[1] end) end end
 assert(#route.zones > 0, 'no zones')
 
 -- The game's functions the camera library does not have (the same ones bench.rs calls).
@@ -266,7 +267,10 @@ for i, z in ipairs(route.zones) do
     local from = bench_now(); local last = from
     while true do
       local now = bench_now(); local t = now - from
-      if t < 10 and again < 3 and black() then went = t; return end
+      if black() then
+        if again >= 3 then fail('the game\'s picture went black again and again during the flight') end
+        went = t; return
+      end
       if now > last then frames[#frames + 1] = (now - last) * 1000 end
       last = now
       conditions(z, next, t); place(z.points, t)
@@ -278,7 +282,7 @@ for i, z in ipairs(route.zones) do
       Wait(0)
     end
   end)
-  if went then   -- (black in the first seconds: held and timed from its start again)
+  if went then   -- (black while it was timed: held and timed from its start again)
     again = again + 1; say('zone %d %s begins again: the picture was black at %.1f s', i, z.name, went)
     goto begin
   end

@@ -65,18 +65,19 @@ namespace Ltl
         }
 
         // The counter value of the last frame PresentMon has written so far (0 when none can be read yet): read while it still
-        // writes, shared, from the end of the file.
+        // writes, shared, from the end of the file. (On Windows it writes UTF-16, with its mark, until the capture ends: two bytes a character.)
         internal static long LastQpc(string csv)
         {
             try
             {
                 using (var fs = new FileStream(csv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
-                    string head; using (var sr0 = new StreamReader(fs, System.Text.Encoding.UTF8, false, 4096, true)) head = sr0.ReadLine();
+                    var enc = fs.ReadByte() == 0xFF && fs.ReadByte() == 0xFE ? System.Text.Encoding.Unicode : System.Text.Encoding.UTF8; fs.Seek(0, SeekOrigin.Begin);
+                    string head; using (var sr0 = new StreamReader(fs, enc, false, 4096, true)) head = sr0.ReadLine();
                     int qi = head == null ? -1 : Array.FindIndex(head.Split(','), h => h.Trim().StartsWith("CPUStartQPC", StringComparison.OrdinalIgnoreCase));
                     if (qi < 0) return 0;
-                    long from = Math.Max(0, fs.Length - 16384); fs.Seek(from, SeekOrigin.Begin);
-                    var tail = new StreamReader(fs).ReadToEnd().Split('\n');
+                    long from = Math.Max(0, fs.Length - 32768) & ~1L; fs.Seek(from, SeekOrigin.Begin);
+                    var tail = new StreamReader(fs, enc, false).ReadToEnd().Split('\n');
                     // (whole lines only: the last piece may be half written, the first cut by the seek)
                     for (int i = tail.Length - 2; i >= (from > 0 ? 1 : 0); i--)
                     {
