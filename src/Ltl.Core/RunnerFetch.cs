@@ -63,13 +63,15 @@ namespace Ltl
             }
         }
 
-        // The first source file (.rs, .toml, Cargo.lock, build.rs) newer than this built exe, or null.
-        static string ChangedSince(string tree, string exe)
+        // What a game is compiled from: Rust, the C and C++ inside it, and its shaders.
+        static readonly Regex Source = new Regex(@"\.(rs|toml|c|cc|cpp|cxx|h|hpp|inl|slang|hlsl|hlsli|glsl|wgsl|vert|frag|comp)$", RegexOptions.IgnoreCase);
+        // The first source file (or Cargo.lock) newer than this built exe, or null.
+        internal static string ChangedSince(string tree, string exe)
         {
             try
             {
                 var built = File.GetLastWriteTimeUtc(exe);
-                var files = new[] { "src", "crates", "apps", "xtask" }.Select(d => Path.Combine(tree, d)).Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".rs") || f.EndsWith(".toml")))
+                var files = new[] { "src", "crates", "apps", "xtask" }.Select(d => Path.Combine(tree, d)).Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Where(f => Source.IsMatch(f)))
                     .Concat(new[] { "Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml" }.Select(f => Path.Combine(tree, f)).Where(File.Exists));
                 return files.FirstOrDefault(f => File.GetLastWriteTimeUtc(f) > built);
             }
@@ -132,44 +134,72 @@ namespace Ltl
                 catch { }
                 if (commit == "") get = br != "" ? $"https://{host}/{o}/{rp}/archive/{br}.zip" : $"https://{host}/{o}/{rp}/archive/main.zip";
             }
-            var tmp = Path.Combine(Lab.Tools, "Downloads", "build-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
-            var file = Path.Combine(tmp, "download.bin"); try { Net.DownloadBuild(get, file); } catch { try { Directory.Delete(tmp, true); } catch { } throw; }
-            Check();
-            BuildFile.Kind kind; try { kind = BuildFile.Of(file); } catch { try { Directory.Delete(tmp, true); } catch { } throw; }
-            if (kind == BuildFile.Kind.CannotUnpack) { try { Directory.Delete(tmp, true); } catch { } throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder"); }
-            // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
-            if (kind == BuildFile.Kind.Other) { try { Directory.Delete(tmp, true); } catch { } throw new Exception($"the link gave a web page, not a build ({(Os.Name == "Linux" ? BuildFile.Opens + ", or a program" : ".zip or .exe")}). Use the GitHub page of the release, or the link of its .zip"); }
-            bool isExe = kind == BuildFile.Kind.Program;
-            // (unpacked first, beside it: a cut-off or broken zip fails here, while the build that was there is still whole)
-            string x = null; if (!isExe) { r.Progress("Unpacking the build", 2); x = Path.Combine(tmp, "x"); try { BuildFile.Unpack(file, kind, x); } catch { try { Directory.Delete(tmp, true); } catch { } throw; } }
-            string keep = null;
-            if (Directory.Exists(Path.Combine(dest, "target"))) { keep = Path.Combine(tmp, "target-kept"); Directory.Move(Path.Combine(dest, "target"), keep); }
+            // (beside the build, so also on its drive: a folder cannot be moved to another one, and Settings can have the builds and
+            //  the tools on two. A name that starts with _ is no build)
+            var beside = Path.GetDirectoryName(Paths.Bare(Path.GetFullPath(dest))); Directory.CreateDirectory(beside);
+            foreach (var left in Directory.GetDirectories(beside, "_download-*")) if (!Directory.Exists(Path.Combine(left, "before"))) try { Directory.Delete(left, true); } catch { }   // (of a Test Lab closed in the middle of one)
+            var tmp = Path.Combine(beside, "_download-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
+            var old = Path.Combine(tmp, "before");
             try
             {
-                if (Directory.Exists(dest)) Directory.Delete(dest, true);
-                Directory.CreateDirectory(dest);
-                if (isExe)
+                var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
+                Check();
+                var kind = BuildFile.Of(file);
+                if (kind == BuildFile.Kind.CannotUnpack) throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder");
+                // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
+                if (kind == BuildFile.Kind.Other) throw new Exception($"the link gave a web page, not a build ({(Os.Name == "Linux" ? BuildFile.Opens + ", or a program" : ".zip or .exe")}). Use the GitHub page of the release, or the link of its .zip");
+                // (made whole first, beside it: a cut-off or broken zip fails here, while the build that was there is still whole)
+                var root = Path.Combine(tmp, "x");
+                if (kind == BuildFile.Kind.Program)
                 {
                     // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
                     string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
                     if (Os.Name == "Linux") { if (name == "") name = "victory"; }
                     else if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
-                    File.Move(file, Path.Combine(dest, name)); BuildFile.Startable(Path.Combine(dest, name));
+                    Directory.CreateDirectory(root); File.Move(file, Path.Combine(root, name)); BuildFile.Startable(Path.Combine(root, name));
                 }
                 else
                 {
-                    var root = x; var dirs = Directory.GetDirectories(root);
-                    if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
-                    foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(dest, Path.GetFileName(d)));
-                    foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(dest, Path.GetFileName(f)));
+                    r.Progress("Unpacking the build", 2); BuildFile.Unpack(file, kind, root);
+                    var dirs = Directory.GetDirectories(root); if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
                 }
+                if (m2.Success) { try { FetchNested(m2.Groups[1].Value, m2.Groups[2].Value, commit.Split(' ')[0], root, r); } catch (StopRunner) { throw; } catch (Exception e) { Event($"{r.Label}: a project nested in this one could not be downloaded ({e.Message})"); } }
+                U.Write(Path.Combine(root, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n");
+                PutInPlace(root, dest, old);
             }
-            // (it failed while unpacking or was stopped: the kept build output goes back, never left behind in Tools\Downloads)
-            catch { if (keep != null) { try { Directory.CreateDirectory(dest); if (!Directory.Exists(Path.Combine(dest, "target"))) Directory.Move(keep, Path.Combine(dest, "target")); } catch { } } throw; }
-            if (keep != null) Directory.Move(keep, Path.Combine(dest, "target"));
-            try { Directory.Delete(tmp, true); } catch { }
-            U.Write(Path.Combine(dest, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n");
-            if (m2.Success) { try { FetchNested(m2.Groups[1].Value, m2.Groups[2].Value, commit.Split(' ')[0], dest, r); } catch (StopRunner) { throw; } catch (Exception e) { Event($"{r.Label}: a project nested in this one could not be downloaded ({e.Message})"); } }
+            finally { if (!Directory.Exists(old)) try { Directory.Delete(tmp, true); } catch { } }   // (old still there: the build that was there could not be put back, so it is kept)
+        }
+
+        // The build in `fresh` takes the place of the one in dest, which steps aside to `old` and goes when all is done: a build
+        // whose folder is in use stays as it is, whole. What was compiled before (target\) is kept for the new source code.
+        internal static void PutInPlace(string fresh, string dest, string old)
+        {
+            bool was = Directory.Exists(dest); if (was) Directory.Move(dest, old);
+            try
+            {
+                Directory.CreateDirectory(dest);
+                foreach (var d in Directory.GetDirectories(fresh)) Directory.Move(d, Path.Combine(dest, Path.GetFileName(d)));
+                foreach (var f in Directory.GetFiles(fresh)) File.Move(f, Path.Combine(dest, Path.GetFileName(f)));
+                string kept = Path.Combine(old, "target"), target = Path.Combine(dest, "target");
+                // Whether to compile is told by the files' times (ChangedSince here, and Cargo itself), and an unpacked file has the
+                // time its zip gives it: a commit made before the last build, or a zip's time read in another time zone, looked
+                // older than the game built from the code before it, and that old game was tested as the new one. So a file that
+                // is not the same as before is as new as its download.
+                var now = DateTime.UtcNow;
+                foreach (var f in Directory.EnumerateFiles(dest, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                {
+                    var before = Path.Combine(old, Path.GetRelativePath(dest, f));
+                    if (Directory.Exists(kept)) File.SetLastWriteTimeUtc(f, SameFile(before, f) ? File.GetLastWriteTimeUtc(before) : now);
+                    else if (File.GetLastWriteTimeUtc(f) > now) File.SetLastWriteTimeUtc(f, now);
+                }
+                if (Directory.Exists(kept) && !Directory.Exists(target)) Directory.Move(kept, target);
+            }
+            catch { if (was) { if (Directory.Exists(dest)) Directory.Delete(dest, true); Directory.Move(old, dest); } throw; }
+            if (was) try { Directory.Delete(old, true); } catch { }
+        }
+        static bool SameFile(string a, string b)
+        {
+            var fa = new FileInfo(a); return fa.Exists && fa.Length == new FileInfo(b).Length && StagedFile.Hash(a) == StagedFile.Hash(b);
         }
 
         // Projects nested inside the downloaded one (git submodules, listed in .gitmodules): a plain download leaves their
@@ -190,7 +220,7 @@ namespace Ltl
                 string pin = "";
                 try { if (sha != "") pin = Json.S(Json.Parse(Net.Get($"https://api.github.com/repos/{owner}/{repo}/contents/{rel}?ref={sha}")), "sha") ?? ""; } catch { }
                 r.Progress("Downloading a project nested in this one: " + rel, 2);
-                var tmp = Path.Combine(Lab.Tools, "Downloads", "nested-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
+                var tmp = Path.Combine(Path.GetDirectoryName(Paths.Bare(dest)), "nested-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);   // (on the build's drive)
                 var file = Path.Combine(tmp, "download.bin");
                 Net.DownloadBuild(pin != "" ? $"https://codeload.github.com/{mu.Groups[1].Value}/{mu.Groups[2].Value}/zip/{pin}" : $"https://github.com/{mu.Groups[1].Value}/{mu.Groups[2].Value}/archive/HEAD.zip", file);
                 Check();
