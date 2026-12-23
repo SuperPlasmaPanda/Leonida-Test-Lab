@@ -80,6 +80,21 @@ namespace Ltl
                 Must(a.Result == "said" && b.Result == "said" && times == 1, $"downloaded {times} times");
                 Must(Runtimes.Once("game.exe", () => null) == null, "a later download was not run");
             });
+            step("benchmark presets: they still load after the Lab's folder was moved", () =>
+            {
+                var name = "selftest-" + Guid.NewGuid().ToString("N").Substring(0, 12); var file = Path.Combine(Lab.Data, "Benchmark presets", name + ".json"); var script = Lab.R(name + "-input.txt"); string kept = null;
+                try
+                {
+                    File.WriteAllText(script, name); var saved = BenchmarkPreset.Save(name, "series-s", new[] { "INPUT_SCRIPT=" + script, "TIMED=44" }, Lab.Root); kept = U.Key(saved.Settings, "INPUT_SCRIPT");
+                    foreach (var before in new[] { @"Z:\Old place\Data", "/old place/Data" })
+                    {
+                        var parts = kept.Split('\\', '/'); var was = string.Join(before[0] == '/' ? "/" : "\\", new[] { before, "Benchmark presets", "files" }.Concat(parts.Skip(parts.Length - 2)));
+                        File.WriteAllText(file, Json.Write(new Dictionary<string, object> { ["version"] = 1, ["console"] = "series-s", ["settings"] = new[] { "TIMED=44", "INPUT_SCRIPT=" + was } }));
+                        Must(U.Key(BenchmarkPreset.Load(name).Settings, "INPUT_SCRIPT") == kept, "not found after a move from " + before);
+                    }
+                }
+                finally { File.Delete(script); File.Delete(file); if (kept != null) Directory.Delete(Path.GetDirectoryName(kept), true); }
+            });
         }
     }
 }

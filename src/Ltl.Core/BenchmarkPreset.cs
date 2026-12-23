@@ -83,13 +83,20 @@ namespace Ltl
                 throw new InvalidDataException("Unknown benchmark preset format.");
             var settings = Parse(string.Join("\n", Json.L(data, "settings"))).ToArray();
             string basePath = Path.Combine(Root, "files") + Path.DirectorySeparatorChar;
-            foreach (var line in settings)
+            for (int i = 0; i < settings.Length; i++)
             {
+                var line = settings[i];
                 var key = QueueCheck.Key(line);
                 if (key != "ROUTE" && !key.EndsWith("INPUT_SCRIPT", StringComparison.Ordinal)) continue;
                 var file = QueueCheck.Value(line);
                 if (file == "") continue;
                 var full = Path.GetFullPath(file);
+                if (!full.StartsWith(basePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    // (the Lab was moved or renamed since: its copy came along, under the same checksum and name)
+                    var parts = file.Split('\\', '/'); var here = parts.Length < 2 ? "" : Path.Combine(basePath, parts[parts.Length - 2], parts[parts.Length - 1]);
+                    if (File.Exists(here)) { full = here; settings[i] = key + "=" + here; }
+                }
                 if (!full.StartsWith(basePath, StringComparison.OrdinalIgnoreCase) || !File.Exists(full) ||
                     !string.Equals(Path.GetFileName(Path.GetDirectoryName(full)), StagedFile.Hash(full), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The route or input script in this preset is missing or changed.");
