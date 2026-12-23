@@ -416,7 +416,7 @@ namespace Ltl
             }
             RemoveInputStubs();
             RunRecovery.Retry();
-            try { var cut = U.First(cur); int n = RunRecovery.HoldWarmUp(cur, Lab.Queue, Lab.Paused); if (n > 0) Event($"{cut}: this shader warm-up was cut off when the Test Lab closed. It does not start by itself: Resume starts it ({n} waiting)."); } catch (Exception e) { Diagnostics.Log("hold a warm-up", e); throw; }
+            try { var cut = U.First(cur); int n = RunRecovery.HoldWarmUp(cur, Lab.Queue, Lab.Paused); if (n > 0) Event($"{cut}: this shader warm-up was cut off when the Test Lab closed. It does not start by itself: {RunRecovery.Resume}. {n} waiting."); } catch (Exception e) { Diagnostics.Log("hold a warm-up", e); throw; }
             // A run cut off (the window closed in the middle) goes back in the queue.
             held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
             if (File.Exists(cur)) { try { var again = U.First(cur); File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished"); } catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; } }

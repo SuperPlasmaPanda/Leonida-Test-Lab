@@ -25,11 +25,16 @@ namespace Ltl
         internal static int HoldWarmUp(string cur, string queue, string paused)
         {
             if (!File.Exists(cur) || !Runner.IsWarmUp(U.First(cur))) return 0;
-            Directory.CreateDirectory(paused); var waiting = Lab.QueueFiles(queue);
-            foreach (var f in waiting) File.Move(f, Data.FreePath(paused, Path.GetFileName(f)));
+            Directory.CreateDirectory(paused); int moved = 0;
+            // (a file another program holds stays where it is: until 3.0.1 it stopped the runner here, at every start)
+            foreach (var f in Lab.QueueFiles(queue))
+                try { File.Move(f, Data.FreePath(paused, Path.GetFileName(f))); moved++; }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("hold a queued test", e, Path.GetFileName(f)); }
             File.Move(cur, Data.FreePath(paused, $"0-again-{DateTime.Now:HHmmss}.txt"));
-            return waiting.Length + 1;
+            return moved + 1;
         }
+        // How the person starts what waits in the paused queue (`ltl run` has no button).
+        internal static string Resume => "Resume starts it" + (Os.Name == "Linux" ? " (without the window: ltl pause_queue '{\"resume\":true}')" : "");
 
         static string Pending(string label) => Lab.R(label + "-pending-export.json");
 

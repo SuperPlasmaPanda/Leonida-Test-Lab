@@ -43,6 +43,17 @@ namespace Ltl
                 }
                 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
             });
+            step("running: one locked queue file does not stop a cut-off warm-up from being set aside", () =>
+            {
+                var root = Lab.R("selftest-hold-" + Guid.NewGuid().ToString("N")); string cur = Path.Combine(root, "current.txt"), queue = Path.Combine(root, "q"), paused = Path.Combine(root, "p"), stuck = new string('1', 251) + ".txt";
+                try
+                {
+                    // (a file that cannot be moved, on every system: its name is taken there, and _02 makes it longer than a name may be)
+                    U.Write(cur, "zq-warm\r\n"); U.Write(Path.Combine(queue, stuck), "zq-a\r\n"); U.Write(Path.Combine(paused, stuck), "zq-c\r\n"); U.Write(Path.Combine(queue, "2.txt"), "zq-b\r\n");
+                    if (RunRecovery.HoldWarmUp(cur, queue, paused) != 2 || File.Exists(cur) || File.Exists(Path.Combine(queue, "2.txt")) || !File.Exists(Path.Combine(queue, stuck))) throw new Exception("the warm-up, or the tests that need it, would start");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
             //--next
         }
     }
