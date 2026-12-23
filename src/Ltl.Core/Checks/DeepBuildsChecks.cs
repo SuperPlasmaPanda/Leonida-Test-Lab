@@ -24,6 +24,18 @@ namespace Ltl
                     Must(said.Count == 1 && said[0].Exe == own.Exe && said[0].Env == own.Env && said[0].Run == own.Run && said[0].Detect.SequenceEqual(own.Detect), own.Name + " is not in the list as its own file has it");
                 }
             });
+            step("a build's source: what the compiler made is left out, on both systems", () =>
+            {
+                var tree = Path.Combine(Path.GetTempPath(), "ltl-source-" + Guid.NewGuid().ToString("N")); var made = Path.Combine(tree, "target", "release"); Directory.CreateDirectory(made); Directory.CreateDirectory(Path.Combine(tree, "crates", "a"));
+                try
+                {
+                    File.WriteAllText(Path.Combine(tree, "crates", "a", "lib.rs"), "// How sharp the picture is drawn.\nvar(\"NEWGAME_SHARP\")"); File.WriteAllText(Path.Combine(made, "made.rs"), "var(\"NEWGAME_LEFTOVER\")");
+                    Must(string.Join(" ", BuildMap.SourceFiles(tree).Keys) == Path.Combine("crates", "a", "lib.rs"), "source files: " + string.Join(" ", BuildMap.SourceFiles(tree).Keys));
+                    var read = new System.Threading.ManualResetEventSlim(); if (SettingsInfo.FromSource(tree, "NEWGAME_", read.Set) == null) read.Wait(10000);
+                    Must(string.Join(" ", SettingsInfo.FromSource(tree, "NEWGAME_", null).Keys) == "NEWGAME_SHARP", "settings from what the compiler made: " + string.Join(" ", SettingsInfo.FromSource(tree, "NEWGAME_", null).Keys));
+                }
+                finally { Directory.Delete(tree, true); }
+            });
             step("frame generation: a test that asks for it in the settings file or as an argument means it", () =>
             {
                 string put(string line) => string.Join(" ", FrameGenOff.Put("NEW_", w => w == "NEW_FRAME_GENERATION", new[] { "TIMED=30", line }, new Dictionary<string, string>()));
