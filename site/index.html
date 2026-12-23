@@ -60,7 +60,10 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .finder .ask { font-size: 26px; font-weight: 600; line-height: 1.5; margin: 0; }
   .finder select { font: 600 22px var(--font); color: var(--acc); background: transparent; border: 0; border-bottom: 2px solid var(--line); padding: 0 4px 2px 0; max-width: 100%; cursor: pointer; }
   .finder select:hover, .finder select:focus { border-bottom-color: var(--acc); outline: none; }
-  .finder select option { background: var(--raised); color: var(--t1); font-size: 15px; }
+  .finder select option, .finder select optgroup { background: var(--raised); color: var(--t1); font-size: 15px; }
+  .finder select optgroup { color: var(--t2); font-size: 13px; }
+  .finder select option.none { color: var(--t3); }
+  .finder .swap { font-size: 13px; color: var(--t2); margin: 12px 0 0; } .finder .swap:empty { display: none; }
   .answer { display:grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 28px; margin-top: 24px; align-items: start; }
   .best .num { font-size: 64px; font-weight: 600; line-height: 1; color: var(--acc); }
   .best .unit { font-size: 15px; color: var(--t2); margin-left: 6px; }
@@ -217,7 +220,8 @@ function setSystem(s) {
   for (const [k, of] of Object.entries(has)) if (q.has(k) && !ROWS.some(r => of(r) === q.get(k))) q.delete(k);
   q.delete("b"); setQuery(q); route(); document.getElementById("system")?.focus();
 }
-const systemSelect = () => h("select", { id: "system", "aria-label": "System", title: "Windows and Linux results are measured in different places, so they are never ranked together", onchange: e => setSystem(e.target.value) },
+const SYSTEM_TIP = "Windows and Linux results are measured in different places, so they are never ranked together";
+const systemSelect = () => h("select", { id: "system", "aria-label": "System", title: SYSTEM_TIP, onchange: e => setSystem(e.target.value) },
   Object.entries(SYSTEMS).map(([k, v]) => h("option", { value: k, selected: k === SYS }, v)));
 
 // ---------- helpers (text always goes in as text, never as markup) ----------
@@ -233,6 +237,7 @@ function h(tag, attrs, ...kids) {
 const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinite(x)).sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const f1 = x => x == null ? "–" : x.toFixed(1);
 const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+const plainVersion = v => String(v ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
 const buildOf = r => `${r.build_name} ${r.build_version}`;
 // What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
 const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ");
@@ -267,7 +272,7 @@ function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PIC
   return [...by.values()].map(g => {
     const n = x => x.runs || 1, avg = k => { const v = g.filter(x => typeof x[k] === "number"), w = v.reduce((a, x) => a + n(x), 0); return w ? v.reduce((a, x) => a + x[k] * n(x), 0) / w : null; };
     const f = runsOf({ rows: g }).map(x => x.fps_median);
-    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: g.length, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
+    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: new Set(g.map(x => x.pc)).size, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
       min: Math.min(...f), max: Math.max(...f), limited: limitedBy(avg("cpu_busy_ms"), avg("gpu_busy_ms")), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
       ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
@@ -300,18 +305,40 @@ function home(view, _, query) {
   const saved = JSON.parse(localStorage.getItem("ltl-pc") || "{}");
   // (first visit: the card + processor pair most PCs have, so the answer isn't empty)
   const pairs = group(ROWS, ["gpu", "cpu"]).sort((a, b) => new Set(b.rows.map(r => r.pc)).size - new Set(a.rows.map(r => r.pc)).size);
-  let gpu = query.get("gpu") || saved.gpu || pairs[0]?.gpu, cpu = query.get("cpu") || saved.cpu || pairs[0]?.cpu;
-  if (!gpus.includes(gpu)) gpu = pairs[0]?.gpu;
-  if (!cpus.includes(cpu)) cpu = pairs[0]?.cpu;
-  const sel = (items, val, label, on) => h("select", { "aria-label": label, onchange: e => on(e.target.value) }, items.map(i => h("option", { value: i, selected: i === val }, i)));
-  const answer = h("div");
-  const draw = () => {
-    localStorage.setItem("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu }));
+  const has = (g, c) => pairs.some(p => p.gpu === g && p.cpu === c);
+  let gpu, cpu;
+  const ask = h("p", { class: "ask" }), swap = h("p", { class: "swap", role: "status" }), answer = h("div");
+  // A part without results beside the other picks is grey but can still be picked: the other part then changes to one that has
+  // results with it. (Switched off, it would trap people on the PC they started with.)
+  const sel = (items, val, label, ok, on) => {
+    const opt = ([v, text]) => h("option", { value: v, selected: v === val, class: ok(v) ? null : "none" }, text);
+    const grey = items.filter(([v]) => !ok(v));
+    return h("select", { "aria-label": label, onchange: e => on(e.target.value) }, items.filter(([v]) => ok(v)).map(opt),
+      grey.length ? h("optgroup", { label: "No results with your other picks" }, grey.map(opt)) : null);
+  };
+  const names = k => uniq(pairs.map(p => p[k])).map(v => [v, v]);
+  // keep: the part just picked, which stays when the pair has no results
+  const choose = (g, c, keep) => {
+    const p = pairs.find(p => p.gpu === g && p.cpu === c) || pairs.find(p => keep === "cpu" ? p.cpu === c : p.gpu === g) || pairs.find(p => p.gpu === g || p.cpu === c) || pairs[0];
+    gpu = p?.gpu; cpu = p?.cpu;
+    swap.textContent = p && g && c && !has(g, c) ? `No results yet for ${g} with ${c} on ${SYSTEMS[SYS]}. Showing ${gpu} with ${cpu} instead.` : "";
+    if (p) { localStorage.setItem("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu })); }
+    const focused = ask.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    ask.replaceChildren("I have ", sel(names("gpu"), gpu, "Graphics card", v => has(v, cpu), v => choose(v, cpu, "gpu")), h("br"),
+      "and ", sel(names("cpu"), cpu, "Processor", v => has(gpu, v), v => choose(gpu, v, "cpu")), h("br"),
+      "on ", sel(Object.entries(SYSTEMS), SYS, "System", v => v === SYS || ALL.some(r => systemOf(r) === v && !r.unconfirmed && r.gpu === gpu && r.cpu === cpu), setSystem), ".");
+    ask.lastElementChild.id = "system"; ask.lastElementChild.title = SYSTEM_TIP;
+    // each drop-down is as wide as the name it shows (a browser makes it as wide as its longest choice), in em so it follows the text size
+    for (const e of ask.querySelectorAll("select")) {
+      const one = h("select", {}, h("option", {}, e.selectedOptions[0]?.textContent || "")); ask.append(one);
+      const width = one.getBoundingClientRect().width / parseFloat(getComputedStyle(one).fontSize); one.remove(); e.style.width = width + "em";
+    }
+    if (focused) ask.querySelector(`[aria-label="${focused}"]`).focus();
     answer.replaceChildren(...findFor(gpu, cpu));
   };
   view.append(
     h("section", { class: "finder" },
-      h("p", { class: "ask" }, "I have ", sel(gpus, gpu, "Graphics card", v => { gpu = v; draw(); }), h("br"), "and ", sel(cpus, cpu, "Processor", v => { cpu = v; draw(); }), h("br"), "on ", systemSelect(), "."),
+      ask, swap,
       answer),
     h("div", { class: "stats" },
       h("div", {}, h("b", {}, new Set(ROWS.map(r => r.pc)).size), "PCs"),
@@ -322,18 +349,14 @@ function home(view, _, query) {
     h("h2", {}, "Newest results"),
     boardTable(group(ROWS).sort((a, b) => Math.max(...b.rows.map(x => Date.parse(x.last) || 0)) - Math.max(...a.rows.map(x => Date.parse(x.last) || 0))).slice(0, 8), { sortable: false, showTest: true }),
     h("p", { class: "more" }, link(["board"], "The whole leaderboard")));
-  draw();
+  choose(query.get("gpu") || saved.gpu, query.get("cpu") || saved.cpu);
 }
 
-// The answer for a card + processor: the exact pair if anyone has it, else the same processor, else the same card, said plainly.
+// The answer for a card + processor: only PCs with exactly that pair, never another card's fps. Deck spin, or the flight if that is all they ran.
 function findFor(gpu, cpu) {
-  const tries = [
-    [r => r.gpu === gpu && r.cpu === cpu, `PCs with this card and processor`],
-    [r => r.cpu === cpu, `No PC with this exact pair yet. Showing PCs with the same processor, any card`],
-    [r => r.gpu === gpu, `No PC with this exact pair or processor yet. Showing PCs with the same card, any processor`]];
-  for (const [ok, basis] of tries) {
-    const rows = ROWS.filter(r => ok(r) && r.test === "deck-spin");
-    if (!rows.length) continue;
+  const pair = ROWS.filter(r => r.gpu === gpu && r.cpu === cpu && !r.unconfirmed);
+  const test = pair.some(r => r.test === "deck-spin") ? "deck-spin" : "camera-flight", rows = pair.filter(r => r.test === test);
+  if (rows.length) {
     // per build: its most-run picture setup, the average of its runs
     const best = group(rows, ["build_name", "build_version", ...PICTURE]).sort((a, b) => b.pcs - a.pcs);
     const seen = new Set(), list = [];
@@ -346,14 +369,14 @@ function findFor(gpu, cpu) {
         h("div", { class: "name" }, buildLink(top)),
         h("div", { class: "why" }, `${picOf(top)} · average of ${plural(top.runs, "run")}`, top.limited ? [" · held back by ", pill(top.limited)] : "")),
       h("div", {},
-        h("p", { class: "basis" }, `${basis}, Deck spin:`),
+        h("p", { class: "basis" }, `PCs with this card and processor, ${TESTS[test]}:`),
         h("div", { class: "bars" }, list.slice(0, 10).map((g, i) => h("div", { class: "bar" + (i === 0 ? " top" : "") },
           h("span", {}, buildLink(g)),
           h("div", { class: "track", title: `${picOf(g)}, ${plural(g.runs, "run")}` }, h("div", { class: "fill", style: `width:${Math.max(4, g.fps / max * 100)}%` })),
           h("span", { class: "v" }, f1(g.fps))))),
         h("p", { class: "meta" }, "Each bar is the average of every run of that build. Builds with few runs move as more people share.")))];
   }
-  return [h("p", { class: "empty" }, ROWS.length ? "Nobody with this card or processor has shared a result yet." : "No results yet. Be the first: in the Lab, turn on Settings > Share my benchmark results, then Run a test > Community test.")];
+  return [h("p", { class: "empty" }, "No results yet. Be the first: in the Lab, turn on Settings > Share my benchmark results, then Run a test > Community test.")];
 }
 
 // ---------- the leaderboard ----------
@@ -374,7 +397,7 @@ const CELLS = {
   low: r => h("td", { class: "n", "data-l": "1% low" }, f1(r.low_1)),
   low01: r => h("td", { class: "n hide-sm" }, f1(r.low_01)),
   limited: r => h("td", { "data-l": "Held back by" }, pill(r.limited)),
-  pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + r.rows.map(x => x.pc).join(", ") }, r.pcs),
+  pcs: r => h("td", { class: "n", "data-l": "Testers", title: "PC codes: " + uniq(r.rows.map(x => x.pc)).join(", ") }, r.pcs),
   runs: r => h("td", { class: "n", "data-l": "Runs" }, r.runs),
   ltl: r => h("td", { class: "t2 hide-sm", title: r.ltl.length > 1 ? "Lab versions: " + r.ltl.join(", ") : null }, r.ltl.length ? r.ltl[0] + (r.ltl.length > 1 ? ` +${r.ltl.length - 1}` : "") : "–"),
   range: r => h("td", { class: "n t2 hide-sm" }, r.max > r.min ? `${f1(r.min)}–${f1(r.max)}` : "") };
@@ -578,6 +601,8 @@ window.addEventListener("hashchange", route);
 fetch(BOARD).then(r => r.json()).then(j => {
   if (!j.ok) throw new Error(j.error || "no board");
   ALL = j.rows || []; MADE = j.made;
+  // "v0.9.1" and "0.9.1" are one version: some builds name themselves with the v, some without
+  for (const r of ALL) r.build_version = plainVersion(r.build_version);
   // a PC's own number is the average of its runs (the relay sends its middle run beside them)
   for (const r of ALL) if (r.all && r.all.length) for (const k of ["fps_median", "low_1", "low_01", "cpu_busy_ms", "gpu_busy_ms"]) { const v = r.all.map(x => x[k]).filter(x => typeof x === "number"); if (v.length) r[k] = v.reduce((a, x) => a + x, 0) / v.length; }
   showSystem();
