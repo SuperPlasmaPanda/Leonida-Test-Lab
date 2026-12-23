@@ -55,7 +55,7 @@ namespace Ltl
         {
             if (bench != null) return;
             var set = MainUi.OverlayMode; var next = OverlayModes.Next(OverlayModes.InGame(set, pressed, pressedOver));
-            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
+            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
         }
 
         // While the screen is photographed (MainUi.WithoutOverlay): seen by no one, whatever the tick does meanwhile.
