@@ -713,13 +713,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
 
         void Skip() => Runner.Skip();
 
+        // (Windows refuses while another program has the clipboard open)
+        bool Copied(string text)
+        {
+            try { Clipboard.SetText(text); return true; }
+            catch (Exception ex) { Msg("Nothing was copied: another program is using the clipboard. Try again.\n\n" + ex.Message, "Copy report"); return false; }
+        }
         void CopyReport()
         {
             var rep = System.IO.Path.Combine(Lab.Export, "Report.md");
             if (File.Exists(rep))
             {
-                Clipboard.SetText(U.Read(rep));
-                Msg("Copied Report.md: this PC, how runs are measured, every build and run, and any problems. Paste it into a chat or an AI.\n\nThe logs, frame times and screenshots of each run are in the Results folder.", "Copy report");
+                if (Copied(U.Read(rep))) Msg("Copied Report.md: this PC, how runs are measured, every build and run, and any problems. Paste it into a chat or an AI.\n\nThe logs, frame times and screenshots of each run are in the Results folder.", "Copy report");
                 return;
             }
             var t = new StringBuilder();
@@ -727,11 +732,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var m in new[] { "S", "X" })
             {
                 var items = (E<ItemsControl>("Board" + m).ItemsSource as IEnumerable<BoardRow>)?.ToList(); if (items == null || items.Count == 0) continue;
-                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | Median fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
+                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | Fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
                 foreach (var r in items.Take(12)) t.AppendLine($"| {r.Rank} | {r.Key} | {r.Build} | {r.Fps} | {r.Low} | {r.Runs} | {r.Method} |");
             }
-            Clipboard.SetText(t.ToString());
-            Msg("Copied: the leaderboards and this PC's details, ready to paste.", "Copy results");
+            if (Copied(t.ToString())) Msg("Copied: the leaderboards and this PC's details, ready to paste.", "Copy results");
         }
 
         void SysInfo()
