@@ -44,7 +44,7 @@ namespace Ltl
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
-        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
+        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; string testSeen; int measured;
         string playName; Process playProc; bool playPaused; List<string> playMoved = new List<string>();   // (the queued tests Play set aside: only these go back)
         BoardRow[] cmp = new BoardRow[2];
         string selectWhenAdded;
@@ -198,15 +198,15 @@ namespace Ltl
         // disk, and builds that make shaders while playing make them more slowly (VODKA, for one, drops to 2 threads), so
         // the game stutters and loads slowly. One toast says so and what helps, at most every 10 minutes; the events get
         // the numbers.
-        DateTime playMemCheck, playMemWarned;
+        long playMemCheck, playMemWarned = -600000;   // (Environment.TickCount64: the PC's clock may be set back while a game is played, at the end of summer time)
         void PlayMemoryCheck()
         {
-            if (playProc == null || playProc.HasExited || DateTime.Now - playMemCheck < TimeSpan.FromSeconds(10)) return;
-            playMemCheck = DateTime.Now; try { Os.Windows.KeepAwake(false); } catch { }   // (a controller does not count as use: without this the screens go off in the middle of a game)
-            if (!Os.Pc.Memory(out var cm, out var lim, out var free) || DateTime.Now - playMemWarned < TimeSpan.FromMinutes(10)) return;
+            if (playProc == null || playProc.HasExited || Environment.TickCount64 - playMemCheck < 10000) return;
+            playMemCheck = Environment.TickCount64; try { Os.Windows.KeepAwake(false); } catch { }   // (a controller does not count as use: without this the screens go off in the middle of a game)
+            if (!Os.Pc.Memory(out var cm, out var lim, out var free) || Environment.TickCount64 - playMemWarned < 600000) return;
             bool lowRam = free < 2048, lowCommit = lim > 0 && cm / lim > 0.9;
             if (!lowRam && !lowCommit) return;
-            playMemWarned = DateTime.Now;
+            playMemWarned = Environment.TickCount64;
             string what = lowRam ? $"Only {free / 1024:0.0} GB of RAM is free" : $"{Os.Name} has {cm / 1024:0.0} of its {lim / 1024:0.0} GB committed";
             Runner.Event($"play: {playName}: the PC is short of memory ({what}; {free / 1024:0.0} GB of RAM free, {cm / 1024:0.0} of {lim / 1024:0.0} GB committed)");
             Toast("Your PC is low on memory", what + ": the game makes its shaders more slowly and may stutter. Closing other programs (browser, Discord, music) helps.", WarnC, null);
@@ -292,6 +292,7 @@ namespace Ltl
         // The leaderboards show one set of capture tools at a time (RunTools: "" = plain runs); Settings.txt BoardTools.
         static string BoardSet => Lab.Get("BoardTools", "");
         List<string> boardSets = new List<string>();
+        List<Row> boardable = new List<Row>();   // (the runs that go on a leaderboard, of every series and set of tools)
         List<Row> cachedRows, repeatsOf; long rowsStamp = long.MinValue;   // (the runs as last read, and the results they were read from)
 
         // (the first refresh after start: how long each part took, in Results\Internal\startup-timing.txt, to find what is slow)
@@ -369,7 +370,9 @@ namespace Ltl
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
             foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt", "visual.csv" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
             var chosenSet = BoardSet; long dataStamp = stamp; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
-            if ((current == null && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
+            // (never while a test runs; in a queue the next one starts at once, so the results are also read when another test has started)
+            bool nextTest = current != null && testSeen != null && current != testSeen; testSeen = current;
+            if (((current == null || nextTest) && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
             {
             resultsStamp = stamp; refChanged = false;
             refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
@@ -420,7 +423,7 @@ namespace Ltl
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             Mark("  runs"); var idx = Data.Index(); Mark("  picture index");
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
-            var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+            boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, @"-warm\d*$|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
             // (the camera flight leaderboard last looked at may have no run left: the flights from before 3.0.1 moved to "older runs", or its runs were removed)
             bool gone = IsFlightBoard(chosenSet) && chosenSet != NoFlights && !boardable.Any(r => r.Board == chosenSet);
             boardSets = boardable.Select(r => r.Board).Concat(new[] { "", gone ? NoFlights : chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
@@ -457,7 +460,7 @@ namespace Ltl
                 var ab = E<Button>("Arch" + m); ab.Visibility = nArch > 0 ? Visibility.Visible : Visibility.Collapsed; ab.Content = showArchived ? "hide archived" : $"archived ({nArch})";
                 var filter = filters[m];
                 var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key)))
-                    .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).Take(filter == "" ? 40 : 200).ToList();
+                    .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();   // (all of them: a build's average, its Play card and the agents' lists are made from these rows)
                 double top = list.Count > 0 ? list[0].Med : 1, bl = list.Count > 0 ? list[list.Count - 1].Med : 0;
                 int i = 0; var items = new List<BoardRow>();
                 var allRuns = list.SelectMany(b => b.Fpss).ToList(); double axLo = allRuns.Count > 0 ? allRuns.Min() : 0, axHi = allRuns.Count > 0 ? allRuns.Max() : 1; if (axHi - axLo < 1) { axLo -= 0.5; axHi += 0.5; }
@@ -499,7 +502,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = Data.OfRuns(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, "warm|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
+                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, @"-warm\d*$|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
@@ -646,6 +649,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
+                if (playProc != null && !playProc.HasExited && Environment.TickCount64 - playAt < 5000) return;   // (a double click: it is starting)
                 if (U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
                 try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
                 catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
@@ -709,13 +713,18 @@ Labels = string.Join("|", g.Select(x => x.Label)),
 
         void Skip() => Runner.Skip();
 
+        // (Windows refuses while another program has the clipboard open)
+        bool Copied(string text)
+        {
+            try { Clipboard.SetText(text); return true; }
+            catch (Exception ex) { Msg("Nothing was copied: another program is using the clipboard. Try again.\n\n" + ex.Message, "Copy report"); return false; }
+        }
         void CopyReport()
         {
             var rep = System.IO.Path.Combine(Lab.Export, "Report.md");
             if (File.Exists(rep))
             {
-                Clipboard.SetText(U.Read(rep));
-                Msg("Copied Report.md: this PC, how runs are measured, every build and run, and any problems. Paste it into a chat or an AI.\n\nThe logs, frame times and screenshots of each run are in the Results folder.", "Copy report");
+                if (Copied(U.Read(rep))) Msg("Copied Report.md: this PC, how runs are measured, every build and run, and any problems. Paste it into a chat or an AI.\n\nThe logs, frame times and screenshots of each run are in the Results folder.", "Copy report");
                 return;
             }
             var t = new StringBuilder();
@@ -723,11 +732,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var m in new[] { "S", "X" })
             {
                 var items = (E<ItemsControl>("Board" + m).ItemsSource as IEnumerable<BoardRow>)?.ToList(); if (items == null || items.Count == 0) continue;
-                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | Median fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
+                t.AppendLine(); t.AppendLine($"**Series {m}**"); t.AppendLine("| # | Setup | Build | Fps | 1% low | Runs | Timed with |"); t.AppendLine("|---|---|---|---|---|---|---|");
                 foreach (var r in items.Take(12)) t.AppendLine($"| {r.Rank} | {r.Key} | {r.Build} | {r.Fps} | {r.Low} | {r.Runs} | {r.Method} |");
             }
-            Clipboard.SetText(t.ToString());
-            Msg("Copied: the leaderboards and this PC's details, ready to paste.", "Copy results");
+            if (Copied(t.ToString())) Msg("Copied: the leaderboards and this PC's details, ready to paste.", "Copy results");
         }
 
         void SysInfo()
@@ -768,10 +776,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");
-            // (read again only when a build folder or the results changed, a build was just added, or every 5 min: reading
+            // (read again only when a build folder, what is known of a build or the results changed, another test started, or every 5 min: reading
             // every build takes about a second, and the window stood still that long every 3 s)
-            var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + resultsStamp; } catch { }
-            if (box.ItemsSource != null && selectWhenAdded == null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
+            var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + Directory.GetLastWriteTimeUtc(Lab.R("launchers")).Ticks + "|" + resultsStamp + "|" + testSeen; } catch { }
+            if (box.ItemsSource != null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
             // launcher); by name, the newest version of a build first (KnownBuild.ByName).
@@ -784,32 +792,40 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var b in builds) b.New = best(b) <= 0;
             builds = KnownBuild.ByName(builds); var fastest = builds.OrderByDescending(best).FirstOrDefault();   // (picked until the person picks one)
             var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
-            if (box.Tag is string ts && ts == sig) return;
-            var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
+            int added = selectWhenAdded == null ? -1 : builds.FindIndex(b => b.Name == selectWhenAdded); if (added >= 0) selectWhenAdded = null;
+            if (box.Tag is string ts && ts == sig) { if (added >= 0) box.SelectedIndex = added; return; }   // (added again: it was in the list already)
+            var had = box.SelectedItem as KnownBuild; var want = had != null ? had.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;
-            int i = builds.FindIndex(b => b.Dir == want);
-            if (selectWhenAdded != null) { int j = builds.FindIndex(b => b.Name == selectWhenAdded); if (j >= 0) { i = j; selectWhenAdded = null; } }
+            int i = added >= 0 ? added : had == null ? -1 : builds.FindIndex(b => b.Dir == want && b.Name == had.Name);   // (a preset has the folder of its build)
+            if (i < 0) i = builds.FindIndex(b => b.Dir == want);
             box.SelectedIndex = i >= 0 ? i : builds.IndexOf(fastest);
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
 
+        long playAt;   // (when Play last started a game: Environment.TickCount64)
+        string runtimesFor;   // (the build whose runtimes are being downloaded before it starts)
         // Play: the picked build as its own launcher starts it; the player's controller, keyboard and
         // save (My save). Benchmarks wait while it is open.
         void StartPlay(KnownBuild k, string mode)
         {
             if (Runner.Cleaning) { Msg("Wait for Free up space to finish.", "Play"); return; }
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
+            if (runtimesFor != null && (runtimesFor == k.Name || Runtimes.Missing(k.Exe))) { Toast("Still downloading runtimes", $"{runtimesFor} starts when they are there.", Txt2C, null); return; }
             if (Runtimes.Missing(k.Exe))
             {
+                runtimesFor = k.Name;
                 var rtLog = Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log"));
                 Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    var err = Runtimes.Ensure(k.Exe, rtLog);
+                    string err; try { err = Runtimes.Ensure(k.Exe, rtLog); } catch (Exception ex) { err = ex.Message; }
                     win.Dispatcher.BeginInvoke(new Action(() =>
                     {
+                        runtimesFor = null;
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        if (!Runtimes.Missing(k.Exe)) StartPlay(k, mode);   // (without its upscaler alone the game still starts)
+                        if (Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts)
+                        if (U.GameRunning()) { Toast("Runtimes downloaded", $"The game is running (a test, or one you started), so {k.Name} was not started. Press Play when it is closed.", WarnC, null); return; }
+                        try { StartPlay(k, mode); SafeRefresh(); } catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
                     }));
                 });
                 return;
@@ -819,9 +835,11 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))
             {
-                Directory.CreateDirectory(mySave);
-                var bench = Lab.BenchSave;
-                if (Directory.Exists(bench)) U.CopyDir(bench, mySave);
+                // (copied beside it and then given its name: a copy cut off, by a full disk or a closed Lab, is never taken for a save)
+                var bench = Lab.BenchSave; var part = mySave + ".part";
+                if (Directory.Exists(part)) Directory.Delete(part, true);
+                Directory.CreateDirectory(part); if (Directory.Exists(bench)) U.CopyDir(bench, part);
+                Directory.Move(part, mySave);
             }
             var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
             if (!eng.GameOk) { Box("This build is " + eng.Shown + ": " + eng.Missing + ".", "Play"); return; }
@@ -903,7 +921,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             string shapeNote = null; try { shapeNote = ApplyShape(k, eng, psi, PlayOverrides(k.Name)); } catch (Exception ex) { shapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
             // The game's own log is kept (Results\Internal\play\<build>-<time>.log, the last 5 of each build; PlayRecord), with how it ended, so a
             // crash while playing can be explained afterwards. Agents read it with get_play_log.
-            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var gate = new object(); var passed = new List<string>();
+            string logFile = null; System.IO.StreamWriter log = null; var started = DateTime.Now; var clock = Stopwatch.StartNew(); var gate = new object(); var passed = new List<string>();
             try
             {
                 var dir = Lab.R("play"); Directory.CreateDirectory(dir);
@@ -946,7 +964,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     catch { }
                 });
             }
-            playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
+            playAt = Environment.TickCount64; playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
@@ -957,7 +975,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 {
                     try
                     {
-                        System.Threading.Thread.Sleep(300); int secs = (int)(DateTime.Now - started).TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
+                        System.Threading.Thread.Sleep(300); int secs = (int)clock.Elapsed.TotalSeconds; int code = 0; try { code = p.ExitCode; } catch { }
                         double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"{Os.Name} had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code} ({PlayRecord.Why(code)}). " + mem + ".";
                         lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }

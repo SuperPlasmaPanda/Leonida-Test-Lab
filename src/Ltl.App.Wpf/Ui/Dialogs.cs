@@ -62,7 +62,7 @@ namespace Ltl
                 if (!(isUrl || isExe || isDir)) { err.Text = $"Paste a link, or pick a folder or the build's {Words.Exe}."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
                 string target = isUrl ? System.IO.Path.Combine(Lab.Builds, n) : null;
-                if (isUrl && Lab.QueueFiles(Lab.Queue).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
+                if (isUrl && Lab.QueueFiles(Lab.Queue).Concat(Lab.QueueFiles(Lab.Paused)).Concat(new[] { Lab.R("current-run.txt") }).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
@@ -189,10 +189,19 @@ namespace Ltl
             // Community test: its lines (Community.CommunityLines: no cap, no card timer, COMMUNITY=1) in the settings; unticked, they come out again.
             var community = d.Get<CheckBox>("CommunityRun");
             List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeWords.Has(k.Exe, w)); }
-            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); community.IsChecked = NoCap().All(lines.Contains); }
+            List<string> communityLines = null;   // (the ones the box was last ticked for, by the build picked then)
+            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var its = NoCap(); bool on = its.All(lines.Contains); if (on) communityLines = its; community.IsChecked = on; }
             // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity unticks the box until every line is there)
             community.Click += (s, e) => { bool on = community.IsChecked == true; foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], on ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
+            // (another build names its settings another way, LARP_ for VICTORY_: the tick's lines are written anew for it)
+            pickBox.SelectionChanged += (s, e) =>
+            {
+                var had = communityLines; bool on = had != null && had.All(l => editor.Text.Split('\n').Select(x => x.Trim()).Contains(l));
+                if (!on) { SyncCommunity(); return; }
+                foreach (var l in had) SetWprOption(l.Split('=')[0], null);
+                foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], kv[1]); }
+            };
             SyncWprOptions(); SyncTest();
             if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
             BenchmarkPreset chosen = null;
@@ -256,7 +265,7 @@ namespace Ltl
                 if (!preflight.Ready) { err.Text = preflight.Message; return; }
                 if (preflight.Warnings.Count > 0 && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
                 var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
-                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
+                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); if (d.W.Content is not DockPanel) Lab.Set("BenchmarkExplained", "1");   /* (queued from the tutorial's last step, without its "Got it") */ d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
             // The tutorial: once, for a person with no finished test yet; the ? button shows it again.
             if (tutorial || (Lab.Get("BenchmarkExplained", "0") != "1" && !Data.AnyFinished()))
