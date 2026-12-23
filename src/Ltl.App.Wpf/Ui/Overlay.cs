@@ -278,6 +278,7 @@ namespace Ltl
         static double Avg(IEnumerable<double> xs) { double sum = 0; int n = 0; foreach (var x in xs) if (!double.IsNaN(x)) { sum += x; n++; } return n > 0 ? sum / n : double.NaN; }
         void Read()
         {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;   // (the lines are read back: with a comma in "0,5" the benchmark's bar never moved)
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
             string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
             var live = new LiveFrames(Lab.R("live-presentmon.csv"));
