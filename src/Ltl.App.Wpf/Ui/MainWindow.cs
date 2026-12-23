@@ -423,7 +423,7 @@ namespace Ltl
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
             Mark("  runs"); var idx = Data.Index(); Mark("  picture index");
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
-            boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
+            boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, @"-warm\d*$|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
             // (the camera flight leaderboard last looked at may have no run left: the flights from before 3.0.1 moved to "older runs", or its runs were removed)
             bool gone = IsFlightBoard(chosenSet) && chosenSet != NoFlights && !boardable.Any(r => r.Board == chosenSet);
             boardSets = boardable.Select(r => r.Board).Concat(new[] { "", gone ? NoFlights : chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
@@ -502,7 +502,7 @@ namespace Ltl
                 var r = g[g.Count - 1]; double fps = Data.OfRuns(g.Select(x => x.Fps)); var withPic = g.Select(x => x.Label).Where(idx.ContainsKey).Reverse().ToList();
                 return new RecentRow
                 {
-                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, "warm|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
+                    Name = Shown(g.Count > 1 ? Data.GroupKey(r.Label) : r.Label), Detail = $"{r.When} · {r.Build}" + (g.Count > 1 ? $" · {g.Count} runs" : "") + (r.ToolSet != "" ? " · " + r.ToolSet : "") + (g.All(x => x.OffSpot) ? " · not at the benchmark spot" : ""), Mode = r.Mode, Fps = U.F(fps, "0.0"), Pic = "-", Why = string.IsNullOrEmpty(r.Why) ? null : r.Why, Dim = g.All(x => x.OffSpot) || Regex.IsMatch(r.Label, @"-warm\d*$|prewarm") ? 0.5 : 1, ModeText = "Series " + r.Mode, ModeTip = "Run on Series " + r.Mode + " settings",
                     Range = g.Count > 1 ? U.F(g.Min(x => x.Fps), "0.0") + " – " + U.F(g.Max(x => x.Fps), "0.0") : "", RangeVisible = g.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                     ModeBg = Brush(r.Mode == "S" ? "#2A2238" : "#15292B"), ModeFg = Brush(r.Mode == "S" ? "#C6A7FF" : "#4FD1C5"),
                     Delta = refMed0 > 0 && r.Mode == refMode0 ? (fps - refMed0).ToString("+0.0;-0.0;0.0", U.Inv) : "",
