@@ -43,17 +43,26 @@ namespace Ltl
             // (a new version with no Play settings of its own starts from the newest earlier version's: vodka-0.7.0 from
             //  vodka-0.5.5, so the frame cap and the rest picked once carry on; the save and tool folders stay its own)
             var file = PlaySetFile(build); bool inherited = false;
-            if (!File.Exists(file))
-            {
-                var dir = Path.GetDirectoryName(file); var mine = U.Pretty(build ?? "")[0];
-                var older = Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.txt").Where(f => string.Equals(U.Pretty(Path.GetFileNameWithoutExtension(f.Name))[0], mine, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
-                if (older != null) { file = older.FullName; inherited = true; }
-            }
+            if (!File.Exists(file) && EarlierPlaySets(build) is string older) { file = older; inherited = true; }
             // (only the player's own picks carry over: the common settings, as the frame cap, resolution and upscaler. A build's
             //  inner switches belong to that version: a new one, or one whose numbering started again on a new base (bandaid
             //  1.0.7, then 0.0.4), sets its own, and an old version's would be written over them)
             foreach (var l in U.Lines(file)) { if (inherited && (Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=") || !SettingsInfo.IsCommon(l.Split('=')[0].Trim()))) continue; var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
             return d;
+        }
+        // The Play settings of another version of a build (the newest file), or null.
+        static string EarlierPlaySets(string build)
+        {
+            var file = PlaySetFile(build); var dir = Path.GetDirectoryName(file); var mine = U.Pretty(build ?? "")[0]; if (!Directory.Exists(dir)) return null;
+            return new DirectoryInfo(dir).GetFiles("*.txt").Where(f => !f.Name.Equals(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase) && string.Equals(U.Pretty(Path.GetFileNameWithoutExtension(f.Name))[0], mine, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName;
+        }
+        // Keeps a build's Play settings (KEY=value lines). None left: no file, unless another version's would then be taken again: a file
+        // that says there are none.
+        static void WritePlaySets(string build, List<string> lines)
+        {
+            var f = PlaySetFile(build); Directory.CreateDirectory(Path.GetDirectoryName(f));
+            if (lines.Count == 0 && EarlierPlaySets(build) == null) { if (File.Exists(f)) File.Delete(f); return; }
+            U.Write(f, "# Play settings for " + build + " (Test Lab, Play mode). KEY=value; empty value: not passed.\r\n" + string.Concat(lines.Select(l => l + "\r\n")));
         }
         static string Friendly(string key)
         {
@@ -652,8 +661,7 @@ namespace Ltl
             var lines = rows.Where(r => (r.IsChanged && !(r.Own == "" && r.Value == "")) || (r.Key == blurKey && r.On)).Select(r => r.Key + "=" + r.Value).ToList();
             try
             {
-                var f = PlaySetFile(k.Name); Directory.CreateDirectory(Path.GetDirectoryName(f));
-                if (lines.Count == 0) { if (File.Exists(f)) File.Delete(f); } else U.Write(f, "# Play settings for " + k.Name + " (Test Lab, Play mode). KEY=value; empty value: not passed.\r\n" + string.Join("\r\n", lines) + "\r\n");
+                WritePlaySets(k.Name, lines);
                 setsFor = null;
             }
             catch (Exception ex) { Msg("Could not save the play settings: " + ex.Message, "Play settings"); }
@@ -668,7 +676,7 @@ namespace Ltl
             E<Button>("PlaySetsReset").Click += (s, e) =>
             {
                 var k = FindBuild(playPick); if (k == null) return;
-                try { var f = PlaySetFile(k.Name); if (File.Exists(f)) File.Delete(f); } catch { }
+                try { WritePlaySets(k.Name, new List<string>()); } catch (Exception ex) { Msg("Could not save the play settings: " + ex.Message, "Play settings"); }
                 addedKeys.Remove(k.Name); setsFor = null; SafeRefresh();
             };
         }

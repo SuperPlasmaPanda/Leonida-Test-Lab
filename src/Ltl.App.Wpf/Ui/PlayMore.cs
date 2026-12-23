@@ -613,10 +613,9 @@ namespace Ltl
                 var f = PlaySetFile(build);
                 // (no file of its own yet: it starts from what it inherits from its older version, which writing one would end)
                 var start = File.Exists(f) ? U.Lines(f).ToList() : MainUi.PlayOverrides(build).Select(kv => kv.Key + "=" + kv.Value).ToList();
-                var lines = start.Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+                var lines = start.Where(l => l.Trim() != "" && !l.Trim().StartsWith("#") && !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (value != null) lines.Add(key + "=" + value);
-                if (!lines.Any(l => l.Trim() != "" && !l.Trim().StartsWith("#"))) { if (File.Exists(f)) File.Delete(f); }
-                else { if (!lines.Any(l => l.StartsWith("#"))) lines.Insert(0, "# Play settings for " + build + " (Test Lab, Play mode). KEY=value; empty value: not passed."); U.Write(f, string.Join("\r\n", lines) + "\r\n"); }
+                WritePlaySets(build, lines);
                 setsFor = null; playMoreSig = null; ShowBest();
             }
             catch (Exception e) { Msg("Could not save: " + e.Message, "Play settings"); }
