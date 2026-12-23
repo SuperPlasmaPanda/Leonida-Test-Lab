@@ -26,7 +26,7 @@ namespace Ltl
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
         static string Relay(string path) => BugReport.Relay.TrimEnd('/') + "/" + path;
-        static readonly object gate = new object();
+        static readonly object gate = new object(), sendGate = new object();   // (gate: the outbox's files; sendGate: the sending, so that a slow network never holds up the runner, which adds a run)
 
         // Frame rates that caps and screens hold a game at.
         static readonly double[] Rates = { 30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 175, 180, 200, 240, 280, 360 };
@@ -300,7 +300,7 @@ namespace Ltl
             try
             {
                 if (!On || !BugReport.RelayOk(Relay("results")) || !Directory.Exists(Outbox)) return 0;
-                lock (gate)
+                lock (sendGate)
                     foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(File.GetLastWriteTime))
                     {
                         var req = (HttpWebRequest)WebRequest.Create(Relay("results")); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
@@ -316,7 +316,7 @@ namespace Ltl
                             string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
                             refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
-                        Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to);
+                        lock (gate) { Directory.CreateDirectory(Sent); File.Move(f, Path.Combine(Sent, Path.GetFileName(f)), true); }
                         if (!refused) { Log($"sent {Path.GetFileName(f)}"); n++; }
                     }
             }
