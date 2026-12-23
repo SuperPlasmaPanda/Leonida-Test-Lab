@@ -41,7 +41,10 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
+      # (with its history: build-linux.sh asks it whether the timers kept built in app/linux are older than their source)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -49,6 +52,13 @@ jobs:
         run: dotnet publish src/Ltl.Cli -c Release
       - name: Run the shared checks
         run: ./src/bin/ltl/ltl selftest
+      - name: Check that every feature has its row in docs/linux-parity.md
+        run: python3 tests/parity.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the relay (reports, results, stats; no network)
+        run: node tools/report-relay/test.mjs
       # (the Linux download a release offers beside the Windows .zip: one .tar.gz, the program with .NET and its own files inside)
       - name: Build the Linux download (build-linux.sh)
         run: sh ./build-linux.sh
