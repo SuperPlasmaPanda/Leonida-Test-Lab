@@ -400,7 +400,8 @@ namespace Ltl
                 a =>
                 {
                     var dir = Lab.R("play"); if (!Directory.Exists(dir)) return "No game has been started with Play since logs are kept.";
-                    var f0 = new DirectoryInfo(dir).GetFiles((S(a, "build") ?? "") + "*.log").OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault(); if (f0 == null) return "No play log for that build.";
+                    var pb = S(a, "build");   // (<build>-<date>-<time>.log: the build's own, not another whose name starts the same)
+                    var f0 = new DirectoryInfo(dir).GetFiles("*.log").Where(x => pb == null || Regex.IsMatch(x.Name, "^" + Regex.Escape(pb) + @"-\d{8}-\d{6}\.log$", RegexOptions.IgnoreCase)).OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault(); if (f0 == null) return "No play log for that build.";
                     string[] l; using (var fs = new FileStream(f0.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var sr = new StreamReader(fs)) l = sr.ReadToEnd().Replace("\r", "").Split('\n');
                     int n = I(a, "tail_lines", 120);
                     var errs = l.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, @"unhandled exception|panicked|^Error:|\bERROR\b|refusing|DEVICE_REMOVED|out of memory")).Take(12);
@@ -424,7 +425,7 @@ namespace Ltl
                     }
                     var card = new List<string> { "Play scorecard:" };
                     if (fpsVals.Count > 0) card.Add($"  In-world FPS ({fpsVals.Count}x 5s): min {fpsVals.Min():0.0}, median {fpsVals.OrderBy(x => x).ElementAt(fpsVals.Count / 2):0.0}, max {fpsVals.Max():0.0}");
-                    if (p99Vals.Count > 0) card.Add($"  99th frametime: median {p99Vals.OrderBy(x => x).ElementAt(p99Vals.Count / 2):0.1} ms, worst {p99Vals.Max():0.1} ms");
+                    if (p99Vals.Count > 0) card.Add($"  99th frametime: median {p99Vals.OrderBy(x => x).ElementAt(p99Vals.Count / 2):0.0} ms, worst {p99Vals.Max():0.0} ms");
                     if (vramVals.Count > 0) card.Add($"  VRAM peak: {vramVals.Max()} MB" + (maxRam > 0 ? $", RAM private peak: {maxRam} MB" : ""));
                     card.Add($"  Dropped draws (no pipeline): max {dropped}/frame | Slow compiles in play: {slowPipe}" + (srInfo != "" ? $" | Shader-replace: {srInfo}" : ""));
                     if (dlss != "") card.Add("  " + dlss);
