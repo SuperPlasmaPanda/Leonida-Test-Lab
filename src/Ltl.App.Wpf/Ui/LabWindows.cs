@@ -318,7 +318,7 @@ namespace Ltl
             };
             var head = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
             var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(text.ToString()); } catch { } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
-            var ht = Tx(H("cpu") + ", " + (gpus.Count > 0 ? gpus[0].Item1 : H("gpu")) + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
+            var ht = Tx(H("cpu") + ", " + (H("gpu") != "" ? H("gpu") : gpus.Count > 0 ? gpus[0].Item1 : "") + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
             // What this system sets that can change a game's speed: its page file, or swap, and its own card.
             List<string[]> PagingRows() => Os.Name == "Linux"
                 ? new List<string[]> { new[] { "Swap space", W("swap_gb") + " GB", U.D(W("swap_gb")) == 0 ? WarnC : TxtC, "Where Linux puts memory when the RAM is full. None: a program is closed when it runs out" }, new[] { "Swap now", W("swap_used_gb") + " GB used" } }
@@ -340,8 +340,8 @@ namespace Ltl
             }
             var grid = new UniformGrid { Columns = w.Width >= 1100 ? 3 : 2 }; list.Children.Add(grid);
             grid.Children.Add(card("Processor", "\uE950", new List<string[]> { new[] { H("cpu") }, new[] { "Cores, threads", $"{H("cpu_cores")} cores, {H("cpu_threads")} threads" }, new[] { "Base clock", H("cpu_max_mhz") + " MHz" }, new[] { "Motherboard", H("motherboard") } }));
-            var gr = new List<string[]>();
-            for (int i = 0; i < gpus.Count; i++) { gr.Add(new[] { gpus[i].Item1 }); if (gpus[i].Item2 > 0) gr.Add(new[] { "Video memory", gpus[i].Item2.ToString("0", U.Inv) + " GB" }); gr.Add(new[] { "Driver", gpus[i].Item3 }); gr.Add(i == 0 ? new[] { "Used by the game", "Yes", GoodC, "The game runs on the card with the most video memory" } : new[] { "Used by the game", "No", Txt2C, "A second card: not used by the game, but it can take a PCIe lane or the display" }); }
+            var gr = new List<string[]>(); int gameCard = Math.Max(0, gpus.FindIndex(x => x.Item1 == H("gpu")));
+            for (int i = 0; i < gpus.Count; i++) { gr.Add(new[] { gpus[i].Item1 }); if (gpus[i].Item2 > 0) gr.Add(new[] { "Video memory", gpus[i].Item2.ToString("0", U.Inv) + " GB" }); gr.Add(new[] { "Driver", gpus[i].Item3 }); gr.Add(i == gameCard ? new[] { "Used by the game", "Yes", GoodC, "The card the last game ran on, or the one with the most video memory" } : new[] { "Used by the game", "No", Txt2C, "A second card: not used by the game, but it can take a PCIe lane or the display" }); }
             if (gpus.Count == 0) gr.Add(new[] { H("gpu") });
             grid.Children.Add(card("Graphics", "\uE7F4", gr));
             double ram = U.D(H("ram_gb")), free = U.D(W("ram_free_now_gb"));
