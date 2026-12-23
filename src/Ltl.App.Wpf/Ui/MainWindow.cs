@@ -850,31 +850,8 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var psi = new ProcessStartInfo(k.Exe, eng == Engine.Victory ? $"run \"{System.IO.Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {savedArgs}".Trim() : eng.Args(null, Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Concat(eng.Console ? new[] { "--console", mode } : new string[0]).ToList()))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = k.Dir };
             foreach (var key in psi.EnvironmentVariables.Keys.Cast<string>().Where(x => x.StartsWith("VICTORY_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(key);
-            foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
-            // For Larp/Popstar builds with an options.ini beside the build folder, apply its defaults when not already set by a preset.
-            if (eng.Env == "LARP_")
-            {
-                var optFile = new[] { System.IO.Path.Combine(k.Dir, "options.ini"), System.IO.Path.Combine(System.IO.Path.GetDirectoryName(k.Exe) ?? k.Dir, "..", "options.ini") }.FirstOrDefault(File.Exists);
-                if (optFile != null)
-                {
-                    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["frame_rate"] = "LARP_FRAME_RATE", ["upscaler"] = "LARP_UPSCALER", ["resolution"] = "LARP_RESOLUTION",
-                        ["rr_model"] = "LARP_RR_MODEL", ["stream_budget"] = "LARP_STREAM_BUDGET", ["upscaler_scale"] = "LARP_UPSCALER_SCALE",
-                    };
-                    foreach (var raw in U.Lines(optFile))
-                    {
-                        var line = raw.Split(';')[0].Split('#')[0].Trim();
-                        var kv = line.Split(new[] { '=' }, 2);
-                        if (kv.Length == 2 && map.TryGetValue(kv[0].Trim(), out var envKey))
-                        {
-                            var val = kv[1].Trim();
-                            if (val != "" && !val.Equals("default", StringComparison.OrdinalIgnoreCase) && !psi.EnvironmentVariables.ContainsKey(envKey))
-                                psi.EnvironmentVariables[envKey] = val;
-                        }
-                    }
-                }
-            }
+            // (the values in its launcher's options.ini first, then its saved ones: the later one wins)
+            foreach (var l in LauncherOptions(k).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && (kv[0].StartsWith("VICTORY_") || kv[0].StartsWith(eng.Env))) psi.EnvironmentVariables[kv[0]] = kv[1]; }
             // the player's own play settings for this build (Play mode's PLAY SETTINGS; empty value: not passed)
             foreach (var kv in PlayOverrides(k.Name)) { if (!(kv.Key.StartsWith("VICTORY_") || kv.Key.StartsWith(eng.Env))) continue; if (kv.Value == "") psi.EnvironmentVariables.Remove(kv.Key); else psi.EnvironmentVariables[kv.Key] = kv.Value; }
             // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game)
