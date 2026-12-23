@@ -23,8 +23,9 @@ namespace Ltl
         {
             var res = Json.S(run, "result") ?? ""; var kind = Json.S(run, "kind") ?? "";
             var nc = Regex.Match(res, @"not counted: (.*?)(, \d+:\d\d in all)?\)?$"); if (nc.Success && nc.Groups[1].Value != "") return new[] { "Rejected", WarnC, "", char.ToUpper(nc.Groups[1].Value[0]) + nc.Groups[1].Value.Substring(1) };
-            if (kind.StartsWith("warm") || Regex.IsMatch(Json.S(run, "label") ?? "", @"-warm\d*$")) return new[] { "Warm-up", ColC, "", "Shaders and pipelines made; never counted" };
-            if (res.StartsWith("done") || res.StartsWith("external")) return new[] { Json.B(run, "counted", true) ? "Valid" : "Not counted", Json.B(run, "counted", true) ? GoodC : WarnC, "", NiceResult(res, Json.S(run, "label")) };
+            bool done = res.StartsWith("done") || res.StartsWith("external");
+            if (done && (kind.StartsWith("warm") || Regex.IsMatch(Json.S(run, "label") ?? "", @"-warm\d*$"))) return new[] { "Warm-up", ColC, "", "Shaders and pipelines made; never counted" };
+            if (done) return new[] { Json.B(run, "counted", true) ? "Valid" : "Not counted", Json.B(run, "counted", true) ? GoodC : WarnC, "", NiceResult(res, Json.S(run, "label")) };
             return new[] { "Failed", BadC, "", NiceResult(res, Json.S(run, "label")) };
         }
         UIElement RunHeader(object run, string dir)

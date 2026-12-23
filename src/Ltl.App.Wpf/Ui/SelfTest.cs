@@ -172,6 +172,12 @@ namespace Ltl
                 if (!IsGame("vodka", 12, false, "vodka") || !IsGame("wine64-preloader", 45, true, "vodka")) throw new Exception("the game counts as another program");
                 if (IsGame("chrome", 45, true, "victory") || IsGame("chrome", 12, true, "vodka") || IsGame("chrome", 45, false, "vodka")) throw new Exception("another program counts as the game");
             });
+            step("the Analysis header: a warm-up that failed is not told as made, a run the boards refuse says why", () =>
+            {
+                Func<string, string> v = json => { var x = RunVerdict(Json.Parse(json)); return x[0] + "|" + x[3]; };
+                if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"crashed after 12 s\"}").StartsWith("Failed|")) throw new Exception("a crashed warm-up reads as made");
+                if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"done\"}").StartsWith("Warm-up|")) throw new Exception("a finished warm-up reads as failed");
+            });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>
             {
