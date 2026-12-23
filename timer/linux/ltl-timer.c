@@ -43,7 +43,10 @@ static void block_make(void)
     Block *b = mmap(0, sizeof(Block), PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (b == MAP_FAILED) { SAY("no shared memory: %m"); return; }
     b->version = 1; b->pid = getpid(); atomic_thread_fence(memory_order_release); memcpy(b->magic, "LTLFRAM1", 8); block = b;
 }
-__attribute__((destructor)) static void block_remove(void) { if (block) { shm_unlink(blockName); shm_unlink(pictureName); } }
+__attribute__((destructor)) static void block_remove(void)   // (not by a copy the game made of itself, fork: the block is the game's)
+{
+    if (block && (int)block->pid == getpid()) { shm_unlink(blockName); shm_unlink(pictureName); }
+}
 static bool asked(void) { return block && now() - atomic_load_explicit(&block->asked, memory_order_relaxed) < 2000000000ll; }
 
 // ---- instances and devices ----

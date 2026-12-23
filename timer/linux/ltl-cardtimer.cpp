@@ -741,7 +741,7 @@ void Start()
     uint8_t* b = (uint8_t*)m; uint32_t version = 1, pid = (uint32_t)getpid(); memcpy(b + 8, &version, 4); memcpy(b + PID_AT, &pid, 4); strcpy((char*)b + BUILD_AT, "card timer"); std::atomic_thread_fence(std::memory_order_release); memcpy(b, "LTLHOOK1", 8); g_block = b;
     pthread_t t; if (pthread_create(&t, nullptr, Keep, nullptr)) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
 }
-__attribute__((destructor)) void Stop() { if (g_block) shm_unlink(g_blockName); Log("the game is closing"); }
+__attribute__((destructor)) void Stop() { if (!g_block || *(uint32_t*)(g_block + PID_AT) != (uint32_t)getpid()) return; shm_unlink(g_blockName); Log("the game is closing"); }   // (not by a copy the game made of itself, fork: the block is the game's)
 
 // ---- instances and devices ----
 struct Inst { void* key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; };
