@@ -91,11 +91,15 @@ namespace Ltl
             playTools = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             outer.Children.Insert(outer.Children.IndexOf(hero) + 1, playTools);
             playNote = new TextBox { Background = Brush(SurfC), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 34, Visibility = Visibility.Collapsed, ToolTip = "Your notes for this build (saved as you leave the box)" };
-            playNote.LostFocus += (s, e) => { if (playNote.Tag is string b) { Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); if (playNote.Text.Trim() == "") playNote.Visibility = Visibility.Collapsed; } };
+            playNote.LostFocus += (s, e) => { if (playNote.Tag is string b) { KeepNote(b); if (playNote.Text.Trim() == "") playNote.Visibility = Visibility.Collapsed; } };
             // (closing the window raises no LostFocus: a note being typed is kept then too)
-            win.Closing += (s, e) => { if (playNote.IsKeyboardFocusWithin && playNote.Tag is string b) Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); };
+            win.Closing += (s, e) => { if (playNote.IsKeyboardFocusWithin && playNote.Tag is string b) KeepNote(b); };
             outer.Children.Insert(outer.Children.IndexOf(playTools) + 1, playNote);
         }
+
+        // A note is one line of Settings.txt: a new line in it is written \n and a \ is written \\ (an older note's single \ stays one).
+        void KeepNote(string build) => Lab.Set("Note:" + build, playNote.Text.Replace("\r", "").Replace("\\", "\\\\").Replace("\n", "\\n"));
+        static string NoteText(string kept) => Regex.Replace(kept ?? "", @"\\([\\n])", m => m.Groups[1].Value == "n" ? "\n" : "\\");
 
         void FillPlayMore(KnownBuild k, string build)
         {
@@ -125,8 +129,8 @@ namespace Ltl
                 // tools: one quiet row (what the build has, what it offers), the rest in More; the warm-up lives beside Play
                 playTools.Children.Clear(); playTools.Visibility = Visibility.Visible;
                 bool pinned = Pins().Contains(build);
-                var note = (Lab.Get("Note:" + build, "") ?? "").Replace("\\n", "\n");
-                if (playNote.Tag is string was && was != build && playNote.IsKeyboardFocusWithin) { Lab.Set("Note:" + was, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); playNote.Text = note; }   // (the note being typed is the old build's: kept there, not carried to this one)
+                var note = NoteText(Lab.Get("Note:" + build, ""));
+                if (playNote.Tag is string was && was != build && playNote.IsKeyboardFocusWithin) { KeepNote(was); playNote.Text = note; }   // (the note being typed is the old build's: kept there, not carried to this one)
                 playNote.Tag = build; if (!playNote.IsKeyboardFocusWithin) playNote.Text = note; playNote.Visibility = note.Trim() != "" || playNote.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
                 if (k != null)
                 {
