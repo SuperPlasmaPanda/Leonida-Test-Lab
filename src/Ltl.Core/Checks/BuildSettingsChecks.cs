@@ -68,8 +68,7 @@ namespace Ltl
                         foreach (var d in Directory.GetDirectories(tree).Concat(new[] { tree })) Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow.AddHours(-1));
                         var was = Json.S(BuildSettings.Kept(name), "read_from"); File.WriteAllText(exe, "NEW_FRAME_GENERATION, a newer one");
                         BuildSettings.Notice(new[] { new KnownBuild { Name = name, Dir = tree, Exe = exe } });
-                        for (int i = 0; i < 100 && Json.S(BuildSettings.Kept(name), "read_from") == was; i++) System.Threading.Thread.Sleep(50);
-                        Must(Json.S(BuildSettings.Kept(name), "read_from") is string now && now != was, "an updated build was not read again");
+                        Must(CoreChecks.Soon(() => Json.S(BuildSettings.Kept(name), "read_from") is string now && now != was), "an updated build was not read again");   // (looked at while it is being written, it reads as nothing)
                     }
                     finally { File.Delete(BuildSettings.FileOf(name)); }
                     Must(SettingsStudy.Page("x", null, rows, "").Count > 10, "no page");

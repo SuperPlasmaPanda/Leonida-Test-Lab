@@ -88,7 +88,7 @@ namespace Ltl
             });
             step("flight: the last whole frame PresentMon has written is read while it writes", () =>
             {
-                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-flighttrim-last.csv");
+                var path = Lab.R("selftest-flighttrim-last.csv");
                 var cap = Capture(0, 10, 20); var lastWhole = long.Parse(cap[cap.Count - 2].Split(',')[3], CultureInfo.InvariantCulture);
                 System.IO.File.WriteAllText(path, string.Join("\r\n", cap.Take(cap.Count - 1)) + "\r\n" + cap.Last().Substring(0, 12));   // (the last line half written)
                 try { var got = FlightTrim.LastQpc(path); if (got != lastWhole) throw new Exception($"read {got}, the last whole frame is {lastWhole}"); }
@@ -97,7 +97,7 @@ namespace Ltl
             step("flight: a cut flight's frames give its stats as a deck spin's do", () =>
             {
                 var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 2), Clock(1, "end", 7) });
-                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-flighttrim-check.csv");
+                var path = Lab.R("selftest-flighttrim-check.csv");
                 System.IO.File.WriteAllLines(path, FlightTrim.Cut(Capture(0, 10, 20), zones, Freq));
                 try
                 {

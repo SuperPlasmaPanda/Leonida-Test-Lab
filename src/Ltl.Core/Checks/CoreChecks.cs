@@ -13,7 +13,15 @@ namespace Ltl
     static class CoreChecks
     {
         // Every check; log: what a check has to tell beside passing.
-        internal static void Run(Action<string, Action> step, List<string> log) { RegressionChecks(step); WatchChecks(step, log); }
+        // In a new, empty Lab folder: the window's self-check runs in the person's own, and what the checks make up (runs, notes, reports) must never be among real results.
+        internal static void Run(Action<string, Action> step, List<string> log)
+        {
+            string real = Lab.Root, own = Directory.CreateTempSubdirectory("ltl-checks-").FullName;
+            try { Lab.Init(own); RegressionChecks(step); WatchChecks(step, log); }
+            finally { Lab.Init(real); RunTools.ResetCache(); try { Directory.Delete(own, true); } catch { } }
+        }
+        // What a watcher is told of comes when the system gets round to it: looked at again until it is so, at most 10 s.
+        internal static bool Soon(Func<bool> so) { for (int i = 0; i < 200; i++) { if (so()) return true; System.Threading.Thread.Sleep(50); } return so(); }
 
         static void RegressionChecks(Action<string, Action> step)
         {
@@ -129,7 +137,7 @@ namespace Ltl
             });
             step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
             {
-                var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");
+                var f = Lab.R("selftest-live.csv");
                 try
                 {
                     File.WriteAllText(f, "Application,TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy\r\nvodka.exe,100.0,16.5,10.0,12.0\r\nvodka.exe,11", System.Text.Encoding.Unicode);
@@ -193,11 +201,13 @@ namespace Ltl
                     string text; using (var rd = new StreamReader(asm.GetManifestResourceStream(name))) text = rd.ReadToEnd();
                     var c = Json.Parse(text); n++;
                     var r = SettingsCheck.Run((Json.S(c, "asked") ?? "").Split(',').Select(x => x.Trim()), Json.L(c, "proof").Select(x => x as string).ToList());
-                    if (Json.At(c, "expect") is Dictionary<string, object> want)
+                    if (!(Json.At(c, "expect") is Dictionary<string, object> want) || want.Count == 0) bad.Add($"{name}: it does not say what the check should find (\"expect\")");
+                    else
                         foreach (var kv in want)
                         {
-                            var item = r.Items.FirstOrDefault(i => i.Name == kv.Key); bool? got = item?.Ok, exp = kv.Value as bool?;
-                            if (got != exp) bad.Add($"{name}: {kv.Key} should say {(exp == null ? "can't tell" : exp.Value ? "took effect" : "not in effect")}, the check says {(got == null ? "can't tell" : got.Value ? "took effect" : "not in effect")} ({item?.Said})");
+                            var item = r.Items.FirstOrDefault(i => i.Name == kv.Key); if (item == null) { bad.Add($"{name}: no check is called \"{kv.Key}\""); continue; }
+                            bool? got = item.Ok, exp = kv.Value as bool?;
+                            if (got != exp) bad.Add($"{name}: {kv.Key} should say {(exp == null ? "can't tell" : exp.Value ? "took effect" : "not in effect")}, the check says {(got == null ? "can't tell" : got.Value ? "took effect" : "not in effect")} ({item.Said})");
                         }
                     var said = Json.S(c, "expect_said"); if (said != null && !r.Items.Any(i => (i.Said ?? "").Contains(said))) bad.Add($"{name}: no reading says \"{said}\"");
                 }
@@ -436,7 +446,7 @@ namespace Ltl
             step("static deck input", () =>
             {
                 var script = Runner.MenuInputScript();
-                if (!Runner.UsesMenuInput("deck", false) || !Runner.UsesMenuInput(null, false) ||
+                if (!script.Contains("4s press a") || !Runner.UsesMenuInput("deck", false) || !Runner.UsesMenuInput(null, false) ||
                     Runner.UsesMenuInput("world:30", false) ||
                     script.Split('\n').Where(l => !l.StartsWith("#") && !string.IsNullOrWhiteSpace(l))
                         .Any(l => !Regex.IsMatch(l.Trim(), @"^\d+s press a$")))
@@ -841,10 +851,10 @@ namespace Ltl
                     File.WriteAllLines(game, Enumerable.Repeat("example INFO host: preparing 4 ms", 10));
                     Func<string> anatomy = () => { Analysis.Write(dir); return Json.Write(Json.At(Json.Parse(U.Read(output)), "frame_anatomy")); };
                     var first = anatomy();
-                    if (!first.Contains("host: preparing") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
+                    if (!first.Contains("host: preparing") || !first.Contains("CPU:") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
                     File.WriteAllText(game, "");
                     if (anatomy().Contains("host: preparing")) throw new Exception("Stale log timings");
-                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents" }.Concat(Enumerable.Repeat("0,0", 40)));
+                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy" }.Concat(Enumerable.Repeat("0,0,14,12", 40)));
                     if (anatomy().Contains("CPU:")) throw new Exception("Invalid frame times counted");
                 }
                 finally { Directory.Delete(dir, true); }
@@ -1076,7 +1086,7 @@ namespace Ltl
                 if (FrameGen.FromLog(new[] { "frame generation available: up to 3x", "frame generation: off" }) != null) throw new Exception("inactive frame gen flagged");
                 if (Runtimes.ComponentsFor(new Card { Vendor = "amd" }) != "D3D12,FSR,SDL3") throw new Exception("amd components");
                 if (Runtimes.ComponentsFor(new Card { Vendor = "nvidia" }) != "D3D12,DLSS,Streamline,SDL3") throw new Exception("nvidia components");
-                var rdir = Path.Combine(Path.GetTempPath(), "ltl-selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
+                var rdir = Path.Combine(Lab.Root, "selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
                 var rexe = Path.Combine(rdir, "vodka.exe"); File.WriteAllText(rexe, ""); File.WriteAllText(Path.Combine(rdir, "scripts", "get-runtimes.ps1"), "");
                 if (Os.Name == "Linux" ? Runtimes.ScriptOf(rexe) != null || Runtimes.Missing(rexe) : Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
                 Directory.CreateDirectory(Path.Combine(rdir, "D3D12")); File.WriteAllText(Path.Combine(rdir, "D3D12", "D3D12Core.dll"), "");
@@ -1174,6 +1184,26 @@ namespace Ltl
                     if (!lines.Contains("LAUNCHER=1") || !lines.Contains("VODKA_VSYNC=0")) throw new Exception("settings lost: " + string.Join(" ", lines));
                 }
                 finally { File.Delete(sw); Directory.Delete(tree, true); }
+            });
+            // (1000 frames: 985 of 10 ms, 10 of 25 ms and 5 of 50 ms; every other check only used even runs, where any wrong low passes)
+            step("1% low, 0.1% low and stutters are counted from the slow frames", () =>
+            {
+                var csv = Path.Combine(Lab.Root, "lows.csv"); var t = 0.0;
+                File.WriteAllLines(csv, new[] { "Application,TimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 1000).Select(i => { var ms = i % 200 == 199 ? 50 : i % 100 == 50 ? 25 : 10; t += ms; return $"game.exe,{t.ToString(U.Inv)},{ms}"; })));
+                var st = Frames.Stats(csv); var got = string.Join(" ", new[] { "frames", "fps_median", "fps_1pct_low", "fps_01pct_low", "stutters" }.Select(k => Convert.ToString(st[k], U.Inv)));
+                if (got != "1000 100 40 20 15") throw new Exception("1000 frames with 15 slow ones read as " + got);
+            });
+            step("quotes, backslashes and line breaks come back from json as written", () =>
+            {
+                var said = "a \"quoted\" C:\\new\\tab\nline two\t\u0001 \u00e9"; var back = Json.S(Json.Parse(Json.Write(new Dictionary<string, object> { { "said", said } })), "said");
+                if (back != said) throw new Exception("came back as " + back);
+            });
+            step("a run file that says a setting twice, two ways, is refused", () =>
+            {
+                List<string> bad(params string[] more) => QueueCheck.Problems(new[] { "twice-r1", "REPO=C:\\build" }.Concat(more).ToArray());
+                if (bad("RGP=0", "RGP=0").Count > 0) throw new Exception("the same line twice was refused: " + bad("RGP=0", "RGP=0")[0]);
+                if (!bad("RGP=0", "RGP=1").Any(x => x.StartsWith("RGP is there twice"))) throw new Exception("RGP=0 and RGP=1 in one file went through");
+                if (!bad("ARGS=--console=series-x --console=series-s").Any(x => x.Contains("--console twice"))) throw new Exception("--console twice went through (the game stops at once)");
             });
             step("recorded runs", () =>
             {
@@ -1289,24 +1319,24 @@ namespace Ltl
                 if (st(4, 12) != "menu") throw new Exception("0.5 busy threads: " + st(4, 12));
                 if (st(4, 64) != "compiling" || st(1, 64) != "menu") throw new Exception("threads, not a share of the PC: 64 threads");
                 // a program's switch names lie end to end; PIPELINE_WORKERS must be told apart from IN_WORLD_PIPELINE_WORKERS
-                var exe = Path.Combine(Path.GetTempPath(), "ltl-selftest-switches.bin");
+                var exe = Path.Combine(Lab.Root, "selftest-switches.bin");
                 File.WriteAllBytes(exe, System.Text.Encoding.ASCII.GetBytes("\0LARP_LAZY_PIPELINESLARP_IN_WORLD_PIPELINE_WORKERS\0LARP_DSTORAGE_WORKERS\0"));
                 var sw = BuildMap.SwitchesIn(exe, "LARP_");
                 if (!sw.Contains("LARP_IN_WORLD_PIPELINE_WORKERS") || sw.Contains("LARP_PIPELINE_WORKERS") || !sw.Contains("LARP_LAZY_PIPELINES")) throw new Exception("switches: " + string.Join(" ", sw));
                 File.Delete(exe);
                 // a file written in a watched cache folder is seen
-                var dir = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+                var dir = Path.Combine(Lab.Root, "selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
                 using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
                 {
                     if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
-                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); for (int i = 0; i < 40 && cw.QuietSeconds == null; i++) System.Threading.Thread.Sleep(50);
+                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); Soon(() => cw.QuietSeconds != null);
                     if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
                 }
                 Directory.Delete(dir, true);
                 // not shaders: the DirectStorage cache, logs, and null/empty paths
                 if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(@"E:\c\larp\cache\images\larp-image-2d3f.dll") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
-                var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
+                var dir2 = Path.Combine(Lab.Root, "selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
                 if (Analysis.ShortOfRam(new double?[] { 8443.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) || !Analysis.ShortOfRam(new double?[] { 900, 0, 1200, 700, null, 0, 800, 0, 0, 0 }) || Analysis.ShortOfRam(new double?[0])) throw new Exception("short of RAM: one burst was taken for a shortage, or a shortage was not seen");
                 { double?[] u = { 99, 99, 99, 99, 99, 99 }, pw = { 65, 66, 64, 250, 260, 255 }, lim = { 300, 300, 300, 300, 300, 300 };
@@ -1316,7 +1346,7 @@ namespace Ltl
                 Directory.Delete(dir2, true);
                 // how much of what a game writes is shaders: its data cache (VODKA 0.9's zlib-*.dat) is none of it; new files,
                 // files renamed into place and an older file that grows are, once each
-                var dir3 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache3"); if (Directory.Exists(dir3)) Directory.Delete(dir3, true);
+                var dir3 = Path.Combine(Lab.Root, "selftest-cache3");
                 foreach (var sub in new[] { "dstorage", "pipelines" }) Directory.CreateDirectory(Path.Combine(dir3, sub));
                 using (var cw = new CacheWatch(new[] { dir3 })) if (cw.ShaderBytes != -1) throw new Exception("a cache that is not there yet was taken as known");
                 var pack = Path.Combine(dir3, "pipelines", "old.pack"); File.WriteAllBytes(pack, new byte[21 << 20]); File.SetCreationTimeUtc(pack, DateTime.UtcNow.AddDays(-1));
@@ -1325,11 +1355,11 @@ namespace Ltl
                     if (cw.ShaderBytes != 0) throw new Exception("shader bytes at the start: " + cw.ShaderBytes);
                     File.WriteAllBytes(Path.Combine(dir3, "dstorage", "zlib-0000000000000038.dat"), new byte[8 << 20]); System.Threading.Thread.Sleep(400);
                     if (cw.ShaderBytes != 0) throw new Exception("a data cache was counted as shaders: " + cw.ShaderBytes);
-                    var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); System.Threading.Thread.Sleep(200); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
-                    using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } System.Threading.Thread.Sleep(300); var first = cw.ShaderBytes;
+                    var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); Soon(() => cw.ShaderBytes >= 1000); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
+                    using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } Soon(() => cw.ShaderBytes >= 1010); var first = cw.ShaderBytes;
                     using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); System.Threading.Thread.Sleep(400);
                     // a pack kept open and written to: grows without Windows telling
-                    using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); System.Threading.Thread.Sleep(100); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
+                    using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); Soon(() => cw.ShaderBytes >= 8510); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
                     if (mid != 1000 || first != 1010) throw new Exception($"shader bytes: {mid}, {first}, expected 1000, 1010");
                 }
                 Directory.Delete(dir3, true);

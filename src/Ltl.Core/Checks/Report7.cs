@@ -50,9 +50,9 @@ namespace Ltl
                 if (r.Lines != 1 || Math.Abs(r.Graphics - 20) > 1e-9 || Math.Abs(r.Compute - 4) > 1e-9) throw new Exception($"card times: {r.Lines} reports, graphics {r.Graphics}, compute {r.Compute}");
                 var noQueues = pre + "the heaviest as ms a frame (stretches a frame, the longest stretch in ms): rt shadows 2.000 (1.0, 2.500)";
                 r = CardTimes.Read(new[] { whole, noQueues }, null, null);
-                if (r.Lines != 2 || Math.Abs(r.Graphics - 20) > 1e-9 || false) throw new Exception($"a report without queue times counted as 0: graphics {r.Graphics}");
+                if (r.Lines != 2 || Math.Abs(r.Graphics - 20) > 1e-9 || !r.QueuesKnown) throw new Exception($"a report without queue times counted as 0: graphics {r.Graphics}");
                 r = CardTimes.Read(new[] { noQueues }, null, null);
-                if (false) throw new Exception("queue times said known with none given");
+                if (r.Lines != 1 || r.QueuesKnown) throw new Exception("queue times said known with none given");
             });
         }
     }

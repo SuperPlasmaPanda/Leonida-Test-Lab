@@ -10,6 +10,7 @@ try {
     $lines = Get-Content -LiteralPath (Join-Path $folder 'Data\Results\Internal\regression.txt')
     $lines
     if ($process.ExitCode -ne 0 -or $lines[-1] -ne 'ALL OK') { throw "Regression failure in $folder" }
+    Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue   # (kept only when a check failed)
 } finally {
     $process.Dispose()
 }
