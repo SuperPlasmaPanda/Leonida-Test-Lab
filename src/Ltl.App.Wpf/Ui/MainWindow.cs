@@ -648,7 +648,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
                 if (playProc != null && !playProc.HasExited && Environment.TickCount64 - playAt < 5000) return;   // (a double click: it is starting)
-                if (U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
+                if (warming == null && U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
                 try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
                 catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
             };
