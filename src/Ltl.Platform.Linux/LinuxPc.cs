@@ -53,14 +53,14 @@ namespace Ltl
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             var file = new[] { "/var/lib/dpkg/status", "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/Packages.db", "/var/log/pacman.log" }.FirstOrDefault(File.Exists);
-            return file == null ? null : $"packages changed on {File.GetLastWriteTime(file):yyyy-MM-dd}";
+            return file == null ? null : "packages changed on " + File.GetLastWriteTime(file).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         // The day the card's driver was made: NVIDIA's says it itself, of Mesa's the file's own day is told.
-        static string DriverDate(string vendor)
+        internal static string DriverDate(string vendor, string version = null)
         {
-            if (vendor == "nvidia") { var m = Regex.Match(Sys.Text("/proc/driver/nvidia/version") ?? "", @"\) +\w{3} (\w{3}) +(\d+) [\d:]+ \w+ (\d{4})"); return m.Success && DateTime.TryParseExact($"{m.Groups[2].Value} {m.Groups[1].Value} {m.Groups[3].Value}", "d MMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("yyyy-MM-dd") : null; }
+            if (vendor == "nvidia") { var m = Regex.Match(version ?? Sys.Text("/proc/driver/nvidia/version") ?? "", @" \w{3} (\w{3}) +(\d+) [\d:]+ \w+ (\d{4})"); return m.Success && DateTime.TryParseExact($"{m.Groups[2].Value} {m.Groups[1].Value} {m.Groups[3].Value}", "d MMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null; }
             var name = vendor == "amd" ? "libvulkan_radeon.so" : vendor == "intel" ? "libvulkan_intel.so" : null; if (name == null) return null;
-            var file = new[] { "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib" }.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists); return file == null ? null : File.GetLastWriteTime(file).ToString("yyyy-MM-dd");
+            var file = new[] { "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib" }.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists); return file == null ? null : File.GetLastWriteTime(file).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         // What of this system changes how a game runs (read only).
@@ -103,7 +103,7 @@ namespace Ltl
         static long? BaseMhz()
         {
             const string cpu = "/sys/devices/system/cpu/cpu0/";
-            return Sys.Whole(cpu + "cpufreq/base_frequency") / 1000 ?? Sys.Whole(cpu + "acpi_cppc/nominal_freq") ?? Sys.Whole(cpu + "cpufreq/cpuinfo_max_freq") / 1000;
+            return Sys.Whole(cpu + "cpufreq/base_frequency") / 1000 ?? (Sys.Whole(cpu + "acpi_cppc/nominal_freq") is > 0 and var nominal ? nominal : (long?)null) ?? Sys.Whole(cpu + "cpufreq/cpuinfo_max_freq") / 1000;
         }
         static string Kernel() => Sys.Text("/proc/sys/kernel/osrelease");
         static string Release(string name) => Sys.Lines("/etc/os-release").Where(l => l.StartsWith(name + "=")).Select(l => l.Substring(name.Length + 1).Trim('"')).FirstOrDefault();

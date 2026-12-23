@@ -378,6 +378,11 @@ namespace Ltl
                 using var n = new NvidiaByProgram(); foreach (var l in new[] { "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa     fb   ccpm    command", "# Idx           #    C/G      %      %      %      %      %      %     MB     MB    name", "    0       4121   C+G     93     40      -      -      -      -   9120      0    game", "    0       1500     G      2      1      -      -      -      -    400      0    desktop", "    1       4121     G      -      -      -      -      -      -     12      0    game", "    1       1600     C     50      1      -      -      -      -   3000      0    other" }) n.Line(l, "4121");
                 n.Now(out var busy, out var mb); Must(busy == 93 && mb == 9120 && n.CardUsedMb == 9520, $"{busy}% busy, {mb} MB, the card's {n.CardUsedMb} MB");
             });
+            step("linux: the day of both of NVIDIA's drivers", () =>
+            {
+                foreach (var (said, day) in new[] { ("NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.183.01  Sun May 12 19:39:15 UTC 2024\nGCC version:  gcc version 13.2.0 (Ubuntu 13.2.0-23ubuntu4)", "2024-05-12"), ("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.73.04  Release Build  (builder@host)  Thu Dec  3 01:02:03 UTC 2026\nGCC version:", "2026-12-03") })
+                    Must(LinuxPcFacts.DriverDate("nvidia", said) == day, $"{LinuxPcFacts.DriverDate("nvidia", said)}, not {day}");
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
