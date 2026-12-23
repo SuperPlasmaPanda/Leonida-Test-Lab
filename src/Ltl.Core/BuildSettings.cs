@@ -50,13 +50,17 @@ namespace Ltl
         public static bool Key(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*?_(FRAME_?GEN(ERATION)?|(DLSS|FSR|XESS|MOTION|MV)_?FG|FG)$") && !Regex.IsMatch(key, "ANTI_?LAG|REFLEX|LATENCY");
         public static bool Off(string value) => Regex.IsMatch((value ?? "").Trim(), "^(0|off|false|no|none)?$", RegexOptions.IgnoreCase);
 
+        // Whether a line of a test asks for generated frames itself: by the setting, in the build's settings file (INI=) or as an argument.
+        static readonly Regex Elsewhere = new Regex(@"^INI=(?:.*;)?\s*(?:frame_?gen(?:eration)?|(?:dlss|fsr|xess)_fg)\s*=\s*(?<v>[^;]*)|^ARGS=(?:.*\s)?--frame-?gen(?:eration)?(?:[= ](?<v>[^-\s]\S*))?(?:\s|$)", RegexOptions.IgnoreCase);
+        static bool Asks(string line) => Key(line.Split('=')[0].Trim()) || Elsewhere.Match(line.Trim()) is { Success: true } m && !(m.Groups["v"].Success && Off(m.Groups["v"].Value));
+
         // Puts frame generation off into a test's environment and answers what it did (KEY=off, or KEY= for one taken out).
         // tests: the test's own lines. One that sets frame generation itself means it, and nothing is changed.
         // The build's own switch is given where its program has it (it wins over the build's options file, where launchers
         // keep the choice); any other a launcher put into the environment is taken out, as its "off" may be another word.
         public static List<string> Put(string prefix, Func<string, bool> has, IEnumerable<string> tests, IDictionary<string, string> env)
         {
-            var did = new List<string>(); if (tests.Any(l => Key(l.Split('=')[0].Trim()))) return did;
+            var did = new List<string>(); if (tests.Any(Asks)) return did;
             var known = new[] { "FRAME_GENERATION", "FRAME_GEN" }.Select(n => prefix + n).Where(has).Take(1).ToList();   // (a program with the longer name holds the shorter one too: it is asked by its letters)
             foreach (var k in env.Keys.Where(k => Key(k) && !Off(env[k]) && !known.Contains(k)).ToList()) { env.Remove(k); did.Add(k + "="); }
             foreach (var k in known) { env[k] = "off"; did.Add(k + "=off"); }
@@ -84,7 +88,7 @@ namespace Ltl
         // Reads one build now, keeps it, and answers what it says about frame generation.
         public static string Read(string build, string tree, string exe)
         {
-            var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
+            tree = SettingsStudy.Own(tree, exe); var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
             U.Write(FileOf(build), Json.Write(new Dictionary<string, object> { ["build"] = build, ["folder"] = tree, ["read_from"] = stamp, ["read_at"] = DateTime.Now.ToString("s"), ["prefix"] = prefix, ["frame_generation"] = says, ["ships_with_frame_generation"] = SettingsStudy.On(rows[0]).Count > 0, ["settings"] = SettingsStudy.ToJson(rows) }));
             return says;
         }
@@ -157,7 +161,8 @@ namespace Ltl
             {
                 if (l.Length > 2000 || Regex.IsMatch(l, @"^\s*(#|;|//|::|rem\b)", RegexOptions.IgnoreCase)) continue;
                 var m = Regex.Match(l, @"^\s*(?:(?:set|export)\s+)?[""']?(?:\$env:)?([A-Za-z][A-Za-z0-9_\-]*)[""']?\s*[:=]\s*(.*?)\s*,?\s*$", RegexOptions.IgnoreCase); if (!m.Success) continue;
-                var v = m.Groups[2].Value.Trim().Trim('"', '\''); if (v == "" || v.Length > 60 || Regex.IsMatch(v, @"[${}()%]")) continue;   // (worked out as it runs: not a value)
+                // (a note after the value is not part of it: frame_generation = "off"  # or 2x, 3x)
+                var v = Regex.Replace(m.Groups[2].Value.Trim(), @"^(?:([""'])(.*?)\1|(.*?))\s*(?:(?<=[\s""'])(?:#|;|//).*)?$", "$2$3").Trim().TrimEnd(',').Trim('"', '\''); if (v == "" || v.Length > 60 || Regex.IsMatch(v, @"[${}()%]")) continue;   // (worked out as it runs: not a value)
                 yield return new Found { File = name, Key = m.Groups[1].Value, Value = v };
             }
         }
@@ -180,13 +185,25 @@ namespace Ltl
 
         static readonly Regex Readable = new Regex(@"\.(ini|toml|json|cfg|conf|cmd|bat|ps1|sh)$", RegexOptions.IgnoreCase);
         static readonly HashSet<string> NotWalked = new HashSet<string>(new[] { "target", ".git", ".github", ".cargo", "node_modules", "third-party", "locales", "crates", "cache" }, StringComparer.OrdinalIgnoreCase);
+        // Folders where a person keeps everything, and no build's own: Downloads, the desktop, a whole drive. A build picked
+        // straight from one had all that is in it read, and other programs' settings files taken for its own.
+        internal static readonly HashSet<string> Everyones = new HashSet<string>(new[] { Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
+            .Select(Environment.GetFolderPath).Concat(new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") }).Where(f => f != "").Select(Paths.Bare), StringComparer.OrdinalIgnoreCase);
+        static bool IsEveryones(string folder) => Everyones.Contains(Paths.Bare(folder)) || Path.GetPathRoot(folder) == folder;
+        // The build's own folder in the one that was picked: that one, or the folder inside it on the way to the program.
+        internal static string Own(string tree, string exe)
+        {
+            while (IsEveryones(tree) && BuildSettings.Inside(Path.GetDirectoryName(exe) ?? "", tree) && exe.Substring(Paths.Folder(tree).Length).Split('\\', '/') is { Length: > 1 } way) tree = Path.Combine(tree, way[0]);
+            return tree;
+        }
         static IEnumerable<string> Files(string tree)
         {
+            bool all = !IsEveryones(tree);   // (a program lying loose in Downloads: only what is right beside it)
             var todo = new Stack<string>(); todo.Push(tree);
             while (todo.Count > 0)
             {
-                var d = todo.Pop(); string[] files, dirs; try { files = Directory.GetFiles(d); dirs = Directory.GetDirectories(d); } catch { continue; }
-                foreach (var s in dirs) if (!NotWalked.Contains(Path.GetFileName(s))) todo.Push(s);
+                var d = todo.Pop(); string[] files, dirs; try { files = Directory.GetFiles(d); dirs = Directory.GetDirectories(d).Where(x => new DirectoryInfo(x).LinkTarget == null).ToArray(); } catch { continue; }   // (a link can lead back to a folder above)
+                if (all) foreach (var s in dirs) if (!NotWalked.Contains(Path.GetFileName(s))) todo.Push(s);
                 foreach (var f in files) if (Readable.IsMatch(f)) yield return f;
             }
         }

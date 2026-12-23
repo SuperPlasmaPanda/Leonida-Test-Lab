@@ -115,7 +115,7 @@ namespace Ltl
             var d = new Dictionary<string, SetInfo>(StringComparer.OrdinalIgnoreCase);
             var prefixes = new[] { "VICTORY_", prefix }.Where(p => !string.IsNullOrEmpty(p)).Distinct().ToArray();
             var keyRx = new Regex("\"((?:" + string.Join("|", prefixes.Select(Regex.Escape)) + ")[A-Z0-9_]*[A-Z0-9])\"");
-            var files = Directory.EnumerateFiles(top, "*.rs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(f, @"\\(target[^\\]*|\.git)\\", RegexOptions.IgnoreCase)).ToList();
+            var files = Directory.EnumerateFiles(top, "*.rs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(f, @"[\\/](target[^\\/]*|\.git)[\\/]", RegexOptions.IgnoreCase)).ToList();
             foreach (var f in files)
             {
                 string text; try { text = File.ReadAllText(f); } catch { continue; }
@@ -207,8 +207,8 @@ namespace Ltl
         {
             var parts = Regex.Replace(key ?? "", @"^[A-Z0-9]+?_", "").ToLowerInvariant().Split('_').Where(x => x != "").Select(w => words.TryGetValue(w, out var r) ? r : w).ToList();
             if (parts.Count == 0) return key; var s = string.Join(" ", parts);
-            return char.ToUpper(s[0]) + s.Substring(1);
+            return char.ToUpperInvariant(s[0]) + s.Substring(1);
         }
-        static string Readable1(string v) => string.IsNullOrEmpty(v) ? v : Regex.IsMatch(v, @"^[a-z]") && !Regex.IsMatch(v, @"^\d") ? char.ToUpper(v[0]) + v.Substring(1) : v;
+        static string Readable1(string v) => string.IsNullOrEmpty(v) ? v : Regex.IsMatch(v, @"^[a-z]") && !Regex.IsMatch(v, @"^\d") ? char.ToUpperInvariant(v[0]) + v.Substring(1) : v;
     }
 }

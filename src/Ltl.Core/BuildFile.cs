@@ -50,6 +50,7 @@ namespace Ltl
             else
             {
                 if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
+                if (Regex.IsMatch(n, @"aarch64|arm64")) s -= 50;   // (for another kind of processor: it does not start on this PC)
                 if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
             }
             foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])"))) s += v == vendor ? 20 : -20;

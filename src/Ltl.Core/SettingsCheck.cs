@@ -22,7 +22,7 @@ namespace Ltl
         const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b|\bdispatched its first generated frame\b";   // (a build's line of frame generation at work)
         public static readonly CheckRule[] All =
         {
-            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
+            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET|_FG(_[A-Z]+)*)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
                 // (asked for XeSS or FSR: whether the log says it is missing, else the line where it made the picture; else
                 // DLSS: another upscaler made the picture, Ray Reconstruction in use, or DLSS missing; else the first line that names it)
                 Read = (log, asked) =>
@@ -38,7 +38,7 @@ namespace Ltl
                     : v.Contains("xess") ? (lo.StartsWith("xess in use") || Regex.IsMatch(lo, @"\bxess\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
                     : v.Contains("fsr") ? (lo.StartsWith("fsr in use") || Regex.IsMatch(lo, @"\bfsr\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
                     : v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? Regex.IsMatch(lo, @"dlss|perf_quality\s*=|ray_?reconstruction\s*=\s*true|preset\s*=") : (bool?)null },
-            new CheckRule { Name = "Frame cap", KeyRx = @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
+            new CheckRule { Name = "Frame cap", KeyRx = @"CAP(_|$)|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
                 // (true: the log names this cap; false: it names another; null: it says nothing about the cap's value)
                 Judge = (v, lo) =>
                 {
@@ -87,9 +87,8 @@ namespace Ltl
                     var made = Regex.Match(lo, @"\b(?:output|upscale)=(\d+x\d+)"); if (made.Success && Regex.IsMatch(v, @"\d{3,4}x\d{3,4}")) lo = made.Groups[1].Value;
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
                     var asked = Regex.Match(v, @"(\d{3,4})x(\d{3,4})"); if (asked.Success && sizes.Count > 0) return Regex.IsMatch(lo, @"\b" + asked.Groups[1].Value + @"\s*[x×]\s*" + asked.Groups[2].Value + @"\b");
-                    var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
-                    if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
-                    return sc.Success || sizes.Count == 0 ? (bool?)null : true;
+                    double want = Upscale.RatioOf(v); if (want > 0 && sizes.Count >= 2) return Math.Abs(sizes.Min() / sizes.Max() - want) < 0.02;
+                    return null;   // (4k, auto: a size in the log does not say it is the one asked)
                 } },
             // The upscaler's quality mode, from the size it really draws at against the size it shows (any build that logs
             // both sizes), else the mode its log names. Asked as a name (quality, balanced, ...) or a share (0.58).
@@ -185,11 +184,11 @@ namespace Ltl
                     if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[sw].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }
-                if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
+                if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Letter(p); }
                 // Ray Reconstruction: some builds make two DLSS contexts, a plain one and the RR one, in either order (Beer: a plain
                 // one for the first frame before its G-buffer is seen). An RR context anywhere means RR is on, and its preset is the one used.
                 if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction|dlss started \[[^\]]*\bRR\b|\bwhat=rr_live\b", RegexOptions.IgnoreCase))
-                { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Regex.Match(rp.Value, @"[A-Z]$").Value; }
+                { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Letter(rp); }
                 else if (s.Rr == null && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(false|off)\b", RegexOptions.IgnoreCase)) s.Rr = false;
                 if (s.NoDlss == null) s.NoDlss = NotThere(l, "DLSS") ?? (Regex.IsMatch(l, @"none of DLSS", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null);
                 if (s.NoXess == null) s.NoXess = NotThere(l, "XeSS");
@@ -201,6 +200,7 @@ namespace Ltl
             if (s.Kind == "xess") s.NoXess = null; if (s.Kind == "fsr") s.NoFsr = null;
             return s.Ratio == 0 && s.Mode == null && s.Preset == null && s.Rr == null && s.Hdr == null && s.NoDlss == null && s.NoXess == null && s.NoFsr == null ? null : s;
         }
+        static string Letter(Match preset) => preset.Value.Substring(preset.Length - 1).ToUpperInvariant();   // (some builds write it small: preset=k)
         public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["output_width"] = s.OutW > 0 ? (object)s.OutW : null, ["output_height"] = s.OutH > 0 ? (object)s.OutH : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["xess_missing"] = s.NoXess, ["fsr_missing"] = s.NoFsr, ["kind"] = s.Kind, ["line"] = s.Line };
     }
 
@@ -245,7 +245,7 @@ namespace Ltl
         // Lab's no-cap and pack lines, then the test's own). Asked both ways, a setting was judged on two values at once.
         public static List<string> Asked(IEnumerable<string> lines)
         {
-            var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
+            var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\((from its launcher|the Lab's own)\)\s*$", ""))
                 .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
             // (KEY= is a setting the Lab took out of the environment, a launcher's own: nothing was asked by it)
             return kept.Where((l, i) => !kept.Skip(i + 1).Any(x => x.Split('=')[0] == l.Split('=')[0]) && !l.EndsWith("=")).ToList();
@@ -255,8 +255,9 @@ namespace Ltl
         public static List<string> AsGiven(IEnumerable<string> switches, IEnumerable<string> uncapped, IEnumerable<string> pack)
         {
             var all = switches.ToList(); bool fromLauncher(string l) => Regex.IsMatch(l, @"\(from its launcher\)\s*$");
-            return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat(uncapped ?? new string[0]).Concat(pack ?? new string[0]).ToList();
+            return all.Where(fromLauncher).Concat(all.Where(l => !fromLauncher(l))).Concat((uncapped ?? new string[0]).Select(l => FrameGenOff.Key(l.Split('=')[0]) && !l.EndsWith("=") ? l + LabsOwn : l)).Concat(pack ?? new string[0]).ToList();
         }
+        const string LabsOwn = "   (the Lab's own)";   // (generated frames kept off by the Lab: a log that shows them on is told, one that says nothing leaves no doubt about what the test asked)
         // The part of a log a check reads: its first 5000 lines and its last 400.
         public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole
             : whole.Take(5000).Concat(whole.Skip(5000).Take(whole.Length - 5400).Where(l => l.Length < 1000 && Regex.IsMatch(l, Upscale.AtWork)).Take(4)).Concat(whole.Skip(whole.Length - 400)).ToArray();   // (and the upscaler's own first lines: it starts with the world, which can be far into the log)
@@ -281,7 +282,8 @@ namespace Ltl
             var heap = log.FirstOrDefault(HeapNote.LogSaysMissing);
             if (heap != null) { bad.Add("NVIDIA profile"); r.Items.Add(new Item { Name = "NVIDIA profile", Asked = { "the build's shader-heap setting" }, Said = heap.Trim(), Ok = false, Proof = { heap.Length > 300 ? heap.Substring(0, 300) + "…" : heap } }); }
             r.Upscaler = Upscale.Read(log); r.Started = StartedWith.Read(log);
-            var unsure = r.Items.Where(x => x.Asked.Count > 0 && x.Ok == null).Select(x => x.Name).ToList();
+            var given = asked.GroupBy(l => l.Trim('\uFEFF').Trim().Split('=')[0]).ToDictionary(g => g.Key, g => g.Last()); bool labs(string l) => given.TryGetValue(l.Split('=')[0], out var g) && g.EndsWith(LabsOwn);
+            var unsure = r.Items.Where(x => x.Ok == null && x.Asked.Any(l => !labs(l))).Select(x => x.Name).ToList();
             r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
             r.Why = bad.Count > 0 ? "The game's log" + (r.Items.Any(x => x.Ok == false && x.Said.StartsWith("measured: ")) ? " or its measured frames show " : " shows ") + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
                 : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + ", so " + (unsure.Count == 1 ? "it is" : "they are") + " not confirmed." + (checkedN > 0 ? " The rest show in the log." : "")
