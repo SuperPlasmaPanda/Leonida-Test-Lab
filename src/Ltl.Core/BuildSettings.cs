@@ -161,7 +161,8 @@ namespace Ltl
             {
                 if (l.Length > 2000 || Regex.IsMatch(l, @"^\s*(#|;|//|::|rem\b)", RegexOptions.IgnoreCase)) continue;
                 var m = Regex.Match(l, @"^\s*(?:(?:set|export)\s+)?[""']?(?:\$env:)?([A-Za-z][A-Za-z0-9_\-]*)[""']?\s*[:=]\s*(.*?)\s*,?\s*$", RegexOptions.IgnoreCase); if (!m.Success) continue;
-                var v = m.Groups[2].Value.Trim().Trim('"', '\''); if (v == "" || v.Length > 60 || Regex.IsMatch(v, @"[${}()%]")) continue;   // (worked out as it runs: not a value)
+                // (a note after the value is not part of it: frame_generation = "off"  # or 2x, 3x)
+                var v = Regex.Replace(m.Groups[2].Value.Trim(), @"^(?:([""'])(.*?)\1|(.*?))\s*(?:(?<=[\s""'])(?:#|;|//).*)?$", "$2$3").Trim().TrimEnd(',').Trim('"', '\''); if (v == "" || v.Length > 60 || Regex.IsMatch(v, @"[${}()%]")) continue;   // (worked out as it runs: not a value)
                 yield return new Found { File = name, Key = m.Groups[1].Value, Value = v };
             }
         }
