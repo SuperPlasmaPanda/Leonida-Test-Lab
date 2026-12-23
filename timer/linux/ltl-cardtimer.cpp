@@ -673,7 +673,8 @@ struct Plot { std::string n; float a, b, c; };
 void Publish(double elapsed)
 {
     Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); }
-    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled && s.presents ? (double)s.sampled : frames, secs = elapsed / 1000.0;
+    // (timed: none among so few frames: the work read back is that of an earlier one)
+    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY, secs = elapsed / 1000.0;
     std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end()); std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; }); if (w.size() > 512) w.resize(512);
     std::vector<Plot> p; auto us = [&](std::atomic<uint64_t> Counts::* m) { return (double)Take(g_pd, m) / 1000.0; };
     double pipes = (double)Take(g_pd, &Counts::pipelines), pipeMs = us(&Counts::pipelineUs), made = (double)Take(g_pd, &Counts::madeBytes), waitMs = us(&Counts::waitUs), subMs = us(&Counts::submitUs), otherMs = us(&Counts::otherWaitUs), presMs = us(&Counts::presentUs), rays = (double)Take(g_pd, &Counts::rays), builds = (double)Take(g_pd, &Counts::builds);
