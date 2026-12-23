@@ -266,7 +266,10 @@ for i, z in ipairs(route.zones) do
     local from = bench_now(); local last = from
     while true do
       local now = bench_now(); local t = now - from
-      if t < 10 and again < 3 and black() then went = t; return end
+      if black() then
+        if again >= 3 then fail('the game\'s picture went black again and again during the flight') end
+        went = t; return
+      end
       if now > last then frames[#frames + 1] = (now - last) * 1000 end
       last = now
       conditions(z, next, t); place(z.points, t)
@@ -278,7 +281,7 @@ for i, z in ipairs(route.zones) do
       Wait(0)
     end
   end)
-  if went then   -- (black in the first seconds: held and timed from its start again)
+  if went then   -- (black while it was timed: held and timed from its start again)
     again = again + 1; say('zone %d %s begins again: the picture was black at %.1f s', i, z.name, went)
     goto begin
   end
