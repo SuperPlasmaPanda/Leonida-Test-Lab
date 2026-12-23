@@ -240,7 +240,7 @@ namespace Ltl
             var cb = new ComboBox { Style = (Style)win.FindResource("Drop"), Width = width, MinWidth = 0 };
             var list = opts.Select(o => new KeyValuePair<string, string>(o.Key, o.Value + (row.Dflt != null && SameVal(o.Key, row.Dflt) ? " (Default)" : ""))).ToList();
             if (row.Dflt == null || !opts.Any(o => SameVal(o.Key, row.Dflt))) list.Insert(0, new KeyValuePair<string, string>("", DefaultText(row)));
-            var eff = row.Value != "" ? row.Value : row.Dflt ?? "";
+            var eff = row.Value != "" || (row.IsChanged && list.Any(o => o.Key == "")) ? row.Value : row.Dflt ?? "";   // (nothing picked over the build's own: a graphics card of the system's choice)
             int at = list.FindIndex(o => SameVal(o.Key, eff)); if (at < 0 && row.Value == "") at = 0;
             if (at < 0) { list.Add(new KeyValuePair<string, string>(row.Value, ValueText(row, row.Value))); at = list.Count - 1; }
             foreach (var o in list) cb.Items.Add(new ComboBoxItem { Content = o.Value, Tag = o.Key });
@@ -292,7 +292,7 @@ namespace Ltl
                 var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); box.Text = nv.ToString(isInt ? "0" : "0.###", U.Inv); SetValue(row, box.Text);
             };
             minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
-            box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "" || U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
+            box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "") SetValue(row, row.Own); else if (U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             var mid = new Grid(); mid.Children.Add(box); mid.Children.Add(ph);
@@ -306,7 +306,7 @@ namespace Ltl
             var box = new TextBox { Text = row.Value, Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), Foreground = Brush("#EEE8F2"), CaretBrush = Brush("#EEE8F2"), Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center, FontSize = 12 };
             var ph = new TextBlock { Text = DefaultText(row), Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(9, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-            box.LostFocus += (s, e) => SetValue(row, box.Text);
+            box.LostFocus += (s, e) => SetValue(row, box.Text.Trim() == "" ? row.Own : box.Text);   // (emptied: what stands there greyed, the build's own)
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             grid.Children.Add(box); grid.Children.Add(ph); return grid;
         }
