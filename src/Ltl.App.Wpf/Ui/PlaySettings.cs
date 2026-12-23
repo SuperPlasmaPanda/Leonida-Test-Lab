@@ -112,8 +112,9 @@ namespace Ltl
         {
             var note = TB("PlaySetsNote");
             var label = best == null ? "" : (best.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
-            var lastPlay = k == null || !Directory.Exists(Lab.R("play")) ? null : new DirectoryInfo(Lab.R("play")).GetFiles(k.Name + "-*.log").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+            var lastPlay = k == null || !Directory.Exists(Lab.R("play")) ? null : new DirectoryInfo(Lab.R("play")).GetFiles(k.Name + "-*.log").Where(f => Regex.IsMatch(f.Name, "^" + Regex.Escape(k.Name) + @"-\d{8}-\d{6}\.log$")).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
             var env = k == null ? "VICTORY_" : (Engine.OfExe(k.Exe) ?? Engine.Victory).Env;
+            // (its sessions' logs only: the warm-up's, the runtimes' and the card timer's, and another build whose name starts the same, lie there too)
             // what the build's source says about its settings (read once, in the background)
             var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
             srcInfo = src ?? new Dictionary<string, SetInfo>();
@@ -138,7 +139,7 @@ namespace Ltl
                 {
                     var all = File.ReadLines(lastPlay.FullName).Take(5000).ToList();
                     var st = all.FirstOrDefault(l => l.StartsWith("Settings: ")); passed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    if (st != null) foreach (var p in st.Substring(10).Split(' ')) { var q = p.Split(new[] { '=' }, 2); if (q.Length == 2) passed[q[0]] = q[1]; }
+                    if (st != null) foreach (var p in Regex.Split(st.Substring(10), @" (?=[A-Z][A-Z0-9_]*=)")) { var q = p.Split(new[] { '=' }, 2); if (q.Length == 2) passed[q[0]] = q[1]; }
                     log = all.Skip(3).ToList();
                 }
                 catch { }
