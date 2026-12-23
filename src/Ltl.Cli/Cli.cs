@@ -59,6 +59,9 @@ namespace Ltl
                     }
                     Runner.Stop(); for (int i = 0; i < 100 && Runner.Running; i++) System.Threading.Thread.Sleep(100);
                     Show(events, seen); File.Delete(Lab.R("window-heartbeat.txt"));
+                    // (a shader warm-up that was cut off waits there with the tests behind it: said, or the run looks finished)
+                    int paused = Lab.QueueFiles(Lab.Paused).Length;
+                    if (paused > 0) Console.WriteLine($"{paused} test{(paused == 1 ? " is" : "s are")} paused and did not run. To go on: ltl pause_queue '{{\"resume\":true}}', then ltl run");
                 }
             }
             return 0;
