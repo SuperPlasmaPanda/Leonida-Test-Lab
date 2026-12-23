@@ -214,7 +214,7 @@ namespace Ltl
         public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000;
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
-        // (its settings check and the end of the game's log), the start-up self-test, the PC's state, the last buttons pressed.
+        // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
         public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
         {
             var o = new List<KeyValuePair<string, string>>();
@@ -237,8 +237,14 @@ namespace Ltl
                     add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
                     add("Last Play: end of the game's log (60 lines)", U.Tail(last + ".log", 60));
                 }
-                add("Start-up self-test", U.Lines(Lab.R("startup-check.txt")));
-                add("PC state", U.Tail(Lab.R("pc-state.txt"), 1));
+                // (the game's own log of the last benchmark, whatever became of it: what it printed, then its error stream)
+                var test = new DirectoryInfo(Lab.Results).EnumerateFiles("*-ztrx.*").Where(f => f.Extension == ".log" || f.Extension == ".err").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (test != null)
+                {
+                    var label = Path.GetFileNameWithoutExtension(test.Name); label = label.Substring(0, label.Length - "-ztrx".Length);
+                    add("Last benchmark: end of the game's log (60 lines)", new[] { "Test: " + label }.Concat(U.Tail(Lab.R(label + "-ztrx.log"), 30)).Concat(U.Tail(Lab.R(label + "-ztrx.err"), 30)));
+                }
+                add("Start-up self-test and PC state", U.Lines(Lab.R("startup-check.txt")).Concat(U.Tail(Lab.R("pc-state.txt"), 1)));
                 add("Last buttons pressed", new[] { clicks });
             }
             catch (Exception e) { Diagnostics.Log("bug report logs", e); }

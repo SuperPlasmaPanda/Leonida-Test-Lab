@@ -252,6 +252,19 @@ namespace Ltl
                 var ut = Json.Write(u1); foreach (var w in new[] { "Games", "Users" }) if (ut.Contains(w)) throw new Exception($"user report left \"{w}\": " + ut);
                 if (Json.S(u1, "kind") != "user-bug" || Json.S(u2, "kind") != "user-request" || Json.S(u1, "fingerprint") == Json.S(u2, "fingerprint") || Json.L(u1, "logs").Count != 1) throw new Exception("user report: " + ut);
             });
+            step("the bug button's logs hold the last benchmark's game log", () =>
+            {
+                var label = "selftest-log-" + Guid.NewGuid().ToString("N"); var log = Lab.R(label + "-ztrx.log"); var err = Lab.R(label + "-ztrx.err");
+                try
+                {
+                    U.Write(log, "printed by the game\r\n"); U.Write(err, string.Join("\r\n", Enumerable.Range(1, 200).Select(i => $@"line {i} " + new string('x', 300) + @" C:\Users\someone\secret.sav")) + "\r\nthe last line\r\n");
+                    var logs = BugReport.RecentLogs(null, "x"); var t = logs.FirstOrDefault(l => l.Key.StartsWith("Last benchmark")).Value;
+                    if (t == null || !t.Contains("the last line")) throw new Exception("not attached: " + t);
+                    if (t.Contains("someone") || t.Length > BugReport.LogMax + 1) throw new Exception("not scrubbed or too long: " + t.Length);
+                    if (logs.Count > 8 || logs.Any(l => l.Key.Length > 80)) throw new Exception("more than the relay takes: " + logs.Count);
+                }
+                finally { File.Delete(log); File.Delete(err); }
+            });
             step("anonymous stats", () =>
             {
                 var k = Stats.Knobs(new[] { @"VICTORY_GAME_DIR=E:\Games\GTA 6", "VICTORY_UPSCALER_MODE=quality", "LARP_FRAME_RATE=60", "VICTORY_RT=1", "VICTORY_DLSS_PRESET=" + new string('x', 40), "VICTORY_PLAYER_NAME=maxp" });
