@@ -256,6 +256,8 @@ namespace Ltl
             var m = Regex.Match(result ?? "", @"^done \((.*)\)$");
             return "done: " + label + " (" + (m.Success ? m.Groups[1].Value : result) + ")";
         }
+        // 02:22; a run of over an hour in minutes too, 75:12 (it was told as 15:12).
+        internal static string Minutes(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
         static void Check() { if (stop) throw new StopRunner(); }
         // Seconds on a clock that only goes forward: whatever is waited for or measured here is told by it, never by the PC's time of
         // day (set back or forward by an hour twice a year, or to the right time by the internet: a wait of a second then lasted an hour).

@@ -1032,7 +1032,7 @@ namespace Ltl
                 Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "RETRY=1" }));
                 why += "; run once more"; Event($"{r.Label}: the game did not get as far as being timed: it is run once more");
             }
-            facts.Result = $"done ({why}, {r.Took:mm\\:ss} in all)";
+            facts.Result = $"done ({why}, {Minutes(r.Took)} in all)";
 
             return facts;
         }
