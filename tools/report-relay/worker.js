@@ -155,11 +155,14 @@ export function network(ip) {
   const all = b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
   return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":");
 }
+// (the table as schema.sql makes it. It is newer than the others: where it is missing it is made here, or every report, result and stats batch would fail)
+export const SENT = "CREATE TABLE IF NOT EXISTS sent (day TEXT NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who, what))";
 async function tooMany(req, env, what, add, max) {
   if (!env.RESULTS_DB) return false;
   const day = new Date().toISOString().slice(0, 10);
   const who = await sha((env.SALT || "ltl") + "|" + network(req.headers.get("CF-Connecting-IP") || "") + "|" + day);
-  const row = await env.RESULTS_DB.prepare("INSERT INTO sent (day, who, what, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, who, what) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ? RETURNING n").bind(day, who, what, add, max).first();
+  const count = async () => env.RESULTS_DB.prepare("INSERT INTO sent (day, who, what, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, who, what) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ? RETURNING n").bind(day, who, what, add, max).first();
+  const row = await count().catch(async e => { if (!/no such table/i.test(e)) throw e; await env.RESULTS_DB.prepare(SENT).run(); return count(); });
   if (row && row.n === add) await env.RESULTS_DB.prepare("DELETE FROM sent WHERE day < ?").bind(day).run();
   return !row;
 }
@@ -237,44 +240,50 @@ async function hide(req, env, on) {
 }
 
 export default {
+  // (the database or GitHub can fail: the Lab is told so, keeps what it sent and tries again later)
   async fetch(req, env, ctx) {
-    const path = new URL(req.url).pathname.replace(/\/+$/, "");
-    if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
-    if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
-    if (path === "/stats") return req.method === "POST" ? postStats(req, env) : json({ ok: false, error: "POST stats" }, 405);
-    if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
-    if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
-    const len = Number(req.headers.get("Content-Length") || 0);
-    if (len > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
-    const text = await req.text();
-    if (text.length > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
-    let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
-    const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
-
-    const lim = limitOf(v.kind);
-    if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
-
-    const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
-    if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
-      const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
-      return json({ ok: true, action: "new", issue: made.number });
-    }
-    const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
-    const found = await gh(env, `/search/issues?q=${q}&per_page=1`);
-    const pc = await sha("pc|" + v.lab_id);
-    if (found.total_count > 0) {
-      const issue = found.items[0];
-      // distinct PCs per fingerprint: hashed Lab ids in KV (a comment only when a new PC sees it)
-      let pcs = [];
-      if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
-      if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
-      pcs.push(pc);
-      await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
-      if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
-      return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
-    }
-    const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
-    if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify([pc]));
-    return json({ ok: true, action: "new", issue: made.number });
+    try { return await answer(req, env, ctx); }
+    catch (e) { console.error(e); return json({ ok: false, error: `not taken now, ${/^GitHub /.test(e?.message) ? "GitHub" : "the relay's database"} did not answer as it should: it is tried again later` }, 503, OPEN); }
   },
 };
+
+async function answer(req, env, ctx) {
+  const path = new URL(req.url).pathname.replace(/\/+$/, "");
+  if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
+  if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
+  if (path === "/stats") return req.method === "POST" ? postStats(req, env) : json({ ok: false, error: "POST stats" }, 405);
+  if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
+  if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
+  const len = Number(req.headers.get("Content-Length") || 0);
+  if (len > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
+  const text = await req.text();
+  if (text.length > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
+  let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
+  const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
+
+  const lim = limitOf(v.kind);
+  if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
+
+  const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
+  if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
+    const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
+    return json({ ok: true, action: "new", issue: made.number });
+  }
+  const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
+  const found = await gh(env, `/search/issues?q=${q}&per_page=1`);
+  const pc = await sha("pc|" + v.lab_id);
+  if (found.total_count > 0) {
+    const issue = found.items[0];
+    // distinct PCs per fingerprint: hashed Lab ids in KV (a comment only when a new PC sees it)
+    let pcs = [];
+    if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
+    if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
+    pcs.push(pc);
+    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
+    if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
+    return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
+  }
+  const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
+  if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify([pc]));
+  return json({ ok: true, action: "new", issue: made.number });
+}

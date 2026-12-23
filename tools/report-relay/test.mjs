@@ -304,7 +304,7 @@ assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1
 console.log("stats ok");
 
 // ---------- the routes against a real database (Node's own SQLite, from Node 22.5: left out on an older one) ----------
-import { network } from "./worker.js";
+import { network, SENT } from "./worker.js";
 assert.equal(network("203.0.113.9"), "203.0.113.9");
 assert.equal(network("2001:0db8:1:2:aaaa::1"), network("2001:db8:1:2:bbbb:1:2:3")); assert.notEqual(network("2001:db8:1:2::1"), network("2001:db8:1:3::1")); assert.equal(network("2001:db8::1"), "2001:db8:0:0");
 const sqlite = await import("node:sqlite").catch(() => null);
@@ -331,6 +331,11 @@ else {
   // a report's comment that failed is made the next time
   const really = globalThis.fetch; let fail = true, comments = 0;
   globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: 1, items: [{ number: 7 }] }) : fail ? new Response("no", { status: 502 }) : (comments++, Response.json({ number: 7 }));
-  await assert.rejects(send("/", ok)); fail = false; assert.equal((await (await send("/", ok)).json()).action, "seen-again"); assert.equal((await (await send("/", ok)).json()).action, "known"); assert.equal(comments, 1);
-  globalThis.fetch = really; console.log("database: all good");
+  { const no = await send("/", ok); assert.equal(no.status, 503); assert.match((await no.json()).error, /GitHub/); } fail = false; assert.equal((await (await send("/", ok)).json()).action, "seen-again"); assert.equal((await (await send("/", ok)).json()).action, "known"); assert.equal(comments, 1);
+  globalThis.fetch = really;
+  // a database that has no `sent` table yet gets it at the first post; one that fails is said to
+  assert(readFileSync(new URL("./schema.sql", import.meta.url), "utf8").includes(SENT + ";"), "the sent table is not schema.sql's");
+  d1.exec("DROP TABLE sent"); assert.equal((await send("/results", { ...res, stutters: 777 })).status, 200, "a result was refused without the sent table"); assert.equal(count("sent"), 1);
+  d1.exec("DROP TABLE results"); { const no = await send("/results", res); assert.equal(no.status, 503); assert.match((await no.json()).error, /database/); }
+  console.log("database: all good");
 }
