@@ -238,6 +238,10 @@ const median = xs => { const v = xs.filter(x => typeof x === "number" && isFinit
 const f1 = x => x == null ? "–" : x.toFixed(1);
 const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
 const plainVersion = v => String(v ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
+// Versions, oldest first. A release comes after its own release candidates and before its hotfixes, which a plain sort of the text mixes up.
+const beforeRelease = v => /(^|[^a-z])(alpha|beta|preview|pre|rc|dev|nightly)(?![a-z])/i.test(v);
+const versions = rows => uniq(rows.map(r => r.build_version)).map(v => ({ v, no: /^[\d.]*/.exec(v)[0], kind: beforeRelease(v) ? 0 : /^[\d.]+$/.test(v) ? 1 : 2 }))
+  .sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }) || a.kind - b.kind || a.v.localeCompare(b.v, undefined, { numeric: true })).map(x => x.v);
 const buildOf = r => `${r.build_name} ${r.build_version}`;
 // What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
 const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ") + (r.timing === "old" ? " old timing" : "");
@@ -498,7 +502,7 @@ function builds(view) {
     .sort((a, b) => a[0].build_name.localeCompare(b[0].build_name));
   view.append(h("h1", {}, "Builds"), h("p", { class: "lede" }, "Every Windows and Linux build on the board, with its newest version and how many PCs ran it."),
     boardLike(list.map(rows => {
-      const vers = uniq(rows.map(r => r.build_version));
+      const vers = versions(rows);
       const newest = vers[vers.length - 1], nr = rows.filter(r => r.build_version === newest && r.test === "deck-spin");
       const lim = heldBack(nr);
       return [[sysMark(rows[0]), toBuild(rows[0], rows[0].build_name)], newest, plural(vers.length, "version"), plural(new Set(rows.map(r => r.pc)).size, "PC"), lim.n ? pill(lim.most) : ""];
@@ -511,7 +515,7 @@ function boardLike(rows, heads) {
 
 // Did a version get faster? Only on PCs that ran both, with the same picture setting: the middle change across those PCs.
 function versionChanges(rows) {
-  const vers = uniq(rows.map(r => r.build_version)), out = [];
+  const vers = versions(rows), out = [];
   for (let i = 1; i < vers.length; i++) {
     const a = vers[i - 1], b = vers[i], d = [];
     for (const r of rows.filter(x => x.build_version === b && !x.unconfirmed)) {
@@ -531,7 +535,7 @@ function changeText(c) {
 function build(view, [name]) {
   const rows = ROWS.filter(r => r.build_name === name);
   if (!rows.length) { view.append(h("h1", {}, name || "Build"), h("p", { class: "empty" }, "No results for this build.")); return; }
-  const vers = uniq(rows.map(r => r.build_version)), newest = vers[vers.length - 1];
+  const vers = versions(rows), newest = vers[vers.length - 1];
   const nr = rows.filter(r => r.build_version === newest && r.test === "deck-spin");
   const lim = heldBack(nr);
   view.append(
