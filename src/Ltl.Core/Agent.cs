@@ -862,12 +862,16 @@ namespace Ltl
             Add("cancel_queued", "Removes queued tests that have not started: by run name, by setup name (all its runs), or all.", new[] { "label:string:A run name, or a setup name (all its runs)", "all:boolean:Everything queued" }, null, a =>
             {
                 var gone = new List<string>(); var dest = Lab.R("queue-cancelled"); var lb = S(a, "label");
-                foreach (var f in QueueFiles().Concat(PausedFiles()))
+                if (lb == null && !B(a, "all")) return "Give label (a run or a setup), or all: true.";
+                var waiting = QueueFiles().Concat(PausedFiles()).ToArray(); var stuck = new List<string>();
+                foreach (var f in B(a, "all") ? waiting : QueuedAs(waiting, lb))
                 {
-                    var l = U.First(f);
-                    if (B(a, "all") || (lb != null && (l == lb || l.StartsWith(lb + "-")))) { Directory.CreateDirectory(dest); try { File.Move(f, Data.FreePath(dest, Path.GetFileName(f))); gone.Add(l); } catch (FileNotFoundException) { } }   // (gone meanwhile: the runner took it)
+                    var l = U.First(f); Directory.CreateDirectory(dest);
+                    try { File.Move(f, Data.FreePath(dest, Path.GetFileName(f))); gone.Add(l); }
+                    catch (FileNotFoundException) { }   // (gone meanwhile: the runner took it)
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { stuck.Add($"{l}: {e.Message}"); }   // (held by another program: the others are still taken out)
                 }
-                return new D { ["cancelled"] = gone };
+                var o = new D { ["cancelled"] = gone }; if (stuck.Count > 0) o["not_cancelled"] = stuck; return o;
             });
 
             Add("pause_queue", "Pauses the queue (the run going on finishes; nothing new starts) or resumes it.", new[] { "resume:boolean:true to resume" }, null, a =>
