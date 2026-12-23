@@ -275,6 +275,7 @@ const sv = validateStats({ schema: 1, events: [st] }, scrub);
 assert(Array.isArray(sv) && sv.length === 1, sv);
 assert(!sv[0].data.includes("max"), "stat data not scrubbed: " + sv[0].data);
 assert.equal(validateStats({ schema: 1, events: [{ ...st, kind: "x" }] }, scrub), "unknown kind");
+assert.equal(validateStats({ schema: 1, events: [st, { ...st, kind: "x" }, st] }, scrub).length, 2, "a bad event took the good ones with it");
 assert.equal(sv[0].system, "windows"); assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "linux" }] }, scrub)[0].system, "linux");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "beos" }] }, scrub), "unknown system");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { "a/b": 1 } }] }, scrub), "bad data key");
