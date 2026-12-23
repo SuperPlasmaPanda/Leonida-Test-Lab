@@ -170,6 +170,8 @@ namespace Ltl
         public static void FromRun(RunFacts x)
         {
             if (!On) return; var why = NoResult(x); if (why == null) return;
+            // (the game or the card crashed: that is the report, by FromCrash, and the missing result only what came of it)
+            var crash = Lab.R(x.Label + "-crash.txt"); if (File.Exists(crash) && Worth(U.Lines(crash))) return;
             // (what the Lab wrote about this test: each try and why it was run again)
             var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
             Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
