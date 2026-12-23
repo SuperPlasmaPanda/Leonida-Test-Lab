@@ -298,6 +298,18 @@ namespace Ltl
             return map;
         }
 
+        // Whether a build's program has come into a folder in Builds that was made in the last half hour and is not listed yet: a
+        // folder is made first and unpacked into for minutes after, and only its making shows in the Builds folder's own time.
+        public static bool BuildArrived(IEnumerable<KnownBuild> listed, string builds, DateTime utc)
+        {
+            try
+            {
+                return Directory.Exists(builds) && Directory.GetDirectories(builds).Any(t => !U.Leaf(t).StartsWith("_") && (utc - Directory.GetCreationTimeUtc(t)).TotalMinutes < 30
+                    && !listed.Any(b => string.Equals(b.Name, U.Leaf(t), StringComparison.OrdinalIgnoreCase) || BuildSettings.Inside(b.Dir, t)) && Engine.FindExe(t) != null);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
+        }
+
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
         static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)
         public static List<KnownBuild> KnownBuilds()

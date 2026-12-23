@@ -770,14 +770,19 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         }
 
         List<KnownBuild> allBuilds;   // (every build the menu knows, also the folders it shows as one)
-        string buildsStamp; DateTime buildsAt;
+        string buildsStamp; DateTime buildsAt, arrivedAt;
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");
             // (read again only when a build folder, what is known of a build or the results changed, another test started, or every 5 min: reading
             // every build takes about a second, and the window stood still that long every 3 s)
             var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + Directory.GetLastWriteTimeUtc(Lab.R("launchers")).Ticks + "|" + resultsStamp + "|" + testSeen; } catch { }
-            if (box.ItemsSource != null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
+            if (box.ItemsSource != null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5)
+            {
+                // (a build still being unpacked into Builds shows within 10 s of its program being there)
+                if ((DateTime.Now - arrivedAt).TotalSeconds < 10) return;
+                arrivedAt = DateTime.Now; if (!Data.BuildArrived(allBuilds, Lab.Builds, DateTime.UtcNow)) return;
+            }
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
             // launcher); by name, the newest version of a build first (KnownBuild.ByName).

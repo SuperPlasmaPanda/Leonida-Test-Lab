@@ -149,6 +149,24 @@ namespace Ltl
                 Must(KnownBuild.FolderOf(alone, all) == Path.Combine(Lab.Builds, "Beer"), "a build alone in its folder: " + KnownBuild.FolderOf(alone, all));
                 Must(KnownBuild.AlsoIn(KnownBuild.FolderOf(top, all), top, all) == under, "a build with another one inside it could be deleted whole");
             });
+            step("a build unpacked into Builds is noticed once its program is there", () =>
+            {
+                var root = Path.Combine(Path.GetTempPath(), "ltl-arrive-" + Guid.NewGuid().ToString("N")); var none = new List<KnownBuild>();
+                try
+                {
+                    var tree = Path.Combine(root, "newgame-1.0"); var bin = Path.Combine(tree, "bin"); Directory.CreateDirectory(bin); Directory.CreateDirectory(Path.Combine(root, "_work"));
+                    bool At(List<KnownBuild> l, double minutes = 0) => Data.BuildArrived(l, root, DateTime.UtcNow.AddMinutes(minutes));
+                    Must(!At(none), "an empty folder is taken for a build");
+                    var exe = Path.Combine(bin, OperatingSystem.IsWindows() ? "newgame.exe" : "newgame");
+                    // (a made-up VIctory fork's program: the start of a Linux one, which Windows does not look at)
+                    var b = new byte[(1 << 20) + 4096]; b[0] = 0x7F; b[1] = (byte)'E'; b[2] = (byte)'L'; b[3] = (byte)'F'; b[16] = 2; System.Text.Encoding.ASCII.GetBytes("run --execute\0NEWGAME_GAME_DIR\0").CopyTo(b, 4096);
+                    File.WriteAllBytes(Path.Combine(root, "_work", Path.GetFileName(exe)), b); Must(!At(none), "a work folder is taken for a build"); File.WriteAllBytes(exe, b);
+                    if (Engine.FindExe(tree) == null) throw new Exception("the stand-in is not taken for a game's program");
+                    Must(At(none), "it is not noticed"); Must(!At(none, 31), "an old folder is looked through for ever");
+                    Must(!At(new List<KnownBuild> { new KnownBuild { Name = "other", Dir = bin } }), "a build that is listed is read again and again");
+                }
+                finally { Directory.Delete(root, true); }
+            });
             step("a build's parts and settings are read whatever the folders above it are called", () =>
             {
                 var root = Path.Combine(Path.GetTempPath(), "ltl-above-" + Guid.NewGuid().ToString("N"));

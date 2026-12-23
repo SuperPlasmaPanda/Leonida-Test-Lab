@@ -21,6 +21,7 @@ Play and builds
 - Motion blur can be turned on in Play, a number you typed is kept, and an emptied box gives the game the value it shows
 - Play pressed again during a download no longer starts two games or a half-ready one
 - Your save for Play is never half a copy
+- A build you unpack into the Builds folder shows up within seconds. It could take 5 minutes
 - The window no longer stops every 20 seconds on a PC with an NVIDIA card
 
 Your private details
