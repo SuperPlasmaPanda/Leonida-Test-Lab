@@ -282,6 +282,19 @@ namespace Ltl
                 }
                 finally { p.Kill(); p.Dispose(); File.Delete(o); File.Delete(e); }
             });
+            step("linux: a game whose start script is gone is still the Lab's own, and one that is played is not", () =>
+            {
+                string dir = Lab.R("selftest-start"), script = Path.Combine(dir, "play.sh"), pidFile = Path.Combine(dir, "pid"); Directory.CreateDirectory(dir); File.WriteAllText(script, $"#!/bin/sh\nsleep 30 &\necho $! > \"{pidFile}\"\n"); int game = 0;
+                try
+                {
+                    int lid = Os.Processes.StartScript(script, dir, Path.Combine(dir, "o"), Path.Combine(dir, "e"), null); for (int i = 0; i < 300 && (Os.Processes.Alive(lid) || !File.Exists(pidFile)); i++) System.Threading.Thread.Sleep(10);
+                    game = int.Parse(File.ReadAllText(pidFile)); Must(!Os.Processes.Alive(lid) && Os.Processes.Alive(game), "the stand-in did not start"); Must(Os.OwnGames.Is(game) && Os.OwnGames.Pids().Contains(game), "the game its script left is not among the Lab's own: it would play on beside the next test");
+                    U.KillGame(); for (int i = 0; i < 200 && Os.Processes.Alive(game); i++) System.Threading.Thread.Sleep(10); Must(!Os.Processes.Alive(game), "it was not closed");
+                    using var played = Os.Processes.StartPlay(new ProcessStartInfo("/bin/sleep", "30") { UseShellExecute = false });
+                    try { Must(!Os.OwnGames.Is(played.Id) && !Os.OwnGames.Pids().Contains(played.Id), "a game the person plays counts as a test's"); } finally { played.Kill(); }
+                }
+                finally { if (game != 0) try { using var p = Process.GetProcessById(game); p.Kill(); } catch (ArgumentException) { } Directory.Delete(dir, true); }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

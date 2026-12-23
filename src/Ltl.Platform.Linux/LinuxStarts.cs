@@ -38,6 +38,14 @@ namespace Ltl
         public string Id16 { get; } = Guid.NewGuid().ToString("N");
         public int Id { get; }
 
+        // Started for a test, or to start its game: not a tool, and not a game the person plays.
+        public bool Own { get; }
+        // Every program such starts brought up that still runs: a launcher may be gone long before the game it started.
+        public static List<int> Owned()
+        {
+            HashSet<string> marks; lock (all) marks = all.Where(x => x.Own).Select(x => Mark + "=" + x.Id16).ToHashSet(); return marks.Count == 0 ? new List<int>() : Running(env => env.Any(marks.Contains));
+        }
+
         // The start a program belongs to: by its own id, or by the mark (a game its launcher script started).
         public static LinuxStart Of(int pid)
         {
@@ -52,7 +60,7 @@ namespace Ltl
             // (a tool ends by itself when nobody reads it any more; a game plays on when the Lab is closed)
             if (!game) Sys.EndsWithItsReader(psi);
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
+            Own = game; psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             read = new CountdownEvent(2); p.OutputDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(to, e.Data); }; p.ErrorDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(errTo, e.Data); };
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
@@ -73,9 +81,10 @@ namespace Ltl
         static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
 
         public List<int> Programs() => Marked();
-        List<int> Marked()
+        List<int> Marked() => Running(env => env.Contains(Mark + "=" + Id16));
+        static List<int> Running(Func<string[], bool> so)
         {
-            var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && env.Contains(Mark + "=" + Id16) && Os.Processes.Alive(pid)) l.Add(pid); }
+            var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && so(env) && Os.Processes.Alive(pid)) l.Add(pid); }
             return l;
         }
         public bool HasExited => exit != null || p.HasExited;
@@ -141,8 +150,8 @@ namespace Ltl
     {
         readonly Dictionary<int, long> games = new Dictionary<int, long>(); string file;
         public void Add(int pid) { lock (games) { var t = Os.Processes.StartTicks(pid); if (t == 0) return; games[pid] = t; Save(); } }
-        public bool Is(int pid) { lock (games) return games.TryGetValue(pid, out var t) ? Os.Processes.StartTicks(pid) == t : LinuxStart.Of(pid) != null; }
-        public List<int> Pids() { lock (games) return games.Keys.Where(Is).ToList(); }
+        public bool Is(int pid) { lock (games) return games.TryGetValue(pid, out var t) ? Os.Processes.StartTicks(pid) == t : LinuxStart.Of(pid) is { Own: true }; }
+        public List<int> Pids() { lock (games) return games.Keys.Where(Is).Concat(LinuxStart.Owned()).Distinct().ToList(); }
         public string Ticket(int pid) { lock (games) return pid + " " + games.GetValueOrDefault(pid); }
         public void Keep(string file)
         {
