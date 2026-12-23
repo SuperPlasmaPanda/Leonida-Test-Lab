@@ -56,6 +56,15 @@
     ["{\"a\":\"C:\\\\Users\\\\max\\\\b c\\\\d.log\",\"b\":2}","{\"a\":\"<path>\",\"b\":2}"],
     ["at E:\\x\\y.cs:line 12","at <path>:line 12"],
     ["C:\\Users\\max smith","<path> smith"],
+    ["C:\\Users\\Max Smith","<path>"],
+    ["D:\\Games\\Jane Doe gone","<path> gone"],
+    ["in D:\\Games\\Jane Doe, FPS: 3","in <path>, FPS: 3"],
+    ["D:\\Games\\x RTX: on","<path> RTX: on"],
+    ["LARP_DATA_DIR=E:\\Games\\My own save\nLARP_RT=1","LARP_DATA_DIR=<path>\nLARP_RT=1"],
+    ["VICTORY_GAME_DIR = D:\\Jane doe   (set by the Lab)","VICTORY_GAME_DIR = <path>   (set by the Lab)"],
+    ["{\"dir\": \"D:\\\\Games\\\\my old stuff\", \"fps\": 3}","{\"dir\": \"<path>\", \"fps\": 3}"],
+    ["\"C:\\a b\\x.exe\" -flag \"my text\"","\"<path>\" -flag \"my text\""],
+    ["E:\\Games\\Some Game\\Data loaded 3 files","<path> loaded 3 files"],
     ["C:\\Users\\max smith\\a","<path>"],
     ["rt=on, dlss=quality 60/120 fps, https://github.com/a/b and/or","rt=on, dlss=quality 60/120 fps, https://github.com/a/b and/or"]
   ],
@@ -66,7 +75,7 @@
     ["/home/max: denied","<path>: denied"],
     ["/home/max; next","<path>; next"],
     ["/home/max/x: denied","<path>: denied"],
-    ["\"/home/max/x y\"","\"<path> y\""],
+    ["\"/home/max/x y\"","\"<path>\""],
     ["'/home/max/x'","'<path>'"],
     ["/home/max/.steam/a.log:12","<path>:12"],
     ["/home/max)","<path>)"],
@@ -81,6 +90,9 @@
     ["file:///mnt/a/b.log","file://<path>"],
     ["/var/crash/_home_max_game.1000.crash","<path>"],
     ["~/Games/Some One/x.log","<path>"],
-    ["$HOME/x/y.log","<path>"]
+    ["$HOME/x/y.log","<path>"],
+    ["LARP_DATA_DIR=/mnt/Games/Some One/my save","LARP_DATA_DIR=<path>"],
+    ["cd /mnt/Games/Jane Doe now","cd <path> now"],
+    ["'/home/max/my own save'","'<path>'"]
   ]
 }

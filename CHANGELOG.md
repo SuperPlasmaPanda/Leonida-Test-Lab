@@ -30,7 +30,7 @@ Play and builds
 - NVIDIA: Tequila's shader memory setting is written with the value it asks for
 
 Bug reports
-- A crash report now holds the whole crash record, the settings the game was started with, the last 60 lines of the game's log, and your processor and memory, so a build's crash can be traced. Reports are public, so names and folders are taken out first
+- A crash report now holds the whole crash record, the settings the game was started with, the last 60 lines of the game's log, and your processor and memory, so a build's crash can be traced. Reports are public, so names and folders are taken out first. The last words of a folder with spaces in its name ("Jane Doe") could stay in a report before
 - If you had bug reports on, you are asked once whether they may hold this. Until you say yes, they stay as short as before
 - The bug button sends the crash record and the settings of the last Play and the last benchmark too
 

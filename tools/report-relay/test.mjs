@@ -97,7 +97,9 @@ assert(body(validate({ ...ok, log_says: "no C:\\a\\b.dll" })).includes("| The lo
 { const crash = validate({ ...ok, kind: "crash", cpu: "AMD Ryzen 7", ram: "32 GB", logs: [{ name: "End of the game's log (60 lines)", text: "ERROR lost C:\\Users\\max\\x @someone\n```" }] }); const b = body(crash);
   assert(b.includes("| Processor and memory | AMD Ryzen 7, 32 GB |") && b.includes("<summary>End of the game's log (60 lines)</summary>") && b.includes("ERROR lost <path>") && !b.includes("max") && !b.includes("@someone"), b);
   assert(!body(v).includes("Processor") && !body(v).includes("<details>"), "an older Lab's report shows empty parts");
-  const long = body(validate({ ...ok, kind: "crash", logs: Array(12).fill({ name: "log", text: "x".repeat(7000) }) })); assert(long.length <= 65000 && long.endsWith("fingerprint: 0123456789abcdef")); }
+  const long = body(validate({ ...ok, kind: "crash", logs: Array(12).fill({ name: "log", text: "x".repeat(7000) }) })); assert(long.length <= 65000 && long.endsWith("fingerprint: 0123456789abcdef"));
+  // (only the longest gives way: the short ones stay whole)
+  const uneven = body(validate({ ...ok, kind: "crash", logs: [...Array(4).fill({ name: "long", text: "x".repeat(20000) }), { name: "short", text: "first " + "y".repeat(6000) }] })); assert(uneven.includes("first y") && uneven.length > 64900 && uneven.length <= 65000, "a short log was cut"); }
 // limits: automatic and the person's own counted apart; the person's own more generous
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");

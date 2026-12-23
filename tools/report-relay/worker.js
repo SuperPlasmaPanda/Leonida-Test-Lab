@@ -28,6 +28,14 @@ const COMMA = String.raw`(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s"'<>|,;:=()
 const END = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)`;
 const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]|${END})|${COMMA})`;
 const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR}|${COMMA})`;
+// REST: after a path that ended with no file extension, the words with a capital that go on with its last folder's name ("D:\\Games\\Jane Doe").
+const REST = String.raw`(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ][A-ZÀ-Þ][^\s"'<>|,;:=()\[\]\\/]*(?=[\s"',;)]|$))+)?`;
+// WHOLE: a path that is all there is between two quotes, or after KEY= to the end of its line: every word of it, with a capital or without.
+const whole = start => [
+  rule(String.raw`(?<=")${start}(?![^"\r\n]*[ ]-)[^"\r\n:;|<>=*?]*?(?=\\?")|(?<=(?<!\w)')${start}(?![^"\r\n]*[ ]-)[^"\r\n:;|<>=*?]*?(?='(?!\w))`),
+  rule(String.raw`(?<=^[ \t]*[\w.-]+[ \t]*=[ \t]*)${start}[^"\r\n:;|<>=*?]*?(?=[ \t]*(?:[\r\n;|]|$)|[ \t]{2})`, "gm"),
+];
+const WIN = String.raw`(?:[A-Za-z]:|\\[^\\\s"']+)[\\/]`, UNIX = String.raw`(?:/(?!/)${WORD}+|~|\$\{?HOME\}?)/`;
 // JavaScript's \w and \b know English letters only, the Lab's know all: without this "jürgen@site.com" left "jü" and D'Élan's folders stayed.
 const LETTERS = String.raw`\p{L}\p{Mn}\p{Nd}\p{Pc}`;
 function rule(text, flags = "g") {
@@ -47,9 +55,10 @@ const RULES = [
   [rule(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`), "<secret>"],
   [rule(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`), "<id>"],
   [rule(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
-  [rule(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`), "<path>"],
+  ...[...whole(WIN), ...whole(UNIX)].map(r => [r, "<path>"]),
+  [rule(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}${REST}`), "<path>"],
   // (Linux: whatever disk or folder a path starts at. The Lab asks this on Linux only; here it is not known which system a text is from)
-  [rule(String.raw`(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)${WORD}+/${IN}*(?:(?:[ ]${WORD}+)+/${IN}*)*${TAIL}`), "<path>"],
+  [rule(String.raw`(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)${WORD}+/${IN}*(?:(?:[ ]${WORD}+)+/${IN}*)*${TAIL}${REST}`), "<path>"],
   [rule(String.raw`\bcore\._[^\s"'/]+`), "<path>"],   // (a dump kept by apport is named after its program's whole path)
   [rule(String.raw`/(?:Users|home)/[^\s"'/]+[^\s"']*`), "<path>"],
   [rule(String.raw`\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b`), "<email>"],
@@ -91,7 +100,7 @@ export function validate(r) {
   }
   const logs = r.logs == null ? [] : r.logs;
   if (!Array.isArray(logs) || logs.length > 12 || logs.some(l => !l || typeof l.name !== "string" || typeof l.text !== "string")) return "bad logs";
-  out.logs = logs.map(l => ({ name: scrub(l.name).slice(0, 80), text: scrub(l.text).slice(-7000) }));
+  out.logs = logs.map(l => ({ name: scrub(l.name).slice(0, 80), text: scrub(l.text).slice(-LOG_MAX) }));
   const proof = r.proof == null ? [] : r.proof;
   if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string")) return "bad proof";
   out.proof = proof.map(p => scrub(p).slice(0, 400));
@@ -109,7 +118,7 @@ const quiet = s => String(s || "").replace(/@(?=[\w-])/g, "@\u200b").replace(/`{
 // (outside a code block GitHub takes <path> for a tag and shows nothing)
 const plain = s => quiet(s).replace(/</g, "&lt;");
 const cell = s => plain(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
-const BODY_MAX = 65000;   // (GitHub takes 65536 letters)
+const LOG_MAX = 20000, BODY_MAX = 65000;   // (GitHub takes 65536 letters)
 const lastOf = (s, n) => n > 0 ? s.slice(-n) : "";
 const pcFacts = r => [
   `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
@@ -140,8 +149,11 @@ const autoBody = (r, keep) => [
   ].join("\n");
 
 export function body(r) {
-  const make = USER.includes(r.kind) ? userBody : autoBody, whole = make(r, 7000);   // (too long: each log keeps its newest part)
-  return whole.length <= BODY_MAX ? whole : make(r, Math.floor((BODY_MAX - make(r, 0).length) / r.logs.length));
+  const make = USER.includes(r.kind) ? userBody : autoBody, whole = make(r, LOG_MAX); if (whole.length <= BODY_MAX) return whole;
+  // (too long: the longest logs give way first, each keeps its newest part. fits: letters a log may keep, over: one too many)
+  let fits = 0, over = LOG_MAX;
+  while (over - fits > 1) { const n = (fits + over) >> 1; if (make(r, n).length <= BODY_MAX) fits = n; else over = n; }
+  return make(r, fits);
 }
 
 async function sha(s) {

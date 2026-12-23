@@ -78,7 +78,7 @@ export function validateResult(r, scrub = s => s) {
 // Answers the clean list sorted by setting, null for none, or an error string.
 export const MAX_CHANGES = 10;
 export function checkChanges(c, scrub = s => s) {
-  const own = s => scrub(s).replace(/<(\w+)>/g, "($1)");   // (a value can be a file or a folder of the person's: "(path)")
+  const own = s => scrub("v=" + s).slice(2).replace(/<(\w+)>/g, "($1)");   // (a value can be a file or a folder of the person's: "(path)")
   if (c == null) return null;
   if (!Array.isArray(c) || c.length > MAX_CHANGES) return "bad changes";
   const out = [];

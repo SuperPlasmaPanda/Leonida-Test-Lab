@@ -183,6 +183,18 @@ namespace Ltl
                 foreach (var (from, to) in new[] { (@"C:\Games\Smith, John\save gone", "<path> gone"), (@"C:\My games\Old Smith, John Paul\save\a.txt x", @"<path>\a.txt x"), (@"C:\a\plan(Some Name).txt x", "<path> x"),
                     (@"C:\a\b.dll, Bin\c failed", @"<path>\b.dll, Bin\c failed"), (@"C:\a\b, then more", "<path>, then more"), (@"C:\a\b, C:\c\d", "<path>, <path>") }) Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
             });
+            step("bug report scrubber: the Lab's own folders and a setting's path go whole, whatever words their names have", () =>
+            {
+                Same(BugReport.ScrubValue(@"D:\Games\my old save"), "<path>"); Same(BugReport.ScrubValue("quality"), "quality");
+                var was = Lab.GameDir;
+                try
+                {
+                    Lab.GameDir = @"D:\my own games";
+                    foreach (var text in new[] { @"D:\my own games was opened", @"d:/MY own games was opened", @"D:\\my own games was opened" }) Same(BugReport.Scrub(text), "<path> was opened");
+                    Same(BugReport.Scrub(@"D:\my own games\a.dll x"), @"<path>\a.dll x");
+                }
+                finally { Lab.GameDir = was; }
+            });
             step("a settings check names the settings it did not look at", () =>
             {
                 string why(params string[] asked) => SettingsCheck.Run(asked, new[] { "present: frame_generation=off" }).Why;

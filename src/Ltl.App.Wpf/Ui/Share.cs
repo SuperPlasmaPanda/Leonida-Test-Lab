@@ -69,7 +69,7 @@ namespace Ltl
                 new[] { "Display", h.Get("display") }, new[] { Os.Name, Regex.Replace(Words.SystemOf(h), "^Microsoft ", "") }, new[] { "Game drive", Regex.Replace(h.Get("game_drive"), @"^\w: ", "") } };
         }
         // A setting's value as anyone may see it: no folders of this PC. (Only that: a preset called "max" is no person's name.)
-        static string NoPath(string value) => BugReport.Scrub(value, "", "");
+        static string NoPath(string value) => BugReport.ScrubValue(value);
         // How a setup ran: its console mode, where the build is from, its launcher, and the settings the
         // test added on top (settings left empty in a test only switch a launcher's setting off: not shown).
         static List<string[]> SettingRows(CompareExport.Side s, BoardRow r, int max)

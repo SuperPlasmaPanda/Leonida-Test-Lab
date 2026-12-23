@@ -48,12 +48,19 @@ namespace Ltl
         // after a file's name. A file's name may end in brackets too ("plan(Some Name).txt").
         const string Comma = @"(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*(?:[ ][A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*)?[\\/])", NameEnd = @"\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)";
         const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s""'<>|,;:]*[\\/])|" + Brackets + @"(?=[^""'<>|,;:\r\n]*[\\/]|" + NameEnd + ")|" + Comma + ")", InPathWord = @"(?:[^\s""'<>|,;()\[\]\\/:=]|'(?=\w)|" + Brackets + "|" + Comma + ")";
+        // After a path that ended with no file extension, the words with a capital that go on with its last folder's name ("D:\Games\Jane Doe").
+        const string Rest = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ][A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*(?=[\s""',;)]|$))+)?";
+        // A path that is all there is between two quotes, or after KEY= to the end of its line: every word of it, with a capital or without.
+        static Regex[] Whole(string start) => new[] {
+            new Regex(@"(?<="")" + start + @"(?![^""\r\n]*[ ]-)[^""\r\n:;|<>=*?]*?(?=\\?"")|(?<=(?<!\w)')" + start + @"(?![^""\r\n]*[ ]-)[^""\r\n:;|<>=*?]*?(?='(?!\w))", RegexOptions.Compiled),
+            new Regex(@"(?<=^[ \t]*[\w.-]+[ \t]*=[ \t]*)" + start + @"[^""\r\n:;|<>=*?]*?(?=[ \t]*(?:[\r\n;|]|$)|[ \t]{2})", RegexOptions.Compiled | RegexOptions.Multiline) };
+        static readonly Regex[] winWhole = Whole(@"(?:[A-Za-z]:|\\[^\\\s""']+)[\\/]"), linuxWhole = Whole("(?:/(?!/)" + InPathWord + @"+|~|\$\{?HOME\}?)/");
         // (a drive's letter may follow a line break written as \n, as in a .json file)
-        static readonly Regex winPath = new Regex(@"(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s""']+)[\\/]" + InPath + "*(?:(?:[ ]" + InPathWord + @"+)+[\\/]" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
+        static readonly Regex winPath = new Regex(@"(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s""']+)[\\/]" + InPath + "*(?:(?:[ ]" + InPathWord + @"+)+[\\/]" + InPath + "*)*" + NameTail + Rest, RegexOptions.Compiled);
         static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
-        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
+        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail + Rest, RegexOptions.Compiled);
         static readonly Regex linuxDump = new Regex(@"\bcore\._[^\s""'/]+", RegexOptions.Compiled);   // (a dump kept by apport is named after its program's whole path)
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         // Names, ids and secrets: a gamertag or user name by the word before it, Steam's and Xbox's account numbers, passwords, tokens and signed links.
@@ -77,6 +84,18 @@ namespace Ltl
         static readonly Regex keepName = new Regex(@"^[\w.+-]{1,60}\.(dll|exe|ini|log|txt|json|cmd|bat|ps1|pdb|sys|toml|cfg|csv|so(?:\.\d+)*)$", RegexOptions.IgnoreCase);
         // A path keeps only its file name when that is a plain file name (_nvngx.dll); a folder, a save or a picture is <path>.
         static string PathOut(string p) { var n = Regex.Split(p.TrimEnd('\\', '/', '.'), @"[\\/]").Last(); return keepName.IsMatch(n) && !Regex.IsMatch(n, @"\.(sav|jpg|png)$", RegexOptions.IgnoreCase) ? "<path>\\" + n : "<path>"; }
+        // The Lab's own folders and the person's home are known: written without the spaces in their names, no word of those can be left behind.
+        static string KnownFolders(string s)
+        {
+            foreach (var f in new[] { Lab.BenchSave, Lab.MySave, Lab.Cache, Lab.Results, Lab.Builds, Lab.Tools, Lab.GameDir, Lab.Ps5Dir, Lab.Root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
+            {
+                var names = (f ?? "").TrimEnd('\\', '/').Split('\\', '/'); if (names.Length < 2 || !f.Contains(' ')) continue;
+                s = Regex.Replace(s, string.Join(@"[\\/]{1,2}", names.Select(Regex.Escape)) + @"(?!\w)", m => m.Value.Replace(' ', '_'), RegexOptions.IgnoreCase);
+            }
+            return s;
+        }
+        // One setting's value: a path in it goes to its end, whatever words its last folder's name has.
+        public static string ScrubValue(string value) => Scrub("v=" + value, "", "").Substring(2);
         public static string Scrub(string s, string user = null, string pc = null)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
@@ -84,6 +103,7 @@ namespace Ltl
             string home = user == null ? U.Leaf(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) : null; user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
             s = linkUser.Replace(s, "<user>@"); s = named.Replace(s, "$1<name>"); s = secret.Replace(s, "$1$2<secret>"); s = bareToken.Replace(s, "<secret>"); s = account.Replace(s, "<id>");
             s = longPath.Replace(s, "");   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
+            s = KnownFolders(s); foreach (var r in winWhole) s = r.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") foreach (var r in linuxWhole) s = r.Replace(s, m => PathOut(m.Value).Replace('\\', '/'));
             s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = linuxDump.Replace(s, "<path>"); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); foreach (var r in ipv6) s = r.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
             foreach (var w in new[] { user, home, pc }.Distinct().Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
@@ -185,7 +205,7 @@ namespace Ltl
             if (!Worth(lines)) return;
             var r = Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, Signs(lines));
             if (Full) r["logs"] = AsSent(CrashLogs(lines, asked, log));
-            Queue(r);
+            Queue(Fit(r));
         }
         public static void FromLabError(string what)
         {
@@ -277,7 +297,7 @@ namespace Ltl
         }
 
         // ---------------- a bug or request the person writes ----------------
-        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000, BytesMax = 60 * 1024, LogsMax = 12;   // (the relay takes 64 KB in all)
+        public const int TitleMax = 120, MessageMax = 4000, LogMax = 20000, BytesMax = 60 * 1024, LogsMax = 12;   // (the relay takes 64 KB in all)
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
         // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
@@ -336,16 +356,20 @@ namespace Ltl
             return (null, null, false);
         }
         internal static string UsedBuild(object run) { var b = Json.S(run, "benchmark_build"); return string.IsNullOrEmpty(b) ? Json.S(run, "build") : b; }
+        // Letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its oldest part, bit by bit, until the relay takes the report.
+        static Dictionary<string, object> Fit(Dictionary<string, object> r)
+        {
+            while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && Json.L(r, "logs").Cast<Dictionary<string, object>>().OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
+                l["text"] = "…" + t.Substring(Math.Max(100, t.Length / 10));
+            return r;
+        }
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
         {
             var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);
             r["title"] = Say(Cut(title, TitleMax), TitleMax); r["message"] = Say(Cut(message, MessageMax), MessageMax);
             var kept = (logs ?? new List<KeyValuePair<string, string>>()).Take(LogsMax).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList(); r["logs"] = kept;
             r["fingerprint"] = Hash(Guid.NewGuid().ToString());   // (each its own issue: never merged with another)
-            // (letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its older half until the relay takes the report)
-            while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && kept.Cast<Dictionary<string, object>>().OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
-                l["text"] = "…" + t.Substring(t.Length / 2);
-            return r;
+            return Fit(r);
         }
         static string Cut(string s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s.Substring(0, max) : s; }
         // The outbox file (user-*.json), or null. Whatever automatic reports are set to: pressing Send is the consent.

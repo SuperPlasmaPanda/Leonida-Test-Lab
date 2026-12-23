@@ -222,7 +222,7 @@ namespace Ltl
         // A setting's value as the public board may show it: a name or an account is "(private)", a folder in it "(path)" (the relay takes no < or >). Not the
         // PC's own names, which could be a word of a setting ("max").
         internal static bool IsPrivate(string key) => Regex.IsMatch(key, "(^|_)(GAMERTAG|NAME|USER|USERNAME|ACCOUNT|XUID|TOKEN|PASSWORD)$");
-        static string Public(string key, string value) => IsPrivate(key) ? "(private)" : BugReport.Scrub(value, "", "").Replace('<', '(').Replace('>', ')');
+        static string Public(string key, string value) => IsPrivate(key) ? "(private)" : BugReport.ScrubValue(value).Replace('<', '(').Replace('>', ')');
 
         // What a build does when nothing is set: its pack's own= lines, and its launcher's defaults.
         public static List<string> OwnDefaults(string exe) => LauncherDefaults(exe).Concat(Engine.OfExe(exe)?.Own ?? new string[0]).ToList();
