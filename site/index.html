@@ -270,7 +270,9 @@ const buildLink = r => [sysMark(r), toBuild(r, buildOf(r)), changesMark(r), timi
 const TIMING = { adjusted: ["Adjusted", "Timed by an older Lab that counted the black screen after loading. That part was taken out of this result."], old: ["May read high", "Timed by an older Lab that counted the black screen after loading. That part couldn't be taken out of this result."] };
 const timingMark = t => t in TIMING ? h("span", { class: "meta", title: TIMING[t][1] }, " · " + TIMING[t][0]) : null;
 const timingOf = g => g.timing || ((g.rows || [g]).some(r => (r.all || []).some(x => x.timing === "adjusted")) ? "adjusted" : null);
-const picOf = r => `${r.height}p ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
+// (1440p is a 16:9 picture: any other shape is written out, or an ultrawide's rows read as the same picture)
+const sizeOf = r => Math.abs(r.width / r.height / (16 / 9) - 1) < 0.01 ? `${r.height}p` : `${r.width}x${r.height}`;
+const picOf = r => `${sizeOf(r)} ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const LIMIT_TIP = { CPU: "The processor was busy longer than the graphics card each frame: a faster card won't help this build here.", GPU: "The graphics card was busy longer than the processor each frame.", both: "The processor and the graphics card were busy about the same." };
@@ -286,7 +288,7 @@ function group(rows, keys = ["build_name", "build_version", "gpu", "cpu", ...PIC
   return [...by.values()].map(g => {
     const n = x => x.runs || 1, avg = k => { const v = g.filter(x => typeof x[k] === "number"), w = v.reduce((a, x) => a + n(x), 0); return w ? v.reduce((a, x) => a + x[k] * n(x), 0) / w : null; };
     const f = runsOf({ rows: g }).map(x => x.fps_median);
-    return { ...g[0], rows: g, key: keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: new Set(g.map(x => x.pc)).size, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
+    return { ...g[0], rows: g, key: systemOf(g[0]) + "\u0001" + keys.map(x => g[0][x]).join("\u0001") + "\u0001" + chKey(g[0]), runs: g.reduce((a, x) => a + n(x), 0), pcs: new Set(g.map(x => x.pc)).size, fps: avg("fps_median"), low_1: avg("low_1"), low_01: avg("low_01"), ram: median(g.map(x => x.ram_gb)),
       min: Math.min(...f), max: Math.max(...f), limited: limitedBy(avg("cpu_busy_ms"), avg("gpu_busy_ms")), cpus: uniq(g.map(x => x.cpu)), gpus: uniq(g.map(x => x.gpu)),
       ltl: uniq(g.map(x => x.lab_version).filter(Boolean)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })) };
   });
@@ -455,7 +457,8 @@ function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort
 }
 function sorted(groups, sort, desc) {
   const get = COLS.find(c => c[0] === sort)[2];
-  return groups.sort((a, b) => { const x = get(a), y = get(b); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return desc ? -c : c; });
+  const none = x => x == null || x === "";   // (a row without the number is last, whichever way it is sorted)
+  return groups.sort((a, b) => { const x = get(a), y = get(b); if (none(x) || none(y)) return none(x) - none(y); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return desc ? -c : c; });
 }
 
 function board(view, _, query) {
@@ -563,8 +566,9 @@ function build(view, [name]) {
 // ---------- a card's or a processor's page ----------
 function part(kind) {
   return (view, [name]) => {
-    const rows = ALL.filter(r => r[kind] === name && r.test === "deck-spin"), on = Object.keys(SYSTEMS).filter(s => rows.some(r => systemOf(r) === s));
-    view.append(h("h1", {}, name || ""), h("p", { class: "lede" }, `Every build on ${kind === "gpu" ? "this graphics card" : "this processor"}, fastest first (Deck spin). ${plural(new Set(rows.map(r => r.pc)).size, "PC")} with it shared results.`));
+    // (the deck spin, or the flight if that is all they ran)
+    const every = ALL.filter(r => r[kind] === name), test = !every.length || every.some(r => r.test === "deck-spin") ? "deck-spin" : "camera-flight", rows = every.filter(r => r.test === test), on = Object.keys(SYSTEMS).filter(s => rows.some(r => systemOf(r) === s));
+    view.append(h("h1", {}, name || ""), h("p", { class: "lede" }, `Every build on ${kind === "gpu" ? "this graphics card" : "this processor"}, fastest first (${TESTS[test]}). ${plural(new Set(rows.map(r => r.pc)).size, "PC")} with it shared results.`));
     if (!rows.length) { view.append(h("p", { class: "empty" }, "No results yet.")); return; }
     for (const s of on) view.append(on.length > 1 ? h("h2", {}, SYSTEMS[s]) : "", boardTable(sorted(group(rows.filter(r => systemOf(r) === s)), "fps", true), { sortable: false }));
     view.append(h("p", { class: "note" }, kind === "gpu" ? "Rows held back by the processor say more about that processor than about this card." : "Rows held back by the graphics card say more about that card than about this processor."));
