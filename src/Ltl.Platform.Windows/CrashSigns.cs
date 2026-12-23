@@ -30,8 +30,9 @@ namespace Ltl
             foreach (var e in Recent("Application", since, x => (x.Source == "Application Error" || x.Source == "Application Hang" || x.Source == "Windows Error Reporting") && Mentions(x.Message, name, tree)))
             {
                 var msg = e.Message ?? "";
-                var code = Regex.Match(msg, @"(?i)exception code:\s*(0x[0-9a-f]+)"); var mod = Regex.Match(msg, @"(?i)faulting module name:\s*([^,\r\n]+)");
-                if (e.Source == "Application Error" && code.Success) o.Add($"exception: {code.Groups[1].Value.ToLowerInvariant()} in {(mod.Success ? mod.Groups[1].Value.Trim() : "an unknown module")} ({e.TimeGenerated:HH:mm:ss})");
+                // (the message is in Windows' own language; its values are not: program, version, time stamp, module, version, time stamp, exception code)
+                var values = e.ReplacementStrings ?? new string[0]; var code = Regex.Match(values.Length > 6 ? values[6] : "", @"(?i)^(?:0x)?([0-9a-f]{1,8})$");
+                if (e.Source == "Application Error" && code.Success) o.Add($"exception: 0x{code.Groups[1].Value.ToLowerInvariant().PadLeft(8, '0')} in {(values[3].Trim() != "" ? values[3].Trim() : "an unknown module")} ({e.TimeGenerated:HH:mm:ss})");
                 else if (e.Source == "Application Hang") o.Add($"hang: Windows found the program not answering ({e.TimeGenerated:HH:mm:ss})");
                 else o.Add($"windows error report ({e.TimeGenerated:HH:mm:ss}): {Crash.One(msg, 300)}");
             }
