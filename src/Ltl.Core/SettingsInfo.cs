@@ -207,8 +207,8 @@ namespace Ltl
         {
             var parts = Regex.Replace(key ?? "", @"^[A-Z0-9]+?_", "").ToLowerInvariant().Split('_').Where(x => x != "").Select(w => words.TryGetValue(w, out var r) ? r : w).ToList();
             if (parts.Count == 0) return key; var s = string.Join(" ", parts);
-            return char.ToUpper(s[0]) + s.Substring(1);
+            return char.ToUpperInvariant(s[0]) + s.Substring(1);
         }
-        static string Readable1(string v) => string.IsNullOrEmpty(v) ? v : Regex.IsMatch(v, @"^[a-z]") && !Regex.IsMatch(v, @"^\d") ? char.ToUpper(v[0]) + v.Substring(1) : v;
+        static string Readable1(string v) => string.IsNullOrEmpty(v) ? v : Regex.IsMatch(v, @"^[a-z]") && !Regex.IsMatch(v, @"^\d") ? char.ToUpperInvariant(v[0]) + v.Substring(1) : v;
     }
 }

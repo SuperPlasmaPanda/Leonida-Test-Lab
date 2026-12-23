@@ -39,6 +39,12 @@ namespace Ltl
                 }
                 finally { Directory.Delete(tree, true); }
             });
+            step("setting names: capital letters are the same whatever the PC's language", () =>
+            {
+                var was = System.Globalization.CultureInfo.CurrentCulture;
+                try { System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR"); Must(SettingsInfo.Readable("NEW_INI_PATH") == "Ini path", SettingsInfo.Readable("NEW_INI_PATH")); }
+                finally { System.Globalization.CultureInfo.CurrentCulture = was; }
+            });
             step("frame generation: a test that asks for it in the settings file or as an argument means it", () =>
             {
                 string put(string line) => string.Join(" ", FrameGenOff.Put("NEW_", w => w == "NEW_FRAME_GENERATION", new[] { "TIMED=30", line }, new Dictionary<string, string>()));
