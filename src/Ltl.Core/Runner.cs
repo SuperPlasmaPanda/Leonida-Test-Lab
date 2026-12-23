@@ -187,17 +187,17 @@ namespace Ltl
         }
         // Queue files the runner passes over for a while, so one stuck file does not hold the queue or spin the runner
         // (path -> until when): refused but not movable (a minute each time), or not readable. They are tried again after it.
-        static readonly Dictionary<string, DateTime> passOver = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, double> passOver = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         // A file that cannot be read is passed over at once (its place in the order is not worth a stalled queue), for longer
         // each time it is still unreadable: 1 min, then 10 min, then 1 h (path -> failed reads so far; cleared once it is read).
         static readonly Dictionary<string, int> unreadTimes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         static readonly int[] unreadWait = { 60, 600, 3600 };
         static readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (each stuck file's error is written once)
-        static bool PassedOver(string f) { lock (passOver) { if (!passOver.TryGetValue(f, out var until)) return false; if (DateTime.Now < until) return true; passOver.Remove(f); return false; } }
+        static bool PassedOver(string f) { lock (passOver) { if (!passOver.TryGetValue(f, out var until)) return false; if (Clock < until) return true; passOver.Remove(f); return false; } }
         static void PassOver(string f, string why, int seconds = 60, string again = "it is tried again every minute")
         {
             bool first;
-            lock (passOver) { if (passOver.Count > 500) passOver.Clear(); passOver[f] = DateTime.Now.AddSeconds(seconds); if (told.Count > 500) told.Clear(); first = told.Add(f); }
+            lock (passOver) { if (passOver.Count > 500) passOver.Clear(); passOver[f] = Clock + seconds; if (told.Count > 500) told.Clear(); first = told.Add(f); }
             if (first) { Err($"queue file {Path.GetFileName(f)} {why}"); Event($"queue file {Path.GetFileName(f)} {why}: the queue goes on without it, and {again}"); }
         }
         // Changed less than 2 s ago, so maybe still being written. A time in the future (a zip made on a machine in
@@ -257,7 +257,10 @@ namespace Ltl
             return "done: " + label + " (" + (m.Success ? m.Groups[1].Value : result) + ")";
         }
         static void Check() { if (stop) throw new StopRunner(); }
-        static void Sleep(int ms) { var end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Check(); Thread.Sleep((int)Math.Min(200, Math.Max(1, (end - DateTime.Now).TotalMilliseconds))); } }
+        // Seconds on a clock that only goes forward: whatever is waited for or measured here is told by it, never by the PC's time of
+        // day (set back or forward by an hour twice a year, or to the right time by the internet: a wait of a second then lasted an hour).
+        internal static double Clock => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        static void Sleep(int ms) { double end = Clock + ms / 1000.0, left; while ((left = end - Clock) > 0) { Check(); Thread.Sleep((int)Math.Min(200, Math.Max(1, left * 1000))); } }
         static void StopChildren()
         {
             // Only a game this runner started is closed: one started with Play (no test going on) is the person's and is left alone.
@@ -341,12 +344,13 @@ namespace Ltl
         class Run
         {
             public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now;
+            readonly double begun = Clock; public TimeSpan Took => TimeSpan.FromSeconds(Clock - begun);
             public bool Has(string l) => Lines.Contains(l);
             public string Key(string k) => U.Key(Lines, k);
             public void Progress(string phase, double pct)
             {
                 int p = (int)Math.Max(0, Math.Min(100, pct));
-                try { U.Write(Status, $"{phase} ({p}%, {DateTime.Now - Start:mm\\:ss})"); } catch { }
+                try { U.Write(Status, $"{phase} ({p}%, {Took:mm\\:ss})"); } catch { }
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)

@@ -28,7 +28,7 @@ namespace Ltl
                 int partsDone = 0;
                 DataReceivedEventHandler h = (s, e) => { if (e.Data == null) return; lock (sb) { sb.AppendLine(e.Data); last = e.Data.Trim(); if (last.StartsWith("Compiling ")) partsDone++; } };
                 p.OutputDataReceived += h; p.ErrorDataReceived += h; p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                var t0 = DateTime.Now;
+                var t0 = Clock;
                 try
                 {
                     // How far it is: the parts compiled so far against the last full build of this folder
@@ -41,7 +41,7 @@ namespace Ltl
                     while (!p.WaitForExit(1000))
                     {
                         string l; int parts; lock (sb) { l = last; parts = partsDone; }
-                        double el = (DateTime.Now - t0).TotalSeconds; string what = l != "" ? Regex.Replace(l, @"\s*\(.*$", "") : "";
+                        double el = Clock - t0; string what = l != "" ? Regex.Replace(l, @"\s*\(.*$", "") : "";
                         string msg; double pct = 4;
                         if (parts > 20 && lastParts >= parts) { double f = (double)parts / lastParts, left = Math.Max(0, lastSecs * (1 - f)); msg = $"Building: part {parts} of about {lastParts}, {(left >= 90 ? "about " + Math.Round(left / 60) + " min left" : "under 2 min left")}"; pct = 4 + 5 * f; }
                         else if (first && (parts > 20 || el > 20)) msg = $"First build: {parts} parts done (a few minutes, once)";
@@ -52,7 +52,7 @@ namespace Ltl
                     int done; lock (sb) done = partsDone;
                     if (p.ExitCode == 0 && done > 20)
                     {
-                        var keep = U.Lines(Lab.R("build-times.txt")).Where(x => !x.StartsWith(key + "\t")).ToList(); keep.Add($"{key}\t{(DateTime.Now - t0).TotalSeconds.ToString("0", U.Inv)}\t{done}");
+                        var keep = U.Lines(Lab.R("build-times.txt")).Where(x => !x.StartsWith(key + "\t")).ToList(); keep.Add($"{key}\t{(Clock - t0).ToString("0", U.Inv)}\t{done}");
                         try { U.Write(Lab.R("build-times.txt"), string.Join("\r\n", keep) + "\r\n"); } catch { }
                     }
                 }

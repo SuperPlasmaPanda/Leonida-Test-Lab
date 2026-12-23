@@ -520,7 +520,7 @@ namespace Ltl
             bool byWorld = false; int worldWait = 30; double? worldSeen = null; bool worldTimed = false;   // (worldTimed: a deck run timed from the world, its deck not recognised)
             if (ext != null && ext.StartsWith("world")) { byWorld = true; byDeck = false; extAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) worldWait = int.Parse(wm.Groups[1].Value); }
             bool deckOk = Data.DeckOk();
-            var started = DateTime.Now; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
+            var started = DateTime.Now; double begun = Clock; var shots = new HashSet<int>(); string why = $"stopped after {limit} s"; double pastLimitBusy = -1; bool pastLimitNoted = false, agentRun = r.Has("FROM=agent");
             // A warm-up is there to make the shaders: no time limit ends it while they are still being made (nativ64 1.8.6 made them
             // for far longer than the 240 s after which a run is timed without its deck, behind a black screen, 21 Dec 2026).
             bool warmUp = IsWarmUp(r.Label), patient = agentRun || warmUp, warmWaits = false;
@@ -630,7 +630,7 @@ namespace Ltl
                 // (a flight's capture has each frame's start on Windows' performance counter, to be cut to the zones: FlightTrim)
                 var a = Os.Helper.Request("time", routeMode ? new[] { pid.ToString(), timedSecs.ToString(), r.Label, "qpc" } : new[] { pid.ToString(), timedSecs.ToString(), r.Label }, 15000);
                 if (!a.StartsWith("ok")) { why = "not timed: " + a; Event($"{r.Label}: {why}"); return false; }
-                double secs = (DateTime.Now - started).TotalSeconds; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
+                double secs = Clock - begun; timedFrom = (int)secs; timingStart = secs; facts.ExternalAt = timedFrom.ToString();
                 facts.Measurement.Trigger = byWorld || worldTimed ? "world:" + worldWait : !byDeck ? "fixed:" + extAt : deckSeen != null ? "deck" : "deck-timeout";
                 facts.Measurement.Seconds = timedSecs; facts.ScreenHz = Os.Windows.PrimaryHz();
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
@@ -671,7 +671,7 @@ namespace Ltl
                 if (smiPid != 0) { StopTool(smiPid); smiPid = 0; }
                 Volatile.Write(ref cardStop, true); cardRec?.Join(3000);
                 tele?.Join(8000); waitsT?.Join(3000); hookT?.Join(3000);
-                facts.Background = Background(cpuA, routeMode ? Math.Max(1, (int)((DateTime.Now - started).TotalSeconds - timingStart)) : timedSecs);
+                facts.Background = Background(cpuA, routeMode ? Math.Max(1, (int)(Clock - begun - timingStart)) : timedSecs);
                 if (!routeMode) WatchInput(timingStart + timedSecs);   // (the last second of the timing. A flight is over already: whoever moves the mouse then has not touched it)
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                 why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
@@ -786,7 +786,7 @@ namespace Ltl
                 while (true)
                 {
                     Sleep(1000);
-                    double secs = (DateTime.Now - started).TotalSeconds;
+                    double secs = Clock - begun;
                     if ((int)secs - watchTick >= 2)
                     {
                         watchTick = (int)secs; var ww = Os.Windows.Largest((uint)pid); watchRows.Add(watch.Row(watch.Take(pid, ww, secs, timedFrom >= 0), cacheWatch.Changes));   // (light while timed: see GameWatch.Take)
@@ -843,7 +843,7 @@ namespace Ltl
                                 for (int w = 0; w < 40 && flightEnd > 0 && FlightTrim.LastQpc(Lab.R(r.Label + "-presentmon.csv")) <= flightEnd && Os.Processes.Alive(pid); w++) Sleep(250);
                                 var ended = Os.Helper.Request("time_end", new string[0], 20000);
                                 if (!ended.StartsWith("ok")) Event($"{r.Label}: {FrameTimer.Name} could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
-                                while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && Os.Processes.Alive(pid)) Sleep(250);
+                                while (!File.Exists(doneFile) && Clock - begun < timingStart + timedSecs + 30 && Os.Processes.Alive(pid)) Sleep(250);
                                 ReadTiming();
                                 FlightOutcome(routeFinishedLine, inputAt != null, ref routeResult, ref ms, ref why);
                             }
@@ -1032,7 +1032,7 @@ namespace Ltl
                 Data.Enqueue($"a-retry-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(RETRY|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "RETRY=1" }));
                 why += "; run once more"; Event($"{r.Label}: the game did not get as far as being timed: it is run once more");
             }
-            facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
+            facts.Result = $"done ({why}, {r.Took:mm\\:ss} in all)";
 
             return facts;
         }
