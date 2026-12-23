@@ -279,7 +279,7 @@ bool TestLoss() { return g_removeAt > 0 && (NowMs() - g_startMs) / 1000.0 >= g_r
 // ---- a frame's end ----
 void FrameEnded(double ms)
 {
-    static double usual = 0; static uint64_t n = 0, row = 0;
+    static double usual = 0; static uint64_t n = 0;
     uint64_t pipes = Take(g_fr, &Counts::pipelines), pipeUs = Take(g_fr, &Counts::pipelineUs), made = Take(g_fr, &Counts::madeBytes), waitUs = Take(g_fr, &Counts::waitUs), subUs = Take(g_fr, &Counts::submitUs), presUs = Take(g_fr, &Counts::presentUs);
     Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds); Take(g_fr, &Counts::otherWaitUs);
     if (ms <= 0) return; n++;
@@ -293,9 +293,9 @@ void FrameEnded(double ms)
         if (subUs >= 5000) add(Text("submit took %.0f ms", subUs / 1000.0));
         if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
         Say(Text("stutter: %.0f ms (usually %.0f): ", ms, usual) + why);
-        if (++row >= 10) { usual = ms; row = 0; }   // (that many in a row are the new pace, a menu left for the world for one, and no stutters)
+        usual = usual * 0.95 + std::min(ms, usual * 2.5) * 0.05;   // (a little: a game that stays slower, out of its menu, soon has that as its usual)
     }
-    else row = 0, usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
+    else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
 }
 void Presented()
 {
