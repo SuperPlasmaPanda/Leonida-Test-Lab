@@ -103,7 +103,8 @@ namespace Ltl
             Action setBuild = () =>
             {
                 k = (pickBox.SelectedItem as ComboBoxItem)?.Tag as KnownBuild ?? k; tree = Data.TreeOf(k.Dir);
-                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; freeName();
+                bool typed = made != null && name.Text != made && name.Text.Trim() != "";   // (a name of the person's own stays)
+                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; if (!typed) freeName();
             };
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
