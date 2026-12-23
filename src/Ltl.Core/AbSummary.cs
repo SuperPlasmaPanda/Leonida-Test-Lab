@@ -194,7 +194,7 @@ namespace Ltl
             var r = new Row { Label = label, Group = group, Status = Status(label) };
             bool queued = new[] { Lab.Queue, Lab.Paused }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.txt")).Any(q => U.First(q) == label);
             if (r.Status == null) r.Status = queued ? "queued" : null;
-            r.Finished = r.Status != null && Regex.IsMatch(r.Status, "^(done|not run|build failed|not done)");
+            r.Finished = r.Status != null && Regex.IsMatch(r.Status, "^(done|not run|not saved|build failed|not done)");
             if (!r.Finished) { if (r.Status != null && !queued && r.Status != "queued") r.Status = "running: " + r.Status; return r; }
             foreach (var l in U.Lines(Lab.R(label + "-switches.txt")).Select(x => x.Trim()).Where(x => x != "" && !x.EndsWith("(from its launcher)")))
             { var k = QueueCheck.Key(l); if (k != null && !r.Settings.ContainsKey(k)) r.Settings[k] = QueueCheck.Value(l); }

@@ -99,6 +99,16 @@ namespace Ltl
                     Analysed(new Dictionary<string, string[]> { ["run.json"] = run("RouteBench", new Dictionary<string, object>()) }, (parts, json) => { if (!Text(parts, "Frames").Contains("from " + timer)) throw new Exception(Text(parts, "Frames")); });
                 });
             });
+            step("results: ab_summary knows a run whose result could not be saved is over", () =>
+            {
+                var label = "deep-results-" + Guid.NewGuid().ToString("N"); var f = Lab.R(label + "-status.txt");
+                try
+                {
+                    U.Write(f, "not saved: its result could not be written: disk full"); var o = AbSummary.Run(new List<string> { label }, new HashSet<string>(), null, 0.5, 5, null, true);
+                    if (Json.S(((List<object>)o["runs"])[0], "status").StartsWith("running") || ((List<string>)o["flags"]).Any(x => x.Contains("not finished"))) throw new Exception(Json.Write(o["flags"], false));
+                }
+                finally { File.Delete(f); }
+            });
         }
     }
 }
