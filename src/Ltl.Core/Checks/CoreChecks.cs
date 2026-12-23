@@ -787,6 +787,13 @@ namespace Ltl
                 }
                 finally { File.Delete(file); File.Delete(fallback); }
             });
+            step("report #49: Tequila's NVIDIA shader heap is written as the size it asks for", () =>
+            {
+                var exe = System.Text.Encoding.ASCII.GetBytes(@"MZ..crates\larp-gpu\src\nvprofile.rs..NVIDIA driver profile: the shader heap / DXCache settings are not set, and writing them needs administrator rights..");
+                var kind = NvHeapSetting.KindOf(exe);
+                // (0x40000000: what the Lab wrote for it before, which must not count as done)
+                if (NvHeapSetting.Wanted(kind, 0x40000000) || NvHeapSetting.Target(kind, 0x40000000) != 0x80000000) throw new Exception("read as " + kind);
+            });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
             BuildSettingsChecks.Run(step);

@@ -1,0 +1,13 @@
+{
+  "about": "Tequila, 23 Dec 2026 (issues #49 and #50): the NVIDIA shader-heap setting was refused (status -137). It asks for a size, 0x80000000, not VODKA's bit.",
+  "kind": "settings",
+  "check": "NVIDIA profile",
+  "build": "tequila-win64",
+  "asked": "",
+  "proof": [
+    "2026-12-23T16:24:57.499709Z  WARN larp_gpu::nvprofile: NVIDIA driver profile: the shader heap / DXCache settings are not set, and writing them needs administrator rights: run `larp nvprofile` as administrator once (the package's configure.cmd does, with one prompt), or set them by hand in this program's profile (NVIDIA Profile Inspector) setting=0x001abc0f value=0x80000000 dxcache_max_mb=16384 why=\"NvAPI_DRS_SetSetting: status -137\""
+  ],
+  "expect": {
+    "NVIDIA profile": false
+  }
+}

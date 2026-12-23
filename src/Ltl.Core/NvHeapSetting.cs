@@ -18,6 +18,9 @@ namespace Ltl
         public static Kind KindOf(byte[] exe)
         {
             var t = Encoding.ASCII.GetString(exe);
+            // (Tequila's newer code: VODKA's file, but it asks for the size, "the shader heap / DXCache settings are not set ... value=0x80000000",
+            //  and does not take the bit for it; issues #49 and #50)
+            if (t.Contains("shader heap / DXCache settings")) return Kind.Size;
             if (t.Contains(@"larp-gpu\src\nvprofile.rs") || t.Contains("larp-gpu/src/nvprofile.rs")) return Kind.Bit;
             if (t.Contains("Larp (shader heap)")) return Kind.Size;
             return Kind.None;
