@@ -2,7 +2,7 @@
 //
 // Cards are listed by Windows' own graphics kernel (D3DKMT: each card's LUID, the id Windows' GPU counters name it by,
 // its PCI ids and bus), matched to their names and drivers (WMI, the display class in the registry). The card a game
-// draws on is the one holding its video memory (Windows' "GPU Process Memory" counters, per LUID), so on a PC with two
+// draws on is the one holding its graphics memory (Windows' "GPU Process Memory" counters, per LUID), so on a PC with two
 // cards every reading is of that card.
 //
 // Readings, once a second while a run is timed, written as <run>-gpu.csv with nvidia-smi's column names, whatever the
@@ -116,7 +116,8 @@ namespace Ltl
             return byLast ?? real.OrderByDescending(c => c.VramMb).FirstOrDefault() ?? Cards().FirstOrDefault();
         }
 
-        // The card a running game draws on: where its video memory is (most dedicated memory, then the busiest 3D engine).
+        // The card a running game draws on: where its memory for graphics is. (its own and the PC's together: a chip in the CPU
+        // has no memory of its own to count, and the other card of a laptop holds a few MB of any game)
         public static Card GameCard(int pid)
         {
             var tag = $"pid_{pid}_"; var by = new Dictionary<string, double>();
@@ -124,7 +125,8 @@ namespace Ltl
             {
                 var cat = new PerformanceCounterCategory("GPU Process Memory");
                 foreach (var n in cat.GetInstanceNames().Where(n => n.StartsWith(tag)))
-                    try { using (var c = new PerformanceCounter("GPU Process Memory", "Dedicated Usage", n, true)) { var l = LuidIn(n); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + c.RawValue; } } catch { }
+                    foreach (var kind in new[] { "Dedicated Usage", "Shared Usage" })
+                        try { using (var c = new PerformanceCounter("GPU Process Memory", kind, n, true)) { var l = LuidIn(n); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + c.RawValue; } } catch { }
             }
             catch { }
             var best = by.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).Select(kv => ByLuid(kv.Key)).FirstOrDefault(c => c != null);
