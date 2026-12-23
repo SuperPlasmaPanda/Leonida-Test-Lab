@@ -772,7 +772,7 @@ namespace Ltl
             top.Children.Add(stats); body.Children.Add(top);
             // frame times
             var fc = Caps("Frame times"); fc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(fc);
-            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
+            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx(Runner.Current != null ? "Its frame times are read when the test that is running is over." : readPending > 0 ? "Reading its frame times…" : "No frame times for this run (not timed by " + (Os.Name == "Linux" ? "the Lab's frame timer" : "PresentMon") + ").", 13, Txt3C));
             if (f != null)
             {
                 var two = new Grid { Margin = new Thickness(0, 18, 0, 0) }; two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); two.ColumnDefinitions.Add(new ColumnDefinition());
