@@ -136,6 +136,13 @@ const bj = await b.json(); assert.equal(bj.rows.length, 1); assert.equal(bj.rows
 { const { pcRows: pr2 } = await import("./results.js");
   const a = { ...rv, pc: "p1", received: "2", build_name: "LMB", build_version: "0.7.0 · hotfix2" }, b = { ...rv, pc: "p1", received: "1", build_name: "Lmb", build_version: "0.7.0-hotfix2" };
   const out = pr2([a, b]); assert.equal(out.length, 1, "Lmb and LMB split into two rows"); assert.equal(out[0].build_name, "LMB"); assert.equal(out[0].runs, 2); }
+// "v0.9.1" and "0.9.1" are one version, shown without the v; a release candidate is not its release
+{ const { pcRows: pr3, vet: vet3 } = await import("./results.js");
+  const at = (pc, n, v, fps = 40) => ({ ...rv, pc, received: String(n), build_name: "VODKA", build_version: v, fps_median: fps });
+  const out = pr3([at("p1", 3, "v0.9.1"), at("p1", 2, "0.9.1"), at("p1", 1, "V 0.9.1")]); assert.equal(out.length, 1, "v0.9.1 and 0.9.1 split into two rows"); assert.equal(out[0].build_version, "0.9.1"); assert.equal(out[0].runs, 3);
+  assert.equal(pr3([at("p1", 4, "v0.9.0 · rc.2"), at("p1", 3, "0.9.0-rc.2"), at("p1", 2, "0.9.0"), at("p1", 1, "0.9.0 · rc.1")]).length, 3, "release candidates were mixed");
+  assert.equal(pr3([at("p1", 2, "vanilla"), at("p1", 1, "anilla")]).length, 2, "a word lost its v");
+  const odd = vet3(pr3([at("p1", 3, "v0.9.1", 90), at("p2", 2, "0.9.1"), at("p3", 1, "0.9.1", 41)])); assert.equal(odd.find(r => r.pc === "p1").unconfirmed, true, "a result far above the others passed because its version was written with a v"); }
 console.log("routes: all good");
 
 // ---------- tampering ----------
@@ -146,9 +153,38 @@ import { forClient } from "./results.js";
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
 assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
 // a camera flight is timed by PresentMon too: it needs its frame times, and they must give its summary
-assert.equal(validateResult({ ...res, test: "camera-flight", frame_hist: null }), "a camera flight needs its frame_hist");
-assert.equal(typeof validateResult({ ...res, test: "camera-flight" }), "object", "a camera flight with its frame times was refused");
-assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
+assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", frame_hist: null }), "a camera flight needs its frame_hist");
+assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1" }), "object", "a camera flight with its frame times was refused");
+// a Lab before 3.0.1 timed its flights through a black screen, so they read too high: none is refused, each is put right
+// from its frame times, or marked when that can't be done
+{ const { adjustFlight } = await import("./flights.js"); const { readFileSync } = await import("node:fs");
+  // real flights: what the Lab sent, and what the recording gives without the black screen ([median, average, 1% low, 0.1% low, ...])
+  const flights = JSON.parse(readFileSync(new URL("./fixtures/old-flights.json", import.meta.url)));
+  const KEYS = ["fps_median", "fps_average", "low_1", "low_01"], OFF = [0.3, 0.6, 0.3, 0.2]; let done = 0;
+  const up = (f, version = "3.0.0") => ({ ...res, test: "camera-flight", lab_version: version, ...Object.fromEntries(KEYS.map((k, i) => [k, f.sent[i]])), frametime_p99_ms: f.sent[4], stutters: f.sent[5], seconds: f.sent[6], cpu_busy_ms: 1000 / f.sent[0], gpu_busy_ms: 900 / f.sent[0], frame_hist: f.hist });
+  for (const f of flights) {
+    const a = adjustFlight(f.hist, Object.fromEntries(KEYS.map((k, i) => [k, f.sent[i]])));
+    if (/64 cars|normal|CNF/.test(f.flight)) { assert.equal(a, null, f.flight + ": frames of the flight itself were taken out"); continue; }
+    assert(a, f.flight + ": the black screen was not found"); done++;
+    KEYS.forEach((k, i) => assert(Math.abs(a[k] - f.true[i]) <= OFF[i], `${f.flight}: ${k} ${a[k].toFixed(2)}, really ${f.true[i]}`));
+  }
+  assert.equal(done, 14);
+  const vodka = flights.find(f => f.flight === "VODKA 0.9.1 (50)"), cnf = flights.find(f => f.flight.startsWith("CNF"));
+  const v = validateResult(up(vodka)); assert.equal(typeof v, "object", v);
+  assert.equal(v.timing, "adjusted"); assert(Math.abs(v.fps_median - 35.1) < 0.3); assert.equal(JSON.parse(v.original).fps_median, 36.6, "what was sent is not kept"); assert.equal(JSON.parse(v.original).stutters, 9);
+  assert.equal(v.stutters, null, "a number that can't be put right was kept"); assert.equal(v.cpu_busy_ms, null);
+  const c = validateResult(up(cnf, "2.0.13")); assert.equal(c.timing, "old"); assert.equal(c.fps_median, 29.2); assert.equal(c.original, null);
+  // only a Windows flight from a Lab before 3.0.1 is touched
+  for (const n of ["3.0.1", "3.0.10", "3.1.0", "10.0.0"]) { const w = validateResult(up(vodka, n)); assert.equal(w.timing, null, n); assert.equal(w.fps_median, 36.6); }
+  assert.equal(validateResult({ ...res, lab_version: "3.0.0" }).timing, null, "a deck spin was touched");
+  const x = validateResult({ ...up(vodka), system: "linux" }); assert.equal(x.timing, "old", "nobody has checked the Linux flights"); assert.equal(x.fps_median, 36.6);
+  // on the board: an adjusted flight joins the setup's other flights and says so; one that may read high has a row of its own
+  const at = (r, i) => ({ ...r, pc: "p1", received: String(i) });
+  const rows = pcRows([at(validateResult(up(vodka, "3.0.1")), 3), at(v, 2), at({ ...v, timing: "old", original: null }, 1)]);
+  assert.equal(rows.length, 2); assert.equal(rows[0].runs, 2); assert.deepEqual(rows[0].all.map(r => r.timing), [undefined, "adjusted"]); assert.equal(rows[1].timing, "old"); assert.equal(groupBoard(rows).length, 2);
+  assert(!JSON.stringify(rows).includes("original"));
+}
+assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
 assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
 assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
 // frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms

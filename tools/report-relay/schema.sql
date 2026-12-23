@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS results (
   fps_median REAL NOT NULL, fps_average REAL, low_1 REAL NOT NULL, low_01 REAL, stutters INTEGER, frametime_p99_ms REAL, seconds REAL,
   cpu_busy_ms REAL, gpu_busy_ms REAL,
   changes TEXT,                  -- what the run changed from its build's defaults, JSON [{setting, value, why}] (the board's *); NULL: none
-  system TEXT NOT NULL DEFAULT 'windows'   -- windows | linux: never on one board (results.js SYSTEMS)
+  system TEXT NOT NULL DEFAULT 'windows',  -- windows | linux: never on one board (results.js SYSTEMS)
+  timing TEXT,                   -- a camera flight from a Lab before 3.0.1 (flights.js): adjusted | old (may read high); NULL: nothing to say
+  original TEXT                  -- adjusted: the numbers as they were sent, JSON
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
 

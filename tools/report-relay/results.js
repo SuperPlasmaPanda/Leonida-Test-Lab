@@ -4,6 +4,8 @@
 //   groupBoard      PC rows -> one row per setup: the MIDDLE of the PCs' medians (so one PC, or one fake, can't move it)
 // Pure functions (tested by test.mjs); the routes are in worker.js.
 
+import { settle } from "./flights.js";
+
 export const TESTS = ["deck-spin", "camera-flight"];
 export const MODES = ["dlaa", "quality", "balanced", "performance", "ultra-performance", "native", "other"];
 // the upscaler that made the picture (a Lab before 2.0.13 sends none: those runs were DLSS)
@@ -69,7 +71,7 @@ export function validateResult(r, scrub = s => s) {
   // what the run changed from its build's defaults (the Lab works it out: Community.Changes): the board's *. None: null
   const ch = checkChanges(r.changes); if (typeof ch === "string") return ch;
   out.changes = ch ? JSON.stringify(ch) : null;
-  return out;
+  return settle(out, r.frame_hist);
 }
 
 // changes: [{setting, value, why?}, ...] (at most 10): a setting name in capitals, its value and why, plain short text.
@@ -122,17 +124,19 @@ const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 export const SETUP = ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
 // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
 export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
-const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
+const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([changeKey(r), r.timing === "old" ? "old" : ""]).join("\u0001");   // (a flight that may read high is never mixed with the others)
 
 // One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
 // "0.7.0 · hotfix2") would split into rows of their own. Names that match once case, spaces and punctuation are ignored
 // take the newest spelling (rows come newest first).
 export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// ("v0.9.1" is "0.9.1": some builds name themselves with the v; the same rule as the website's. What was sent stays stored.)
+export const plainVersion = s => String(s ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
 export function sameNames(rows) {
   const spell = { build_name: new Map(), build_version: new Map() };
   return rows.map(r => {
-    const o = { ...r };
-    for (const k of ["build_name", "build_version"]) { const m = spell[k], n = nameKey(r[k]); if (!m.has(n)) m.set(n, r[k]); o[k] = m.get(n); }
+    const o = { ...r, build_version: plainVersion(r.build_version) };
+    for (const k of ["build_name", "build_version"]) { const m = spell[k], n = nameKey(o[k]); if (!m.has(n)) m.set(n, o[k]); o[k] = m.get(n); }
     return o;
   });
 }
@@ -149,10 +153,11 @@ export function pcRows(rows) {
     const f = g[0];
     const row = { pc: f.pc.slice(0, 8), ram_gb: f.ram_gb, gpu_vram_gb: f.gpu_vram_gb, driver: f.driver, lab_version: f.lab_version, last: f.received, runs: g.length };
     for (const k of SETUP) row[k] = k === "rr" ? !!f[k] : k === "upscaler" ? f[k] ?? "dlss" : k === "system" ? f[k] ?? "windows" : f[k];
+    if (f.timing === "old") row.timing = "old";
     row.changes = changesOf(f);   // (the same for every run of the row: they are part of its key)
     for (const k of ["fps_median", "low_1", "low_01", "stutters", "cpu_busy_ms", "gpu_busy_ms"]) row[k] = r2(median(g.map(x => x[k])));
     // every one of those runs, newest first: the website opens a row to show them (numbers only, nothing more about the PC)
-    row.all = g.map(x => ({ at: x.received, lab_version: x.lab_version, fps_median: r2(x.fps_median), low_1: r2(x.low_1), low_01: r2(x.low_01), cpu_busy_ms: r2(x.cpu_busy_ms), gpu_busy_ms: r2(x.gpu_busy_ms) }));
+    row.all = g.map(x => ({ at: x.received, lab_version: x.lab_version, fps_median: r2(x.fps_median), low_1: r2(x.low_1), low_01: r2(x.low_01), cpu_busy_ms: r2(x.cpu_busy_ms), gpu_busy_ms: r2(x.gpu_busy_ms), ...(x.timing ? { timing: x.timing } : {}) }));
     return row;
   });
 }
@@ -169,7 +174,7 @@ export function forClient(rows, url) {
 
 export function vet(rows, hidden = []) {
   const shown = rows.filter(r => !hidden.includes(r.pc));
-  const peerKey = r => ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r)]).join("\u0001");
+  const peerKey = r => ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "build_name", "build_version"].map(k => r[k]).concat([changeKey(r), r.timing === "old" ? "old" : ""]).join("\u0001");
   const by = new Map(); for (const r of shown) (by.get(peerKey(r)) || by.set(peerKey(r), []).get(peerKey(r))).push(r);
   for (const r of shown) {
     const others = by.get(peerKey(r)).filter(x => x.pc !== r.pc);

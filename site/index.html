@@ -240,7 +240,7 @@ const uniq = xs => [...new Set(xs)].filter(x => x != null && x !== "").sort((a, 
 const plainVersion = v => String(v ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
 const buildOf = r => `${r.build_name} ${r.build_version}`;
 // What a row changed from its build's defaults (the relay keeps such runs apart: they are part of the setup), as a key
-const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ");
+const chKey = r => (r.changes || []).map(x => x.setting + "=" + x.value).sort().join(" ") + (r.timing === "old" ? " old timing" : "");
 // The * after a build name: a button (keyboard and touch) that opens the list of changed settings. Text only, never markup.
 const changesMark = r => !(r.changes && r.changes.length) ? null :
   h("details", { class: "chg" },
@@ -255,7 +255,11 @@ function sysMark(r) {
   p.setAttribute("d", SYS_PATH[s] || SYS_PATH.windows); p.setAttribute("fill-rule", "evenodd"); t.textContent = s === "linux" ? "Ran on Linux" : "Ran on Windows"; svg.append(t, p); return svg;
 }
 const toBuild = (r, text) => h("a", { href: `#/build/${encodeURIComponent(r.build_name)}?sys=${systemOf(r)}` }, text);
-const buildLink = r => [sysMark(r), toBuild(r, buildOf(r)), changesMark(r)];
+const buildLink = r => [sysMark(r), toBuild(r, buildOf(r)), changesMark(r), timingMark(timingOf(r))];
+// A camera flight from a Lab before 3.0.1, which timed the black screen after loading too: put right by the relay, or it may read high.
+const TIMING = { adjusted: ["Adjusted", "Timed by an older Lab that counted the black screen after loading. That part was taken out of this result."], old: ["May read high", "Timed by an older Lab that counted the black screen after loading. That part couldn't be taken out of this result."] };
+const timingMark = t => t in TIMING ? h("span", { class: "meta", title: TIMING[t][1] }, " · " + TIMING[t][0]) : null;
+const timingOf = g => g.timing || ((g.rows || [g]).some(r => (r.all || []).some(x => x.timing === "adjusted")) ? "adjusted" : null);
 const picOf = r => `${r.height}p ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
@@ -403,7 +407,7 @@ const CELLS = {
   range: r => h("td", { class: "n t2 hide-sm" }, r.max > r.min ? `${f1(r.min)}–${f1(r.max)}` : "") };
 // One run of an open row, under the same columns: its own numbers, nothing repeated from the row above.
 const RUN_CELLS = {
-  build: (x, i, g, span) => h("td", { class: "b", colspan: span }, x.of > 1 ? `Average of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : "")),
+  build: (x, i, g, span) => h("td", { class: "b", colspan: span }, x.of > 1 ? `Average of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : ""), timingMark(x.timing)),
   fps: x => h("td", { class: "n fps" }, f1(x.fps_median)),
   low: x => h("td", { class: "n", "data-l": "1% low" }, f1(x.low_1)),
   low01: x => h("td", { class: "n hide-sm" }, f1(x.low_01)),
