@@ -794,6 +794,12 @@ namespace Ltl
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
             FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)
+            DeepRunningChecks.Run(step);
+            DeepResultsChecks.Run(step);
+            DeepAgentChecks.Run(step);
+            DeepBuildsChecks.Run(step);
+            DeepSharedCoreChecks.Run(step);
+            DeepFlightTimingChecks.Run(step);
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });
