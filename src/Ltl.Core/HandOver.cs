@@ -27,7 +27,7 @@ namespace Ltl
                     while (!given && DateTime.UtcNow < until)
                     {
                         if (!door.Pending()) { Thread.Sleep(20); continue; }
-                        try { using (var c = door.AcceptTcpClient()) { c.ReceiveTimeout = 5000; c.SendTimeout = 60000; given = Answer(c.GetStream(), file, name, site); } } catch (IOException) { } catch (SocketException) { }   // (the browser gave up: it may ask again)
+                        try { using (var c = door.AcceptTcpClient()) { c.ReceiveTimeout = 5000; c.SendTimeout = 60000; given = Answer(c.GetStream(), file, name, site); } } catch (IOException) { } catch (SocketException) { } catch (UnauthorizedAccessException) { }   // (the browser gave up: it may ask again)
                     }
                 }
                 finally { door.Stop(); }

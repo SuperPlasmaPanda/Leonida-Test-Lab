@@ -158,7 +158,7 @@ namespace Ltl
         [StructLayout(LayoutKind.Sequential)] struct PMC { public uint cb, PageFaultCount; public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage; }
         [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr h, out PMC c, int cb);
 
-        // What each of the game's threads is doing, looked at five times a second while the frames are timed:
+        // What each of the game's threads is doing, looked at about ten times a second while the frames are timed:
         // running, ready (wants a CPU and has none), or waiting, and for what. <run>-thread-waits.csv.
         // Windows tells this for any program without anything being loaded into it.
         public static Thread StartWaits(int gamePid, int seconds, string outFile, Func<bool> stop)
@@ -170,8 +170,10 @@ namespace Ltl
         // context switches. .NET's thread list folds the newer wait reasons into "Unknown", so the raw record is read.
         [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int ret);
         class NtThread { public int Id, State, Reason; public uint Switches; public long CpuTicks; }
-        static IntPtr ntBuf = IntPtr.Zero; static int ntLen = 0;
-        static List<NtThread> NtThreads(int pid)
+        static IntPtr ntBuf = IntPtr.Zero; static int ntLen = 0; static readonly object ntGate = new object();
+        // (one at a time: a skipped test's last look and the next test's first share the memory, and one may have to make it anew)
+        static List<NtThread> NtThreads(int pid) { lock (ntGate) return NtThreadsNow(pid); }
+        static List<NtThread> NtThreadsNow(int pid)
         {
             if (IntPtr.Size != 8) return null;
             for (int tries = 0; tries < 4; tries++)

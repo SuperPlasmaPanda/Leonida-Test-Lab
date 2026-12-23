@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -498,7 +499,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     VkLayerDeviceCreateInfo *link = 0; PFN_vkSetDeviceLoaderData setLoader = 0;
     for (VkLayerDeviceCreateInfo *s = (VkLayerDeviceCreateInfo *)info->pNext; s; s = (VkLayerDeviceCreateInfo *)s->pNext) if (s->sType == VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO) { if (s->function == VK_LAYER_LINK_INFO) link = s; else if (s->function == VK_LOADER_DATA_CALLBACK) setLoader = s->u.pfnSetDeviceLoaderData; }
     Instance *in = instance_of(card); if (!link || !in) return VK_ERROR_INITIALIZATION_FAILED;
-    PFN_vkGetInstanceProcAddr nextI = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; PFN_vkGetDeviceProcAddr nextD = link->u.pLayerInfo->pfnNextGetDeviceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
+    PFN_vkGetInstanceProcAddr nextI = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; PFN_vkGetDeviceProcAddr nextD = link->u.pLayerInfo->pfnNextGetDeviceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext; VkLayerDeviceLink *below = link->u.pLayerInfo;
     // What the stamps need beside what the game asked for: queries reset by the program, and the card's clock lined up with this PC's.
     uint32_t n = 0; PFN_vkEnumerateDeviceExtensionProperties list = (PFN_vkEnumerateDeviceExtensionProperties)nextI(in->it, "vkEnumerateDeviceExtensionProperties"); list(card, 0, &n, 0); VkExtensionProperties *has = calloc(n + 1, sizeof *has); list(card, 0, &n, has);
     const char *names[info->enabledExtensionCount + 6]; uint32_t count = info->enabledExtensionCount; for (uint32_t i = 0; i < count; i++) names[i] = info->ppEnabledExtensionNames[i];
@@ -515,7 +516,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     for (VkBaseOutStructure *s = (VkBaseOutStructure *)info->pNext; s; s = s->pNext) if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) game = &((VkPhysicalDeviceVulkan12Features *)s)->hostQueryReset; else if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES) game = &((VkPhysicalDeviceHostQueryResetFeatures *)s)->hostQueryReset;
     if (reset) { if (game) { was = *game; *game = VK_TRUE; } else mine.pNext = &feature; }
     if (shows) { idOn.pNext = (void *)mine.pNext; mine.pNext = &timingOn; }
-    VkResult r = ((PFN_vkCreateDevice)nextI(in->it, "vkCreateDevice"))(card, &mine, a, out); if (game) *game = was; if (r) return r;
+    VkResult r = ((PFN_vkCreateDevice)nextI(in->it, "vkCreateDevice"))(card, &mine, a, out); if (game) *game = was;
+    // (refused: once more as the game asked for it, so that the game starts, untimed)
+    if (r && (reset || shows || count > info->enabledExtensionCount)) { SAY("the driver refused what the frame timer asks for (%d)", r); reset = shows = false; clock = 0; link->u.pLayerInfo = below; r = ((PFN_vkCreateDevice)nextI(in->it, "vkCreateDevice"))(card, info, a, out); }
+    if (r) return r;
 
     Device *d = calloc(1, sizeof *d); d->key = key_of(*out); d->it = *out; d->card = card; d->next = nextD; d->setLoader = setLoader; d->instance = in; d->shows = shows; d->budget = budget && in->memoryNow; pthread_mutex_init(&d->lock, 0); pthread_mutex_init(&d->chains, 0);
 #define GET(field, name) d->field = (void *)nextD(*out, name)
@@ -533,7 +537,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     if (d->stamps)
     {
         d->pending = calloc(WAITING, sizeof(Pending)); for (uint32_t i = 0; i < d->families; i++) { d->validBits[i] = fam[i].timestampValidBits; d->family[i] = calloc(1, sizeof(Family)); d->family[i]->family = i; d->family[i]->kind = fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT ? DRAWING : fam[i].queueFlags & VK_QUEUE_COMPUTE_BIT ? COMPUTE : COPYING; }
-        align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); d->stamps = d->reading;
+        sigset_t all, had; sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &had);   // (the game's signals are not for this thread: a handler of the game's may ask for the thread it runs on)
+        align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); pthread_sigmask(SIG_SETMASK, &had, 0); d->stamps = d->reading;
     }
     else { d->shows = false; SAY("the card's work is not timed: %s", !block ? "no shared memory" : "the driver has no queries that a program can reset"); }
     pthread_mutex_lock(&tables); int i = 0; while (i < 16 && devices[i]) i++; if (i < 16) devices[i] = d; pthread_mutex_unlock(&tables); if (i == 16) SAY("too many Vulkan devices");

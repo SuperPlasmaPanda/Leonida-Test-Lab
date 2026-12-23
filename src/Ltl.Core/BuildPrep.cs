@@ -130,13 +130,13 @@ namespace Ltl
             if (DiskRoom.Short(room, DiskRoom.StartGb) is string noRoom) return "not run: no shader preparation: " + noRoom;
             WaitForThePlayer(r, 7); r.Progress("Preparing shaders: " + what, 7);
             Event($"{r.Label}: preparing shaders with {what} before the benchmark (at most {limit} min): {Path.GetFileName(exe)} {(args.Length > 160 ? args.Substring(0, 160) + "..." : args)}");
-            var t0 = DateTime.Now; IChild child = null; int code = -1; bool timedOut = false;
+            double t0 = Clock; double Mins() => (Clock - t0) / 60; IChild child = null; int code = -1; bool timedOut = false;
             try
             {
                 child = Os.Processes.StartTracked(exe, args, workDir, log, err, EnvBlock.With(e), own: true);
-                while (!child.HasExited && (DateTime.Now - t0).TotalMinutes < limit)
+                while (!child.HasExited && Mins() < limit)
                 {
-                    Sleep(2000); r.Progress($"Preparing shaders: {what} ({(DateTime.Now - t0).TotalMinutes:0} min)", 7);
+                    Sleep(2000); r.Progress($"Preparing shaders: {what} ({Mins():0} min)", 7);
                     if (DiskRoom.Short(room, DiskRoom.StopGb) is string full) { Os.Processes.EndTree(child.Id); return "not run: shader preparation stopped: " + full; }
                 }
                 if (!child.HasExited) { timedOut = true; Os.Processes.EndTree(child.Id); }
@@ -148,7 +148,7 @@ namespace Ltl
 
             string outText = (File.Exists(log) ? U.Read(log) : "") + "\n" + (File.Exists(err) ? U.Read(err) : "");
             string last = outText.Split('\n').Select(l => Regex.Replace(l, @"\x1b\[[0-9;]*m", "").Trim()).Where(l => l != "").LastOrDefault() ?? "";
-            string mins = $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
+            string mins = $"{Mins():0.0} min";
             bool ok = !timedOut && code == 0 && (!kind.StartsWith("preload:") || outText.Contains("preload done"));
             if (!ok)
             {
@@ -156,7 +156,7 @@ namespace Ltl
                 return $"not run: the build's shader preparation did not finish ({why}; its last line: {(last.Length > 200 ? last.Substring(0, 200) : last)}; see {r.Label}-prep.log)";
             }
             Directory.CreateDirectory(Path.GetDirectoryName(note));
-            U.Write(note, $"exe={exe}\r\nkind={kind}\r\nargs={args}\r\ndone_utc={DateTime.UtcNow:o}\r\nminutes={(DateTime.Now - t0).TotalMinutes:0.0}\r\nlast={last}\r\nrun={r.Label}\r\n");
+            U.Write(note, $"exe={exe}\r\nkind={kind}\r\nargs={args}\r\ndone_utc={DateTime.UtcNow:o}\r\nminutes={Mins():0.0}\r\nlast={last}\r\nrun={r.Label}\r\n");
             Event($"{r.Label}: shaders prepared in {mins}: {last}");
             return null;
         }

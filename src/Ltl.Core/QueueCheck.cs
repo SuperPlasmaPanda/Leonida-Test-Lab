@@ -1,7 +1,7 @@
 // Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner
 // cannot run as meant is refused with an event line, rather than run and failed (or run with a setting left out)
 // without a word. A queue file: line 1 the run's name, then KEY=value lines (`#` lines are notes).
-//   Refused: line 1 missing or a KEY=value line; a line that is not KEY=value; a key in small letters; a key the
+//   Refused: line 1 missing, a KEY=value line or no name for a run (NameProblem); a line that is not KEY=value; a key in small letters; a key the
 //   Test Lab does not know (a typo is never passed on silently); the same key twice with different values; no REPO;
 //   a value copied with "(from its launcher)" from a run's settings file; LAUNCHER/HOME values it does not know;
 //   a number key that is not a number; two --console in ARGS.
@@ -74,6 +74,18 @@ namespace Ltl
         public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
         public static string Value(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(i + 1) : null; }
 
+        // A run's name: letters A-Z, digits, . _ and -, 114 at most. It names the run's files and folder, and Windows' helper takes no other
+        // (Helper.cs SafeName: 120, of which "-after" takes six): it refused the name when the game had loaded, and the run was for nothing.
+        // Null: fine, else why not.
+        public static string NameProblem(string label)
+        {
+            if (!Regex.IsMatch(label ?? "", @"^[A-Za-z0-9._-]{1,114}\z")) return $"the run's name can have letters A-Z, digits, dots, - and _ only, 114 at most ({Cut(label ?? "")})";
+            // (its folder in Results is the name without -r1: Windows has no folder that ends in a dot, nor one called con or nul)
+            var folder = Report.BuildName(label);
+            if (folder.EndsWith(".")) return $"the run's name cannot end in a dot before its -r1 ({label})";
+            return Regex.IsMatch(folder, @"^(con|prn|aux|nul|com\d|lpt\d)(\.|\z)", RegexOptions.IgnoreCase) ? $"Windows keeps the name {folder} for itself: pick another" : null;
+        }
+
         // The problems that stop this file from running (empty: none). notes: what is worth an event line but runs.
         public static List<string> Problems(IList<string> raw, out List<string> notes)
         {
@@ -81,9 +93,8 @@ namespace Ltl
             var lines = raw.Select(l => (l ?? "").Trim('﻿').Trim()).Where(l => l != "").ToList();
             if (lines.Count == 0) { bad.Add("the file is empty"); return bad; }
             var label = lines[0];
-            if (label.Contains(",")) bad.Add("The run name cannot contain a comma.");
             if (Regex.IsMatch(label, @"^[A-Z][A-Z0-9_]*=")) bad.Add($"line 1 must be the run's name, not a setting ({label})");
-            else if (Regex.IsMatch(label, "[\\\\/:*?\"<>|]")) bad.Add($"the run's name has a character a file name cannot have ({label})");
+            else if (NameProblem(label) is string no) bad.Add(no);
             var seen = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < lines.Count; i++)
             {

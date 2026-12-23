@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <csignal>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -279,7 +280,7 @@ bool TestLoss() { return g_removeAt > 0 && (NowMs() - g_startMs) / 1000.0 >= g_r
 // ---- a frame's end ----
 void FrameEnded(double ms)
 {
-    static double usual = 0; static uint64_t n = 0, row = 0;
+    static double usual = 0; static uint64_t n = 0;
     uint64_t pipes = Take(g_fr, &Counts::pipelines), pipeUs = Take(g_fr, &Counts::pipelineUs), made = Take(g_fr, &Counts::madeBytes), waitUs = Take(g_fr, &Counts::waitUs), subUs = Take(g_fr, &Counts::submitUs), presUs = Take(g_fr, &Counts::presentUs);
     Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds); Take(g_fr, &Counts::otherWaitUs);
     if (ms <= 0) return; n++;
@@ -293,9 +294,9 @@ void FrameEnded(double ms)
         if (subUs >= 5000) add(Text("submit took %.0f ms", subUs / 1000.0));
         if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
         Say(Text("stutter: %.0f ms (usually %.0f): ", ms, usual) + why);
-        if (++row >= 10) { usual = ms; row = 0; }   // (that many in a row are the new pace, a menu left for the world for one, and no stutters)
+        usual = usual * 0.95 + std::min(ms, usual * 2.5) * 0.05;   // (a little: a game that stays slower, out of its menu, soon has that as its usual)
     }
-    else row = 0, usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
+    else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
 }
 void Presented()
 {
@@ -673,7 +674,8 @@ struct Plot { std::string n; float a, b, c; };
 void Publish(double elapsed)
 {
     Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); }
-    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled && s.presents ? (double)s.sampled : frames, secs = elapsed / 1000.0;
+    // (timed: none among so few frames: the work read back is that of an earlier one)
+    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY, secs = elapsed / 1000.0;
     std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end()); std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; }); if (w.size() > 512) w.resize(512);
     std::vector<Plot> p; auto us = [&](std::atomic<uint64_t> Counts::* m) { return (double)Take(g_pd, m) / 1000.0; };
     double pipes = (double)Take(g_pd, &Counts::pipelines), pipeMs = us(&Counts::pipelineUs), made = (double)Take(g_pd, &Counts::madeBytes), waitMs = us(&Counts::waitUs), subMs = us(&Counts::submitUs), otherMs = us(&Counts::otherWaitUs), presMs = us(&Counts::presentUs), rays = (double)Take(g_pd, &Counts::rays), builds = (double)Take(g_pd, &Counts::builds);
@@ -741,7 +743,9 @@ void Start()
     snprintf(g_blockName, sizeof g_blockName, "/LTL-timer-%d", getpid()); int f = shm_open(g_blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, SIZE)) { Log("no block: %m"); if (f >= 0) close(f); return; }
     void* m = mmap(nullptr, SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (m == MAP_FAILED) { Log("no block: %m"); return; }
     uint8_t* b = (uint8_t*)m; uint32_t version = 1, pid = (uint32_t)getpid(); memcpy(b + 8, &version, 4); memcpy(b + PID_AT, &pid, 4); strcpy((char*)b + BUILD_AT, "card timer"); std::atomic_thread_fence(std::memory_order_release); memcpy(b, "LTLHOOK1", 8); g_block = b;
-    pthread_t t; if (pthread_create(&t, nullptr, Keep, nullptr)) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
+    // (the game's signals are not for this thread: a handler of the game's may ask for the thread it runs on)
+    sigset_t all, was; sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &was); pthread_t t; const bool failed = pthread_create(&t, nullptr, Keep, nullptr); pthread_sigmask(SIG_SETMASK, &was, nullptr);
+    if (failed) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
 }
 __attribute__((destructor)) void Stop() { if (!g_block || *(uint32_t*)(g_block + PID_AT) != (uint32_t)getpid()) return; shm_unlink(g_blockName); Log("the game is closing"); }   // (not by a copy the game made of itself, fork: the block is the game's)
 

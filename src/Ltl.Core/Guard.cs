@@ -9,12 +9,8 @@ namespace Ltl
     public static class Guard
     {
         public class Check { public string What, Verdict; public double Mine, Ref; }
-        public static double Mid(IEnumerable<double> v) { var s = v.OrderBy(x => x).ToList(); return s.Count == 0 ? double.NaN : s[s.Count / 2]; }
-        // The same, of numbers as saved (text): one a run did not record (missing, blank, not a number) is left out, never
-        // read as 0; none at all: NaN (that check is not known).
-        public static double MidOf(IEnumerable<string> saved) => Mid(Numbers(saved));
-        // The same as the leaderboard takes a setup's runs (Data.OfRuns). The middle of two runs was the higher one, so two
-        // runs were held against one by their luckier half.
+        // What a setup's runs come to, as the leaderboard takes them (Data.OfRuns), of numbers as saved (text): one a run did not
+        // record (missing, blank, not a number) is left out, never read as 0; none at all: NaN (that check is not known).
         public static double AverageOf(IEnumerable<string> saved) => Data.OfRuns(Numbers(saved));
         static IEnumerable<double> Numbers(IEnumerable<string> saved) => saved.Select(x => U.TryD(x, out var v) && !double.IsNaN(v) ? (double?)v : null).Where(x => x != null).Select(x => x.Value);
         // Which runs the guard compares (oldest first in each list): only runs like for like (RunKind) with the build's newest

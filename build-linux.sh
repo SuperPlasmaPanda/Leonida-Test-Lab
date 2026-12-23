@@ -15,8 +15,8 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
             echo "NOT PACKED: $part is older than its source ($*). Build it again: timer/linux/build.sh"; exit 1
         fi
     }
-    fresh app/linux/libltl-timer.so timer/linux/ltl-timer.c
-    fresh app/linux/libltl-cardtimer.so timer/linux/ltl-cardtimer.cpp
+    fresh app/linux/libltl-timer.so timer/linux/ltl-timer.c timer/linux/build.sh   # (how it is built is part of it)
+    fresh app/linux/libltl-cardtimer.so timer/linux/ltl-cardtimer.cpp timer/linux/build.sh
     fresh app/linux/ltl-recorder timer/linux/ltl-recorder.c
     fresh app/linux/libltl-flight.so tools/ltl-route-bench/src tools/ltl-route-bench/linux_host.cpp tools/ltl-route-bench/build.rs tools/ltl-route-bench/Cargo.toml tools/ltl-route-bench/Cargo.lock
 fi

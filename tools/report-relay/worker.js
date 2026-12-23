@@ -19,34 +19,53 @@ export const limitOf = kind => USER.includes(kind) ? "user" : "auto";
 
 // ---------------- pure parts (tested by test.mjs) ----------------
 // The Lab's own rules, the same words in the same order (src/Ltl.Core/BugReport.cs Scrub): change both together.
+// fixtures/scrub.json holds texts that both have to clean alike: test.mjs runs them through this one, the Lab's selftest through its own.
 // TAIL: a file name with spaces at the end of a path. PAIR: a pair of brackets in a folder's name. IN, WORD: what a path goes on with.
+// COMMA: a comma and a space inside a folder's name, before one or two words with a capital and more of the path. END: a file name's end after brackets.
 const TAIL = String.raw`(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?`;
 const PAIR = String.raw`[(\[][^\s"'<>|,;:()\[\]\\/]*(?:[ ][^\s"'<>|,;:()\[\]\\/]+)*[)\]]`;
-const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]))`;
-const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR})`;
+const COMMA = String.raw`(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s"'<>|,;:=()\[\]\\/]*(?:[ ][A-ZÀ-Þ][^\s"'<>|,;:=()\[\]\\/]*)?[\\/])`;
+const END = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)`;
+const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]|${END})|${COMMA})`;
+const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR}|${COMMA})`;
+// JavaScript's \w and \b know English letters only, the Lab's know all: without this "jürgen@site.com" left "jü" and D'Élan's folders stayed.
+const LETTERS = String.raw`\p{L}\p{Mn}\p{Nd}\p{Pc}`;
+function rule(text, flags = "g") {
+  let inside = false;
+  const all = text.replace(/\\[^]|[[\]]/g, m => {
+    if (m === "[") inside = true; else if (m === "]") inside = false;
+    else if (m === "\\w") return inside ? LETTERS : `[${LETTERS}]`;
+    else if (m === "\\b") return `(?:(?<=[${LETTERS}])(?![${LETTERS}])|(?<![${LETTERS}])(?=[${LETTERS}]))`;
+    return m;
+  });
+  return new RegExp(all, flags + "u");
+}
 const RULES = [
-  [new RegExp(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
-  [new RegExp(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
-  [new RegExp(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`, "g"), "<secret>"],
-  [new RegExp(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`, "g"), "<id>"],
-  [new RegExp(String.raw`(?<=://)[^\s/@"'<>]+@`, "g"), "<user>@"],
-  [new RegExp(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`, "g"), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
-  [new RegExp(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`, "g"), "<path>"],
-  [new RegExp(String.raw`/(?:Users|home)/[^\s"'/]+(?:[^\s"',;]|'(?=\w))*(?:(?:[ ]${WORD}+)+/(?:[^\s"',;]|'(?=\w))*)*${TAIL}`, "g"), "<path>"],
+  [rule(String.raw`(?<=://)[^\s/@"'<>]+@`), "<user>@"],
+  [rule(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
+  [rule(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
+  [rule(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`), "<secret>"],
+  [rule(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`), "<id>"],
+  [rule(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
+  [rule(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`), "<path>"],
+  // (Linux: whatever disk or folder a path starts at. The Lab asks this on Linux only; here it is not known which system a text is from)
+  [rule(String.raw`(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)${WORD}+/${IN}*(?:(?:[ ]${WORD}+)+/${IN}*)*${TAIL}`), "<path>"],
+  [rule(String.raw`\bcore\._[^\s"'/]+`), "<path>"],   // (a dump kept by apport is named after its program's whole path)
+  [rule(String.raw`/(?:Users|home)/[^\s"'/]+[^\s"']*`), "<path>"],
+  [rule(String.raw`\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b`), "<email>"],
+  [rule(String.raw`\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b`), "<mac>"],
+  [rule(String.raw`(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,7}:(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])`), "<ip>"],
+  [rule(String.raw`\bS-1-\d+(-\d+){2,}\b`), "<sid>"],
 ];
 export function scrub(s) {
   if (typeof s !== "string") return s;
-  for (const [rule, to] of RULES) s = s.replace(rule, to);
-  return s
-    .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<email>")
-    .replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, "<mac>")
-    .replace(/(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,7}:(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g, "<ip>")
-    .replace(/\bS-1-\d+(-\d+){2,}\b/g, "<sid>");
+  for (const [from, to] of RULES) s = s.replace(from, to);
+  return s;
 }
 
 // The report as the Lab sends it, or an error string. Only the known fields are kept.
@@ -136,11 +155,14 @@ export function network(ip) {
   const all = b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
   return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":");
 }
+// (the table as schema.sql makes it. It is newer than the others: where it is missing it is made here, or every report, result and stats batch would fail)
+export const SENT = "CREATE TABLE IF NOT EXISTS sent (day TEXT NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who, what))";
 async function tooMany(req, env, what, add, max) {
   if (!env.RESULTS_DB) return false;
   const day = new Date().toISOString().slice(0, 10);
   const who = await sha((env.SALT || "ltl") + "|" + network(req.headers.get("CF-Connecting-IP") || "") + "|" + day);
-  const row = await env.RESULTS_DB.prepare("INSERT INTO sent (day, who, what, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, who, what) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ? RETURNING n").bind(day, who, what, add, max).first();
+  const count = async () => env.RESULTS_DB.prepare("INSERT INTO sent (day, who, what, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, who, what) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ? RETURNING n").bind(day, who, what, add, max).first();
+  const row = await count().catch(async e => { if (!/no such table/i.test(e)) throw e; await env.RESULTS_DB.prepare(SENT).run(); return count(); });
   if (row && row.n === add) await env.RESULTS_DB.prepare("DELETE FROM sent WHERE day < ?").bind(day).run();
   return !row;
 }
@@ -218,44 +240,50 @@ async function hide(req, env, on) {
 }
 
 export default {
+  // (the database or GitHub can fail: the Lab is told so, keeps what it sent and tries again later)
   async fetch(req, env, ctx) {
-    const path = new URL(req.url).pathname.replace(/\/+$/, "");
-    if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
-    if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
-    if (path === "/stats") return req.method === "POST" ? postStats(req, env) : json({ ok: false, error: "POST stats" }, 405);
-    if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
-    if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
-    const len = Number(req.headers.get("Content-Length") || 0);
-    if (len > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
-    const text = await req.text();
-    if (text.length > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
-    let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
-    const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
-
-    const lim = limitOf(v.kind);
-    if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
-
-    const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
-    if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
-      const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
-      return json({ ok: true, action: "new", issue: made.number });
-    }
-    const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
-    const found = await gh(env, `/search/issues?q=${q}&per_page=1`);
-    const pc = await sha("pc|" + v.lab_id);
-    if (found.total_count > 0) {
-      const issue = found.items[0];
-      // distinct PCs per fingerprint: hashed Lab ids in KV (a comment only when a new PC sees it)
-      let pcs = [];
-      if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
-      if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
-      pcs.push(pc);
-      await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
-      if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
-      return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
-    }
-    const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
-    if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify([pc]));
-    return json({ ok: true, action: "new", issue: made.number });
+    try { return await answer(req, env, ctx); }
+    catch (e) { console.error(e); return json({ ok: false, error: `not taken now, ${/^GitHub /.test(e?.message) ? "GitHub" : "the relay's database"} did not answer as it should: it is tried again later` }, 503, OPEN); }
   },
 };
+
+async function answer(req, env, ctx) {
+  const path = new URL(req.url).pathname.replace(/\/+$/, "");
+  if (path === "/hide" || path === "/unhide") return req.method === "GET" ? hide(req, env, path === "/hide") : json({ ok: false, error: "GET" }, 405);
+  if (path === "/board") return req.method === "GET" ? getBoard(req, env, ctx) : json({ ok: false, error: "GET the board" }, 405, OPEN);
+  if (path === "/stats") return req.method === "POST" ? postStats(req, env) : json({ ok: false, error: "POST stats" }, 405);
+  if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
+  if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
+  const len = Number(req.headers.get("Content-Length") || 0);
+  if (len > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
+  const text = await req.text();
+  if (text.length > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
+  let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
+  const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
+
+  const lim = limitOf(v.kind);
+  if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
+
+  const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
+  if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
+    const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
+    return json({ ok: true, action: "new", issue: made.number });
+  }
+  const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
+  const found = await gh(env, `/search/issues?q=${q}&per_page=1`);
+  const pc = await sha("pc|" + v.lab_id);
+  if (found.total_count > 0) {
+    const issue = found.items[0];
+    // distinct PCs per fingerprint: hashed Lab ids in KV (a comment only when a new PC sees it)
+    let pcs = [];
+    if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
+    if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
+    pcs.push(pc);
+    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
+    if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
+    return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
+  }
+  const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
+  if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify([pc]));
+  return json({ ok: true, action: "new", issue: made.number });
+}

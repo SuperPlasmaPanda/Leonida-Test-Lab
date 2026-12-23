@@ -46,8 +46,10 @@ namespace Ltl
         internal static bool Over(string status)
         {
             var s = (status ?? "").Trim();
-            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Regex.IsMatch(s, @"\(\d+%, \d\d:\d\d\)$");
+            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Going(s);
         }
+        // A test's status while it goes on ends in how far it is and how long it took: "(85%, 05:00)", over an hour "(85%, 75:12)" and "(85%, 125:00)" (Runner.Minutes).
+        public static bool Going(string status) => Regex.IsMatch(status ?? "", @"\(\d+%, \d+:\d\d\)$");
 
         // What was read of a run is kept until the Lab closes. A run done again under its name has new files: when a try starts
         // (the earlier one's files are deleted) and when it ends, all that was kept of it is dropped, here and in the window.

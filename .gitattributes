@@ -5,6 +5,8 @@
 *.bat text eol=crlf
 *.md text eol=lf
 *.json text eol=lf
+# (a shell stops at a Windows line end, also the one that comes with Git for Windows)
+*.sh text eol=lf
 
 # The hook bundle is applied to other repositories as is.
 hook/larp/* text eol=lf

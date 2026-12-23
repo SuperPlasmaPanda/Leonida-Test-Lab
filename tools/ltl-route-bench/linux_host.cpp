@@ -15,11 +15,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <cstring>
 #include <dirent.h>
 #include <mutex>
 #include <string>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <thread>
@@ -29,6 +31,12 @@
 
 #define MS __attribute__((ms_abi))
 #define OUT extern "C" __attribute__((visibility("default")))
+
+// The C++ library is built into this file (build.rs); its start asks for calls that only newer systems have. They are
+// answered here, or the add-on would not load on Ubuntu 22.04 or Debian 12 (the card timer does the same).
+#define OLDER extern "C" __attribute__((visibility("hidden"), used))
+OLDER unsigned long __isoc23_strtoul(const char* s, char** end, int base) { static auto real = reinterpret_cast<unsigned long (*)(const char*, char**, int)>(dlsym(RTLD_DEFAULT, "strtoul")); return real(s, end, base); }
+OLDER uint32_t arc4random(void) { uint32_t x = 0; if (getrandom(&x, sizeof x, 0) != sizeof x) abort(); return x; }
 
 namespace {
 

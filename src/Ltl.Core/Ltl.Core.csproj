@@ -14,5 +14,7 @@
     <EmbeddedResource Include="..\..\tests\recordings\*.csv" LogicalName="Ltl.rec.%(Filename)%(Extension)" />
     <!-- saved bug reports with what the settings check must say about them (tests\reports\README.md) -->
     <EmbeddedResource Include="..\..\tests\reports\*.json" LogicalName="Ltl.report.%(Filename)%(Extension)" />
+    <!-- texts that the bug report's scrubber and the relay's must clean alike (tools\report-relay\test.mjs asks the relay's) -->
+    <EmbeddedResource Include="..\..\tools\report-relay\fixtures\scrub.json" LogicalName="Ltl.scrub.json" />
   </ItemGroup>
 </Project>

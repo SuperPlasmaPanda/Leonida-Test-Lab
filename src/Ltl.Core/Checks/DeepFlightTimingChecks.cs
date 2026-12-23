@@ -81,6 +81,19 @@ namespace Ltl
                 var got = ShotCrop.GameIn(new Drawn(1000, 600, (x, y) => x >= 100 && x < 900 ? 120 : 0), Rectangle.Empty);
                 if (got != new Rectangle(100, 0, 800, 600)) throw new Exception("bars: " + got);
             });
+            step("a flight of two zones: the loading between them is no freeze, and the card's and the PC's readings stay in step", () =>
+            {
+                var zones = new List<Tuple<long, long>> { Tuple.Create(1000L, 3000L), Tuple.Create(5000L, 6000L) };   // (2 s and 1 s, 2 s of loading between them; a counter of 1000 a second)
+                var cap = new List<string> { "Application,CPUStartQPC,MsBetweenPresents" }; for (int t = 0; t <= 7000; t += 100) cap.Add("g," + t + ",100");
+                var at = FlightTrim.Cut(cap, zones, 1000).Skip(1).Select(l => U.D(l.Split(',')[1])).ToList();
+                if (at.Count != 30 || at.Zip(at.Skip(1), (a, b) => b - a).Any(d => Math.Abs(d - 100) > 0.01)) throw new Exception("frames at " + string.Join(" ", at));
+                var spans = FlightTrim.Spans(zones, 1000); var pc = FlightTrim.CutPc(new[] { "n,x" }.Concat(Enumerable.Range(0, 10).Select(i => (i + 1) + ",s" + i)).ToList(), 1, spans);
+                if (string.Join("|", pc) != "n,x|1,s1|2,s2|3,s5") throw new Exception("PC: " + string.Join("|", pc));
+                var began = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Local); string row(double s, string v) => began.AddSeconds(s).ToString("yyyy/MM/dd HH:mm:ss.fff", U.Inv) + "," + v;
+                var card = FlightTrim.CutCard(new[] { "timestamp,v", row(-1, "a"), row(1, "b"), row(3, "loading"), row(4.5, "c"), row(6, "d") }, began.ToUniversalTime(), spans);
+                if (string.Join("|", card) != string.Join("|", "timestamp,v", row(1, "b"), row(2.5, "c"))) throw new Exception("card: " + string.Join("|", card));
+                var said = FlightTrim.Window(new string[0], began.ToUniversalTime(), spans).ToArray(); if (FlightTrim.Flown(said, 4.5) != 2.5 || FlightTrim.Flown(said, 3) != null || FlightTrim.Flown(said, 1) != 1 || FlightTrim.Flown(new string[0], 9) != 9) throw new Exception(string.Join("|", said));
+            });
         }
     }
 }
