@@ -141,7 +141,7 @@ namespace Ltl
             var size = new DirectoryInfo(driver).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
             if (size >= 3.8 * (1L << 30)) Runner.Event($"the driver's shader cache of this build holds {size / (double)(1L << 30):0.0} GB: NVIDIA's driver may store no new shaders past 4 GB. If its shaders are built again at every start, delete {driver} and warm the build up once"); env["XDG_CACHE_HOME"] = cache;
             env["__GL_SHADER_DISK_CACHE"] = "1"; env["__GL_SHADER_DISK_CACHE_PATH"] = driver; env["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"] = "1";   // NVIDIA's (never thinned out: it would compile again in a timed run)
-            env["MESA_SHADER_CACHE_DIR"] = driver;                                                                                                // AMD's and Intel's
+            env["MESA_SHADER_CACHE_DIR"] = driver; env["MESA_SHADER_CACHE_MAX_SIZE"] = "100G";                                                     // AMD's and Intel's (it keeps 1 GB otherwise and throws older ones away)
         }
     }
 
