@@ -791,6 +791,7 @@ namespace Ltl
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
             BuildSettingsChecks.Run(step);
             Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
+            Report46Checks.Run(step);   // (GitHub issue #46: an added build has the name given to it)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
             FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)
