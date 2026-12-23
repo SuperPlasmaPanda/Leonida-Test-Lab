@@ -375,6 +375,10 @@ namespace Ltl
                 if (!(Community.Why(none, Check(), Spread(41.2), 144) ?? "").Contains("no version")) throw new Exception("a build with no version is sent, and refused by the board");
                 var brief = RunOf(41.2); ((Dictionary<string, object>)brief["frames"])["seconds"] = 19.6; var why = Community.Why(brief, Check(), Spread(41.2), 144); if (why != null) throw new Exception(why);
             });
+            step("community: a result names the build as it was when tested", () =>
+            {
+                var r = RunOf(41.2); r["build_fingerprint"] = "0123456789abcdef"; if ((string)Community.Make(r, Check(), "fedcba9876543210", null)["build_fingerprint"] != "0123456789abcdef") throw new Exception("read from the build there now");
+            });
         }
     }
 }

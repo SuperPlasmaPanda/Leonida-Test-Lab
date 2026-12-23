@@ -170,7 +170,7 @@ namespace Ltl
                 ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = MeasuredBy(run), ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
                 ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
-                ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
+                ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = Json.S(run, "build_fingerprint") is { Length: > 0 } print ? print : BuildPrint.Of(Json.S(run, "exe") ?? ""),   // (as it was when tested: it may have been updated since)
                 // (the card the game drew on, read while it ran; else the PC's main card)
                 ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(other, "vram_mb") is double mb && mb > 0 ? Math.Round(mb / 1024) : Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
                 // (windows_build on Linux: the system's name and version, such as "Pop!_OS 26.04")

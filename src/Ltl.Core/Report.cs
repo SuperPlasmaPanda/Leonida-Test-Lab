@@ -155,7 +155,7 @@ namespace Ltl
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
                 ["measured"] = measured, ["method"] = method, ["route"] = route,
-                ["measurement"] = x.Measurement?.Describe(), ["save_fingerprint"] = x.Save,
+                ["measurement"] = x.Measurement?.Describe(), ["save_fingerprint"] = x.Save, ["build_fingerprint"] = BuildPrint.Of(x.Exe),
                 ["frames"] = stats,
                 // (a flight's own numbers from the route benchmark, beside PresentMon's: a cross-check)
                 ["route_bench"] = flightPm ? result?.Stats() : null,
