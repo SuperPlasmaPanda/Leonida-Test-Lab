@@ -122,7 +122,7 @@ namespace Ltl
                 var body = new DockPanel { Margin = new Thickness(48, 36, 48, 30) };
                 // header
                 var head = new DockPanel(); DockPanel.SetDock(head, Dock.Top);
-                var date = T($"{DateTime.Now:yyyy-MM-dd}", 16, "#A39AB3"); date.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(date, Dock.Right); head.Children.Add(date);
+                var date = T(DateTime.Now.ToString("yyyy-MM-dd", U.Inv), 16, "#A39AB3"); date.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(date, Dock.Right); head.Children.Add(date);
                 var hl = new StackPanel { Orientation = Orientation.Horizontal };
                 hl.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = Brush("#FFA45C"), Child = new TextBlock { Text = "LTL", FontSize = 14.5, FontWeight = FontWeights.Black, Foreground = Brush("#17131F"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 var title = new TextBlock { FontSize = 22, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#EEE8F2") };
@@ -215,7 +215,8 @@ namespace Ltl
                 Paint.SavePng(picture, file);
                 lastShare = file;
                 if (shareQuiet) return;
-                Clipboard.SetImage(picture);
+                try { Clipboard.SetImage(picture); }
+                catch (Exception ex) { Msg($"The picture is saved as {file}\n\nIt could not be copied (another program may be using the clipboard): {ex.Message}", "Share result"); return; }
                 Msg($"Copied: paste it into Discord, a chat or a post.\n\nAlso saved as {file}", "Share result");
             }
             catch (Exception ex) { if (shareQuiet) throw; Msg("The picture could not be made:\n" + ex.Message, "Share result"); }
