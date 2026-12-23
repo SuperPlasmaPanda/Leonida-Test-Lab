@@ -140,9 +140,14 @@ namespace Ltl
             send.Click += (s, e) =>
             {
                 send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
-                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0;
-                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); if (f != null) issue = BugReport.SendNow(f, out why); else why = "it could not be saved"; })
-                    .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() => SetFrameContent(w, BugSent(w, issue, why)))));
+                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true;
+                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) issue = BugReport.SendNow(f, out why); })
+                    .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (saved) { SetFrameContent(w, BugSent(w, issue, why)); return; }
+                        pubText.Text = "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
+                        send.Content = "Send"; cancel.IsEnabled = true; ready();
+                    })));
             };
             SetFrame(w, sp); w.Show(); title.Focus();
         }
