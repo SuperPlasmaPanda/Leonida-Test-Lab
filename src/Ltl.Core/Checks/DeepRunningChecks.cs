@@ -54,6 +54,30 @@ namespace Ltl
                 }
                 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
             });
+            step("running: a test that was queued again before it was cut off runs once more, not twice", () =>
+            {
+                var root = Lab.R("selftest-again-" + Guid.NewGuid().ToString("N")); string q = Path.Combine(root, "q"), p = Path.Combine(root, "p");
+                try
+                {
+                    U.Write(Path.Combine(q, "a-redo-zq-r1.txt"), "zq-r1\r\nREDO=1\r\n"); U.Write(Path.Combine(q, "1.txt"), "zq-r2\r\n"); U.Write(Path.Combine(p, "a-retry-zq-r3.txt"), "zq-r3\r\nRETRY=1\r\n");
+                    foreach (var (label, want) in new[] { ("zq-r1", true), ("zq-r2", false), ("zq-r3", true), ("zq-r", false), (null, false) })
+                        if (RunRecovery.QueuedAgain(label, q, p) != want) throw new Exception($"{label ?? "(none)"}: {(want ? "run twice" : "lost")}");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
+            step("running: a test that takes the PC down twice in a row no longer starts by itself", () =>
+            {
+                var note = Lab.R("selftest-cut-" + Guid.NewGuid().ToString("N") + ".txt");
+                void Is(int got, int want) { if (got != want) throw new Exception($"cut off {got} times instead of {want}"); }
+                try
+                {
+                    Is(RunRecovery.CutOff(note, "zq-r1"), 1); Is(RunRecovery.CutOff(note, "zq-r1"), 2); Is(RunRecovery.CutOff(note, "zq-r2"), 1);
+                    // (closed by the person, however often: it always goes on)
+                    for (int i = 0; i < 3; i++) { RunRecovery.Closed(note, "zq-r2"); Is(RunRecovery.CutOff(note, "zq-r2"), 1); }
+                    File.Delete(note); for (int i = 0; i < 3; i++) { RunRecovery.Closed(note, "zq-r3"); Is(RunRecovery.CutOff(note, "zq-r3"), 0); }
+                }
+                finally { File.Delete(note); }
+            });
             //--next
         }
     }

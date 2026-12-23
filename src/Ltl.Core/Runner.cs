@@ -84,7 +84,8 @@ namespace Ltl
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
             new Thread(() => { try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); } }) { IsBackground = true, Name = "packs" }.Start();   // (the packs agreed to: GitHub's newer copy)
         }
-        public static void Stop() { stop = true; if (Current != null) U.KillGame(); try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
+        static string CutNote => Lab.R("cut-off.txt");
+        public static void Stop() { stop = true; var going = Current; if (going != null) { RunRecovery.Closed(CutNote, going); U.KillGame(); } try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
 
         // ---- the person's game comes first ----
         // While a game started with the window's Play runs (its process id and start time), or any game the Test Lab did
@@ -412,14 +413,26 @@ namespace Ltl
             {
                 U.KillGame(); // OwnGames restores only matching process IDs and creation times.
                 var label = File.ReadLines(cur).FirstOrDefault();
-                if ((label != null && label == over || RunRecovery.Completed(label, sum)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
+                if ((label != null && label == over || RunRecovery.Completed(label, sum) || RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
             }
             RemoveInputStubs();
             RunRecovery.Retry();
             try { var cut = U.First(cur); int n = RunRecovery.HoldWarmUp(cur, Lab.Queue, Lab.Paused); if (n > 0) Event($"{cut}: this shader warm-up was cut off when the Test Lab closed. It does not start by itself: {RunRecovery.Resume}. {n} waiting."); } catch (Exception e) { Diagnostics.Log("hold a warm-up", e); throw; }
             // A run cut off (the window closed in the middle) goes back in the queue.
             held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
-            if (File.Exists(cur)) { try { var again = U.First(cur); File.Move(cur, Data.FreePath(Lab.Queue, $"0-again-{DateTime.Now:HHmmss}.txt")); Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished"); } catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; } }
+            if (File.Exists(cur))
+                try
+                {
+                    var again = U.First(cur); bool wait = RunRecovery.CutOff(CutNote, again) > 1; var to = wait ? Lab.Paused : Lab.Queue; Directory.CreateDirectory(to);
+                    File.Move(cur, Data.FreePath(to, $"0-again-{DateTime.Now:HHmmss}.txt"));
+                    if (!wait) Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished");
+                    else
+                    {
+                        File.Delete(CutNote); try { U.Write(Lab.R(again + "-status.txt"), "waiting: cut off twice, it does not start by itself"); } catch (Exception e) { Diagnostics.Log("write status", e, again); }
+                        Event($"{again}: cut off for the second time in a row without the Test Lab being closed (did the PC freeze or go off?). It does not start by itself again: {RunRecovery.Resume}. The other tests go on.");
+                    }
+                }
+                catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; }
             while (true)
             {
                 Check();
@@ -493,7 +506,7 @@ namespace Ltl
                     catch (Exception ex) { Diagnostics.Log("clean benchmark resources", ex, r.Label); }
                     finally { lifetime = null; }
                 }
-                over = r.Label;
+                over = r.Label; try { File.Delete(CutNote); } catch (Exception e) { Diagnostics.Log("note the end", e, r.Label); }
                 if (facts == null && !DropCur(cur)) throw new IOException("Cannot release current-run.txt");
                 if (facts != null)
                 {
