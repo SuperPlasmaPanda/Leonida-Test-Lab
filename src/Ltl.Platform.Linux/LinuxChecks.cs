@@ -335,11 +335,19 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
-            step("linux: a Wayland desktop that lets no program press keys", () =>
+            step("linux: a Wayland desktop that lets no program press keys, and one asked by many at once", () =>
             {
                 using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", 1)))
                 {
                     var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(!d.WakeAfter(0), "a key was pressed that this desktop does not take");   // (KDE's: a test stopped here when nobody used the PC)
+                }
+                using (var desk = new WaylandStandIn())
+                {
+                    var wire = new WaylandWire(desk.File); string bad = null; var all = Enumerable.Range(0, 8).Select(_ => new System.Threading.Thread(() => { try { for (int i = 0; i < 2000; i++) wire.Sync(); } catch (Exception e) { bad = e.Message; } })).ToList(); all.ForEach(t => t.Start()); all.ForEach(t => t.Join());
+                    Must(bad == null && desk.Wrong == null, $"the desktop ended the connection: {desk.Wrong ?? bad}");
+                    int files() => Directory.GetFileSystemEntries("/proc/self/fd").Count(f => { try { return (new FileInfo(f).LinkTarget ?? "").StartsWith("socket:"); } catch (IOException) { return false; } });
+                    wire.Dispose(); for (int i = 0; i < 300 && desk.Open > 0; i++) System.Threading.Thread.Sleep(10); int before = files(); for (int i = 0; i < 20; i++) { var one = new WaylandWire(desk.File); one.Sync(); one.Dispose(); }
+                    for (int i = 0; i < 300 && files() > before; i++) System.Threading.Thread.Sleep(10); Must(files() <= before, $"{files() - before} of 20 closed connections still hold their file");
                 }
             });
             step("linux: a build's own timings read over shared memory", () =>

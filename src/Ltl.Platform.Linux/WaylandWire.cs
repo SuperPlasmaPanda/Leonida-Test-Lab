@@ -50,7 +50,7 @@ namespace Ltl
             new Thread(Read) { IsBackground = true, Name = "Wayland" }.Start();
         }
         // A number for a new object; what it is told goes to this. The desktop wants the numbers in order: the message that makes
-        // the object goes out before the next number is taken.
+        // the object goes out before the next number is taken, so both are done under one Lock (the runner and the overlay ask at once).
         public uint New(Action<int, WireReader> events = null) { lock (Lock) { listening[++last] = events; return last; } }
         // An object the desktop itself made (a window in its list).
         public void Listen(uint id, Action<int, WireReader> events) { lock (Lock) listening[id] = events; }
@@ -89,7 +89,7 @@ namespace Ltl
         // Waits until the desktop has done everything asked so far (its events have then been read).
         public void Sync(int timeoutMs = 5000)
         {
-            bool done = false; var id = New((op, r) => done = true); Send(1, 0, id); Wait(() => done, timeoutMs, "the desktop did not answer"); Forget(id);
+            bool done = false; uint id; lock (Lock) { id = New((op, r) => done = true); Send(1, 0, id); } Wait(() => done, timeoutMs, "the desktop did not answer"); Forget(id);
         }
         public void Wait(Func<bool> so, int timeoutMs, string otherwise)
         {
@@ -97,6 +97,10 @@ namespace Ltl
         }
         // Reads all the time: a desktop ends the connection of a program that leaves its messages lying.
         void Read()
+        {
+            try { ReadAll(); } finally { lock (Lock) { Broken = Broken ?? "the desktop ended the connection"; ended = true; close(fd); Monitor.PulseAll(Lock); } }   // (nothing is sent any more once it is Broken)
+        }
+        void ReadAll()
         {
             var b = new byte[65536 * 2]; int have = 0;
             while (true)
@@ -117,6 +121,7 @@ namespace Ltl
                 }
             }
         }
-        public void Dispose() { shutdown(fd, 2); }   // (the reader ends by it; the number of the socket is not used again by mistake)
+        bool ended;
+        public void Dispose() { lock (Lock) if (!ended) shutdown(fd, 2); }   // (the reader ends by it, and closes it)
     }
 }

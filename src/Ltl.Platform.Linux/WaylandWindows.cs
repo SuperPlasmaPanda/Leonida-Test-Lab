@@ -29,7 +29,8 @@ namespace Ltl
         [DllImport("libc", SetLastError = true)] static extern int memfd_create(string name, uint flags);
 
         readonly WaylandWire w; readonly Dictionary<string, (uint name, uint version)> offered = new Dictionary<string, (uint, uint)>(); readonly Dictionary<string, uint> bound = new Dictionary<string, uint>();
-        readonly Dictionary<uint, Window> windows = new Dictionary<uint, Window>(); readonly uint registry; long handles = 0x7A0000000000; uint keyboard; readonly object keys = new object(); long idleSince = -1;
+        readonly Dictionary<uint, Window> windows = new Dictionary<uint, Window>(); readonly uint registry; static long handles = 0x7A0000000000; uint keyboard;   // (never used again, also when the desktop is asked anew: a key meant for one window must not reach another)
+         readonly object keys = new object(); long idleSince = -1;
         readonly DateTime since = DateTime.Now;
 
         // The desktop, asked again when it was started anew; null: this is no Wayland desktop.
@@ -39,7 +40,7 @@ namespace Ltl
             lock (one)
             {
                 if (now != null && now.w.Broken == null) return now; var file = WaylandWire.SocketFile(); if (file == null) return null;
-                now?.w.Dispose(); return now = new WaylandWindows(new WaylandWire(file));
+                now?.w.Dispose(); now = null; var wire = new WaylandWire(file); try { return now = new WaylandWindows(wire); } catch { wire.Dispose(); throw; }
             }
         }
         internal WaylandWindows(WaylandWire wire)
@@ -54,7 +55,7 @@ namespace Ltl
             if (Has("ext_idle_notifier_v1") && Bind("wl_seat", 5, null) != 0)
             {
                 // (a notice after a quarter of a second without input, and one when it begins again)
-                bool all = offered["ext_idle_notifier_v1"].version >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]);
+                bool all = offered["ext_idle_notifier_v1"].version >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle; lock (w.Lock) { idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]); }
             }
         }
         // The desktop's screens: a window's place is told on one of them.
@@ -94,7 +95,7 @@ namespace Ltl
 
         void NewWindow(int op, WireReader r)
         {
-            if (op != 0) return; var x = new Window { Listed = r.U(), Seen = DateTime.Now, Handle = new IntPtr(++handles) }; windows[x.Listed] = x;
+            if (op != 0) return; var x = new Window { Listed = r.U(), Seen = DateTime.Now, Handle = new IntPtr(Interlocked.Increment(ref handles)) }; windows[x.Listed] = x;
             w.Listen(x.Listed, (o, e) => { if (o == 0) Gone(x); else if (o == 2) x.Title = e.S(); else if (o == 3) x.Program = e.S(); else if (o == 4) x.Id = e.S(); });
             x.Cosmic = w.New((o, e) =>
             {
@@ -181,7 +182,7 @@ namespace Ltl
         }
         uint Keyboard()
         {
-            if (keyboard != 0) return keyboard; uint manager = Need("zwp_virtual_keyboard_manager_v1", 1, "pressing keys in the game's window"), seat = Need("wl_seat", 5, "pressing keys"), id = w.New(); w.Send(manager, 0, seat, id);
+            if (keyboard != 0) return keyboard; uint manager = Need("zwp_virtual_keyboard_manager_v1", 1, "pressing keys in the game's window"), seat = Need("wl_seat", 5, "pressing keys"), id; lock (w.Lock) { id = w.New(); w.Send(manager, 0, seat, id); }
             var map = Encoding.UTF8.GetBytes(Keymap() + "\0"); using (var f = Memory(map.Length)) { RandomAccess.Write(f, map, 0); w.Send((int)f.DangerousGetHandle(), id, 0, 1u, (uint)map.Length); } w.Sync(); return keyboard = id;
         }
         static SafeFileHandle Memory(long size) { int fd = memfd_create("ltl", 1); if (fd < 0) throw new IOException("no memory to share with the desktop"); var h = new SafeFileHandle(new IntPtr(fd), true); RandomAccess.SetLength(h, size); return h; }
@@ -220,7 +221,7 @@ namespace Ltl
             why = null; uint sources = Need("ext_foreign_toplevel_image_capture_source_manager_v1", 1, "a picture of the game's window"), copies = Need("ext_image_copy_capture_manager_v1", 1, "a picture of the game's window"), shm = Need("wl_shm", 1, "a picture of the game's window");
             int width = 0, height = 0; var formats = new List<uint>(); bool told = false, ready = false; string failed = null; uint source, session, pool, buffer, frame;
             Action<int, WireReader> about = (op, r) => { if (op == 0) { width = r.I(); height = r.I(); } else if (op == 1) formats.Add(r.U()); else if (op == 4) told = true; else if (op == 5) failed = "its window closed"; };
-            lock (w.Lock) { if (x.Closed) { why = "its window closed"; return null; } source = w.New(); w.Send(sources, 0, source, x.Listed); } session = w.New(about); w.Send(copies, 0, session, source, 0u); w.Wait(() => told || failed != null, 3000, "the desktop gave no picture of the game's window");
+            lock (w.Lock) { if (x.Closed) { why = "its window closed"; return null; } source = w.New(); w.Send(sources, 0, source, x.Listed); session = w.New(about); w.Send(copies, 0, session, source, 0u); } w.Wait(() => told || failed != null, 3000, "the desktop gave no picture of the game's window");
             // (as they lie in memory: blue first for the numbers 0 and 1, red first for AB24 and XB24)
             uint format = formats.Where(f => f <= 1 || f == 0x34324241 || f == 0x34324258).DefaultIfEmpty(uint.MaxValue).First();
             if (failed == null && (width <= 0 || height <= 0 || format == uint.MaxValue)) failed = $"its picture has a form not known here ({width}x{height}, {string.Join(" ", formats.Select(f => f.ToString("x")))})";
@@ -228,8 +229,11 @@ namespace Ltl
             if (failed == null)
                 using (var memory = Memory((long)width * height * 4))
                 {
+                    lock (w.Lock)
+                    {
                     pool = w.New(); w.Send((int)memory.DangerousGetHandle(), shm, 0, pool, width * height * 4); buffer = w.New(); w.Send(pool, 0, buffer, 0, width, height, width * 4, format); frame = w.New((op, r) => { if (op == 3) ready = true; else if (op == 4) failed = "the desktop could not copy its picture (reason " + r.U() + ")"; });
                     w.Send(session, 0, frame); w.Send(frame, 1, buffer); w.Send(frame, 2, 0, 0, width, height); w.Send(frame, 3);
+                    }
                     // (a window that shows nothing new gives its last picture at once; one that is minimised may give none)
                     try { w.Wait(() => ready || failed != null, 3000, "the desktop gave no picture of the game's window"); } catch (TimeoutException e) { failed = e.Message; }
                     if (failed == null) { var bytes = new byte[width * height * 4]; RandomAccess.Read(memory, bytes, 0); picture = new SKBitmap(new SKImageInfo(width, height, format <= 1 ? SKColorType.Bgra8888 : SKColorType.Rgba8888, SKAlphaType.Opaque)); Marshal.Copy(bytes, 0, picture.GetPixels(), bytes.Length); }
@@ -242,7 +246,7 @@ namespace Ltl
         public ulong Card()
         {
             var dmabuf = offered.TryGetValue("zwp_linux_dmabuf_v1", out var o) && o.version >= 4 ? Bind("zwp_linux_dmabuf_v1", 4, null) : 0; if (dmabuf == 0) return 0;
-            ulong card = 0; bool done = false; var id = w.New((op, r) => { if (op == 0) done = true; else if (op == 2) card = BitConverter.ToUInt64(r.Bytes()); }); w.Send(dmabuf, 2, id); w.Wait(() => done, 3000, "the desktop did not name its graphics card"); w.Send(id, 0); w.Forget(id); return card;
+            ulong card = 0; bool done = false; uint id; lock (w.Lock) { id = w.New((op, r) => { if (op == 0) done = true; else if (op == 2) card = BitConverter.ToUInt64(r.Bytes()); }); w.Send(dmabuf, 2, id); } w.Wait(() => done, 3000, "the desktop did not name its graphics card"); w.Send(id, 0); w.Forget(id); return card;
         }
     }
 }
