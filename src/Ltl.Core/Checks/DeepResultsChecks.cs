@@ -51,6 +51,11 @@ namespace Ltl
                     var cause = Json.S(Json.L(json, "stutter_causes")[0], "cause"); if (cause != "CPU spike") throw new Exception("cause: " + cause);
                 });
             });
+            step("results: a CPU that is 80% busy is not called mostly idle", () =>
+            {
+                string said(int each) { string o = null; Analysed(new Dictionary<string, string[]> { ["pc-activity.csv"] = new[] { "time_s,cpu_each_logical_pct,game_cpu_pct_of_one_core" }.Concat(Enumerable.Range(1, 5).Select(s => $"{s},{each};{each};{each};{each},{each * 3}")).ToArray() }, (parts, json) => o = Text(parts, "CPU, every logical CPU")); return o; }
+                if (said(80).Contains("mostly idle") || !said(15).Contains("mostly idle")) throw new Exception(said(80) + " / " + said(15));
+            });
         }
     }
 }
