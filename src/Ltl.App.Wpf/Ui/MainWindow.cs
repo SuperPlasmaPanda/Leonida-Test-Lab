@@ -810,6 +810,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         {
             if (Runner.Cleaning) { Msg("Wait for Free up space to finish.", "Play"); return; }
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
+            if (warming != null) { Toast("Not now", $"{U.Pretty(warming)[0]}'s shaders are being warmed up: play when that is done, or stop it", Txt2C, null); return; }   // (also while it still downloads: else the game and the warm-up started together)
             if (runtimesFor != null && (runtimesFor == k.Name || Runtimes.Missing(k.Exe))) { Toast("Still downloading runtimes", $"{runtimesFor} starts when they are there.", Txt2C, null); return; }
             if (Runtimes.Missing(k.Exe))
             {
@@ -823,7 +824,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     {
                         runtimesFor = null;
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        if (Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts)
+                        if (err != null && Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts; downloaded and "missing" again: Get runtimes was pressed since, and StartPlay waits for that)
                         if (U.GameRunning()) { Toast("Runtimes downloaded", $"The game is running (a test, or one you started), so {k.Name} was not started. Press Play when it is closed.", WarnC, null); return; }
                         try { StartPlay(k, mode); SafeRefresh(); } catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
                     }));
