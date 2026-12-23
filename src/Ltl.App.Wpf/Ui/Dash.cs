@@ -345,6 +345,7 @@ namespace Ltl
             var allX = series.SelectMany(s => s.Item1).Select(p => p.X).ToList(); double span = allX.Max() - allX.Min();
             return Lines(series, new List<Tuple<double, string, string>>(), "", "fps", 170, x => DateTime.FromOADate(x).ToString(oneDay ? "HH:mm" : span <= 3 ? "ddd HH:mm" : "d MMM", U.Inv));
         }
+        static string ProgramOf(string other) => Regex.Replace(other, @" [\d.]+%$", "");   // ("Steam Client 4%": all of its name, not its first word)
         UIElement ConditionsTool(string sel, string first, bool isFirst)
         {
             var c = CondOf(sel); if (c == null) return Tx("No record of this run's conditions.", 13, Txt3C);
@@ -368,11 +369,12 @@ namespace Ltl
                 if (dd.DpcPct != null) item("Driver time", $"{dd.DpcPct:0.0}%", dd.DpcPct >= 2 && (dr?.DpcPct == null || dd.DpcPct > dr.DpcPct * 2), "CPU time in drivers (DPC and interrupts) while timed" + (dr?.DpcPct != null ? $"\n#1: {dr.DpcPct:0.0}%" : ""));
                 if (dd.CompileEvents > 0 || LogTells(sel)) item("Warm-up", dd.CompileEvents == 0 ? "done" : dd.CompileEvents + " shader lines", dd.CompileEvents > 0, dd.CompileEvents == 0 ? "No shader or pipeline work in the game's log while timed" : "Shader or pipeline work while timed: not fully warmed up\n" + string.Join("\n", dd.CompileLines));
             }
-            var extra = r == null ? new List<string>() : c.Others.Where(o => !r.Others.Any(x => x.Split(' ')[0] == o.Split(' ')[0])).ToList();
+            var extra = r == null ? new List<string>() : c.Others.Where(o => !r.Others.Any(x => ProgramOf(x) == ProgramOf(o))).ToList();
             item("Also running", c.Others.Count == 0 ? "nothing over 1% CPU" : string.Join(", ", c.Others), extra.Count > 0, extra.Count > 0 ? "Not running during #1's test: " + string.Join(", ", extra) : "Programs using 1% of the CPU or more while timed");
             var sp = new StackPanel(); sp.Children.Add(wrap);
             int diffs = wrap.Children.OfType<StackPanel>().Count(s => ((TextBlock)s.Children[1]).Text.StartsWith("⚠"));
-            if (!isFirst) sp.Children.Add(Tx(diffs == 0 ? "The same as #1's test: a fair comparison." : diffs + (diffs == 1 ? " thing differs" : " things differ") + " from #1's test: the comparison is less fair.", 11, diffs == 0 ? GoodC : WarnC));
+            if (!isFirst && diffs == 0 && r?.Driver == null && r?.TempV == null) sp.Children.Add(Tx("#1's test has no record of its conditions: it can't be told whether the comparison is fair.", 11, Txt3C));
+            else if (!isFirst) sp.Children.Add(Tx(diffs == 0 ? "The same as #1's test: a fair comparison." : diffs + (diffs == 1 ? " thing differs" : " things differ") + " from #1's test: the comparison is less fair.", 11, diffs == 0 ? GoodC : WarnC));
             return sp;
         }
 
