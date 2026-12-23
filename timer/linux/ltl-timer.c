@@ -43,7 +43,10 @@ static void block_make(void)
     Block *b = mmap(0, sizeof(Block), PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (b == MAP_FAILED) { SAY("no shared memory: %m"); return; }
     b->version = 1; b->pid = getpid(); atomic_thread_fence(memory_order_release); memcpy(b->magic, "LTLFRAM1", 8); block = b;
 }
-__attribute__((destructor)) static void block_remove(void) { if (block) { shm_unlink(blockName); shm_unlink(pictureName); } }
+__attribute__((destructor)) static void block_remove(void)   // (not by a copy the game made of itself, fork: the block is the game's)
+{
+    if (block && (int)block->pid == getpid()) { shm_unlink(blockName); shm_unlink(pictureName); }
+}
 static bool asked(void) { return block && now() - atomic_load_explicit(&block->asked, memory_order_relaxed) < 2000000000ll; }
 
 // ---- instances and devices ----
@@ -323,7 +326,8 @@ static void *reader(void *x)
                 Pending *p = &d->pending[f->frame[k] % WAITING]; double from = (double)(t[0] & f->mask) * d->period + d->offset, to = (double)(t[2] & f->mask) * d->period + d->offset;
                 // (each engine's own time: work of two queues of one kind at once counts once, as one engine's does)
                 if (to >= from) { int64_t a = (int64_t)from > f->until ? (int64_t)from : f->until; if ((int64_t)to > a) { atomic_fetch_add(&block->second.busy[f->kind], (int64_t)to - a); f->until = (int64_t)to; } } else atomic_fetch_add(&block->second.missed, 1);
-                if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
+                // (a thread that was held up between looking at the frame and taking its stamps: that frame is already told, and its place is a later one's)
+                if (f->frame[k] < atomic_load(&d->finished)) ; else if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
                 d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], 2); atomic_fetch_sub(&p->open, 1);
             }
             uint64_t tail = atomic_load(&f->tail); while (tail < head && atomic_load(&f->used[tail % SLOTS]) == 2) { atomic_store(&f->used[tail % SLOTS], 0); tail++; } atomic_store(&f->tail, tail);

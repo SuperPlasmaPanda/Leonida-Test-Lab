@@ -203,7 +203,8 @@ struct Cmd
     int targets = 0; uint32_t w = 0, h = 0; bool depth = false, inside = false, quiet = false; uint32_t targetsKey = NONE;   // what it draws into now. quiet: nothing may be written here now (several views at once, or a pass made of other lists)
     VkRenderPass pass = VK_NULL_HANDLE; uint32_t subpass = 0;
     Trail* trail = nullptr; uint32_t slot = 0, step = 0, stepKey = NONE;
-    std::vector<uint32_t> labels;   // the game's own names for the work now (its debug labels), the innermost last
+    std::vector<uint32_t> labels;   // the game's own names for the work now (its debug labels), the innermost last; NONE: one whose name was not taken
+    uint32_t Label() const { for (size_t i = labels.size(); i-- > 0;) if (labels[i] != NONE) return labels[i]; return NONE; }
 };
 std::shared_mutex g_cmdsLock; auto& g_cmds = *new std::unordered_map<VkCommandBuffer, std::unique_ptr<Cmd>>; std::atomic<uint64_t> g_cmdsGen{1};
 Cmd* CmdOf(VkCommandBuffer c)
@@ -236,7 +237,7 @@ void Step(Cmd* m, uint32_t key)
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb) + 4, m->step - 1);
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb), m->step);
 }
-inline void Mark(Cmd* m, uint32_t key) { if (!m->labels.empty()) key = m->labels.back(); if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }   // (inside a label of the game's: the work is the label's)
+inline void Mark(Cmd* m, uint32_t key) { if (uint32_t l = m->Label(); l != NONE) key = l; if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }   // (inside a label of the game's: the work is the label's)
 
 uint32_t TargetsKey(Cmd* m)
 {
@@ -278,7 +279,7 @@ bool TestLoss() { return g_removeAt > 0 && (NowMs() - g_startMs) / 1000.0 >= g_r
 // ---- a frame's end ----
 void FrameEnded(double ms)
 {
-    static double usual = 0; static uint64_t n = 0;
+    static double usual = 0; static uint64_t n = 0, row = 0;
     uint64_t pipes = Take(g_fr, &Counts::pipelines), pipeUs = Take(g_fr, &Counts::pipelineUs), made = Take(g_fr, &Counts::madeBytes), waitUs = Take(g_fr, &Counts::waitUs), subUs = Take(g_fr, &Counts::submitUs), presUs = Take(g_fr, &Counts::presentUs);
     Take(g_fr, &Counts::rays); Take(g_fr, &Counts::builds); Take(g_fr, &Counts::otherWaitUs);
     if (ms <= 0) return; n++;
@@ -292,8 +293,9 @@ void FrameEnded(double ms)
         if (subUs >= 5000) add(Text("submit took %.0f ms", subUs / 1000.0));
         if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
         Say(Text("stutter: %.0f ms (usually %.0f): ", ms, usual) + why);
+        if (++row >= 10) { usual = ms; row = 0; }   // (that many in a row are the new pace, a menu left for the world for one, and no stutters)
     }
-    else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
+    else row = 0, usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
 }
 void Presented()
 {
@@ -315,10 +317,10 @@ void Land(Dev* d)
         Flight& f = waiting.front(); Rec* r = f.rec.get(); auto& end = r->chunks.back(); uint64_t done[2] = {0, 0};
         VkResult is = d->GetQueryPoolResults(d->it, d->pool, (uint32_t)end.idx * CHUNK + end.used - 1, 1, sizeof done, done, sizeof done, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
         if (is < 0 || !done[1]) { if (NowMs() - f.sentMs > 10000) { waiting.pop_front(); continue; } break; }   // (after 10 s: never coming)
-        std::vector<uint64_t> t; for (auto& c : r->chunks) { size_t at = t.size(); t.resize(at + c.used); d->GetQueryPoolResults(d->it, d->pool, (uint32_t)c.idx * CHUNK, c.used, c.used * 8ull, &t[at], 8, VK_QUERY_RESULT_64_BIT); }
+        std::vector<uint64_t> t; bool whole = true; for (auto& c : r->chunks) { size_t at = t.size(); t.resize(at + c.used); whole &= !d->GetQueryPoolResults(d->it, d->pool, (uint32_t)c.idx * CHUNK, c.used, c.used * 8ull, &t[at], 8, VK_QUERY_RESULT_64_BIT); }   // (whole: not sent again by the game just now, which begins its stamps anew: some would be 0)
         // Compute is named by the draws it follows on its queue (work lands in the order the queue ran it): the same in every build, where its programs are not.
         std::string& last = d->lastDraw[queue]; std::lock_guard<std::mutex> l(g_sumsLock);
-        for (size_t i = 0; i + 1 < t.size() && i < r->marks.size(); i++)
+        for (size_t i = 0; whole && i + 1 < t.size() && i < r->marks.size(); i++)
         {
             if (t[i + 1] < t[i]) continue; double ms = (double)(t[i + 1] - t[i]) * d->period / 1e6; uint32_t k = r->marks[i];
             std::string name = k == g_keyStart ? std::string("before the list's first work (barriers, clears)") : NameOf(k);
@@ -381,7 +383,7 @@ CALL(VkResult, BeginCommandBuffer, VkCommandBuffer c, const VkCommandBufferBegin
     if (d->stamps && g_level.load(std::memory_order_relaxed) == 2 && g_sampled.load(std::memory_order_relaxed))
     {
         m->rec = std::make_shared<Rec>(); m->rec->d = d; m->rec->compute = m->compute; m->rec->again = !(i->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT); g_stamped.fetch_add(1, std::memory_order_relaxed);
-        Stamp(m, g_keyStart);
+        Stamp(m, g_keyStart); if (m->rec->chunks.empty()) m->rec.reset();   // (no room for its stamps: it goes untimed as a whole. Later, inside a pass, fresh stamps could not be made ready)
     }
     return r;
 }
@@ -415,8 +417,8 @@ void PassInto(Cmd* m, VkRenderPass pass, uint32_t sub, uint32_t w, uint32_t h, b
 Size FrameSize(const VkRenderPassBeginInfo* i) { std::shared_lock<std::shared_mutex> l(g_thingsLock); auto f = g_frames.find(i->framebuffer); return f != g_frames.end() ? f->second : Size{ i->renderArea.extent.width, i->renderArea.extent.height }; }
 CALL(void, CmdBeginRenderPass, VkCommandBuffer c, const VkRenderPassBeginInfo* i, VkSubpassContents s) { if (Cmd* m = CmdOf(c)) { Size z = FrameSize(i); PassInto(m, i->renderPass, 0, z.w, z.h, s != VK_SUBPASS_CONTENTS_INLINE); } DevOf(c)->CmdBeginRenderPass(c, i, s); }
 CALL(void, CmdBeginRenderPass2, VkCommandBuffer c, const VkRenderPassBeginInfo* i, const VkSubpassBeginInfo* s) { if (Cmd* m = CmdOf(c)) { Size z = FrameSize(i); PassInto(m, i->renderPass, 0, z.w, z.h, s->contents != VK_SUBPASS_CONTENTS_INLINE); } DevOf(c)->CmdBeginRenderPass2(c, i, s); }
-CALL(void, CmdNextSubpass, VkCommandBuffer c, VkSubpassContents s) { DevOf(c)->CmdNextSubpass(c, s); if (Cmd* m = CmdOf(c)) PassInto(m, m->pass, m->subpass + 1, m->w, m->h, m->quiet || s != VK_SUBPASS_CONTENTS_INLINE); }
-CALL(void, CmdNextSubpass2, VkCommandBuffer c, const VkSubpassBeginInfo* s, const VkSubpassEndInfo* e) { DevOf(c)->CmdNextSubpass2(c, s, e); if (Cmd* m = CmdOf(c)) PassInto(m, m->pass, m->subpass + 1, m->w, m->h, m->quiet || s->contents != VK_SUBPASS_CONTENTS_INLINE); }
+CALL(void, CmdNextSubpass, VkCommandBuffer c, VkSubpassContents s) { if (Cmd* m = CmdOf(c)) PassInto(m, m->pass, m->subpass + 1, m->w, m->h, m->quiet || s != VK_SUBPASS_CONTENTS_INLINE); DevOf(c)->CmdNextSubpass(c, s); }   // (first noted: in a part made of other lists nothing may be written)
+CALL(void, CmdNextSubpass2, VkCommandBuffer c, const VkSubpassBeginInfo* s, const VkSubpassEndInfo* e) { if (Cmd* m = CmdOf(c)) PassInto(m, m->pass, m->subpass + 1, m->w, m->h, m->quiet || s->contents != VK_SUBPASS_CONTENTS_INLINE); DevOf(c)->CmdNextSubpass2(c, s, e); }
 void Out(VkCommandBuffer c) { if (Cmd* m = CmdOf(c)) m->inside = m->quiet = false; }
 CALL(void, CmdEndRenderPass, VkCommandBuffer c) { DevOf(c)->CmdEndRenderPass(c); Out(c); }
 CALL(void, CmdEndRenderPass2, VkCommandBuffer c, const VkSubpassEndInfo* e) { DevOf(c)->CmdEndRenderPass2(c, e); Out(c); }
@@ -480,13 +482,13 @@ uint32_t LabelKey(const char* name)
 }
 CALL(void, CmdBeginDebugUtilsLabelEXT, VkCommandBuffer c, const VkDebugUtilsLabelEXT* i)
 {
-    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdBeginDebugUtilsLabelEXT(c, i); if (!m || g_level.load(std::memory_order_relaxed) != 2) return;
-    uint32_t k = LabelKey(i ? i->pLabelName : nullptr); if (k == NONE) return; m->labels.push_back(k); if (m->rec || m->trail) Mark(m, k);
+    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdBeginDebugUtilsLabelEXT(c, i); if (!m) return;
+    uint32_t k = g_level.load(std::memory_order_relaxed) == 2 ? LabelKey(i ? i->pLabelName : nullptr) : NONE; m->labels.push_back(k); if (k != NONE && (m->rec || m->trail)) Mark(m, k);   // (one not taken is kept too: its end must not end the label around it)
 }
 CALL(void, CmdEndDebugUtilsLabelEXT, VkCommandBuffer c)
 {
     Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdEndDebugUtilsLabelEXT(c); if (!m || m->labels.empty()) return;
-    m->labels.pop_back(); if (!m->labels.empty() && (m->rec || m->trail)) Mark(m, m->labels.back());
+    uint32_t ended = m->labels.back(); m->labels.pop_back(); if (uint32_t k = m->Label(); ended != NONE && k != NONE && (m->rec || m->trail)) Mark(m, k);
 }
 CALL(void, GetDeviceQueue, VkDevice it, uint32_t f, uint32_t i, VkQueue* q) { DevOf(it)->GetDeviceQueue(it, f, i, q); }
 CALL(void, GetDeviceQueue2, VkDevice it, const VkDeviceQueueInfo2* i, VkQueue* q) { DevOf(it)->GetDeviceQueue2(it, i, q); }
@@ -741,7 +743,7 @@ void Start()
     uint8_t* b = (uint8_t*)m; uint32_t version = 1, pid = (uint32_t)getpid(); memcpy(b + 8, &version, 4); memcpy(b + PID_AT, &pid, 4); strcpy((char*)b + BUILD_AT, "card timer"); std::atomic_thread_fence(std::memory_order_release); memcpy(b, "LTLHOOK1", 8); g_block = b;
     pthread_t t; if (pthread_create(&t, nullptr, Keep, nullptr)) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
 }
-__attribute__((destructor)) void Stop() { if (g_block) shm_unlink(g_blockName); Log("the game is closing"); }
+__attribute__((destructor)) void Stop() { if (!g_block || *(uint32_t*)(g_block + PID_AT) != (uint32_t)getpid()) return; shm_unlink(g_blockName); Log("the game is closing"); }   // (not by a copy the game made of itself, fork: the block is the game's)
 
 // ---- instances and devices ----
 struct Inst { void* key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; };
