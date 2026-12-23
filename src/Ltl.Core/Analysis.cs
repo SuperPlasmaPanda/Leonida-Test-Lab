@@ -679,7 +679,7 @@ namespace Ltl
                     if (both.Count > 0)
                     {
                         BarChart(F("analysis-vs-fastest.png"), $"Slower than {best} by (ms)", both.Where(x => x.D > 0).Select(x => Tuple.Create(x.Item1, x.D)).ToList(), "ms more");
-                        add($"Against the fastest build on this PC ({best}, {bestFps:0.0} fps)", "The same log lines in both builds, biggest difference first. Positive: this run is slower there.", "analysis-vs-fastest.png",
+                        add($"Against the fastest other build on this PC ({best}, {bestFps:0.0} fps)", "The same log lines in both builds, biggest difference first. Positive: this run is slower there.", "analysis-vs-fastest.png",
                             new[] { "| Part of the frame | This run (ms) | Fastest (ms) | Difference (ms) |", "|---|---|---|---|" }.Concat(both.Select(x => $"| {x.Item1} | {x.Mine:0.00} | {x.Theirs:0.00} | {x.D:+0.00;-0.00} |")).ToList(), "vs_fastest");
                     }
                 }
