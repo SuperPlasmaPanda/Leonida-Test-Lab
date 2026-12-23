@@ -56,6 +56,9 @@ namespace Ltl
             return byType.Count == 0 ? 0 : byType.Values.Max();
         }
 
+        // An engine counter's kind: "..._engtype_3D". A card with several compute engines numbers them ("Compute_0" on NVIDIA,
+        // "Compute 0" on AMD).
+        internal static bool EngineIs(string instance, string kind) => System.Text.RegularExpressions.Regex.IsMatch(instance, "engtype_" + kind + @"([_ ]\d+)?$");
         public static Thread Start(int gamePid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes = null)
         {
             var t = new Thread(() => { try { Record(gamePid, seconds, outFile, stop, shaderBytes); } catch { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
@@ -102,7 +105,7 @@ namespace Ltl
                 if (i % 10 == 0) refreshGpu();
                 var now = ran.Elapsed.TotalSeconds; var cpuNow = gameCpuS();
                 double? gameCpu = cpuNow != null && lastCpu != null ? 100 * (cpuNow - lastCpu) / Math.Max(0.001, now - lastT) : null; lastCpu = cpuNow; lastT = now;
-                Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => k.Key.EndsWith("engtype_" + ty) && mine(k.Key)).Sum(k => V(k.Value) ?? 0));
+                Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => EngineIs(k.Key, ty) && mine(k.Key)).Sum(k => V(k.Value) ?? 0));
                 double ded = 0, sh = 0; foreach (var k in gpuMem.Values) { ded += V(k[0]) ?? 0; sh += V(k[1]) ?? 0; }
                 var perf = V(cpuPerf); var freq = V(cpuFreq);
                 double? busiest = null; var each = new List<string>(); foreach (var c in perCpu) { var v = V(c); if (v != null && (busiest == null || v > busiest)) busiest = v; each.Add(v == null ? "" : Math.Round(Math.Min(100, v.Value)).ToString(U.Inv)); }
