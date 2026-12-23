@@ -849,14 +849,19 @@ namespace Ltl
 
             Add("wait_for_runs", "Waits until runs are finished (or the time is up) and returns each one's status and fps. Use after queue_benchmark; call again if some are still going.", new[] { "labels:strings:Run names", "timeout_seconds:integer:Longest wait (default 240, at most 900)" }, new[] { "labels" }, a =>
             {
-                var labels = Json.L(a, "labels").Select(x => Convert.ToString(x, U.Inv)).ToList(); var end = DateTime.Now.AddSeconds(Math.Min(900, I(a, "timeout_seconds", 240))); List<D> st;
+                var labels = Json.L(a, "labels").Select(x => Convert.ToString(x, U.Inv)).ToList(); var end = DateTime.Now.AddSeconds(Math.Min(900, I(a, "timeout_seconds", 240))); List<D> st; var gone = new List<string>();
                 while (true)
                 {
-                    st = labels.Select(l => { var s = Status(l) ?? ""; bool fin = Regex.IsMatch(s, "^(done|not run|build failed)"); var pm = fin ? Data.PmStats(l) : null; return new D { ["label"] = l, ["status"] = s == "" ? null : s, ["finished"] = fin, ["fps"] = pm != null ? (object)Math.Round(pm[0], 2) : null }; }).ToList();
-                    if (st.All(x => (bool)x["finished"]) || DateTime.Now >= end) break;
+                    st = labels.Select(l => { var s = Status(l) ?? ""; bool fin = Data.Over(s); var pm = fin ? Data.PmStats(l) : null; return new D { ["label"] = l, ["status"] = s == "" ? null : s, ["finished"] = fin, ["fps"] = pm != null ? (object)Math.Round(pm[0], 2) : null }; }).ToList();
+                    // (a name that is nowhere, cancelled or misspelt, never finishes. Looked at twice: a test is between two folders for a moment)
+                    var was = gone; gone = st.Where(x => !(bool)x["finished"] && NameInUse((string)x["label"]) == null).Select(x => (string)x["label"]).ToList();
+                    bool nothing = st.All(x => (bool)x["finished"] || (was.Contains((string)x["label"]) && gone.Contains((string)x["label"])));
+                    if (nothing || DateTime.Now >= end) break;
                     Thread.Sleep(5000);
                 }
-                return new D { ["all_finished"] = st.All(x => (bool)x["finished"]), ["runs"] = st, ["current_run"] = CurrentRun(), ["window_open"] = WindowOpen() };
+                var o = new D { ["all_finished"] = st.All(x => (bool)x["finished"]), ["runs"] = st, ["current_run"] = CurrentRun(), ["window_open"] = WindowOpen() };
+                if (gone.Count > 0) o["not_there"] = $"No test of this name is queued, going on or finished (cancelled, or misspelt): {string.Join(", ", gone)}";
+                return o;
             });
 
             Add("cancel_queued", "Removes queued tests that have not started: by run name, by setup name (all its runs), or all.", new[] { "label:string:A run name, or a setup name (all its runs)", "all:boolean:Everything queued" }, null, a =>
