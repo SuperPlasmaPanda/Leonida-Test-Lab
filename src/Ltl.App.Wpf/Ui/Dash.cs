@@ -142,8 +142,8 @@ namespace Ltl
         }
 
         // ---------- the tools under the leaderboard ----------
-        List<BuildLine> benchLines = new List<BuildLine>();
-        BoardRow DashPick() => cmp[0] ?? benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
+        List<BuildLine> benchLines = new List<BuildLine>(), foundLines = new List<BuildLine>();   // (every build of the board, and those the search leaves)
+        BoardRow DashPick() => cmp[0] ?? foundLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
         UIElement Dashboard()
         {
             var sel = DashPick(); var first = benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;

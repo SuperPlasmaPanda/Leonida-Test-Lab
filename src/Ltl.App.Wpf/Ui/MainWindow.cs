@@ -458,9 +458,7 @@ namespace Ltl
                 var older = new HashSet<string>(every.Where(b => every.Any(o => BuildVersion.Newer(o.Build, b.Build))).Select(b => b.Key));
                 int nArch = every.Count(b => arch.Contains(m + "|" + b.Key) || older.Contains(b.Key));
                 var ab = E<Button>("Arch" + m); ab.Visibility = nArch > 0 ? Visibility.Visible : Visibility.Collapsed; ab.Content = showArchived ? "hide archived" : $"archived ({nArch})";
-                var filter = filters[m];
-                var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key)))
-                    .Where(b => filter == "" || (b.Key + " " + b.Build + " " + noteOf(m, b.Key)).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();   // (all of them: a build's average, its Play card and the agents' lists are made from these rows)
+                var list = every.Where(b => showArchived || !(arch.Contains(m + "|" + b.Key) || older.Contains(b.Key))).ToList();   // (all of them, whatever the search says: a build's average and place, its Play card and the agents' lists are made from these rows)
                 double top = list.Count > 0 ? list[0].Med : 1, bl = list.Count > 0 ? list[list.Count - 1].Med : 0;
                 int i = 0; var items = new List<BoardRow>();
                 var allRuns = list.SelectMany(b => b.Fpss).ToList(); double axLo = allRuns.Count > 0 ? allRuns.Min() : 0, axHi = allRuns.Count > 0 ? allRuns.Max() : 1; if (axHi - axLo < 1) { axLo -= 0.5; axHi += 0.5; }
