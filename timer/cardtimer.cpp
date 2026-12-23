@@ -689,6 +689,7 @@ void FrameEnded(double ms, IDXGISwapChain* sc)
         if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
         snprintf(b, sizeof b, "stutter: %.0f ms (usually %.0f): ", ms, usual);
         Say(std::string(b) + why);
+        usual = usual * 0.95 + std::min(ms, usual * 2.5) * 0.05;   // (a little: a game that stays slower, out of its menu, soon has that as its usual)
     }
     else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
     // the output size (the swap chain), now and then
