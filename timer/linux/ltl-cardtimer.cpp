@@ -317,10 +317,10 @@ void Land(Dev* d)
         Flight& f = waiting.front(); Rec* r = f.rec.get(); auto& end = r->chunks.back(); uint64_t done[2] = {0, 0};
         VkResult is = d->GetQueryPoolResults(d->it, d->pool, (uint32_t)end.idx * CHUNK + end.used - 1, 1, sizeof done, done, sizeof done, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
         if (is < 0 || !done[1]) { if (NowMs() - f.sentMs > 10000) { waiting.pop_front(); continue; } break; }   // (after 10 s: never coming)
-        std::vector<uint64_t> t; for (auto& c : r->chunks) { size_t at = t.size(); t.resize(at + c.used); d->GetQueryPoolResults(d->it, d->pool, (uint32_t)c.idx * CHUNK, c.used, c.used * 8ull, &t[at], 8, VK_QUERY_RESULT_64_BIT); }
+        std::vector<uint64_t> t; bool whole = true; for (auto& c : r->chunks) { size_t at = t.size(); t.resize(at + c.used); whole &= !d->GetQueryPoolResults(d->it, d->pool, (uint32_t)c.idx * CHUNK, c.used, c.used * 8ull, &t[at], 8, VK_QUERY_RESULT_64_BIT); }   // (whole: not sent again by the game just now, which begins its stamps anew: some would be 0)
         // Compute is named by the draws it follows on its queue (work lands in the order the queue ran it): the same in every build, where its programs are not.
         std::string& last = d->lastDraw[queue]; std::lock_guard<std::mutex> l(g_sumsLock);
-        for (size_t i = 0; i + 1 < t.size() && i < r->marks.size(); i++)
+        for (size_t i = 0; whole && i + 1 < t.size() && i < r->marks.size(); i++)
         {
             if (t[i + 1] < t[i]) continue; double ms = (double)(t[i + 1] - t[i]) * d->period / 1e6; uint32_t k = r->marks[i];
             std::string name = k == g_keyStart ? std::string("before the list's first work (barriers, clears)") : NameOf(k);
@@ -383,7 +383,7 @@ CALL(VkResult, BeginCommandBuffer, VkCommandBuffer c, const VkCommandBufferBegin
     if (d->stamps && g_level.load(std::memory_order_relaxed) == 2 && g_sampled.load(std::memory_order_relaxed))
     {
         m->rec = std::make_shared<Rec>(); m->rec->d = d; m->rec->compute = m->compute; m->rec->again = !(i->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT); g_stamped.fetch_add(1, std::memory_order_relaxed);
-        Stamp(m, g_keyStart);
+        Stamp(m, g_keyStart); if (m->rec->chunks.empty()) m->rec.reset();   // (no room for its stamps: it goes untimed as a whole. Later, inside a pass, fresh stamps could not be made ready)
     }
     return r;
 }
