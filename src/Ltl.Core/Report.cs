@@ -62,7 +62,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "3.0.1";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
+        public const string Version = "3.0.2";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
         // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
         // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
         public static bool TestCopy;
