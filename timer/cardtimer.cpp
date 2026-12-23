@@ -549,9 +549,11 @@ int InsnLen(const uint8_t* p, int& rip)
     }
     return i + imm;
 }
-// Hooks the function at `target` to go to `hook`; answers how to call the function as it was (or null).
-void* InlineHook(uint8_t* target, void* hook, const char* name)
+// Hooks the function at `target` to go to `hook`; *was: how to call the function as it was (null: not hooked). It is
+// written before the function is changed: another thread may call the function, and so the hook, at that very moment.
+void InlineHook(uint8_t* target, void* hook, const char* name, void** was)
 {
+    static std::mutex one; std::lock_guard<std::mutex> g(one);   // (one at a time: two functions can share a page, and its protection)
     for (int hops = 0; hops < 4; hops++)   // (a jump at the start: hook where it goes)
     {
         if (target[0] == 0xE9) target = target + 5 + *(int32_t*)(target + 1);
@@ -563,27 +565,27 @@ void* InlineHook(uint8_t* target, void* hook, const char* name)
     while (len < 5)
     {
         int rip; int n = InsnLen(target + len, rip);
-        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return nullptr; }
+        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return; }
         if (rip >= 0) rips[nrip++] = len + rip;
         len += n;
     }
     uint8_t* stub = NearAlloc(target, len + 14 + 14);
-    if (!stub) { Log("%s: no room near it: not hooked", name); return nullptr; }
+    if (!stub) { Log("%s: no room near it: not hooked", name); return; }
     // the trampoline: the moved instructions, then a jump back
     memcpy(stub, target, len);
-    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return nullptr; } *(int32_t*)(stub + at) = (int32_t)nd; }
+    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return; } *(int32_t*)(stub + at) = (int32_t)nd; }
     uint8_t* back = stub + len; back[0] = 0xFF; back[1] = 0x25; *(int32_t*)(back + 2) = 0; *(uint8_t**)(back + 6) = target + len;
     // the relay: a jump to the hook (anywhere)
     uint8_t* relay = back + 14; relay[0] = 0xFF; relay[1] = 0x25; *(int32_t*)(relay + 2) = 0; *(void**)(relay + 6) = hook;
     FlushInstructionCache(GetCurrentProcess(), stub, len + 28);
-    DWORD was; if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &was)) return nullptr;
+    DWORD had; if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &had)) return;
+    *was = stub; std::atomic_thread_fence(std::memory_order_seq_cst);
     uint8_t patch[16]; memset(patch, 0x90, sizeof patch); patch[0] = 0xE9; *(int32_t*)(patch + 1) = (int32_t)(relay - (target + 5));
     memcpy(target, patch, len);
-    VirtualProtect(target, len, was, &was); FlushInstructionCache(GetCurrentProcess(), target, len);
+    VirtualProtect(target, len, had, &had); FlushInstructionCache(GetCurrentProcess(), target, len);
     Log("%s hooked in the function (%d bytes moved)", name, len);
-    return stub;
 }
-#define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); tr_##name = InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name); } } while (0)
+#define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name, &tr_##name); } } while (0)
 std::mutex g_listHookLock;
 void HookList(ID3D12GraphicsCommandList* l)
 {
@@ -789,8 +791,8 @@ void HookRelease(void* obj)
     std::lock_guard<std::mutex> l(g_relLock);
     n = g_relN.load(); for (int i = 0; i < n; i++) if (g_relAt[i] == fn) return;
     if (n >= 4) return;
-    void* tr = InlineHook((uint8_t*)fn, g_relHooks[n], "Release");
-    g_relAt[n] = fn; g_relTr[n] = tr;   // (not hooked: remembered all the same, not tried again)
+    InlineHook((uint8_t*)fn, g_relHooks[n], "Release", &g_relTr[n]);
+    g_relAt[n] = fn;   // (not hooked: remembered all the same, not tried again)
     g_relN.store(n + 1, std::memory_order_release);
 }
 ORIG(CreateCommittedResource, HRESULT, ID3D12Device*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID, void**)
