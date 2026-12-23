@@ -8,7 +8,7 @@ PC holds a GitHub key.
 
 What it does with a report:
 
-1. Refuses anything that is not a report: wrong shape, unknown kind, over 16 KB, more than 5 log lines.
+1. Refuses anything that is not a report: wrong shape, unknown kind, over 256 KB, more than 5 log lines. A text that is only too long is cut.
 2. Scrubs it again (paths, emails, network and MAC addresses, Windows account ids), whatever the Lab already did.
 3. Limits one address to 20 automatic reports and 30 written with the bug button a day, counted apart. Only a salted hash of the address and the day is kept, for a day.
 4. Looks for an open issue labelled `auto-report` whose body holds the report's fingerprint
@@ -22,7 +22,7 @@ puts a "Known bug" tag on that build's Play card.
 
 ## Linux Labs (3.0)
 
-**To put the 3.0 relay online: `sh put-online.sh` in this folder** (after `npx wrangler login` once). It runs the tests, adds the database's 3.0 column if it is not there yet, and deploys.
+**To put the 3.0 relay online: `sh put-online.sh` in this folder** (after `npx wrangler login` once). It runs the tests, adds the tables and columns the database does not have yet, and deploys. The new relay needs them: without them it stores no result.
 
 Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (the owner's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
 
