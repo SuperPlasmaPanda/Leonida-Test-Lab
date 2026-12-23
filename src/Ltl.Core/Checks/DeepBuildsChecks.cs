@@ -24,6 +24,12 @@ namespace Ltl
                     Must(said.Count == 1 && said[0].Exe == own.Exe && said[0].Env == own.Env && said[0].Run == own.Run && said[0].Detect.SequenceEqual(own.Detect), own.Name + " is not in the list as its own file has it");
                 }
             });
+            step("frame generation: a test that asks for it in the settings file or as an argument means it", () =>
+            {
+                string put(string line) => string.Join(" ", FrameGenOff.Put("NEW_", w => w == "NEW_FRAME_GENERATION", new[] { "TIMED=30", line }, new Dictionary<string, string>()));
+                foreach (var l in new[] { "INI=hdr = off; frame_generation = 2x", "INI=frame_generation=3x", "ARGS=--console series-x --frame-generation 2x" }) Must(put(l) == "", "overruled: " + l);
+                foreach (var l in new[] { "INI=frame_generation = off", "INI=frame_generator = fsr", "INI=hdr = off", "ARGS=--console series-x", "ARGS=--frame-generation off" }) Must(put(l) == "NEW_FRAME_GENERATION=off", "not kept off: " + l);
+            });
         }
     }
 }

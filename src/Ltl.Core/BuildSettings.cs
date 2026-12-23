@@ -50,13 +50,17 @@ namespace Ltl
         public static bool Key(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*?_(FRAME_?GEN(ERATION)?|(DLSS|FSR|XESS|MOTION|MV)_?FG|FG)$") && !Regex.IsMatch(key, "ANTI_?LAG|REFLEX|LATENCY");
         public static bool Off(string value) => Regex.IsMatch((value ?? "").Trim(), "^(0|off|false|no|none)?$", RegexOptions.IgnoreCase);
 
+        // Whether a line of a test asks for generated frames itself: by the setting, in the build's settings file (INI=) or as an argument.
+        static readonly Regex Elsewhere = new Regex(@"^INI=(?:.*;)?\s*(?:frame_?gen(?:eration)?|(?:dlss|fsr|xess)_fg)\s*=\s*(?<v>[^;]*)|^ARGS=(?:.*\s)?--frame-?gen(?:eration)?(?:[= ](?<v>[^-\s]\S*))?(?:\s|$)", RegexOptions.IgnoreCase);
+        static bool Asks(string line) => Key(line.Split('=')[0].Trim()) || Elsewhere.Match(line.Trim()) is { Success: true } m && !(m.Groups["v"].Success && Off(m.Groups["v"].Value));
+
         // Puts frame generation off into a test's environment and answers what it did (KEY=off, or KEY= for one taken out).
         // tests: the test's own lines. One that sets frame generation itself means it, and nothing is changed.
         // The build's own switch is given where its program has it (it wins over the build's options file, where launchers
         // keep the choice); any other a launcher put into the environment is taken out, as its "off" may be another word.
         public static List<string> Put(string prefix, Func<string, bool> has, IEnumerable<string> tests, IDictionary<string, string> env)
         {
-            var did = new List<string>(); if (tests.Any(l => Key(l.Split('=')[0].Trim()))) return did;
+            var did = new List<string>(); if (tests.Any(Asks)) return did;
             var known = new[] { "FRAME_GENERATION", "FRAME_GEN" }.Select(n => prefix + n).Where(has).Take(1).ToList();   // (a program with the longer name holds the shorter one too: it is asked by its letters)
             foreach (var k in env.Keys.Where(k => Key(k) && !Off(env[k]) && !known.Contains(k)).ToList()) { env.Remove(k); did.Add(k + "="); }
             foreach (var k in known) { env[k] = "off"; did.Add(k + "=off"); }
