@@ -208,8 +208,10 @@ namespace Ltl
                 using (var p = Process.Start(psi))
                 {
                     var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } }
-                    return so.Result + se.Result;
+                    // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
+                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
+                    System.Threading.Tasks.Task.WaitAll(new[] { so, se }, 5000);
+                    return (so.IsCompleted ? so.Result : "") + (se.IsCompleted ? se.Result : "");
                 }
             }
             catch (Exception e) { return "error: " + e.Message; }
