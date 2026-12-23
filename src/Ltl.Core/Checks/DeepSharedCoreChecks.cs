@@ -157,6 +157,17 @@ namespace Ltl
                 }
                 finally { File.Delete(from); File.Delete(to); }
             });
+            if (!OperatingSystem.IsWindows()) step("a file written through a link stays a link, and keeps who may read it", () =>
+            {
+                var f = Lab.R("selftest-real.txt"); var link = Lab.R("selftest-link.txt"); U.Write(f, "a"); File.CreateSymbolicLink(link, f);
+                try
+                {
+                    U.Write(link, "b"); Must(new FileInfo(link).LinkTarget != null, "the link was replaced"); Same(U.Read(f), "b");
+                    if (OperatingSystem.IsWindows()) return;
+                    File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite); U.Write(f, "c"); Must(File.GetUnixFileMode(f) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "others may read it now");
+                }
+                finally { File.Delete(link); File.Delete(f); }
+            });
         }
     }
 }
