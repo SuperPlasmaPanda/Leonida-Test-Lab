@@ -204,6 +204,17 @@ namespace Ltl
             return new Setup { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
                 Samples = rows.Select(r => r.Fps).ToArray(), Med = Data.OfRuns(rows.Select(r => r.Fps)), Fps = U.F(Data.OfRuns(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };
         }
+        // The newest run a build's name stands for, and each build's newest run with an analysis: its plain runs when it has any, else
+        // its newest with capture tools (as SetFor); never one whose frames were partly made up, which is on no real board.
+        static IEnumerable<RunRow> NewestFirst(IEnumerable<RunRow> rows) => rows.Where(r => !r.ToolSet.Contains(RunTools.GenFrames)).Reverse().OrderBy(r => r.ToolSet == RunTools.Plain ? 0 : 1);
+        static RunRow NewestOf(IEnumerable<RunRow> rows, string build) => NewestFirst(rows.Where(r => !r.Warm && r.Fps > 0 && string.Equals(r.Build, build, StringComparison.OrdinalIgnoreCase))).FirstOrDefault();
+        static void NewestMetrics(List<RunRow> rows, List<RunRow> every, out Dictionary<string, Dictionary<string, double>> data, out Dictionary<string, Tuple<string, double>> used)
+        {
+            data = new Dictionary<string, Dictionary<string, double>>(); used = new Dictionary<string, Tuple<string, double>>();
+            foreach (var g in rows.GroupBy(r => r.Build)) foreach (var r in NewestFirst(g)) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
+            // (the pass-by-pass times come from a run of the build's own pass timer, which is slower: only its "card: " parts are taken)
+            foreach (var b in data.Keys.ToList()) { var ct = every.LastOrDefault(r => r.Build == b && r.ToolSet == RunTools.SetName(new[] { RunTools.Plain, "Card times" })); if (ct != null) foreach (var kv in BuildMap.Metrics(ExportDir(ct.Label)).Where(x => x.Key.StartsWith("card: "))) data[b][kv.Key] = kv.Value; }
+        }
         static string SetupSpec(string n)
         {
             var row = RowOf(n);
@@ -551,8 +562,10 @@ namespace Ltl
             Add("explore_result", "The result of explore_setting: the fps of each value side by side, the best one, and whether the differences are real or noise. For a resolution or upscaler-scale setting it also says what holds the game back: if fewer pixels give hardly more fps the CPU is the limit, if they give much more the graphics card is.",
                 new[] { "name:string:The exploration's name (as explore_setting answered)" }, new[] { "name" }, a =>
             {
-                string bas = S(a, "name"); var groups = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-")).GroupBy(r => r.Setup).ToList();
-                if (groups.Count < 2) return $"Fewer than two finished setups start with '{bas}-'. wait_for_runs first; list_runs with setup \"{bas}\" shows what there is.";
+                string bas = S(a, "name"); var mine = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-")).ToList();
+                var made = mine.Where(r => r.ToolSet.Contains(RunTools.GenFrames)).Select(r => r.Label).ToList(); var groups = mine.Where(r => !made.Contains(r.Label)).GroupBy(r => r.Setup).ToList();   // (frames partly made up: no real fps to compare)
+                string leftOut = made.Count == 0 ? null : "Frame generation was on, so their fps are not real frames: " + string.Join(", ", made);
+                if (groups.Count < 2) return (leftOut == null ? "" : leftOut + ". ") + $"Fewer than two finished setups start with '{bas}-'. wait_for_runs first; list_runs with setup \"{bas}\" shows what there is.";
                 var verdict = ExploreVerdict(groups.Select(g => Tuple.Create(g.Key.Substring(bas.Length + 1), g.Select(r => r.Fps).ToArray())).ToList());
                 // Which parts of the frame care about the setting: each part's time at the first value against the last
                 // (their newest runs). For a resolution setting: a part that stays the same is the floor under the fps.
@@ -562,6 +575,7 @@ namespace Ltl
                     var m1 = BuildMap.Metrics(ExportDir(ends.First().Last().Label)); var m2 = BuildMap.Metrics(ExportDir(ends.Last().Last().Label));
                     verdict["parts"] = m1.Keys.Where(m2.ContainsKey).Where(k => Math.Max(m1[k], m2[k]) >= 0.2).OrderByDescending(k => Math.Max(m1[k], m2[k])).Select(k => (object)new D { ["part"] = k, ["ms_at_" + v1] = Math.Round(m1[k], 2), ["ms_at_" + v2] = Math.Round(m2[k], 2), ["verdict"] = Math.Abs(m2[k] - m1[k]) < 0.05 * Math.Max(m1[k], m2[k]) || Math.Abs(m2[k] - m1[k]) < 0.2 ? "the same at both: does not care about this setting" : $"{100 * Math.Abs(m2[k] - m1[k]) / Math.Max(m1[k], m2[k]):0}% {(m2[k] > m1[k] ? "more" : "less")} at {v2}" }).ToList();
                 } catch { }
+                if (leftOut != null) verdict["left_out"] = leftOut;
                 return verdict;
             });
 
@@ -574,15 +588,13 @@ namespace Ltl
                 return Tools.First(t => t.Name == "explore_setting").Run(args);
             });
 
-            Add("best_of_builds", "The \"best of every build\" map: for every part of a frame that two or more builds measure the same way (PresentMon's numbers for every build, and each build's own log lines in ms), which build is fastest at it and by how much against a reference build. It shows which fork's work is worth porting. Uses each build's newest timed run; also written as a page in Results\\Comparisons.",
+            Add("best_of_builds", "The \"best of every build\" map: for every part of a frame that two or more builds measure the same way (PresentMon's numbers for every build, and each build's own log lines in ms), which build is fastest at it and by how much against a reference build. It shows which fork's work is worth porting. Uses each build's newest timed run (a plain one when it has any); also written as a page in Results\\Comparisons.",
                 new[] { "reference:string:The build to compare the others with (a build's folder name; default: the one with the highest fps)", "builds:strings:Only these builds (default: every build with a timed run)", "setup:string:Only runs whose name starts with this (to keep to one batch)" }, null, a =>
             {
                 var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList();
                 if (S(a, "setup") != null) rows = rows.Where(r => r.Label.StartsWith(S(a, "setup"))).ToList();
                 var only = Json.L(a, "builds").Select(x => Convert.ToString(x, U.Inv)).ToList(); if (only.Count > 0) rows = rows.Where(r => only.Contains(r.Build, StringComparer.OrdinalIgnoreCase)).ToList();
-                var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
-                foreach (var g in rows.GroupBy(r => r.Build))
-                    foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
+                NewestMetrics(rows, rows, out var data, out var used);
                 if (data.Count < 2) return "Fewer than two builds have a timed run with an analysis. list_runs shows the runs there are; a run gets its analysis when it ends.";
                 string reference = S(a, "reference") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(reference)) return $"The build '{reference}' has no timed run among these: {string.Join(", ", data.Keys)}.";
                 var table = BuildMap.Table(reference, data); var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, "best-of-builds.md"); File.WriteAllLines(page, BuildMap.Page(reference, table, used));
@@ -597,10 +609,7 @@ namespace Ltl
                 var every = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList(); var rows = every.Where(r => r.ToolSet == RunTools.Plain).ToList();
                 var arch = Data.Archived(); rows = rows.Where(r => !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup)).ToList();   // (setups hidden from the leaderboard stay out)
                 rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();   // (only the newest version of each build)
-                var data = new Dictionary<string, Dictionary<string, double>>(); var used = new Dictionary<string, Tuple<string, double>>();
-                foreach (var g in rows.GroupBy(r => r.Build)) foreach (var r in g.Reverse()) { var m = BuildMap.Metrics(ExportDir(r.Label)); if (m.Count == 0) continue; data[g.Key] = m; used[g.Key] = Tuple.Create(r.Label, r.Fps); break; }
-                // (the pass-by-pass times come from a run of the build's own pass timer, which is slower: only its "card: " parts are taken)
-                foreach (var b in data.Keys.ToList()) { var ct = every.LastOrDefault(r => r.Build == b && r.ToolSet == RunTools.SetName(new[] { RunTools.Plain, "Card times" })); if (ct != null) foreach (var kv in BuildMap.Metrics(ExportDir(ct.Label)).Where(x => x.Key.StartsWith("card: "))) data[b][kv.Key] = kv.Value; }
+                NewestMetrics(rows, every, out var data, out var used);
                 if (data.Count < 2) return "Fewer than two builds have a plain timed run with an analysis.";
                 string me = S(a, "build") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(me)) return $"The build '{me}' has no plain timed run among these: {string.Join(", ", data.Keys)}.";
                 var table = BuildMap.Table(me, data).Where(r => r.Best != me && !double.IsNaN(r.RefMs) && r.BestMs > 0).Take(I(a, "top", 15)).ToList();
@@ -675,7 +684,7 @@ namespace Ltl
                 new[] { "old:string:The old version: a build's folder name or a run's name", "new:string:The new version: a build's folder name or a run's name", "notes:string:The release notes or changelog of the new version, as text" }, new[] { "old", "new" }, a =>
             {
                 var all = RunsTable().Where(r => !r.Warm && r.Fps > 0).ToList();
-                Func<string, RunRow> pick = n => all.LastOrDefault(r => r.Label == n) ?? all.LastOrDefault(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase));
+                Func<string, RunRow> pick = n => all.LastOrDefault(r => r.Label == n) ?? NewestOf(all, n);
                 var o = pick(S(a, "old")); var nw = pick(S(a, "new"));
                 if (o == null || nw == null) return $"No timed run found for '{(o == null ? S(a, "old") : S(a, "new"))}' (a build's folder name or a run's name; list_runs shows them).";
                 var om = BuildMap.Metrics(ExportDir(o.Label)); var nm = BuildMap.Metrics(ExportDir(nw.Label)); if (om.Count == 0 || nm.Count == 0) return "One of the two runs has no analysis yet (a run gets it when it ends).";
@@ -726,7 +735,7 @@ namespace Ltl
             Add("why", "Answers a why-question in a few plain sentences with the numbers behind them, from everything the Test Lab recorded. One run (run): why it got the fps it did, why it stuttered, why it closed. Two (a and b; run names or builds' folder names): why one is slower than the other: the parts of the frame that differ, what each is held back by, the settings and the PC changes between them.",
                 new[] { "run:string:One run's name (or a build's folder name: its newest timed run)", "a:string:Or two to compare: the first", "b:string:The second" }, null, a =>
             {
-                var all = RunsTable(); Func<string, string> find = n => n == null ? null : (all.LastOrDefault(r => r.Label == n) ?? all.LastOrDefault(r => !r.Warm && r.Fps > 0 && string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase)))?.Label ?? (Directory.Exists(ExportDir(n)) ? n : null);
+                var all = RunsTable(); Func<string, string> find = n => n == null ? null : (all.LastOrDefault(r => r.Label == n) ?? NewestOf(all, n))?.Label ?? (Directory.Exists(ExportDir(n)) ? n : null);
                 Func<string, object> an = l => { try { return Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); } catch { return null; } };
                 if (S(a, "run") != null)
                 {
@@ -736,9 +745,11 @@ namespace Ltl
                 }
                 string la = find(S(a, "a")), lb = find(S(a, "b")); if (la == null || lb == null) return S(a, "a") == null || S(a, "b") == null ? "Give run, or both a and b." : $"No run or build named '{(la == null ? S(a, "a") : S(a, "b"))}'. list_runs gives the names.";
                 object ja = an(la), jb = an(lb); if (ja == null || jb == null) return "One of the two runs has no analysis yet (a run gets it when it ends).";
+                var untimed = new[] { Tuple.Create(la, ja), Tuple.Create(lb, jb) }.Where(x => !(U.D(Json.S(Json.At(x.Item2, "frames"), "fps_median")) > 0)).ToList();
+                if (untimed.Count > 0) return new D { ["answer"] = untimed.SelectMany(x => new[] { x.Item1 + " has no fps to compare." }.Concat(WhyOne(x.Item2))).ToList(), ["more"] = Path.Combine(ExportDir(untimed[0].Item1), "analysis.md") };   // (0 fps is not a slow run)
                 double fa = U.D(Json.S(Json.At(ja, "frames"), "fps_median")), fb = U.D(Json.S(Json.At(jb, "frames"), "fps_median")); var s = new List<string>();
                 string slow = fa <= fb ? la : lb, fast = fa <= fb ? lb : la; object js = fa <= fb ? ja : jb, jf = fa <= fb ? jb : ja; double fs = Math.Min(fa, fb), ff = Math.Max(fa, fb);
-                s.Add($"{slow} runs at {fs:0.0} fps and {fast} at {ff:0.0}: {100 * (ff - fs) / ff:0.0}% apart." + (ff - fs < 0.03 * ff ? " That is within what two runs of one build differ by: it may be noise (compare_ab_summary on several runs decides)." : ""));
+                s.Add($"{slow} runs at {fs:0.0} fps and {fast} at {ff:0.0}: {100 * (ff - fs) / ff:0.0}% apart." + (ff - fs < 0.03 * ff ? " That is within what two runs of one build differ by: it may be noise (compare or ab_summary on several runs decides)." : ""));
                 var ch = BuildMap.Changes(BuildMap.Metrics(ExportDir(fast)), BuildMap.Metrics(ExportDir(slow)), null);
                 var worse = ch.Where(c => c.ChangeMs > 0).Take(4).ToList(); var better = ch.Where(c => c.ChangeMs < 0).Take(2).ToList();
                 if (worse.Count > 0) s.Add($"{slow} takes longer at: " + string.Join("; ", worse.Select(c => $"{c.Metric} ({c.NewMs:0.0} against {c.OldMs:0.0} ms)")) + ".");
