@@ -1,7 +1,25 @@
 # Changes
 
-## Next version
+## 3.0.1
 
+- Archived results stay archived. Runs named by hand ("name-a", "name-b") that became one row in 3.0.0 came back to the leaderboard and lost their notes. Both are back as you left them
+- A shader warm-up that was cut off by closing the Test Lab no longer starts by itself at the next start. It waits, with the tests behind it, until you press Resume
+- The list of builds goes by name, with the newest version of a build first. A build is in it once, and folders whose name starts with "_" are not offered as builds
+- Benchmark page: an empty leaderboard and an empty Recent tests no longer have a "Run a test" button each. The one at the top is enough
+- Windows: "Community test" in the Run a test window turns on with one click (it took one click for each line it writes, four for most builds)
+- Camera flight: a test that a mouse or keyboard touched while it was timed is run again, and no longer counted as well. It was both, and the second try removed the first one's files, so its row had an fps and no stutters, RAM, video memory or frame time graph
+- AMD and Intel cards: a run whose game log doesn't say which upscaler it used is no longer sent to the community board as DLSS. It is not sent, and the Lab says why
+- AMD and Intel cards: the Analysis page no longer says the card was never held back by heat or power when the card doesn't tell
+- AMD cards: when the driver doesn't answer the first time (it was restarting), the card's readings no longer stay empty until the Test Lab is restarted
+- Builds that download their own parts: when the download stopped before the card's upscaler (FSR, DLSS or XeSS), or the PC got another maker's card since, the missing upscaler is downloaded at the next start. Only DirectX was looked for, so it stayed missing. If only the upscaler can't be downloaded, the game still starts
+- Play: a download that ends without DirectX's file now says so. Play started it again and again
+- Crash messages: a crash inside FSR, DLSS or XeSS names the upscaler. FSR and DLSS were called the graphics driver, and XeSS the build's own code
+- Benchmark page: a run's stutters, RAM, video memory and frame time graph no longer stay empty until the Test Lab is restarted when the next test started just as they were being read
+- A test done again under its name shows its new frames, memory and settings check. The window kept the earlier try's until the Test Lab was restarted
+- Benchmark again and the fair A/B test: when the run they copy had itself been a repeat, the new test was marked as one too. It was then not run again after a touched mouse, and one crash set the build aside
+- Community board: on a PC with two graphics cards, a run on the other card is sent with that card's memory and driver, not the main one's. A run the board refused is no longer logged as sent
+- Compare export: it says its numbers are the average of each test's runs, as they are (it said median)
+- Camera flight: the PC's and the card's readings start with the flight. They began some seconds before it, so stutter causes and average RAM, video memory and temperature were a little off. A zone that the game blacks out in its first seconds is timed from its start again
 - A finished test is never played again because the Test Lab could not write its result. The runner stopped on that error, started again and played the same test again, without end. The result is now saved another way, or the test ends with a line that says why
 - Events say so when a test is run again because the Test Lab was closed or stopped in the middle, and when the test runner itself stopped on an error
 - Automatic bug reports (only if you turned them on) are also sent when a test ends without a result for a reason that is not yours, with why each try was run again, and when the test runner stops on an error
