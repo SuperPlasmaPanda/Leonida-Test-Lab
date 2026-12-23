@@ -12,11 +12,6 @@ namespace Ltl
         internal string Mode { get; }
         internal string[] Settings { get; }
         static string Root => Path.Combine(Lab.Data, "Benchmark presets");
-        static readonly HashSet<string> Options = new HashSet<string>(new[]
-        {
-            "ROUTE", "EXTERNAL", "TIMED", "PRESS", "GUARD", "INPUT_SCRIPT", "WPR", "WPR_CSV",
-            "RGP", "CARDTIMES", "NVSMI", "AFTER", "DEEP", "INI", "FEATURES"
-        }, StringComparer.Ordinal);
         // Settings of tools taken out (PIX, in 3.0): presets saved before keep loading, without them.
         static readonly HashSet<string> Retired = new HashSet<string>(new[] { "PIX", "PIXGPU" }, StringComparer.Ordinal);
 
@@ -38,7 +33,7 @@ namespace Ltl
                 if (line.Length == 0 || line.StartsWith("#")) continue;
                 var key = QueueCheck.Key(line);
                 if (key != null && Retired.Contains(key)) continue;
-                if (key == null || !(Options.Contains(key) || QueueCheck.GameSetting(key) || QueueCheck.PassedAsIs(key)))
+                if (key == null || !(QueueCheck.TestOptions.Contains(key) || QueueCheck.GameSetting(key) || QueueCheck.PassedAsIs(key)))
                     throw new InvalidDataException("Unsupported benchmark setting " + line);
                 if (!seen.Add(key)) throw new InvalidDataException("Duplicate benchmark setting " + key);
                 values.Add(line);

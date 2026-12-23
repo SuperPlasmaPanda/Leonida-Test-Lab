@@ -16,21 +16,30 @@ namespace Ltl
 {
     public static class QueueCheck
     {
-        // Every key the runner reads (RunnerSteps.cs, Runner.cs), the Test Lab writes (WHY, FROM), or ignores as old.
-        public static readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal)
+        // The keys a person may give in the Benchmark window's settings and in a saved preset (BenchmarkPreset.Parse), with every
+        // key the window's own ticks write there. Which build runs and how it starts (REPO, EXE, ARGS, ...) is the window's: not here.
+        // Said here only: Known, below, takes them from this list.
+        public static readonly HashSet<string> TestOptions = new HashSet<string>(StringComparer.Ordinal)
         {
-            "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "FEATURES", "ARGS", "LAUNCHER", "EXTERNAL", "MAXSECONDS", "ENTERFROM",
-            "DEEP", "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS", "WPR", "WPR_CSV",
-            "PREPARE", "PREP", "GUARD", "HOME", "TARGET", "COMPILE", "TIMED", "PRESS", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "ROUTE", "FLIGHT", "PHASES",
+            "ROUTE", "EXTERNAL", "TIMED", "PRESS", "GUARD", "INPUT_SCRIPT", "WPR", "WPR_CSV",
+            "RGP", "CARDTIMES", "NVSMI", "AFTER", "DEEP", "INI", "FEATURES",
+            // COMMUNITY=1: a Community test (shared on its own); TIMER=0: without the Lab's card timer (Community.CommunityLines)
+            "COMMUNITY", "TIMER",
+        };
+        // Every key the runner reads (RunnerSteps.cs, Runner.cs), the Test Lab writes (WHY, FROM), or ignores as old.
+        public static readonly HashSet<string> Known = new HashSet<string>(TestOptions, StringComparer.Ordinal)
+        {
+            "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "ARGS", "LAUNCHER", "MAXSECONDS", "ENTERFROM",
+            "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS",
+            "PREPARE", "PREP", "HOME", "TARGET", "COMPILE", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "FLIGHT", "PHASES",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
             // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
-            "HOOK", "TIMER", "DRED", "GPUCRASHTEST",
-            // COMMUNITY=1: a Community test (shared on its own); BOARD_WHY=<SETTING>: <reason>; ...: why a changed setting was
-            // changed, shown with the run on the community board (Community.Changes)
+            "HOOK", "DRED", "GPUCRASHTEST",
+            // BOARD_WHY=<SETTING>: <reason>; ...: why a changed setting was changed, shown with the run on the community board (Community.Changes)
             // CAP=keep: the test's own frame cap, V-sync or pacing lines are kept (every other timed run is uncapped: Runner.Uncapped)
-            "COMMUNITY", "BOARD_WHY", "CAP",
+            "BOARD_WHY", "CAP",
             // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "RGP", "CARDTIMES", "INI", "NVSMI", "TOOLS", "AFTER", "ONTOP", "SCREEN", "INPUT_SCRIPT", "BENCHMARK_PRESET",
+            "TOOLS", "ONTOP", "SCREEN", "BENCHMARK_PRESET",
             // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
             // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below; PIX, PIXGPU: PIX
             // captures, taken out in 3.0, PIX=1 is refused below)

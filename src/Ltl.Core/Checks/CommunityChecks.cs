@@ -2,6 +2,7 @@
 // what the design lists, and the board shows the middle PC. Run by --regression (tests\regression.ps1).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace Ltl
@@ -255,6 +256,36 @@ namespace Ltl
                 if (l != "BEER_FRAME_RATE=unlimited BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
                 l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
                 if (l != "LARP_FRAME_RATE=1000 TIMER=0 COMMUNITY=1") throw new Exception("the Community tick: " + l);
+            });
+            step("community: Queue it and Save preset take every line the Benchmark window writes", () =>
+            {
+                // (as in Dialogs.cs: the box's text through Parse and WithDefaults, then the queue's own check)
+                var name = "selftest-" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                try
+                {
+                    foreach (var env in Engine.Prefixes.Concat(new[] { "VICTORY_", "LARP_" }).Distinct())
+                        foreach (var takes in new[] { true, false })
+                        {
+                            var tick = Community.CommunityLines(env, w => takes);
+                            foreach (var more in new[] { new[] { "WPR=0" }, new[] { "ROUTE=virage-downtown-60s", "WPR=CPU", "WPR_CSV=1" } })
+                            {
+                                var box = tick.Concat(more).ToList();
+                                var settings = BenchmarkPreset.WithDefaults(BenchmarkPreset.Parse(string.Join("\r\n", box)), false);
+                                var bad = QueueCheck.Problems(new[] { "test-r1", "REPO=" + Lab.Root, "ARGS=--console series-x" }.Concat(settings).ToList());
+                                if (bad.Count > 0 || box.Any(l => !settings.Contains(l))) throw new Exception(env + ": " + string.Join("; ", bad.Concat(box.Except(settings))));
+                            }
+                            BenchmarkPreset.Save(name, "series-x", BenchmarkPreset.Parse(string.Join("\r\n", tick)), Lab.Root);
+                            var back = BenchmarkPreset.Load(name).Settings;
+                            if (tick.Any(l => !back.Contains(l))) throw new Exception(env + ": lost in a saved preset: " + string.Join("; ", tick.Except(back)));
+                        }
+                }
+                finally { File.Delete(Path.Combine(Lab.Data, "Benchmark presets", name + ".json")); }
+                // (what the window decides itself, and typos, stay refused)
+                foreach (var l in new[] { "REPO=C:\\x", "EXE=C:\\x.exe", "ARGS=--console series-s", "FETCH=x", "LAUNCHER=0", "TIMR=0", "COMUNITY=1" })
+                {
+                    try { BenchmarkPreset.Parse(l); } catch (InvalidDataException) { continue; }
+                    throw new Exception("taken: " + l);
+                }
             });
             step("community: a run's changes from its build's defaults are worked out", () =>
             {
