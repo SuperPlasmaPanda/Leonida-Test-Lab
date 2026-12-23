@@ -49,7 +49,7 @@ export function validateResult(r, scrub = s => s) {
   if (r.low_01 != null && !num(r.low_01, 0.01, r.low_1 * 1.05)) return "bad low_01";
   if (r.stutters != null && !(Number.isInteger(r.stutters) && num(r.stutters, 0, 100000))) return "bad stutters";
   if (r.frametime_p99_ms != null && !num(r.frametime_p99_ms, 1, 2000)) return "bad frametime_p99_ms";
-  if (!num(r.seconds, 20, 3600)) return "bad seconds";
+  if (!num(r.seconds, 19.5, 3600)) return "bad seconds";   // (a test of 20 s, the shortest, less what its start and end cost: the Lab's limit too, Community.MinSeconds)
   if (r.gpu_vram_gb != null && !num(r.gpu_vram_gb, 0, 256)) return "bad gpu_vram_gb";
   // how long the CPU and the card were busy per frame (medians, PresentMon): what held this PC back
   for (const k of ["cpu_busy_ms", "gpu_busy_ms"]) if (r[k] != null && !num(r[k], 0, 2000)) return "bad " + k;
@@ -105,7 +105,7 @@ export function checkHist(r) {
   const h = r.frame_hist;
   if (!Array.isArray(h) || h.length > 4000 || h.some(p => !Array.isArray(p) || p.length !== 2 || !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0] < 0 || p[0] > 20000 || p[1] < 1)) return "bad frame_hist";
   const sorted = [...h].sort((a, b) => a[0] - b[0]), n = sorted.reduce((a, p) => a + p[1], 0);
-  if (n < 20 * 10) return "too few frames";   // (20 s, the shortest test, at 10 fps: a slow PC's run counts too)
+  if (n < 19.5 * 10) return "too few frames";   // (20 s, the shortest test, at 10 fps: a slow PC's run counts too)
   const at = q => { let c = 0; for (const [b, k] of sorted) { c += k; if (c > n * q) return b / 2 + 0.25; } return sorted[sorted.length - 1][0] / 2 + 0.25; };
   const med = at(0.5), p99 = at(0.99), secs = sorted.reduce((a, [b, k]) => a + (b / 2 + 0.25) * k, 0) / 1000;
   // (a bucket is half a millisecond wide, its middle up to 0.25 ms off: at 200 fps that alone is 10 fps)

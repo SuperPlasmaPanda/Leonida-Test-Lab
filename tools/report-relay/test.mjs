@@ -123,7 +123,7 @@ assert.equal(validateResult({ ...res, system: "mac" }), "unknown system");
 const lw = groupBoard(pcRows([{ ...rv, pc: "p1", received: "" }, { ...lv, pc: "p2", received: "" }]));
 assert.equal(lw.length, 2, "Linux and Windows runs were mixed"); assert.deepEqual(lw.map(r => r.system).sort(), ["linux", "windows"]);
 assert.equal(pcRows([{ ...rv, system: undefined, pc: "p1", received: "" }])[0].system, "windows", "a stored row from before 3.0 was not Windows");
-assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds");
+assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds"); assert.equal(validateResult({ ...res, seconds: 19.4 }), "bad seconds");
 assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
 assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
 assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
@@ -230,7 +230,7 @@ assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p9
 assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 150) }), "too few frames");
 // a slow PC's shortest test (20 s, the Lab's own setting) counts, and so does a very fast one
 { const at = (ms, slow, secs) => { const n = Math.round(secs * 1000 / ms), f = 1000 / ms, l = 1000 / slow; return validateResult({ ...res, fps_median: f, fps_average: f, low_1: l, low_01: l, frametime_p99_ms: slow, seconds: secs, cpu_busy_ms: ms * 0.9, gpu_busy_ms: ms * 0.5, frame_hist: hist(ms, slow, n) }); };
-  assert.equal(typeof at(40, 60, 20), "object", "25 fps for 20 s was refused: " + at(40, 60, 20)); assert.equal(typeof at(5, 7, 44), "object", "200 fps was refused: " + at(5, 7, 44)); }
+  assert.equal(typeof at(40, 60, 20), "object", "25 fps for 20 s was refused: " + at(40, 60, 20)); assert.equal(typeof at(100, 100, 19.9), "object", "10 fps for 20 s was refused: " + at(100, 100, 19.9)); assert.equal(typeof at(5, 7, 44), "object", "200 fps was refused: " + at(5, 7, 44)); }
 assert.equal(validateResult({ ...res, lab_version: "3.0." + "1".repeat(9000) }), "bad lab_version");
 assert.equal(validateResult({ ...res, build_name: "\u202eADKOV\u200b" }).build_name, "ADKOV", "a name can turn the board's text around");
 // two names without a Latin letter are two builds
