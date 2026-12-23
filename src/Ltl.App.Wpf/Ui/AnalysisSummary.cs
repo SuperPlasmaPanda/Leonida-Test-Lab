@@ -202,7 +202,7 @@ namespace Ltl
                 tile(Nf("frametime_p99_ms", "0.0", " ms"), "99% of frames under", TxtC, null);
                 tile(Nf("frametime_max_ms", "0.0", " ms"), "longest frame", N("frametime_max_ms") > 100 ? WarnC : TxtC, null);
                 tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames that took over twice the median");
-                if (cap > 0) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
+                if (cap > 0 && !double.IsNaN(N("fps_median"))) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
                 sp.Children.Add(panel(strip));
                 // 2. what limited it
                 string lim = Json.S(fr, "limited_by") ?? ""; double cpu = N("cpu_busy_ms_median"), gpu = N("gpu_busy_ms_median"), ft = N("frametime_median_ms");
