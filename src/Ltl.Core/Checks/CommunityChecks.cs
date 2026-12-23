@@ -67,6 +67,17 @@ namespace Ltl
                 if (Community.Why(RunOf(59.8, cap: "60"), Check(), Spread(59.8), 144) == null) throw new Exception("a run held by its 60 cap was shared");
                 if (Community.Why(RunOf(41.2, cap: "60"), Check(), Spread(41.2), 144) != null) throw new Exception("a run well under its cap was refused");
             });
+            step("community: a flight timed before 3.0.1 (through a black screen) is not shared, and is on a leaderboard of its own", () =>
+            {
+                var flight = new Measurement { Trigger = "fixed:0", Seconds = 60, RouteHash = "r", ScriptHash = "" };
+                var now = RunOf(41.2, route: "virage"); now["measurement"] = D("key", flight.Key);
+                var why = Community.Why(now, Check(), Spread(41.2), 144); if (why != null) throw new Exception("a flight timed now was refused: " + why);
+                var before = RunOf(41.2, route: "virage"); before["measurement"] = D("key", "v1/fixed:0/60/r//0");
+                if (Community.Why(before, Check(), Spread(41.2), 144) == null) throw new Exception("a flight of the old timing was shared");
+                if (flight.Key == "v1/fixed:0/60/r//0") throw new Exception("old and new flights are one kind of test");
+                var spin = new Measurement { Trigger = "deck", Seconds = 44, RouteHash = "", ScriptHash = "" };
+                if (spin.Key != "v1/deck/44///0") throw new Exception("a deck spin's kind changed: " + spin.Key);
+            });
             step("community: the picture size is the game's, never the monitor's", () =>
             {
                 var noLog = D("upscaler", D("mode", "quality", "ratio", 0.667, "ray_reconstruction", true), "items", new List<object>());

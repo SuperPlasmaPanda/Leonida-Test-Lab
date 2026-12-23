@@ -23,6 +23,8 @@ export function validateResult(r, scrub = s => s) {
   if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
   if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
   if (!TESTS.includes(r.test)) return "unknown test";
+  // (a Lab before 3.0.1 timed its flights through the black screen after loading: they read too high)
+  if (r.test === "camera-flight") { const [a, b, c] = r.lab_version.split(".").map(Number); if (a < 3 || (a === 3 && b === 0 && c < 1)) return "camera flights need Test Lab 3.0.1 or newer"; }
   if (!MODES.includes(r.dlss_mode)) return "unknown dlss_mode";
   if (typeof r.rr !== "boolean") return "bad rr";
   if (r.upscaler != null && !UPSCALERS.includes(r.upscaler)) return "unknown upscaler";

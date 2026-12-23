@@ -146,9 +146,12 @@ import { forClient } from "./results.js";
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
 assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
 // a camera flight is timed by PresentMon too: it needs its frame times, and they must give its summary
-assert.equal(validateResult({ ...res, test: "camera-flight", frame_hist: null }), "a camera flight needs its frame_hist");
-assert.equal(typeof validateResult({ ...res, test: "camera-flight" }), "object", "a camera flight with its frame times was refused");
-assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
+assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", frame_hist: null }), "a camera flight needs its frame_hist");
+assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1" }), "object", "a camera flight with its frame times was refused");
+// a Lab before 3.0.1 timed its flights through a black screen, so they read too high
+for (const v of ["2.0.13", "3.0.0"]) assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: v }), "camera flights need Test Lab 3.0.1 or newer", v + "'s flight was taken");
+for (const v of ["3.0.10", "3.1.0", "10.0.0"]) assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: v }), "object", v + "'s flight was refused");
+assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
 assert.equal(validateResult({ ...res, cpu_busy_ms: 2, gpu_busy_ms: 3 }), "busy times too short for an uncapped run");
 assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer than a frame");
 // frame times that give the summary: ~44 s at ~41 fps, 1% of frames at 33.9 ms

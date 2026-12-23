@@ -85,6 +85,7 @@ namespace Ltl
             if (fps == null || low == null) return "no frame numbers";
             // (the board takes 20 s or more, as its relay checks: a shorter run was sent and refused there, 21 Dec 2026)
             if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0} s (the board takes {MinSeconds} s or more)";
+            if ((Json.S(run, "route") ?? "") != "" && !(Json.S(Json.At(run, "measurement"), "key") ?? "").StartsWith(Measurement.Flight + "/")) return "flown before Test Lab 3.0.1: its fps reads too high";
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
