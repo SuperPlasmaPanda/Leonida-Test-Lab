@@ -83,7 +83,9 @@ namespace Ltl
                 s = Regex.Replace(s, Regex.Escape(w), w == pc && w != user ? "<pc>" : "<user>", RegexOptions.IgnoreCase);
             return s;
         }
-        static object ScrubAll(object o) => o is string s ? Scrub(s) : o is Dictionary<string, object> d ? d.ToDictionary(k => k.Key, k => ScrubAll(k.Value)) : o is IEnumerable<object> l ? (object)l.Select(ScrubAll).ToList() : o;
+        // Scrubbed first and cut to what the relay takes after it (tools/report-relay/worker.js validate): half an address at a cut is not
+        // recognised, and "<user>" can be longer than the name it stands for. (cut before too: a log's line can be megabytes)
+        static string Say(string s, int max) { if (s == null) return null; if (s.Length > 3 * max) s = s.Substring(0, 3 * max); s = Scrub(s); return s.Length > max ? s.Substring(0, max - 1) + "…" : s; }
 
         // ---------------- making a report ----------------
         static string Hash(string s) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s))).Replace("-", "").Substring(0, 16).ToLowerInvariant(); }
@@ -95,17 +97,18 @@ namespace Ltl
         public static Dictionary<string, object> Make(string kind, string check, string build, string exe, string asked, string logSays, IEnumerable<string> proof, string note = null)
         {
             var h = new Dictionary<string, object>(); try { h = Os.Pc.Hardware(); } catch { }
-            object hw(string k) => h.TryGetValue(k, out var v) ? Convert.ToString(v) : null;
-            var p = U.Pretty(build ?? "");
+            string hw(string k) => h.TryGetValue(k, out var v) ? Convert.ToString(v) : null;
+            var p = U.Pretty(build ?? ""); check = Say(check, 200);
             var r = new Dictionary<string, object>
             {
+                // (the Lab's own words and numbers go as they are: with an account called "user", kind "user-bug" became "<user>-bug", which the relay refuses)
                 ["schema"] = 1, ["kind"] = kind, ["created"] = DateTime.UtcNow.ToString("s") + "Z", ["lab_version"] = Report.Version, ["lab_id"] = LabId(),
-                ["build"] = build, ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(exe),
-                ["check"] = check, ["asked"] = asked, ["log_says"] = logSays, ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)(x.Length > 300 ? x.Substring(0, 300) + "…" : x)).ToList(),
-                ["gpu"] = hw("gpu"), ["driver"] = hw("gpu_driver"), ["windows"] = Words.SystemOf(Os.Pc.Hardware()), ["self_test"] = StartupCheck.Last(), ["note"] = note ?? "",
+                ["build"] = Say(build, 120), ["build_name"] = Say(p[0], 120), ["build_version"] = Say(p[1], 60), ["build_fingerprint"] = BuildPrint.Of(exe),
+                ["check"] = check, ["asked"] = Say(asked, 1000), ["log_says"] = Say(logSays, 1000), ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)Say(x, 300)).ToList(),
+                ["gpu"] = Say(hw("gpu"), 200), ["driver"] = Say(hw("gpu_driver"), 60), ["windows"] = Say(Words.SystemOf(h), 200), ["self_test"] = Say(StartupCheck.Last(), 500), ["note"] = Say(note ?? "", 1000),
             };
             r["fingerprint"] = Fingerprint(Report.Version, check, build);
-            return (Dictionary<string, object>)ScrubAll(r);
+            return r;
         }
 
         // ---------------- the outbox ----------------
@@ -237,7 +240,7 @@ namespace Ltl
         }
 
         // ---------------- a bug or request the person writes ----------------
-        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000;
+        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000, BytesMax = 60 * 1024;   // (the relay takes 64 KB in all)
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
         // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
@@ -301,9 +304,12 @@ namespace Ltl
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
         {
             var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);
-            r["title"] = Scrub(Cut(title, TitleMax)); r["message"] = Scrub(Cut(message, MessageMax));
-            r["logs"] = (logs ?? new List<KeyValuePair<string, string>>()).Take(8).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList();
+            r["title"] = Say(Cut(title, TitleMax), TitleMax); r["message"] = Say(Cut(message, MessageMax), MessageMax);
+            var kept = (logs ?? new List<KeyValuePair<string, string>>()).Take(8).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList(); r["logs"] = kept;
             r["fingerprint"] = Hash(Guid.NewGuid().ToString());   // (each its own issue: never merged with another)
+            // (letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its older half until the relay takes the report)
+            while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && kept.Cast<Dictionary<string, object>>().OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
+                l["text"] = "…" + t.Substring(t.Length / 2);
             return r;
         }
         static string Cut(string s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s.Substring(0, max) : s; }
