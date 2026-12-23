@@ -188,12 +188,27 @@ namespace Ltl
         }
         // ToolSet: the capture tools the run used (RunTools: "" = none); each set has its leaderboard. Profiled: it had some.
         class RunRow { public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public bool Warm; public bool Profiled => ToolSet != RunTools.Plain; }
-        static List<RunRow> RunsTable() => SavedResult.Ranked().Select(r => new RunRow
+        static List<RunRow> RunsTable() { var saved = SavedResult.Ranked().ToList(); HandRepeats(saved); return saved.Select(r => new RunRow
         {
             Label = r.Label, Setup = Data.GroupKey(r.Label), Build = r.Build, Console = r.Mode == "S" ? "series-s" : "series-x",
             When = r.When, Result = r.Result, Why = r.Why, Fps = r.Fps, Low = r.Low, TimedBy = r.Method,
             Warm = Regex.IsMatch(r.Label, @"-warm\d*$"), ToolSet = r.Tools
-        }).ToList();
+        }).ToList(); }
+        // Repeats named by hand ("x-a", "x-b") are one setup, as on the window's board (Data.HandRepeats). The window reads them for
+        // itself; an agent is a program of its own. Read again only when a run or the archive list changed.
+        static string repeatsOf;
+        static void HandRepeats(List<SavedResult> saved)
+        {
+            string Stem(string label) => Regex.Replace(label, @"-[a-z](-r\d+|-round\d+)?$", "");
+            var lettered = saved.Where(r => Stem(r.Label) != r.Label).GroupBy(r => Stem(r.Label)).Where(g => g.Count() > 1).SelectMany(g => g).ToList(); var kept = Data.ArchivedKept();
+            var now = string.Join("|", lettered.Select(r => r.Label + "," + r.Tools + "," + Data.ArchivedRun(r.Mode, r.Label, kept)).Concat(saved.Select(r => r.Label))); if (now == repeatsOf) return; repeatsOf = now;
+            var hidden = new HashSet<string>(lettered.Where(r => Data.ArchivedRun(r.Mode, r.Label, kept)).Select(r => r.Label));
+            Data.SetHandRepeats(Data.HandRepeats(lettered.Select(r =>
+            {
+                var work = Measurement.ForRun(r.Label); var set = Setups.SettingsOf(new Setup { Labels = r.Label });
+                return new KeyValuePair<string, string>(r.Label, work == null || set.Count == 0 ? null : string.Join("|", new[] { r.Mode, r.Build, r.Tools, r.Method, work }.Concat(set.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value))));
+            }), hidden.Contains));
+        }
         // A setup as the window's leaderboard has it (name, runs, median, noise, note), by setup or run name.
         static double TypicalNoise()
         {
@@ -206,7 +221,9 @@ namespace Ltl
         // tools: the set of capture tools (its leaderboard); null: SetFor (its plain runs if it has any).
         static Setup RowOf(string n, string console = null, string tools = null)
         {
-            var rows = RunsTable().Where(r => !r.Warm && (r.Label == n || r.Setup == n) && (console == null || r.Console == console)).ToList(); if (rows.Count == 0) return null;
+            var all = RunsTable().Where(r => !r.Warm && (console == null || r.Console == console)).ToList(); var rows = all.Where(r => r.Label == n || r.Setup == n).ToList();
+            if (rows.Count == 0) rows = all.Where(r => Regex.Replace(r.Label, @"(-r\d+|-round\d+)$", "") == n).ToList();   // (one of the repeats named by hand, by its own name)
+            if (rows.Count == 0) return null;
             var set = tools ?? SetFor(rows); rows = rows.Where(r => r.ToolSet == set).ToList(); if (rows.Count == 0) return null;
             rows = rows.Where(r => r.Console == rows[rows.Count - 1].Console).ToList(); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
