@@ -1,0 +1,14 @@
+{
+  "about": "Nerr 6.0, 23 Dec 2026 (issue #39, also #43): LARP_THIN_BOOST_CAP_STREAMING=1, a memory setting with CAP in its name, was read as a frame cap of 1.",
+  "kind": "settings",
+  "check": "Frame cap",
+  "build": "nerr-60",
+  "asked": "LARP_THIN_BOOST_CAP_STREAMING=1, LARP_FRAME_RATE=unlimited, LARP_FRAME_PACING=off",
+  "proof": [
+    "frame rate  the title's settings held a cap of 30 frames a second: made 1000 (LARP_FRAME_RATE)",
+    "2026-12-23T10:14:15.035915Z  INFO larp_gpu::frame: frame interval: armed startup LARP_FRAME_RATE env override fps=1000 interval=1ms"
+  ],
+  "expect": {
+    "Frame cap": null
+  }
+}
