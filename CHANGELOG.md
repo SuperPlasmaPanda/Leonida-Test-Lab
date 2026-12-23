@@ -3,6 +3,7 @@
 ## Next version
 
 - Tests keep frame generation off in any build that has a switch for it, also when the build's own launcher turns it on. Before, the test ran with the launcher's choice and was thrown out at the end. A test that asks for frame generation itself still gets it
+- A build's settings are read as soon as it is added, also when you put it into the Builds folder yourself, and again when it is updated. The events say whether it comes with frame generation on, and Play shows a note when it does
 - As a game starts, the events say which settings the build itself reports (frame generation, upscaler, resolution, frame cap...) and what set each one, and say at once when frame generation is on. The settings check of a run or a Play session keeps the whole list
 - Frame generation by AMD FSR and Intel XeSS is read from the game's log too, as NVIDIA's was. A line that says generating failed no longer counts as on
 - For agents: `build_settings_study` shows how a build handles its settings without running it: the switch its program has for each, and what its own files choose

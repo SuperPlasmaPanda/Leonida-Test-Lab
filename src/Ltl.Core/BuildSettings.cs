@@ -3,6 +3,7 @@
 //   FrameGenOff    the lines that keep a test free of generated frames, whatever the build or its launcher chose
 //   SettingsStudy  one build read without running it: the switch its program has for each common setting, and what the
 //                  files it ships (its launcher's settings, scripts, option files) choose for it
+//   BuildSettings  that study kept for every build: made when it is added, and again when its program changes
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -60,6 +61,64 @@ namespace Ltl
             foreach (var k in env.Keys.Where(k => Key(k) && !Off(env[k]) && !known.Contains(k)).ToList()) { env.Remove(k); did.Add(k + "="); }
             foreach (var k in known) { env[k] = "off"; did.Add(k + "=off"); }
             return did;
+        }
+    }
+
+    public static class BuildSettings
+    {
+        static readonly object onePass = new object();   // (a second list waits for the first, so nothing is read or announced twice)
+        static string Folder => Lab.R("build-settings");
+        // Results\Internal\build-settings\<build>.json: the program and folders it was read from (path|size|dates), what it means, the settings.
+        public static string FileOf(string build) => Path.Combine(Folder, Regex.Replace(build ?? "", "[^A-Za-z0-9._-]", "-") + ".json");
+        // The build's folder, the ones right inside it and the program's: when one last got or lost a file. A copy that was
+        // read half way is so read again once the rest of its files are there.
+        static DateTime LastFilled(string tree, string exe)
+        {
+            var dirs = new List<string> { tree, Path.GetDirectoryName(exe) }.Where(Directory.Exists).ToList(); if (Directory.Exists(tree)) dirs.AddRange(Directory.GetDirectories(tree));
+            return dirs.Select(Directory.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
+        }
+        static string Stamp(string tree, string exe) { var f = new FileInfo(exe); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{LastFilled(tree, exe).Ticks}"; }
+        public static object Kept(string build) { try { var t = U.Read(FileOf(build)); return t == "" ? null : Json.Parse(t); } catch { return null; } }
+        static bool Fresh(string build, string tree, string exe) => Json.S(Kept(build), "read_from") == Stamp(tree, exe);
+
+        // Reads one build now, keeps it, and answers what it says about frame generation.
+        public static string Read(string build, string tree, string exe)
+        {
+            var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
+            U.Write(FileOf(build), Json.Write(new Dictionary<string, object> { ["build"] = build, ["read_from"] = stamp, ["read_at"] = DateTime.Now.ToString("s"), ["prefix"] = prefix, ["frame_generation"] = says, ["ships_with_frame_generation"] = SettingsStudy.On(rows[0]).Count > 0, ["settings"] = SettingsStudy.ToJson(rows) }));
+            return says;
+        }
+        // The build's folder: its own in Builds (a launcher and its settings lie above the program's folder), else the one it was added from.
+        public static string TreeOf(string dir) => SettingsInfo.TopDir(dir) ?? Data.TreeOf(dir);
+
+        // Every listed build not read yet, or whose program has changed since (an update in place), read in the background one
+        // after the other. This also covers a build put into Builds by hand. A folder still being filled waits for the next list.
+        public static void Notice(IEnumerable<KnownBuild> builds)
+        {
+            var todo = builds.Where(b => !string.IsNullOrEmpty(b.Exe) && !(b.Info ?? "").StartsWith("preset of")).Select(b => (b.Name, Tree: TreeOf(b.Dir), b.Exe)).ToList();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                lock (onePass)
+                {
+                    bool first = !Directory.Exists(Folder);   // (a Lab that had its builds before this was made: read without a line for each)
+                    foreach (var (name, tree, exe) in todo)
+                        try
+                        {
+                            if (!File.Exists(exe) || Fresh(name, tree, exe) || StillFilling(tree, exe, DateTime.UtcNow)) continue;
+                            var before = Json.S(Kept(name), "frame_generation"); var says = Read(name, tree, exe); if (!first && says != before) Runner.Event($"{name}: its settings were read. {says}");
+                        }
+                        catch (Exception e) { Diagnostics.Log("reading a build's settings", e, name); }
+                }
+            });
+        }
+        internal static bool StillFilling(string tree, string exe, DateTime utc) =>
+            Math.Abs((utc - LastFilled(tree, exe)).TotalSeconds) < 20;
+
+        // What the person should know before they start it, or null.
+        public static string Note(string build)
+        {
+            var k = Kept(build); if (k == null || !Json.B(k, "ships_with_frame_generation")) return null;
+            return "This build comes with frame generation on. Tests turn it off where the build has a switch for it.";
         }
     }
 
@@ -136,10 +195,13 @@ namespace Ltl
             return Rows(prefix, sw, pairs);
         }
 
+        internal static List<Found> On(Row r) => r.Shipped.Where(p => !FrameGenOff.Off(p.Value)).ToList();
+        public static List<object> ToJson(List<Row> rows) => rows.Select(r => (object)new Dictionary<string, object> { ["name"] = r.Name, ["switches"] = r.Switches.Cast<object>().ToList(),
+            ["shipped"] = r.Shipped.Select(p => (object)new Dictionary<string, object> { ["file"] = p.File, ["key"] = p.Key, ["value"] = p.Value }).ToList() }).ToList();
         // What the study means for a test, in a sentence.
         public static string FrameGeneration(Row r, bool program = true)
         {
-            var on = r.Shipped.Where(p => !FrameGenOff.Off(p.Value)).ToList(); var sw = r.Switches.FirstOrDefault(s => Regex.IsMatch(s, "_FRAME_GEN(ERATION)?$"));
+            var on = On(r); var sw = r.Switches.FirstOrDefault(s => Regex.IsMatch(s, "_FRAME_GEN(ERATION)?$"));
             return (on.Count > 0 ? "The build ships with frame generation on: " + string.Join("; ", on.Select(p => $"{p.File} has {p.Key}={p.Value}")) + ". " : r.Shipped.Count > 0 ? "The build's own files have frame generation off. " : "The build's own files do not name frame generation. ")
                 + (!program ? "Its program was not found, so its own switch is not known." : sw != null ? $"Tests turn it off with {sw}=off." : "Its program has no switch for it that the Test Lab knows, so a test can only tell from the log and the timed frames.");
         }

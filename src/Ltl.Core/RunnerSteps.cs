@@ -218,7 +218,11 @@ namespace Ltl
                 else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
                     SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep : lr.Dir, Lines = lr.Lines ?? new string[0] });
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
-                Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)"); Event("done: " + r.Label);
+                Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
+                // (how it handles its settings, known from the start: BuildSettings)
+                try { var prog = lr != null && File.Exists(lr.Exe) ? lr.Exe : exeP; if (File.Exists(prog)) Event($"{U.BuildName(r.Tree)}: its settings were read. {BuildSettings.Read(U.BuildName(r.Tree), BuildSettings.TreeOf(r.Tree), prog)}"); }
+                catch (Exception ex) { Err($"{r.Label}: its settings could not be read: {ex.Message}"); }
+                Event("done: " + r.Label);
                 return null;
             }
             Launch launch = null;

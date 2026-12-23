@@ -57,6 +57,19 @@ namespace Ltl
                     Must(SettingsStudy.FrameGeneration(rows[0]).Contains("ships with frame generation on"), "a build that ships with it on was not told");
                     rows = SettingsStudy.Rows("NEW_", new[] { "NEW_FRAME_GENERATION", "NEW_FRAME_GENERATOR" }, new SettingsStudy.Found[0]);
                     Must(SettingsStudy.FrameGeneration(rows[0]).Contains("NEW_FRAME_GENERATION=off") && rows[0].Switches.Count == 1, "its switch was not named");
+                    // (kept when a build is added; one put there by hand is read once it has stopped changing, and again after an update)
+                    var exe = Path.Combine(tree, "bin", "game.exe"); File.WriteAllText(exe, "NEW_FRAME_GENERATION"); var name = "check-" + Path.GetFileName(tree);
+                    try
+                    {
+                        Must(BuildSettings.StillFilling(tree, exe, DateTime.UtcNow) && !BuildSettings.StillFilling(tree, exe, DateTime.UtcNow.AddMinutes(2)), "a folder being filled was not told from a finished one");
+                        BuildSettings.Read(name, tree, exe); Must(BuildSettings.Note(name) != null && Json.L(BuildSettings.Kept(name), "settings").Any(), "what was read was not kept");
+                        foreach (var d in Directory.GetDirectories(tree).Concat(new[] { tree })) Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow.AddHours(-1));
+                        var was = Json.S(BuildSettings.Kept(name), "read_from"); File.WriteAllText(exe, "NEW_FRAME_GENERATION, a newer one");
+                        BuildSettings.Notice(new[] { new KnownBuild { Name = name, Dir = tree, Exe = exe } });
+                        for (int i = 0; i < 100 && Json.S(BuildSettings.Kept(name), "read_from") == was; i++) System.Threading.Thread.Sleep(50);
+                        Must(Json.S(BuildSettings.Kept(name), "read_from") is string now && now != was, "an updated build was not read again");
+                    }
+                    finally { File.Delete(BuildSettings.FileOf(name)); }
                     Must(SettingsStudy.Page("x", null, rows, "").Count > 10, "no page");
                 }
                 finally { Directory.Delete(tree, true); }

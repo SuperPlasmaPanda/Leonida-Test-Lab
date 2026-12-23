@@ -902,7 +902,7 @@ namespace Ltl
                 var last = RunsTable().LastOrDefault(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase) && File.Exists(Lab.R(r.Label + "-started-with.txt"))); var started = last == null ? new string[0] : U.Lines(Lab.R(last.Label + "-started-with.txt")).Where(x => x != "").ToArray();
                 var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, "settings-of-" + Safe(n) + ".md"); File.WriteAllLines(page, SettingsStudy.Page(n, exe, rows, string.Join(", ", started)));
                 return new D { ["build"] = n, ["program"] = exe, ["prefix"] = eng.Env, ["page"] = page, ["frame_generation"] = SettingsStudy.FrameGeneration(rows[0], exe != null), ["last_run"] = last?.Label, ["last_run_started_with"] = started,
-                    ["settings"] = rows.Select(r => (object)new D { ["name"] = r.Name, ["switches"] = r.Switches, ["shipped"] = r.Shipped.Select(p => (object)new D { ["file"] = p.File, ["key"] = p.Key, ["value"] = p.Value }).ToList() }).ToList() };
+                    ["settings"] = SettingsStudy.ToJson(rows) };
             });
 
             Add("get_events", "The runner's event log (what started, finished, was recognised, redone, saved), newest last; the window's Events tab.", new[] { "count:integer:How many (default 100)", "filter:string:Only lines containing this" }, null, a =>
@@ -971,7 +971,7 @@ namespace Ltl
                 var o = Origin(d);
                 return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")),
                     ["exe"] = new[] { Os.Name == "Windows" ? Path.Combine(d, "target", "release", "victory.exe") : Engine.FindExe(d) }.Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
-                    ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch,
+                    ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch, ["settings_study"] = BuildSettings.Kept(U.BuildName(d) ?? b) ?? BuildSettings.Kept(b),
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
 

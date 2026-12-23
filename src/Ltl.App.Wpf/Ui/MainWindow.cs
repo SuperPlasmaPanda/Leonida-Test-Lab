@@ -773,7 +773,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
             // launcher); best first by its best fps on this series, never benchmarked after (a "new" tag), by name.
-            allBuilds = Data.KnownBuilds();
+            allBuilds = Data.KnownBuilds(); BuildSettings.Notice(allBuilds);   // (a build that is new here, or updated, has its settings read)
             var fps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in BoardRows().Where(r => !r.Archived && r.Build != null)) if (!fps.TryGetValue(r.Build, out var v) || r.Med > v) fps[r.Build] = r.Med;
             double best(KnownBuild b) => fps.TryGetValue(b.Name, out var v) ? v : fps.TryGetValue(U.BuildName(b.Dir) ?? "", out var w) ? w : 0;
