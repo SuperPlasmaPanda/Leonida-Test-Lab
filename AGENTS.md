@@ -200,7 +200,7 @@ format: "md"|"json"}` returns one category or all. Data files per run, all plain
 every frame), `pc-activity.csv` (once a second: CPU, each logical CPU, clock, the game's CPU/threads/handles/memory,
 GPU engines and video memory, disk, context switches, DPC/interrupt time, page faults, pages read from disk and written
 to the page file, page file use, standby cache, threads waiting for a CPU, the game's own page faults),
-`memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at five times a second: running,
+`memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at about ten times a second: running,
 ready, or waiting and for what: UserRequest = lock/signal/sleep, PageIn/FreePage/VirtualMemory = memory, Executive =
 inside Windows), `game-threads.csv` and `game-threads-by-second.csv`, `gpu.csv` (the card's readings with nvidia-smi's column names, any maker, plus `power.kind`: board, chip or share; `nvidia.csv` in older runs), `frame-parts.csv` (ms per frame
 by the build's log), `log-metrics.csv` (every repeated log line with the median of each number, and of the first and

@@ -20,6 +20,7 @@ namespace Ltl
         internal sealed class RouteProgress
         {
             internal string Status, Finished;
+            internal int Tries;   // (how often the first zone has begun: again after its picture went black)
             internal bool Started, Flying;   // (Flying: between a zone's start and its end, the part the result is made of)
             // InWorld: the world is shown and the flight is about to start (PresentMon starts then); About: the route's own
             // "about N s once in the world"
@@ -77,7 +78,7 @@ namespace Ltl
                         if (zl.Success) { zoneName = "zone " + zl.Groups[1].Value + " " + zl.Groups[2].Value.Trim(); zoneSecs = zl.Groups[3].Value; }
                         if (zoneSecs != null && Regex.IsMatch(line, @"zone \d+ .* start$"))
                             try { U.Write(Lab.R(label + "-route-now.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={zoneSecs}\r\nzone={zoneName}\r\n"); } catch { }
-                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) Flying = true;
+                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) { Flying = true; if (Regex.IsMatch(line, @"zone 1 ")) Tries++; }
                         if (Regex.IsMatch(line, @"zone \d+ .* end:") || Finished != null) Flying = false;
                         if (Finished != null) try { File.Delete(Lab.R(label + "-route-now.txt")); } catch { }
                         if (line.Contains("zone ") || Finished != null) Event($"{label}: {line}");
@@ -638,7 +639,7 @@ namespace Ltl
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n{(Os.Windows.Locked() ? "pc_locked=1\r\n" : "")}"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
                 tele = Os.Counters.Record(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop), () => cacheWatch.ShaderBytes);
-                waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));
+                if (!routeMode) waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));   // (a flight's: from its own start, WatchFlight)
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
                 hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (LabScreen.Now.BenchOverlayMode == "detailed" && LabScreen.Now.Open && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop || Volatile.Read(ref cardStop), Event);   // (cardStop: the timing is over, also when a flight ends before its capture's length)   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
@@ -666,6 +667,16 @@ namespace Ltl
                     catch { }
                 }
                 return true;
+            }
+
+            // What the game's threads wait for is one sum, not one row a second, so a flight's cannot be cut to it afterwards as the other
+            // readings are: it begins when the camera flies, not with the loading before it, and again when the flight does.
+            int waitsFor = 0;
+            void WatchFlight()
+            {
+                int now = flight.Tries; if (timedFrom < 0 || now == waitsFor) return;
+                Volatile.Write(ref waitsFor, now); waitsT?.Join(3000);
+                waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop) || Volatile.Read(ref waitsFor) != now);
             }
 
             void ReadTiming()
@@ -830,6 +841,7 @@ namespace Ltl
                         // (the route says when its world is shown: the watch is told, so its states and "how it went" are the
                         //  world's; a camera that flies a fixed path never shows the signs the watch looks for itself)
                         if (flight.InWorld && watch.WorldAt == null) { watch.WorldAt = secs; watch.WorldWhy = "the route benchmark showed its world"; worldSeen = secs; }
+                        WatchFlight();
                         // (the flight's own seconds, for the compile check when it ends)
                         if (flight.Flying) { if (flyFrom < 0) flyFrom = secs; flyTo = secs; }
                         var routeFinishedLine = flight.Finished;
