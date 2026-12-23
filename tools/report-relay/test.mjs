@@ -19,6 +19,24 @@ for (const [from, to] of [
   ["C:\\Program Files\\Game\\game.exe crashed in d3d12.dll", "<path> crashed in d3d12.dll"],
   ["E:\\Games\\Some Game\\Data loaded 3 files", "<path> loaded 3 files"],
 ]) assert.equal(scrub(from), to);
+// (the same cases as the Lab's scrubber has to pass: src/Ltl.Core/BugReport.cs)
+for (const [from, to] of [
+  ["read \\\\?\\C:\\Users\\max\\My games\\a.log ok", "read <path> ok"],
+  ['{"exe":"\\\\\\\\?\\\\C:\\\\Users\\\\max smith\\\\x.exe"}', '{"exe":"<path>"}'],
+  ["from C:\\Program Files (x86)\\Some Name\\save\\a.txt loaded", "from <path> loaded"],
+  ["C:\\Users\\O'Brien\\Documents\\x.txt", "<path>"],
+  ["C:\\a\\plan (Some Name).txt x", "<path> x"],
+  ["/home/max/My Games (old)/Secret/x.log y", "<path> y"],
+  ["E:\\src\\a.cpp(12): error 5", "<path>(12): error 5"],
+  ["(C:\\Users\\max\\x)", "(<path>)"],
+  ["C:\\a\\b.exe failed (see logs\\run.txt)", "<path> failed (see logs\\run.txt)"],
+  ["C:\\a\\b.dll, C:\\c\\d e\\f.dll, done", "<path>, <path>, done"],
+  ["'C:\\Games\\X' and 'bin\\y'", "'<path>' and 'bin\\y'"],
+  ["id 76561198012345678 [U:1:52079950] STEAM_0:1:26039975", "id <id> <id> <id>"],
+  ["Authorization: Bearer abcDEF12345xyz", "Authorization: <secret>"], ["token=9f8e7d6c5b4a, gamertag = Some Name", "token=<secret>, gamertag = <name>"],
+  ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", "<secret>"],
+  ["frame 1234567890123456 at C:/Users/Some Name/a b/c.txt", "frame 1234567890123456 at <path>"],
+]) assert.equal(scrub(from), to);
 // every short form of an IPv6 address goes; times, versions, ratios and C++ names stay
 for (const [from, to] of [
   ["listening on ::1 port 80", "listening on <ip> port 80"],
@@ -227,6 +245,9 @@ import { checkChanges, changesOf } from "./results.js";
   assert.equal(checkChanges([{ setting: "BEER_X", value: "1" }, { setting: "BEER_X", value: "2" }]), "bad changes: a setting twice");
   assert.equal(checkChanges("BEER_X=1"), "bad changes");
   assert.deepEqual(checkChanges([{ setting: "B_Y", value: "2" }, { setting: "A_X", value: "1" }]).map(x => x.setting), ["A_X", "B_Y"], "not sorted");
+  // (a changed setting can hold a folder of the person's: the board is public)
+  const own = validateResult({ ...res, changes: [{ setting: "BEER_MOD", value: "C:\\Users\\Some Name\\mods\\a.lua", why: "asked by a@b.co" }] }, scrub);
+  assert.deepEqual(JSON.parse(own.changes), [{ setting: "BEER_MOD", value: "(path)", why: "asked by (email)" }]);
   // a run with changes is a setup of its own (never mixed with base runs), whatever its note says
   const base = { ...rv, pc: "p1", received: "" }, edited = { ...rv, pc: "p2", received: "", changes: JSON.stringify(ch) };
   const other = { ...rv, pc: "p3", received: "", changes: JSON.stringify([{ ...ch[0], why: "another note" }]) };

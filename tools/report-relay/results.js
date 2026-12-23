@@ -69,7 +69,7 @@ export function validateResult(r, scrub = s => s) {
   if (r.frame_hist != null) { const why = checkHist(r); if (why) return why; }
   for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
   // what the run changed from its build's defaults (the Lab works it out: Community.Changes): the board's *. None: null
-  const ch = checkChanges(r.changes); if (typeof ch === "string") return ch;
+  const ch = checkChanges(r.changes, scrub); if (typeof ch === "string") return ch;
   out.changes = ch ? JSON.stringify(ch) : null;
   return settle(out, r.frame_hist);
 }
@@ -77,7 +77,8 @@ export function validateResult(r, scrub = s => s) {
 // changes: [{setting, value, why?}, ...] (at most 10): a setting name in capitals, its value and why, plain short text.
 // Answers the clean list sorted by setting, null for none, or an error string.
 export const MAX_CHANGES = 10;
-export function checkChanges(c) {
+export function checkChanges(c, scrub = s => s) {
+  const own = s => scrub(s).replace(/<(\w+)>/g, "($1)");   // (a value can be a file or a folder of the person's: "(path)")
   if (c == null) return null;
   if (!Array.isArray(c) || c.length > MAX_CHANGES) return "bad changes";
   const out = [];
@@ -86,8 +87,9 @@ export function checkChanges(c) {
     if (typeof x.setting !== "string" || !/^[A-Z][A-Z0-9_]{1,59}$/.test(x.setting)) return "bad changes: setting";
     if (typeof x.value !== "string" || x.value.length > 60 || clean(x.value, 60) !== x.value) return "bad changes: value";
     if (x.why != null && (typeof x.why !== "string" || x.why.length > 60 || !clean(x.why, 60))) return "bad changes: why";
+    const value = own(x.value);
     if (out.some(o => o.setting === x.setting)) return "bad changes: a setting twice";
-    out.push(x.why == null ? { setting: x.setting, value: x.value } : { setting: x.setting, value: x.value, why: clean(x.why, 60) });
+    out.push(x.why == null ? { setting: x.setting, value } : { setting: x.setting, value, why: clean(own(x.why), 60) });
   }
   out.sort((a, b) => a.setting < b.setting ? -1 : a.setting > b.setting ? 1 : 0);
   return out.length ? out : null;
