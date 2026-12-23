@@ -208,12 +208,16 @@ namespace Ltl
                 var m = Regex.Match(l ?? "", @"^\s*([A-Z][A-Z0-9]*_)([A-Z0-9_]+)\s*=(.*)$"); if (!m.Success) continue;
                 string key = m.Groups[1].Value + m.Groups[2].Value, value = m.Groups[3].Value.Trim();
                 if (Regex.IsMatch(m.Groups[2].Value, StandardRx) || given.Contains(key + "=" + value)) continue;
-                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = value };
-                if (why.TryGetValue(key, out var w)) c["why"] = w;
+                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = Public(key, value) };
+                if (why.TryGetValue(key, out var w)) c["why"] = Public("", w);
                 list.Add(c);
             }
             return list;
         }
+
+        // A setting's value as the public board may show it: a name or an account is "(private)", a folder in it "(path)" (the relay takes no < or >). Not the
+        // PC's own names, which could be a word of a setting ("max").
+        static string Public(string key, string value) => Regex.IsMatch(key, "(^|_)(GAMERTAG|NAME|USER|USERNAME|ACCOUNT|XUID|TOKEN|PASSWORD)$") ? "(private)" : BugReport.Scrub(value, "", "").Replace('<', '(').Replace('>', ')');
 
         // What a build does when nothing is set: its pack's own= lines, and its launcher's defaults.
         public static List<string> OwnDefaults(string exe) => LauncherDefaults(exe).Concat(Engine.OfExe(exe)?.Own ?? new string[0]).ToList();
