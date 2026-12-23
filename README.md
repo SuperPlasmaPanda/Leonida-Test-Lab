@@ -5,7 +5,7 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The Play page: one card per build"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.1"><b>Download 3.0.1</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.2"><b>Download 3.0.2</b></a> ·
   <a href="#new-in-30">New in 3.0</a> ·
   <a href="#first-benchmark">First benchmark</a> ·
   <a href="#play">Play</a> ·
@@ -74,17 +74,17 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Get the file for your system from the [3.0.1 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.1).
+Get the file for your system from the [3.0.2 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.2).
 
 **Windows 10 or 11**
 
-1. Download `Leonida-Test-Lab-3.0.1.zip`.
+1. Download `Leonida-Test-Lab-3.0.2.zip`.
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 
 **Linux (64-bit)**
 
-1. Download `leonida-test-lab-3.0.1-linux-x64.tar.gz`.
+1. Download `leonida-test-lab-3.0.2-linux-x64.tar.gz`.
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 
