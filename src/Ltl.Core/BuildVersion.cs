@@ -27,7 +27,7 @@ namespace Ltl
             var lead = Regex.Match(m.Groups[2].Value, @"^[\d.]+").Value; var rest = m.Groups[2].Value.Substring(lead.Length).Trim('-', '_', '.', ' ');
             string name = m.Groups[1].Value.ToLowerInvariant(); var v = nums(lead);
             var rc = Regex.Match(rest, @"^rc\.?(\d+)$", RegexOptions.IgnoreCase);
-            if (rc.Success) v = v.Concat(new[] { -1, int.Parse(rc.Groups[1].Value) }).ToArray();   // (-1: before the release itself, whose next part is 0)
+            if (rc.Success) v = v.Concat(new[] { -1 }).Concat(nums(rc.Groups[1].Value)).ToArray();   // (-1: before the release itself, whose next part is 0)
             else if (rest != "") { name += "-" + Regex.Replace(rest.ToLowerInvariant(), @"\d+", ""); v = v.Concat(nums(rest)).ToArray(); }
             return Tuple.Create(name, v);
         }
