@@ -220,7 +220,8 @@ namespace Ltl
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
                 Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
                 // (how it handles its settings, known from the start: BuildSettings)
-                try { var prog = lr != null && File.Exists(lr.Exe) ? lr.Exe : exeP; if (File.Exists(prog)) Event($"{U.BuildName(r.Tree)}: its settings were read. {BuildSettings.Read(U.BuildName(r.Tree), BuildSettings.TreeOf(r.Tree), prog)}"); }
+                try { var prog = lr != null && File.Exists(lr.Exe) ? lr.Exe : exeP; var picked = (r.Key("REPO") ?? "").Trim().Trim('"'); var bn = U.BuildName(r.Tree);
+                    if (File.Exists(prog)) Event($"{bn}: its settings were read. {BuildSettings.Read(bn, SettingsInfo.TopDir(r.Tree) ?? (picked != "" && BuildSettings.Inside(r.Tree, picked) ? picked : Data.TreeOf(r.Tree)), prog)}"); }
                 catch (Exception ex) { Err($"{r.Label}: its settings could not be read: {ex.Message}"); }
                 Event("done: " + r.Label);
                 return null;

@@ -19,6 +19,8 @@ namespace Ltl
                 Must(e["THANOS_FRAME_GENERATION"] == "off" && !e.ContainsKey("THANOS_XESS_FG") && e.Count == 4, "the wrong settings were changed: " + string.Join(" ", e));
                 e = new Dictionary<string, string> { ["THANOS_FRAME_GENERATION"] = "3x" };
                 Must(put(e, new string[0], "THANOS_FRAME_GENERATION") == "THANOS_FRAME_GENERATION=off" && e["THANOS_FRAME_GENERATION"] == "off", "a launcher's 3x stayed");
+                Must(put(new Dictionary<string, string>(), new string[0], "THANOS_FRAME_GENERATION", "THANOS_FRAME_GEN") == "THANOS_FRAME_GENERATION=off", "a part of the switch's name was taken for a switch");
+                Must(BuildSettings.Inside(Path.Combine("x", "Game", "bin"), Path.Combine("x", "Game")) && !BuildSettings.Inside(Path.Combine("x", "Game 2"), Path.Combine("x", "Game")), "a folder beside the picked one counts as inside it");
                 e = new Dictionary<string, string> { ["THANOS_FRAME_GENERATION"] = "2x" };
                 Must(put(e, new[] { "THANOS_FRAME_GENERATION=2x" }, "THANOS_FRAME_GENERATION") == "" && e["THANOS_FRAME_GENERATION"] == "2x", "a test that asks for it was overruled");
                 e = new Dictionary<string, string>(); Must(put(e, new string[0]) == "" && e.Count == 0, "a build without the switch was given one");

@@ -57,7 +57,7 @@ namespace Ltl
         public static List<string> Put(string prefix, Func<string, bool> has, IEnumerable<string> tests, IDictionary<string, string> env)
         {
             var did = new List<string>(); if (tests.Any(l => Key(l.Split('=')[0].Trim()))) return did;
-            var known = new[] { "FRAME_GENERATION", "FRAME_GEN" }.Select(n => prefix + n).Where(has).ToList();
+            var known = new[] { "FRAME_GENERATION", "FRAME_GEN" }.Select(n => prefix + n).Where(has).Take(1).ToList();   // (a program with the longer name holds the shorter one too: it is asked by its letters)
             foreach (var k in env.Keys.Where(k => Key(k) && !Off(env[k]) && !known.Contains(k)).ToList()) { env.Remove(k); did.Add(k + "="); }
             foreach (var k in known) { env[k] = "off"; did.Add(k + "=off"); }
             return did;
@@ -66,7 +66,7 @@ namespace Ltl
 
     public static class BuildSettings
     {
-        static readonly object onePass = new object();   // (a second list waits for the first, so nothing is read or announced twice)
+        static int waiting; static readonly object onePass = new object();   // (a second list waits for the first, so nothing is read or announced twice)
         static string Folder => Lab.R("build-settings");
         // Results\Internal\build-settings\<build>.json: the program and folders it was read from (path|size|dates), what it means, the settings.
         public static string FileOf(string build) => Path.Combine(Folder, Regex.Replace(build ?? "", "[^A-Za-z0-9._-]", "-") + ".json");
@@ -85,30 +85,36 @@ namespace Ltl
         public static string Read(string build, string tree, string exe)
         {
             var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
-            U.Write(FileOf(build), Json.Write(new Dictionary<string, object> { ["build"] = build, ["read_from"] = stamp, ["read_at"] = DateTime.Now.ToString("s"), ["prefix"] = prefix, ["frame_generation"] = says, ["ships_with_frame_generation"] = SettingsStudy.On(rows[0]).Count > 0, ["settings"] = SettingsStudy.ToJson(rows) }));
+            U.Write(FileOf(build), Json.Write(new Dictionary<string, object> { ["build"] = build, ["folder"] = tree, ["read_from"] = stamp, ["read_at"] = DateTime.Now.ToString("s"), ["prefix"] = prefix, ["frame_generation"] = says, ["ships_with_frame_generation"] = SettingsStudy.On(rows[0]).Count > 0, ["settings"] = SettingsStudy.ToJson(rows) }));
             return says;
         }
         // The build's folder: its own in Builds (a launcher and its settings lie above the program's folder), else the one it was added from.
-        public static string TreeOf(string dir) => SettingsInfo.TopDir(dir) ?? Data.TreeOf(dir);
+        // (one added from elsewhere: the folder that was picked is kept with the study, as its program may lie in a bin\ inside it)
+        public static string TreeOf(string build, string dir) => SettingsInfo.TopDir(dir) ?? (Json.S(Kept(build), "folder") is string f && Directory.Exists(f) && Inside(dir, f) ? f : Data.TreeOf(dir));
+        public static bool Inside(string dir, string folder) => (Paths.Bare(dir ?? "") + Paths.Sep).StartsWith(Paths.Bare(folder) + Paths.Sep, StringComparison.OrdinalIgnoreCase);
 
         // Every listed build not read yet, or whose program has changed since (an update in place), read in the background one
-        // after the other. This also covers a build put into Builds by hand. A folder still being filled waits for the next list.
+        // after the other. This also covers a build put into Builds by hand. A folder still being filled is looked at again every 20 s until it is done.
         public static void Notice(IEnumerable<KnownBuild> builds)
         {
-            var todo = builds.Where(b => !string.IsNullOrEmpty(b.Exe) && !(b.Info ?? "").StartsWith("preset of")).Select(b => (b.Name, Tree: TreeOf(b.Dir), b.Exe)).ToList();
-            System.Threading.Tasks.Task.Run(() =>
+            var todo = builds.Where(b => !string.IsNullOrEmpty(b.Exe) && !(b.Info ?? "").StartsWith("preset of")).Select(b => (b, b.Name, Tree: TreeOf(b.Name, b.Dir), b.Exe)).ToList();
+            System.Threading.Tasks.Task.Run(async () =>
             {
+                var filling = new List<KnownBuild>();
                 lock (onePass)
                 {
                     bool first = !Directory.Exists(Folder);   // (a Lab that had its builds before this was made: read without a line for each)
-                    foreach (var (name, tree, exe) in todo)
+                    foreach (var (b, name, tree, exe) in todo)
                         try
                         {
-                            if (!File.Exists(exe) || Fresh(name, tree, exe) || StillFilling(tree, exe, DateTime.UtcNow)) continue;
+                            if (!File.Exists(exe) || Fresh(name, tree, exe)) continue;
+                            if (StillFilling(tree, exe, DateTime.UtcNow)) { filling.Add(b); continue; }
                             var before = Json.S(Kept(name), "frame_generation"); var says = Read(name, tree, exe); if (!first && says != before) Runner.Event($"{name}: its settings were read. {says}");
                         }
                         catch (Exception e) { Diagnostics.Log("reading a build's settings", e, name); }
                 }
+                if (filling.Count == 0 || System.Threading.Interlocked.Exchange(ref waiting, 1) == 1) return;   // (one wait at a time: the next list has them all again)
+                await System.Threading.Tasks.Task.Delay(20000); waiting = 0; Notice(filling);
             });
         }
         internal static bool StillFilling(string tree, string exe, DateTime utc) =>
@@ -191,7 +197,7 @@ namespace Ltl
             // (each common name asked of the program, as in a run: names lie end to end in it, so a list read out of it can carry stray letters)
             var names = new[] { "FRAME_GENERATION", "FRAME_GEN", "DLSS_FG", "FSR_FG", "XESS_FG", "MOTION_FG", "FRAME_GENERATOR", "UPSCALER", "UPSCALER_MODE", "UPSCALER_SCALE", "UPSCALER_QUALITY", "DLSS_MODE", "RENDER_SCALE", "DLSS_RR", "RAY_RECONSTRUCTION",
                 "RESOLUTION", "FRAME_RATE", "FRAME_CAP", "FPS_LIMIT", "FPS_CAP", "MAX_FPS", "VSYNC", "RT_ULTRA", "RAY_TRACING", "RAYTRACING", "HDR", "MOTION_BLUR", "REFLEX", "ANTI_LAG", "ANTILAG", "ANTILAG2" };
-            var sw = string.IsNullOrEmpty(exe) || !File.Exists(exe) ? new List<string>() : names.Select(n => prefix + n).Where(n => ExeWords.Has(exe, n, true)).ToList();
+            var sw = string.IsNullOrEmpty(exe) || !File.Exists(exe) ? new List<string>() : names.Select(n => prefix + n).Where(n => ExeWords.Has(exe, n, true)).ToList(); if (sw.Contains(prefix + "FRAME_GENERATION")) sw.Remove(prefix + "FRAME_GEN");
             return Rows(prefix, sw, pairs);
         }
 
