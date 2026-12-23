@@ -121,6 +121,12 @@ namespace Ltl
                         File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=1000", pre + "_VSYNC=0", pre + "_FRAME_PACING=off" }); File.WriteAllLines(Path.Combine(dir, "game-log.txt"), before);
                         var size = took.First(t => t.Name == "Resolution"); got = (size.Asked ?? "null") + "|" + size.Got + "|" + size.State; var want = "null|" + (pre == "LARP" ? "3840\u00D72160" : "Not in the log") + "|info";
                         if (got != want) throw new Exception($"{pre}: resolution {got} (expected {want})");
+                        // (a launcher's own lines stand last in the file: the test's own win, and the note behind a value is no part of it)
+                        File.Delete(Lab.R(label + "-uncapped.txt")); File.Delete(Lab.R(label + "-pack-settings.txt"));
+                        File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { pre + "_RESOLUTION=2560x1440", pre + "_RESOLUTION=1920x1080   (from its launcher)", pre + "_MOTION_BLUR=off   (from its launcher)" });
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { "resolution     the title's output size this run: 2560x1440", "settings   ours put in: motion_blur off" });
+                        took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Motion blur" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Asked + "|" + t.State));
+                        if (got != "2560\u00D71440|ok off|ok") throw new Exception($"{pre}: a launcher's settings: {got}");
                     }
                     finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }

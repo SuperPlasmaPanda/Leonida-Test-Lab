@@ -61,10 +61,10 @@ namespace Ltl
         {
             hitches = 0; shaders = 0; var rows = new List<Took>();
             var ask = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // (what the game was given, as the settings check takes it: the test's lines, the Lab's own no-cap lines over them,
+            // (what the game was given, as the settings check takes it: its launcher's lines, the test's over them, the Lab's own no-cap lines over both,
             //  then the build pack's test settings for the names still left out)
-            foreach (var (file, over) in new[] { ("-switches.txt", true), ("-uncapped.txt", true), ("-pack-settings.txt", false) })
-                foreach (var l in U.Lines(Lab.R(label + file))) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !l.StartsWith("#") && (over || !ask.ContainsKey(kv[0].Trim()))) ask[kv[0].Trim()] = kv[1].Trim(); }
+            foreach (var l in SettingsCheck.Asked(SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), null))) { var kv = l.Split(new[] { '=' }, 2); ask[kv[0]] = kv[1].Trim(); }
+            foreach (var l in SettingsCheck.Asked(U.Lines(Lab.R(label + "-pack-settings.txt")))) { var kv = l.Split(new[] { '=' }, 2); if (!ask.ContainsKey(kv[0])) ask[kv[0]] = kv[1].Trim(); }
             Func<string, string> A = suf => ask.Where(k => Regex.IsMatch(k.Key, @"^[A-Z0-9]+_" + suf + "$")).Select(k => k.Value).FirstOrDefault();
             // the timed seconds, in the log's own clock (UTC)
             string t0 = null, t1 = null; var tl = U.Lines(Lab.R(label + "-timed.txt"));
