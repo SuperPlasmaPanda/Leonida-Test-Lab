@@ -105,7 +105,10 @@ namespace Ltl
             string gotCap = cap.Success ? cap.Groups[1].Value : F(@"^frame rate\s+.*?\bno frame-rate cap\b").Success ? "unlimited" : cap2.Success ? cap2.Groups[1].Value : cap3.Success ? cap3.Groups[1].Value : "";
             rows.Add(new Took { Name = "Frame cap", Asked = aCap == null ? null : Community.NoCap(aCap) ? "Uncapped" : aCap + " fps", Got = gotCap == "" ? "Not in the log" : Community.NoCap(gotCap) ? "Uncapped" : gotCap + " fps", State = aCap == null || gotCap == "" ? "info" : aCap == gotCap || Community.NoCap(aCap) && Community.NoCap(gotCap) ? "ok" : "bad", Tip = "The fps the game is held to" });   // (a log that names no cap says nothing against it)
             // frame generation: generated frames count in PresentMon's fps
-            var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"DLSS frame generation: on, (\d+) generated");
+            var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"\b(?:DLSS|FSR|XeSS) frame generation: on, (\d+) generated");
+            // (else the build's own line of what it started with, as VODKA, LMB, Beer and Thanos print it: the last value named is in effect)
+            var fgSet = Regex.Match(U.Lines(f).Take(5000).Select(l => Regex.Matches(l, @"\bframe_generation=\w+")).Where(x => x.Count > 0).Select(x => x[x.Count - 1].Value).LastOrDefault() ?? "", @"=(\w+)$");
+            if (!fgOff && fgSet.Success && FrameGenOff.Off(fgSet.Groups[1].Value)) fgOff = true;
             string gotFg = fg.Success ? $"On, {fg.Groups[1].Value} ({int.Parse(fg.Groups[2].Value) + 1}x)" : fgOn.Success ? $"On ({int.Parse(fgOn.Groups[1].Value) + 1}x)" : fgOff ? "Off" : "Not in the log";
             var aFg = F(@"options set: .*?frame_generation=(\w+)"); string aFgS = A("FRAME_GENERATION") ?? (aFg.Success ? aFg.Groups[1].Value : null);
             rows.Add(new Took { Name = "Frame generation", Asked = aFgS, Got = gotFg, State = gotFg.StartsWith("On") ? "warn" : "info", Tip = "On: generated frames are counted in the fps, so it is not like for like with a run without it" });

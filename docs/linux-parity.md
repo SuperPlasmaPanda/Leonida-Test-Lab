@@ -4,7 +4,7 @@ The Lab on Linux has to do everything the Windows Lab does. This is the one list
 Every row is done before 3.0. Update a row in the same commit as its code, then run `python3 tests/parity.py --write`,
 which counts the rows below and fails when an agent command, queue key or setting in the code has no row here.
 
-**340 rows: 335 done, 1 in progress, 1 not started, 3 not counted. 27 cannot be exactly the same.**
+**341 rows: 336 done, 1 in progress, 1 not started, 3 not counted. 27 cannot be exactly the same.**
 
 - **done**: works on Linux and was checked on a real PC (or by the self-test, where that is enough).
 - **in progress**: part of it works, or the code is there and has not been checked with a real run.
@@ -321,6 +321,7 @@ same code on both systems.
 | `wait_for_runs` | agent command | `ltl wait_for_runs` | Lab | done |  |
 | `cancel_queued` | agent command | `ltl cancel_queued` | Lab | done |  |
 | `pause_queue` | agent command | `ltl pause_queue` | Lab | done |  |
+| `build_settings_study` | agent command | `ltl build_settings_study` | Lab | done |  |
 | `settings_check` | agent command | `ltl settings_check` | Lab | done | answer read on a real build's log |
 | `skip_run` | agent command | `ltl skip_run` | Lab | done | needs the window, as on Windows |
 | `start_tests` | agent command | `ltl start_tests` | Lab | done | needs the window, as on Windows |

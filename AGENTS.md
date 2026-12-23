@@ -76,6 +76,7 @@ Codex (`~/.codex/config.toml`):
 | `lab_status` | window open?, the run going on and its phase, the queue, recent events, the folders; `playing` and `tests_waiting` while the person plays |
 | `list_builds` | builds in `Builds\`: path, source or ready exe, origin and commit, best results |
 | `build_settings` | the `VICTORY_*` settings a source build reads, with the comment where each is read |
+| `build_settings_study` | how any build handles the common settings, read without running it: its program's switch for each, what the files it ships choose (does it ship with frame generation on?), and what its last run said it started with |
 | `leaderboard` | setups ranked by median fps (Series X / S), 1% lows, run names; one board per set of capture tools (`tools`: none by default, a set such as `WPR` or `WPR + RGP`, or `all`; `tool_sets` lists the sets that have runs) |
 | `list_runs` | runs newest first; filter by build or name; also unfinished ones; each with its `tool_set` |
 | `get_run` | one run: status, frame statistics, settings, run.md, warnings, every file's path; `tool_set`, `tools` (each tool on or off and why), `captures` |
