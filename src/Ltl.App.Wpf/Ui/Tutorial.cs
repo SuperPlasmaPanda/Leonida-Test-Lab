@@ -79,6 +79,7 @@ namespace Ltl
             }
             d.W.PreviewKeyDown += Keys; both.SizeChanged += (s, e) => { if (!done) Lay(); };
             next.Click += (s, e) => Next(); skip.Click += (s, e) => End();
+            d.Get<Button>("Ok").Click += (s, e) => { if (!done) End(); };   // (Queue it itself, lit up in the last step: the tutorial was seen, and what the window says about the test is not under it)
             Show();
         }
     }
