@@ -807,7 +807,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     win.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        else StartPlay(k, mode);
+                        if (!Runtimes.Missing(k.Exe)) StartPlay(k, mode);   // (without its upscaler alone the game still starts)
                     }));
                 });
                 return;

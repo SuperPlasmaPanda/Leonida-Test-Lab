@@ -880,6 +880,12 @@ namespace Ltl
                 must("card at the end: 90% busy, the game held 16000 MB of video memory (98% of the card's 16303 MB)\nexception: 0x887a0005 in d3d12.dll (10:00:00)", "video memory ran out");
                 must("exception: 0xc0000005 in nvwgf2umx.dll (10:00:00)", "the graphics driver (nvwgf2umx.dll) read or wrote");
                 must("exception: 0xc0000005 in game-image-1.dll (10:00:00)", "the build's own code (game-image-1.dll)");
+                // (the makers' upscaler files start with their names too: FSR's and DLSS's are not the driver)
+                must("exception: 0xc0000005 in amd_fidelityfx_upscaler_dx12.dll (10:00:00)", "the upscaler (amd_fidelityfx_upscaler_dx12.dll)");
+                must("exception: 0xc0000005 in nvngx_dlss.dll (10:00:00)", "the upscaler (nvngx_dlss.dll)");
+                must("exception: 0xc0000005 in libxess.dll (10:00:00)", "the upscaler (libxess.dll)");
+                must("exception: 0xc0000005 in amdxc64.dll (10:00:00)", "the graphics driver (amdxc64.dll)");
+                must("exception: 0xc0000005 in atidxx64.dll (10:00:00)", "the graphics driver (atidxx64.dll)");
                 must("windows memory at the end: 97% of the commit limit", "ran out of memory");
                 must("last lines of the game's own output:\n  thread 'main' panicked at src/x.rs", "panic");
                 must("the game's own crash report: nativ64: fatal SIGSEGV (11) at address 0x3e80005fa70, rip 0x794b360a0ac2\nlast lines of the game's own output:\n  nativ64: rip 0x794b360a0ac2", "read or wrote memory it must not (SIGSEGV), by its own crash report (it caught");
@@ -1025,6 +1031,14 @@ namespace Ltl
                 Directory.CreateDirectory(Path.Combine(rdir, "dlss")); File.WriteAllText(Path.Combine(rdir, "dlss", "nvngx_dlss.dll"), ""); Directory.CreateDirectory(Path.Combine(rdir, "fsr"));
                 var told = string.Join(";", Runtimes.Folders(rexe, "LARP_").Select(kv => kv.Key + "=" + kv.Value));
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
+                // (a download that stopped after DirectX, or a card of another maker since: the card's own upscaler is still to be fetched)
+                const string fetches = "param([string[]]$Components = @('D3D12','FSR','DLSS','XeSS'))";
+                if (!Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("an AMD card without the FSR files: not noticed");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "nvidia")) throw new Exception("DLSS files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler("param($Components = @('D3D12'))", new[] { rdir }, "amd")) throw new Exception("a build whose script has no FSR: asked for it");
+                File.WriteAllText(Path.Combine(rdir, "fsr", "amd_fidelityfx_loader_dx12.dll"), "");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("FSR files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "")) throw new Exception("an unknown card: asked for an upscaler");
                 Directory.Delete(rdir, true);
             });
             step("analysis: the card timer's parts, the upload traffic, the files read and a card crash each have their category (what has none lands in Setup)", () =>

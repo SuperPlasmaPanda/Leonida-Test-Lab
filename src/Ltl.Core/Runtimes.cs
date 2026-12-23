@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Ltl
 {
@@ -31,16 +32,38 @@ namespace Ltl
             return null;
         }
 
-        // True when the build ships get-runtimes.ps1 and D3D12Core.dll is missing beside its exe.
+        // True when the build ships get-runtimes.ps1 and D3D12Core.dll is missing beside its exe, or the upscaler of this
+        // PC's card is: a download that stopped half way (DirectX comes first), or a card of another maker since. The game
+        // starts without its upscaler, so that part is asked for once while the Lab is open, not before every start.
         public static bool Missing(string exe)
         {
             if (ScriptOf(exe) == null) return false;
             try
             {
                 var d = Path.GetDirectoryName(exe);
-                return !File.Exists(Path.Combine(d, "D3D12", "D3D12Core.dll"));
+                if (!File.Exists(Path.Combine(d, "D3D12", "D3D12Core.dll"))) return true;
+                lock (asked) if (asked.Contains(exe)) return false;
+                return LacksUpscaler(File.ReadAllText(ScriptOf(exe)), Roots(exe, ScriptOf(exe)), Os.Cards.Main()?.Vendor);
             }
             catch { return false; }
+        }
+
+        static readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (the builds whose download was run since the Lab opened)
+
+        // The folder and the file of each part, and the name the script knows it by.
+        static readonly (string Name, string Folder, string File, string Part, string Vendor)[] parts =
+        {
+            ("DLSS_PATH", "dlss", "nvngx_dlss.dll", "DLSS", "nvidia"), ("FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll", "FSR", "amd"),
+            ("XESS_PATH", "xess", "libxess.dll", "XeSS", "intel"), ("STREAMLINE_DIR", "streamline", "sl.interposer.dll", "Streamline", null),
+        };
+
+        static List<string> Roots(string exe, string script) => new[] { Path.GetDirectoryName(exe), Path.GetDirectoryName(Path.GetDirectoryName(script)) }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // Whether the upscaler of this maker's cards is in none of the folders, though the build's script (its text) can fetch it.
+        internal static bool LacksUpscaler(string script, IEnumerable<string> roots, string vendor)
+        {
+            var p = parts.FirstOrDefault(x => x.Vendor != null && x.Vendor == vendor);
+            return p.Part != null && Regex.IsMatch(script ?? "", $@"\b{p.Part}\b", RegexOptions.IgnoreCase) && !roots.Any(r => File.Exists(Path.Combine(r, p.Folder, p.File)));
         }
 
         // Where those files are, as the build's own launcher tells the game on every start (VODKA's: LARP_DLSS_PATH,
@@ -53,8 +76,8 @@ namespace Ltl
             if (script == null || string.IsNullOrEmpty(prefix)) return o;
             try
             {
-                var roots = new[] { Path.GetDirectoryName(exe), Path.GetDirectoryName(Path.GetDirectoryName(script)) }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                foreach (var (name, folder, file) in new[] { ("DLSS_PATH", "dlss", "nvngx_dlss.dll"), ("FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"), ("XESS_PATH", "xess", "libxess.dll"), ("STREAMLINE_DIR", "streamline", "sl.interposer.dll") })
+                var roots = Roots(exe, script);
+                foreach (var (name, folder, file, _, _) in parts)
                 {
                     var d = roots.Select(r => Path.Combine(r, folder)).FirstOrDefault(p => File.Exists(Path.Combine(p, file)));
                     if (d != null) o.Add(new KeyValuePair<string, string>(prefix + name, d));
@@ -81,6 +104,7 @@ namespace Ltl
             var script = ScriptOf(exe);
             if (script == null) return null;
             if (!force && !Missing(exe)) return null;
+            lock (asked) asked.Add(exe);
             var root = Path.GetDirectoryName(Path.GetDirectoryName(script));
             var comps = ComponentsFor(Os.Cards.Main());
             onStatus?.Invoke($"Downloading runtimes ({comps})");
@@ -107,7 +131,8 @@ namespace Ltl
                         return last.Length > 0 ? last[last.Length - 1] : $"get-runtimes.ps1 exited with {p.ExitCode}";
                     }
                 }
-                return null;
+                // (said to be done, and DirectX's file is still not there: told, or Play would ask for the download again and again)
+                return File.Exists(Path.Combine(Path.GetDirectoryName(exe), "D3D12", "D3D12Core.dll")) ? null : "the download ended without D3D12Core.dll in the build's D3D12 folder";
             }
             catch (Exception ex) { return "could not run get-runtimes.ps1: " + ex.Message; }
         }

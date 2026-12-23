@@ -117,7 +117,8 @@ namespace Ltl
             if (exc.Success)
             {
                 string what = CodeWords(code);
-                string where = Regex.IsMatch(mod, @"^lib(nvidia|GLX_nvidia|EGL_nvidia|vulkan_(radeon|intel)|drm_)|^radeonsi") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"^lib(c|stdc\+\+|gcc_s|pthread|m)\.so") ? "the build's own code (seen in " + mod + ")" : Regex.IsMatch(mod, @"(?i)^(nv|amd|ati|ig)\w*\.(dll|sys)$") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(d3d12|dxgi|d3d12core|dxil|dxcompiler)") ? "DirectX (" + mod + ")" : Regex.IsMatch(mod, @"(?i)nvngx|dlss|sl\.|ffx|fsr") ? "the upscaler (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(ntdll|kernelbase|ucrtbase|vcruntime)") ? "the build's own code (seen in " + mod + ")" : "the build's own code (" + mod + ")";
+                // (the upscalers before the drivers: amd_fidelityfx_*.dll and nvngx_*.dll start with a card maker's name too)
+                string where = Regex.IsMatch(mod, @"^lib(nvidia|GLX_nvidia|EGL_nvidia|vulkan_(radeon|intel)|drm_)|^radeonsi") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"^lib(c|stdc\+\+|gcc_s|pthread|m)\.so") ? "the build's own code (seen in " + mod + ")" : Regex.IsMatch(mod, @"(?i)nvngx|dlss|^sl\.|ffx|fsr|fidelityfx|xess") ? "the upscaler (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(nv|amd|ati|ig)\w*\.(dll|sys)$") ? "the graphics driver (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(d3d12|dxgi|d3d12core|dxil|dxcompiler)") ? "DirectX (" + mod + ")" : Regex.IsMatch(mod, @"(?i)^(ntdll|kernelbase|ucrtbase|vcruntime)") ? "the build's own code (seen in " + mod + ")" : "the build's own code (" + mod + ")";
                 return where + " " + what;
             }
             if (Regex.IsMatch(tail, @"(?i)shader.*(failed|error|invalid)|(failed|error).*(shader|pipeline|PSO)|DXIL.*(error|invalid)")) return "a shader or pipeline could not be built (see the last lines)";
