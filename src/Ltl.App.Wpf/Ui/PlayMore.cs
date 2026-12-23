@@ -27,7 +27,7 @@ namespace Ltl
                 var f = SessionsFile; bool fresh = !File.Exists(f);
                 // (3.0: a column for the system; a file from before gets it in its first line, its old sessions count as Windows ones)
                 if (!fresh) { var all = File.ReadAllText(f); int nl = all.IndexOf('\n'); var head = (nl < 0 ? all : all.Substring(0, nl)).TrimEnd('\r'); if (!head.EndsWith(",system")) File.WriteAllText(f, head + ",system" + (nl < 0 ? "\r\n" : all.Substring(nl).StartsWith("\n") && nl > 0 && all[nl - 1] == '\r' ? "\r" + all.Substring(nl) : all.Substring(nl))); }
-                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end,system\r\n" : "") + string.Join(",", new[] { build, start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";"), Community.OwnSystem }) + "\r\n");
+                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end,system\r\n" : "") + string.Join(",", new[] { U.CsvField(build), start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";"), Community.OwnSystem }) + "\r\n");
             }
             catch { }
         }
