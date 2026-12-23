@@ -254,15 +254,15 @@ namespace Ltl
                 var files = S(a, "folder") != null ? Lab.QueueFiles(S(a, "folder")) : QueueFiles(); var bad = new List<string>(); var notes = new List<string>();
                 if (S(a, "folder") != null && !Directory.Exists(S(a, "folder"))) return $"No folder '{S(a, "folder")}'. Give the full path of a folder of queue files, or nothing to check the queue.";
                 var groups = new Dictionary<string, List<Tuple<string, string>>>(StringComparer.OrdinalIgnoreCase);
-                var fgOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var fetched = new HashSet<string>(files.Select(f => U.Lines(f)).Where(l => U.Key(l, "FETCH") != null).Select(l => U.Key(l, "REPO") ?? ""), StringComparer.OrdinalIgnoreCase);   // (a folder one of the tests downloads: not there yet, and no fault)
                 foreach (var f in files)
                 {
                     var l = U.Lines(f); if (l.Length == 0) { bad.Add($"{Path.GetFileName(f)}: the file is empty"); continue; }
                     var probs = QueueCheck.Problems(l, out var qn); foreach (var x in probs) bad.Add($"{l[0]}: {x}"); foreach (var x in qn) notes.Add($"{l[0]}: {x}");
                     // (a path in any line must exist, or the game starts without that file)
-                    foreach (var x in l.Skip(1)) { var v = QueueCheck.Value(x); if (v != null && Regex.IsMatch(v, @"^[A-Za-z]:\\") && !File.Exists(v) && !Directory.Exists(v)) bad.Add($"{l[0]}: {QueueCheck.Key(x)} points at {v}, which is not there"); }
-                    // (a build that can make frames by itself must be told not to, or its fps counts frames the game never drew: some forks turn frame generation on by default)
-                    { string repoL = l.Skip(1).Where(x => x.StartsWith("REPO=")).Select(x => x.Substring(5)).FirstOrDefault(); if (repoL != null && Directory.Exists(repoL) && l.Any(x => x.StartsWith("TIMED=") || x.StartsWith("EXTERNAL="))) { if (!fgOf.TryGetValue(repoL, out var fg)) { try { fg = BuildMap.Switches(repoL, Engine.OfTree(repoL)?.Env).FirstOrDefault(s => s.EndsWith("_FRAME_GENERATION")); } catch { } fgOf[repoL] = fg; } if (fg != null && !l.Any(x => x.StartsWith(fg + "="))) bad.Add($"{l[0]}: this build can generate frames ({fg}) and the test does not set it. Add {fg}=off, or the fps may count frames the game never drew"); } }
+                    foreach (var x in l.Skip(1)) { var v = QueueCheck.Value(x); if (v != null && Regex.IsMatch(v, OnLinux ? "^/[^/]" : @"^[A-Za-z]:\\") && !fetched.Contains(v) && !File.Exists(v) && !Directory.Exists(v)) bad.Add($"{l[0]}: {QueueCheck.Key(x)} points at {v}, which is not there"); }
+                    // (tests run with frame generation off, FrameGenOff, unless a test turns it on itself)
+                    foreach (var x in l.Skip(1)) if (FrameGenOff.Key(QueueCheck.Key(x)) && !FrameGenOff.Off(QueueCheck.Value(x))) notes.Add($"{l[0]}: {x} turns frame generation on: its fps counts frames the game never drew, so it goes on a list of its own");
                     // (the tests of one build must have the same game settings, or their results cannot be compared)
                     string exe = l.Skip(1).Where(x => x.StartsWith("EXE=") || x.StartsWith("REPO=")).OrderBy(x => x).FirstOrDefault() ?? "";
                     string set = string.Join("\n", l.Skip(1).Where(x => (QueueCheck.GameSetting(x) || QueueCheck.PassedAsIs(QueueCheck.Key(x) ?? "") || Regex.IsMatch(x, "^(ARGS|GUARD|HOME)=")) && !Regex.IsMatch(x, "^[A-Z]+_(INPUT_SCRIPT|PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
@@ -275,7 +275,7 @@ namespace Ltl
                 }
                 try { var drive = Os.Name == "Linux" ? "the disk with " + Lab.Results : Path.GetPathRoot(Lab.Results); var free = new DriveInfo(Lab.Results).AvailableFreeSpace / 1073741824.0; if (free < 15) bad.Add($"only {free:0} GB free on {drive}: a batch can fill it (15 GB or more is safe)"); else notes.Add($"{free:0} GB free on {drive}"); } catch { }
                 if (!WindowOpen()) bad.Add(Os.Name == "Linux" ? "nothing runs the tests now: start `ltl run`, or open the Test Lab's window" : "the Test Lab's window is not open: tests only run while it is");
-                if (PausedFiles().Length > 0) bad.Add("the queue is paused: nothing will start until it is resumed");
+                if (PausedFiles().Length > 0) bad.Add($"{PausedFiles().Length} tests are paused: they do not start until the queue is resumed");
                 if (U.GameRunning()) notes.Add("a game is running now: the queue waits until it is closed");
                 if (Os.Helper.PresentMon() == null) bad.Add(FrameTimer.Name + " is not on this PC: runs cannot be timed");
                 if (files.Length == 0) notes.Add("nothing is queued");
@@ -287,7 +287,7 @@ namespace Ltl
                 var cur = CurrentRun(); var q = QueueFiles(); var p = PausedFiles(); bool open = WindowOpen();
                 return new D { ["window_open"] = open, ["runner_running"] = open, ["game_running"] = U.GameRunning(), ["current_run"] = cur, ["current_phase"] = cur != null ? Status(cur) : null,
                     ["paused"] = p.Length > 0 && q.Length == 0,
-                    ["queued"] = q.Select(f => { var l = U.Lines(f); return new D { ["file"] = Path.GetFileName(f), ["label"] = l.Length > 0 ? l[0] : "", ["why"] = l.Length > 1 ? Regex.Replace(l[1], "^WHY=", "") : "" }; }).ToList(),
+                    ["queued"] = q.Select(f => { var l = U.Lines(f); return new D { ["file"] = Path.GetFileName(f), ["label"] = l.Length > 0 ? l[0] : "", ["why"] = U.Key(l, "WHY") ?? "" }; }).ToList(),
                     ["paused_items"] = p.Select(Path.GetFileName).ToList(), ["recent_events"] = U.Tail(Lab.R("runner-events.txt"), I(a, "events", 25)),
                     ["selected_build"] = File.Exists(Lab.R("selected-build.txt")) ? U.First(Lab.R("selected-build.txt")) : null,
                     ["playing"] = open ? Playing(cur) : null, ["tests_waiting"] = WaitNote(), ["folders"] = Folders() };
