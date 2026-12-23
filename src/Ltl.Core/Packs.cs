@@ -212,8 +212,9 @@ namespace Ltl
             if (asset == null) throw new Exception("no MinGit download was found in Git for Windows' latest release");
             var tmp = Path.Combine(Lab.Tools, "Downloads", "mingit.zip"); Directory.CreateDirectory(Path.GetDirectoryName(tmp));
             Net.Download(Json.S(asset, "browser_download_url"), tmp, (Json.S(asset, "digest") ?? "").Replace("sha256:", ""));   // (GitHub publishes each file's checksum)
-            var into = Path.Combine(Lab.Tools, "MinGit"); if (Directory.Exists(into)) Directory.Delete(into, true);
-            System.IO.Compression.ZipFile.ExtractToDirectory(tmp, into); try { File.Delete(tmp); } catch { }
+            // (unpacked beside its place first: a copy cut off half way has its git.exe already and would be taken for a whole one)
+            var into = Path.Combine(Lab.Tools, "MinGit"); var part = into + ".new"; foreach (var d in new[] { into, part }) if (Directory.Exists(d)) Directory.Delete(d, true);
+            System.IO.Compression.ZipFile.ExtractToDirectory(tmp, part); Directory.Move(part, into); try { File.Delete(tmp); } catch { }
             if (!File.Exists(mine)) throw new Exception("Git was downloaded but git.exe is not in it");
             return mine;
         }
