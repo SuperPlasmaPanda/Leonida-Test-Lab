@@ -369,8 +369,8 @@ namespace Ltl
             });
             step("linux: a game in a Builds folder that is reached through a link", () =>
             {
-                string dir = Lab.R("selftest-link"), real = Path.Combine(dir, "real"), link = Path.Combine(dir, "builds"), was = Lab.Builds; Directory.CreateDirectory(real); Directory.CreateSymbolicLink(link, real); File.Copy("/bin/sleep", Path.Combine(real, "game")); Process p = null;
-                try { Lab.Builds = link; p = Process.Start(new ProcessStartInfo(Path.Combine(link, "game"), "30") { UseShellExecute = false }); System.Threading.Thread.Sleep(200); Must(U.GameProc(p), "it is not known as a game: " + Os.Processes.ProgramOf(p)); }
+                string dir = Lab.R("selftest-link"), real = Path.Combine(dir, "real"), link = Path.Combine(dir, "builds"), was = Lab.Builds; Directory.CreateDirectory(real); Directory.CreateSymbolicLink(link, real); File.Copy("/bin/sh", Path.Combine(real, "game")); Process p = null;   // (waiting for a line. Not "sleep": from Ubuntu 25.10 on it is one program with all the others, which goes by its own name)
+                try { Lab.Builds = link; p = Process.Start(new ProcessStartInfo(Path.Combine(link, "game"), "-c \"read line\"") { UseShellExecute = false, RedirectStandardInput = true }); System.Threading.Thread.Sleep(200); Must(U.GameProc(p), "it is not known as a game: " + Os.Processes.ProgramOf(p)); }
                 finally { Lab.Builds = was; if (p != null) { p.Kill(); p.WaitForExit(); p.Dispose(); } Directory.Delete(link); Directory.Delete(dir, true); }
             });
             step("linux: a game's use of one of two NVIDIA cards", () =>
