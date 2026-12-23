@@ -70,11 +70,12 @@ namespace Ltl
             var byLabel = new Dictionary<string, EvRun>(); var order = new List<EvRun>();
             foreach (var l in lines)
             {
-                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8) if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
+                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8)
+                if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
                 string t = m.Groups[1].Value, x = m.Groups[2].Value;
                 var s = Regex.Match(x, @"^started: (\S+)$");
                 if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }
-                var d = Regex.Match(x, @"^done: (\S+) \((.*)\)$");
+                var d = Regex.Match(x, @"^done: (\S+)(?: \((.*)\))?$");   // (no brackets: a build added, or only built)
                 if (d.Success && byLabel.TryGetValue(d.Groups[1].Value, out var rd) && rd.Result == null)
                 {
                     // (events written from 2.x until 22 Dec 2026 hold the result whole: "done: label (done (how, mm:ss in all))")
@@ -106,10 +107,17 @@ namespace Ltl
                 r.Status = "No end"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = "No result was written: the Test Lab closed or restarted during this run."; return;
             }
             Func<string, string> cap = s => s.Length > 0 ? char.ToUpper(s[0]) + s.Substring(1) : s;
-            if (res.StartsWith("skipped")) { r.Status = "Skipped"; r.Color = Txt2C; r.Icon = "\uE893"; }
+            if (res.StartsWith("skipped") || res.StartsWith("not run: skipped")) { r.Status = "Skipped"; r.Color = Txt2C; r.Icon = "\uE893"; }
             else if (res.StartsWith("not counted")) { r.Status = "Rejected"; r.Color = WarnC; r.Icon = "\uE7BA"; r.Reason = cap(res.Substring(res.IndexOf(':') + 1).Trim()); }
-            else if (res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (timed on the deck, an older untimed run, a camera flight flown to its end)
+            else if (res == "" || res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (nothing to tell: a build added or only built; timed on the deck, an older untimed run, a camera flight flown to its end)
             else { r.Status = "Failed"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = cap(Regex.Replace(res, @",? \d+:\d\d in all$", "")); }
+        }
+        // (from WindowsChecks)
+        internal static void CheckEvents()
+        {
+            var lab = new List<string>(); var lines = new[] { "[2026-12-22 11:00:00] started: add-a", "[2026-12-22 11:00:09] done: add-a", "[2026-12-22 11:01:00] started: b-r1", "[2026-12-22 11:01:09] done: b-r1 (not run: skipped before its game started)", "[2026-12-22 11:01:09] done: b-r1 (skipped)", "", "a line with no time" };
+            var got = string.Join(" ", EventRuns(lines, lab).Select(r => { Classify(r, false); return r.Label + "=" + r.Status; })); if (got != "b-r1=Skipped add-a=Done") throw new Exception(got);
+            if (lab.Count != 2 || lab[1] != "a line with no time") throw new Exception("the Lab's own lines: " + string.Join(" | ", lab));
         }
         // Build name, version and the run's numbers (results folder, then the results list).
         static void Fill(EvRun r, Dictionary<string, string> fps)

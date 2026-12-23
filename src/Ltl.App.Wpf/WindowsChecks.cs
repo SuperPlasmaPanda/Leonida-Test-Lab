@@ -14,6 +14,7 @@ namespace Ltl
         internal static void Regression(Action<string, Action> step)
         {
             step("hook: no block", () => { if (HookReader.Open(System.Diagnostics.Process.GetCurrentProcess().Id) != null) throw new Exception("found a block that is not there"); });
+            step("Events: a build added is done, a skipped test is skipped", MainUi.CheckEvents);
             step("NVIDIA shader-heap profile", () =>
             {
                 byte[] B(string s) => System.Text.Encoding.ASCII.GetBytes("MZ..." + s + "...");
