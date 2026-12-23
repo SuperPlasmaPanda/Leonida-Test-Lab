@@ -322,7 +322,8 @@ namespace Ltl
                             foreach (var t in ticks) if ((t.IsChecked == true) != on) Press(t);
                             var a = asked(); var n = "selftest-" + Guid.NewGuid().ToString("N").Substring(0, 12); saved.Add(n); BenchmarkPreset.Save(n, a.Mode, a.Settings, a.Tree);
                             preset.ItemsSource = new[] { "Current settings", n }; last = "a saved preset"; preset.SelectedIndex = 1; Look(); if (!asked().Settings.Contains("BENCHMARK_PRESET=" + n)) throw new Exception("the preset picked is not the one queued");
-                            Press((ButtonBase)d.W.FindName(fly ? "TestDeck" : "TestFlight")); if (asked().Settings.Any(l => l.StartsWith("INPUT_SCRIPT="))) throw new Exception("another test picked over a preset keeps its script: " + box.Text);
+                            // (a copy of the program alone has no camera script, as dev-update.cmd runs it: its preset says so with an empty line)
+                            Press((ButtonBase)d.W.FindName(fly ? "TestDeck" : "TestFlight")); if (asked().Settings.Any(l => l.StartsWith("INPUT_SCRIPT=") && l != "INPUT_SCRIPT=")) throw new Exception("another test picked over a preset keeps its script: " + box.Text);
                             last = "another build over a preset"; build.SelectedIndex = builds.Count - 1; Look(); preset.SelectedIndex = 0;
                         }
                         // a preset of a Community test, picked for a build with other setting names: the box says what the run is
