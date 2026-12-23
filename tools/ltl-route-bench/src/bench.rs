@@ -120,6 +120,24 @@ enum Phase {
     Done,
 }
 
+/// Whether the game's picture is there: it fades to black and back once more some seconds after the world is first shown,
+/// and black pictures are drawn so fast that a flight timed through them reads too high.
+#[derive(Default)]
+struct Shown {
+    since: Option<f32>,
+}
+
+impl Shown {
+    /// Each tick, `t` on any clock in seconds: has it been there for `long` without a break?
+    fn steady(&mut self, there: bool, t: f32, long: f32) -> bool {
+        if !there {
+            self.since = None;
+            return false;
+        }
+        t - *self.since.get_or_insert(t) >= long
+    }
+}
+
 struct State {
     route: Route,
     phase: Phase,
@@ -142,6 +160,11 @@ struct State {
     look_at: f32,
     looks: usize,
     astray: usize,
+    /// Whether the game's picture is there, on the clock from `born`; how often a flight began again because it went.
+    shown: Shown,
+    dark: bool,
+    born: Instant,
+    again: usize,
 }
 
 /// `LARP_BENCH_SHOTS=1`: a screenshot at the end of each zone's hold (the camera at the zone's
@@ -242,6 +265,10 @@ pub(super) fn load_file(path: &std::path::Path) {
                 look_at: 0.0,
                 looks: 0,
                 astray: 0,
+                shown: Shown::default(),
+                dark: false,
+                born: now,
+                again: 0,
             });
             ON.store(true, Relaxed);
         }
@@ -415,6 +442,19 @@ fn finish(s: &mut State) {
     ON.store(false, Relaxed);
 }
 
+/// The picture has to have been there this long before a zone is timed.
+const STEADY: f32 = 2.0;
+
+/// Each tick from the first zone on: has the game's picture been there for a while? Says when it goes and comes back.
+fn picture(s: &mut State, now: Instant) -> bool {
+    let there = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
+    if there == s.dark {
+        s.dark = !there;
+        log(if there { "bench route: the picture is back" } else { "bench route: the game took the picture away" });
+    }
+    s.shown.steady(there, now.duration_since(s.born).as_secs_f32(), STEADY)
+}
+
 /// Each script tick (`super::tick`) while a route is loaded.
 pub(super) fn tick() {
     let mut guard = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -489,7 +529,13 @@ pub(super) fn tick() {
                 shot();
                 log(&format!("bench route: zone {} {} picture", zone + 1, s.route.zones[zone].name));
             }
-            if now >= until {
+            let steady = picture(s, now);
+            if !steady && now >= until + std::time::Duration::from_secs(60) {
+                log("bench route: FAILED: the game's picture did not come back in a minute");
+                finish(s);
+                return;
+            }
+            if steady && now >= until {
                 let _ = call(SET_CAM_ACTIVE, &[s.cam, 1]);
                 let _ = call(RENDER_SCRIPT_CAMS, &[1, 0, 0, 1, 0, 0]);
                 s.frames.clear();
@@ -501,6 +547,14 @@ pub(super) fn tick() {
         }
         Phase::Fly(zone, since) => {
             let t = now.duration_since(since).as_secs_f32();
+            // Black in the first seconds is the game's own fade after loading: the zone is held and timed from its start again.
+            let _ = picture(s, now);
+            if s.dark && t < 10.0 && s.again < 3 {
+                s.again += 1;
+                log(&format!("bench route: zone {} {} begins again: the picture was black at {t:.1} s", zone + 1, s.route.zones[zone].name));
+                enter(s, zone, now);
+                return;
+            }
             s.frames.push(frame * 1000.0);
             conditions(s, zone, t);
             let (pos, pitch, yaw) = sample(&s.route.zones[zone].points, t);
@@ -561,6 +615,18 @@ mod tests {
         let frames = [20.0; 100];
         assert_eq!(result_line(1, frames.len(), 2.0, numbers(&frames)),
             "bench route: result-v1|1|100|2.0|50.0|50.0|20|20.0|20.0|end");
+    }
+
+    #[test]
+    fn the_picture_is_steady_only_after_the_last_fade() {
+        let mut s = Shown::default();
+        assert!(!s.steady(true, 0.0, 2.0));
+        assert!(s.steady(true, 2.0, 2.0));
+        // Black again: the time counts from when it is back.
+        assert!(!s.steady(false, 3.0, 2.0));
+        assert!(!s.steady(true, 4.0, 2.0));
+        assert!(!s.steady(true, 5.9, 2.0));
+        assert!(s.steady(true, 6.0, 2.0));
     }
 
     #[test]

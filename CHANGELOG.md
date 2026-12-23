@@ -19,7 +19,8 @@
 - Benchmark again and the fair A/B test: when the run they copy had itself been a repeat, the new test was marked as one too. It was then not run again after a touched mouse, and one crash set the build aside
 - Community board: on a PC with two graphics cards, a run on the other card is sent with that card's memory and driver, not the main one's. A run the board refused is no longer logged as sent
 - Compare export: it says its numbers are the average of each test's runs, as they are (it said median)
-- Camera flight: the PC's and the card's readings start with the flight. They began some seconds before it, so stutter causes and average RAM, video memory and temperature were a little off. A zone that the game blacks out in its first seconds is timed from its start again
+- Camera flight: a flight is timed only once the game's picture has stayed on screen for 2 seconds. The game fades to black once more after loading, and those black pictures counted as very fast frames. **Flights read about 0.2 to 5 fps lower on average than in 3.0.0, so don't compare new flights with older ones**
+- Camera flight: the PC's and the card's readings start with the flight. They began some seconds before it, so stutter causes and average RAM, video memory and temperature were a little off
 - A finished test is never played again because the Test Lab could not write its result. The runner stopped on that error, started again and played the same test again, without end. The result is now saved another way, or the test ends with a line that says why
 - Events say so when a test is run again because the Test Lab was closed or stopped in the middle, and when the test runner itself stopped on an error
 - Automatic bug reports (only if you turned them on) are also sent when a test ends without a result for a reason that is not yours, with why each try was run again, and when the test runner stops on an error
