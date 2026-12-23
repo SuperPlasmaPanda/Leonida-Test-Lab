@@ -56,7 +56,7 @@ namespace Ltl
         {
             if (Runner.Current != null || U.GameRunning()) { Box("A test or the game is running. Free up space when it is over.", "Free up space"); return; }
             // Compiler leftovers inside each build's target folders (the built game itself is kept).
-            Func<IEnumerable<string>> buildDirs = () => SubDirs(Lab.Builds).Where(b => !CleanupRules.ProtectedBuild(Path.GetFileName(b))).SelectMany(b => new[] { "target", "target-tracy" }.Select(t => Path.Combine(b, t))).Where(PlainDir).SelectMany(t => new[] { "debug", @"release\deps", @"release\build", @"release\incremental", @"release\.fingerprint", @"release\examples" }.Select(x => Path.Combine(t, x))).Where(d => PlainDir(Path.GetDirectoryName(d)) && PlainDir(d));
+            Func<IEnumerable<string>> buildDirs = () => SubDirs(Lab.Builds).Where(b => !CleanupRules.ProtectedBuild(Path.GetFileName(b))).SelectMany(b => new[] { "target", "target-tracy" }.Select(t => Path.Combine(b, t))).Where(PlainDir).SelectMany(t => new[] { "debug" }.Concat(new[] { "deps", "build", "incremental", ".fingerprint", "examples" }.Select(x => Path.Combine("release", x))).Select(x => Path.Combine(t, x))).Where(d => PlainDir(Path.GetDirectoryName(d)) && PlainDir(d));
             // Pictures of finished runs other than the one shown for each run and its end picture.
             Func<IEnumerable<string>> oldPics = () =>
             {
@@ -149,7 +149,7 @@ namespace Ltl
                             var target = choice.Path;
                             try
                             {
-                                var build = target.StartsWith(Lab.Builds + "\\", StringComparison.OrdinalIgnoreCase)
+                                var build = target.StartsWith(Lab.Builds + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                                     ? U.BuildName(target) : Path.GetDirectoryName(target) == Lab.Cache ? Path.GetFileName(target) : null;
                                 if (build != null && CleanupRules.ProtectedBuild(build)) { failed.Add("Protected: " + target); continue; }
                                 if (!Directory.Exists(target) && !File.Exists(target)) continue;

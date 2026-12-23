@@ -23,8 +23,10 @@ namespace Ltl
         {
             var res = Json.S(run, "result") ?? ""; var kind = Json.S(run, "kind") ?? "";
             var nc = Regex.Match(res, @"not counted: (.*?)(, \d+:\d\d in all)?\)?$"); if (nc.Success && nc.Groups[1].Value != "") return new[] { "Rejected", WarnC, "", char.ToUpper(nc.Groups[1].Value[0]) + nc.Groups[1].Value.Substring(1) };
-            if (kind.StartsWith("warm") || Regex.IsMatch(Json.S(run, "label") ?? "", @"-warm\d*$")) return new[] { "Warm-up", ColC, "", "Shaders and pipelines made; never counted" };
-            if (res.StartsWith("done") || res.StartsWith("external")) return new[] { Json.B(run, "counted", true) ? "Valid" : "Not counted", Json.B(run, "counted", true) ? GoodC : WarnC, "", NiceResult(res, Json.S(run, "label")) };
+            bool done = res.StartsWith("done") || res.StartsWith("external");
+            if (done && (kind.StartsWith("warm") || Regex.IsMatch(Json.S(run, "label") ?? "", @"-warm\d*$"))) return new[] { "Warm-up", ColC, "", "Shaders and pipelines made; never counted" };
+            string no = Json.S(run, "integrity_issue"); if (done && !Json.B(run, "counted", true) && !string.IsNullOrEmpty(no)) return new[] { "Not counted", WarnC, "", char.ToUpper(no[0]) + no.Substring(1) };
+            if (done) return new[] { Json.B(run, "counted", true) ? "Valid" : "Not counted", Json.B(run, "counted", true) ? GoodC : WarnC, "", NiceResult(res, Json.S(run, "label")) };
             return new[] { "Failed", BadC, "", NiceResult(res, Json.S(run, "label")) };
         }
         UIElement RunHeader(object run, string dir)
@@ -49,54 +51,76 @@ namespace Ltl
             var sec = Json.N(Json.At(run, "frames"), "seconds"); if (sec > 0) m($"{sec:0} s timed", Json.S(run, "measured"));
             m(Json.S(run, "minutes") is string mi && mi != "" ? $"{mi} min in all" : null, null);
             sp.Children.Add(meta);
-            if (v[0] == "Rejected" || v[0] == "Failed") { var why = Tx(v[3], 13, v[1]); why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(why); }
+            if (v[0] == "Rejected" || v[0] == "Failed" || v[0] == "Not counted") { var why = Tx(v[3], 13, v[1]); why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(why); }
             return sp;
         }
 
         // One row of the settings check: what was asked, what the game's log shows, ok / bad / warn / info.
         class Took { public string Name, Asked, Got, State, Tip; }
+        // Whether the run's log can tell what happened in the timed seconds: it is there and has the time on its lines. (cleaned
+        // up, or a build that prints no times: "no shader work" would be a guess)
+        static bool LogTells(string label)
+        {
+            var dir = Report.RunDir(label); var f = dir == null ? null : Path.Combine(dir, "game-log.txt");
+            try { return f != null && File.Exists(f) && !string.IsNullOrEmpty(U.Key(U.Lines(Lab.R(label + "-timed.txt")), "start_utc")) && File.ReadLines(f).Take(2000).Any(l => l.Length > 20 && l[4] == '-' && l[10] == 'T'); } catch { return false; }
+        }
+        // Whether a line of the run's list of busy programs is the game itself: by its name, else the busiest one over 30%. The
+        // Lab leaves some games' programs out of that list (RunnerLaunch.Background): with one of those, every line is another program.
+        static bool IsGame(string name, double pct, bool first, string exe) =>
+            exe != "" && name.Equals(exe, StringComparison.OrdinalIgnoreCase) || first && pct > 30 && !Regex.IsMatch(exe, "^(victory|xcl|kyty|KytyPS5)$", RegexOptions.IgnoreCase);
         // The settings the test asked for, against what the game's log says took effect; and from the same pass over the
-        // log, the hitches and shader builds inside the timed seconds.
+        // log, the hitches and shader builds inside the timed seconds (-1: the log can not tell).
         static List<Took> SettingsTook(string dir, string label, out int hitches, out int shaders)
         {
-            hitches = 0; shaders = 0; var rows = new List<Took>();
+            hitches = 0; shaders = 0; bool clock = false; var rows = new List<Took>();
             var ask = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // (what the game was given, as the settings check takes it: the test's lines, the Lab's own no-cap lines over them,
+            // (what the game was given, as the settings check takes it: its launcher's lines, the test's over them, the Lab's own no-cap lines over both,
             //  then the build pack's test settings for the names still left out)
-            foreach (var (file, over) in new[] { ("-switches.txt", true), ("-uncapped.txt", true), ("-pack-settings.txt", false) })
-                foreach (var l in U.Lines(Lab.R(label + file))) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && !l.StartsWith("#") && (over || !ask.ContainsKey(kv[0].Trim()))) ask[kv[0].Trim()] = kv[1].Trim(); }
-            Func<string, string> A = suf => ask.Where(k => Regex.IsMatch(k.Key, @"^[A-Z0-9]+_" + suf + "$")).Select(k => k.Value).FirstOrDefault();
+            foreach (var l in SettingsCheck.Asked(SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), null))) { var kv = l.Split(new[] { '=' }, 2); ask[kv[0]] = kv[1].Trim(); }
+            foreach (var l in SettingsCheck.Asked(U.Lines(Lab.R(label + "-pack-settings.txt")))) { var kv = l.Split(new[] { '=' }, 2); if (!ask.ContainsKey(kv[0])) ask[kv[0]] = kv[1].Trim(); }
+            Func<string, string> A = suf => ask.Where(k => Regex.IsMatch(k.Key, @"^[A-Z0-9]+_(VKX_)?" + suf + "$")).Select(k => k.Value).FirstOrDefault();
             // the timed seconds, in the log's own clock (UTC)
             string t0 = null, t1 = null; var tl = U.Lines(Lab.R(label + "-timed.txt"));
             if (DateTime.TryParse(U.Key(tl, "start_utc"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var ts)) { t0 = ts.ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); t1 = ts.AddSeconds(U.D(U.Key(tl, "seconds"), 30)).ToString("yyyy-MM-ddTHH:mm:ss", U.Inv); }
-            var keep = new List<string>(); var f = Path.Combine(dir, "game-log.txt");
+            var keep = new List<string>(); var ups = new List<string>(); int nl = 0; var f = Path.Combine(dir, "game-log.txt");
             var want = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|upscaler=""|Ray Reconstruction|ray_reconstruction|host pads: connected|on DLSS's picture|frame generation: on| start: .*switches=|frame interval: applied ");
             // (a frame report "N without a host pipeline (M being made)" counts when N or M is not 0)
             var shaderRx = new Regex(@"shader translated|pipeline: make|making=[1-9]|\b[1-9]\d* without a host pipeline|without a host pipeline \([1-9]|made [1-9][\d.]* that a draw");
             if (File.Exists(f))
                 foreach (var l in File.ReadLines(f))
                 {
-                    if (t0 != null && l.Length > 20 && l[4] == '-' && l[10] == 'T') { var c = l.Substring(0, 19); if (string.CompareOrdinal(c, t0) >= 0 && string.CompareOrdinal(c, t1) <= 0) { if (l.Contains("hitch:")) hitches++; if (shaderRx.IsMatch(l)) shaders++; } }
+                    if (t0 != null && l.Length > 20 && l[4] == '-' && l[10] == 'T') { clock = true; var c = l.Substring(0, 19); if (string.CompareOrdinal(c, t0) >= 0 && string.CompareOrdinal(c, t1) <= 0) { if (l.Contains("hitch:")) hitches++; if (shaderRx.IsMatch(l)) shaders++; } }
                     if (want.IsMatch(l)) keep.Add(l);
+                    if (nl++ < 5000 || l.Length < 1000 && Regex.IsMatch(l, Upscale.AtWork)) ups.Add(l);   // (what the settings check reads of the upscaler)
                 }
+            // (what the upscaler did, of any build's log; sizes counted from the window's own, "present=", say nothing sure of the picture's)
+            var ux = Upscale.Read(ups) ?? new Upscale.Seen(); if (ux.Line != null && Regex.IsMatch(ux.Line, @"\bpresent\w*\s*[=:]")) { ux.Ratio = 0; ux.OutW = 0; }
+            // red only for what the log shows to be otherwise: a log that names no value says nothing against the one asked
+            Func<bool?[], string> judge = x => x.Contains(false) ? "bad" : x.Contains(true) ? "ok" : "info";
+            if (!clock) hitches = shaders = -1;   // (no log, or none with the time on its lines: what happened while timed is not known)
             Func<string, Match> F = rx => keep.Select(l => Regex.Match(l, rx)).FirstOrDefault(x => x.Success) ?? Match.Empty;
             Func<string, string> X = s => (s ?? "").Replace("x", "×");
             // resolution
             var res = F(@"output size this run: (\d+x\d+)"); string aRes = A("RESOLUTION");
             var madeFor = F(@"feature made render=\d+x\d+ output=(\d+x\d+)");   // (the title's own size has no number in its line: the size the upscaler was made for is it)
-            rows.Add(new Took { Name = "Resolution", Asked = aRes == null ? null : X(aRes), Got = res.Success ? X(res.Groups[1].Value) : madeFor.Success ? X(madeFor.Groups[1].Value) : "Not in the log", State = !res.Success ? (aRes != null ? "bad" : "info") : aRes == null ? "info" : aRes == res.Groups[1].Value ? "ok" : "bad", Tip = "The picture the game outputs (its back buffer)" });
+            string gotRes = res.Success ? res.Groups[1].Value : madeFor.Success ? madeFor.Groups[1].Value : ux.OutW > 0 ? ux.OutW + "x" + ux.OutH : null;
+            rows.Add(new Took { Name = "Resolution", Asked = aRes == null ? null : X(aRes), Got = gotRes == null ? "Not in the log" : X(gotRes), State = judge(new bool?[] { gotRes == null || !Regex.IsMatch(aRes ?? "", @"^\d+x\d+$") ? null : aRes == gotRes }), Tip = "The picture the game outputs (its back buffer)" });
             // upscaler and scale
             var made = F(@"feature made render=(\d+)x(\d+) output=(\d+)x(\d+)"); var gb = F(@"size=\[(\d+), (\d+)\]"); var up = F(@"upscaler=""([^""]+)"""); bool dlssPic = F(@"on DLSS's picture").Success;
             double rw = made.Success ? U.D(made.Groups[1].Value) : gb.Success ? U.D(gb.Groups[1].Value) : 0, ow = made.Success ? U.D(made.Groups[3].Value) : res.Success ? U.D(res.Groups[1].Value.Split('x')[0]) : 0;
-            string upName = (up.Success ? up.Groups[1].Value : made.Success || dlssPic ? "DLSS" : "").Replace("Ray Reconstruction", "RR"); string aUp = A("UPSCALER"), aScale = A("UPSCALER_SCALE");
-            string gotUp = upName == "" ? "None seen" : upName + (rw > 0 && ow > 0 ? $", {rw / ow:0.00} ({(made.Success ? made.Groups[1].Value + "×" + made.Groups[2].Value : gb.Groups[1].Value + "×" + gb.Groups[2].Value)})" : "");
-            bool upOk = aUp == null || (upName != "" && upName.IndexOf(Regex.Replace(aUp, @"[-_].*$", ""), StringComparison.OrdinalIgnoreCase) >= 0);
-            bool scOk = aScale == null || rw == 0 || Math.Abs(rw / ow - U.D(aScale)) < 0.02;
-            rows.Add(new Took { Name = "Upscaler", Asked = aUp == null ? null : aUp + (aScale != null ? ", " + U.D(aScale).ToString("0.00", U.Inv) : ""), Got = gotUp, State = aUp == null && aScale == null ? "info" : upOk && scOk ? "ok" : "bad", Tip = "The upscaler the game made, and the share of the output it draws at" });
+            string upName = (up.Success ? up.Groups[1].Value : made.Success || dlssPic ? "DLSS" : ux.Kind != null ? Upscale.Name(ux.Kind) : "").Replace("Ray Reconstruction", "RR"); string aUp = A("UPSCALER"), aScale = A("UPSCALER_SCALE");
+            // (the upscaler asked for, by its kind; a log that says it is not there says it did not take)
+            string aKind = Regex.IsMatch(aUp ?? "", "xess", RegexOptions.IgnoreCase) ? "xess" : Regex.IsMatch(aUp ?? "", "fsr", RegexOptions.IgnoreCase) ? "fsr" : Regex.IsMatch(aUp ?? "", "dlss|dlaa", RegexOptions.IgnoreCase) ? "dlss" : null;
+            string gone = upName == "" && aKind != null ? ux.Missing(aKind) : null; double share = rw > 0 && ow > 0 ? rw / ow : ux.Ratio;
+            string gotUp = gone != null ? Upscale.Name(aKind) + " not available" : upName == "" ? "Not in the log" : upName + (rw > 0 && ow > 0 ? $", {rw / ow:0.00} ({(made.Success ? made.Groups[1].Value + "×" + made.Groups[2].Value : gb.Groups[1].Value + "×" + gb.Groups[2].Value)})" : share > 0 ? $", {share:0.00}" : "");
+            bool? upOk = gone != null ? false : upName == "" ? null : aKind != null ? Upscale.KindOf(upName) is string k ? k == aKind : null : Regex.IsMatch(aUp ?? "", "^(off|none|0)$", RegexOptions.IgnoreCase) && Upscale.KindOf(upName) != null ? false : null;
+            double aShare = Upscale.RatioOf(aScale); bool? scOk = aShare == 0 || share == 0 ? null : Math.Abs(share - aShare) < 0.02;
+            rows.Add(new Took { Name = "Upscaler", Asked = aUp == null ? null : aUp + (aScale != null ? ", " + (aShare > 0 ? aShare.ToString("0.00", U.Inv) : aScale) : ""), Got = gotUp, State = judge(new[] { upOk, scOk }), Tip = "The upscaler the game made, and the share of the output it draws at" });
             // ray reconstruction
-            bool rrOn = F(@"ray_reconstruction=true|Ray Reconstruction: G-buffer pass matched|Ray Reconstruction: the guide decode pass is made|upscaler=""DLSS Ray Reconstruction").Success; string aRR = A("RR") ?? (aUp != null && aUp.EndsWith("rr", StringComparison.OrdinalIgnoreCase) ? "on" : null);
+            bool rrOn = F(@"ray_reconstruction=true|Ray Reconstruction: G-buffer pass matched|Ray Reconstruction: the guide decode pass is made|upscaler=""DLSS Ray Reconstruction").Success || ux.Rr == true; string aRR = A("RR") ?? A("DLSS_RR") ?? (aUp != null && aUp.EndsWith("rr", StringComparison.OrdinalIgnoreCase) ? "on" : null);
             bool aRROn = aRR != null && Regex.IsMatch(aRR, "^(on|1|true)$", RegexOptions.IgnoreCase);
-            rows.Add(new Took { Name = "Ray Reconstruction", Asked = aRR == null ? null : aRROn ? "On" : "Off", Got = rrOn ? "On" : "Off", State = aRR == null ? "info" : aRROn == rrOn ? "ok" : "bad", Tip = "DLSS Ray Reconstruction in place of the game's own denoisers" });
+            bool rrTold = rrOn || ux.Rr == false || up.Success || ux.Kind == "xess" || ux.Kind == "fsr" || gone != null;   // (named as off, or another upscaler made the picture)
+            rows.Add(new Took { Name = "Ray Reconstruction", Asked = aRR == null ? null : aRROn ? "On" : "Off", Got = rrOn ? "On" : rrTold ? "Off" : "Not in the log", State = judge(new bool?[] { aRR == null || !rrTold ? null : aRROn == rrOn }), Tip = "DLSS Ray Reconstruction in place of the game's own denoisers" });
             // frame cap
             var cap = F(@"^frame rate\s+.*?made (\d+)"); var cap2 = F(@"^frame rate\s+.*?(\d+) frames a second"); string aCap = A("FRAME_RATE");
             // (a Beer build names no number when nothing holds its frames: "frame pacing Off: no frame-rate cap")
@@ -107,7 +131,7 @@ namespace Ltl
             // frame generation: generated frames count in PresentMon's fps
             var fg = F(@"frame generation by (\w+) at the start, (\d+) generated"); bool fgOff = F(@"frame generation off at the start").Success; var fgOn = F(@"\b(?:DLSS|FSR|XeSS) frame generation: on, (\d+) generated");
             // (else the build's own line of what it started with, as VODKA, LMB, Beer and Thanos print it: the last value named is in effect)
-            var fgSet = Regex.Match(U.Lines(f).Take(5000).Select(l => Regex.Matches(l, @"\bframe_generation=\w+")).Where(x => x.Count > 0).Select(x => x[x.Count - 1].Value).LastOrDefault() ?? "", @"=(\w+)$");
+            var fgSet = Regex.Match(ups.Take(5000).Select(l => Regex.Matches(l, @"\bframe_generation=\w+")).Where(x => x.Count > 0).Select(x => x[x.Count - 1].Value).LastOrDefault() ?? "", @"=(\w+)$");
             if (!fgOff && fgSet.Success && FrameGenOff.Off(fgSet.Groups[1].Value)) fgOff = true;
             string gotFg = fg.Success ? $"On, {fg.Groups[1].Value} ({int.Parse(fg.Groups[2].Value) + 1}x)" : fgOn.Success ? $"On ({int.Parse(fgOn.Groups[1].Value) + 1}x)" : fgOff ? "Off" : "Not in the log";
             var aFg = F(@"options set: .*?frame_generation=(\w+)"); string aFgS = A("FRAME_GENERATION") ?? (aFg.Success ? aFg.Groups[1].Value : null);
@@ -118,7 +142,7 @@ namespace Ltl
             rows.Add(new Took { Name = "Motion blur", Asked = aMb, Got = gotMb == "" ? "Not in the log" : char.ToUpper(gotMb[0]) + gotMb.Substring(1), State = aMb == null || gotMb == "" ? "info" : Regex.IsMatch(aMb, "^(on|1)$", RegexOptions.IgnoreCase) == (gotMb == "on") ? "ok" : "bad" });
             // controller: a benchmark runs with none
             var pad = F(@"host pads: connected: (.+?) slot=");
-            rows.Add(new Took { Name = "Controller", Asked = A("DUALSENSE") == "0" ? "DualSense off" : null, Got = pad.Success ? pad.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : "None", State = pad.Success ? "warn" : "ok", Tip = "A controller reaching the game can move the view during the timing" });
+            rows.Add(new Took { Name = "Controller", Asked = A("DUALSENSE") == "0" ? "DualSense off" : null, Got = pad.Success ? pad.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : File.Exists(f) ? "None" : "Not in the log", State = pad.Success ? "warn" : File.Exists(f) ? "ok" : "info", Tip = "A controller reaching the game can move the view during the timing" });
             // every setting the test gave, seen by the build at its start
             var start = keep.FirstOrDefault(l => l.Contains(" start: ") && l.Contains("switches="));
             if (start != null)
@@ -152,6 +176,12 @@ namespace Ltl
             foreach (var x in t) { var s = Stat(x.Item1, x.Item2, 22, x.Item3 ? WarnC : TxtC); s.Margin = new Thickness(0, 0, 14, 0); strip.Children.Add(s); }
             return new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 6, 0, 6), Child = strip };
         }
+        // (the summary part's lines, a person's note with them; "Top findings", put before it, has none. An analysis that failed says why.)
+        static List<string> StandsOut(List<Analysis.Part> parts)
+        {
+            var p = parts.FirstOrDefault(x => x.Title == "Summary"); if (p == null) return parts.Where(x => x.Category == "Summary" && x.Table.Count == 0 && !string.IsNullOrEmpty(x.Text)).Select(x => x.Title + ": " + x.Text).ToList();
+            return p.Table.Where(l => l.StartsWith("- ") && !Regex.IsMatch(l, @"^- [\d.]+ fps, 1% low")).Select(l => l.Substring(2)).ToList();
+        }
         UIElement RunDashboard(object run, string dir, List<Analysis.Part> parts, Action toProblems)
         {
             var sp = new StackPanel(); var fr = Json.At(run, "frames"); string label = Json.S(run, "label") ?? "";
@@ -171,8 +201,8 @@ namespace Ltl
                 tile(Nf("fps_01pct_low", "0.0", null), "0.1% low", TxtC, null);
                 tile(Nf("frametime_p99_ms", "0.0", " ms"), "99% of frames under", TxtC, null);
                 tile(Nf("frametime_max_ms", "0.0", " ms"), "longest frame", N("frametime_max_ms") > 100 ? WarnC : TxtC, null);
-                tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames over twice the median and 50 ms");
-                if (cap > 0) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
+                tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames that took over twice the median");
+                if (cap > 0 && !double.IsNaN(N("fps_median"))) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
                 sp.Children.Add(panel(strip));
                 // 2. what limited it
                 string lim = Json.S(fr, "limited_by") ?? ""; double cpu = N("cpu_busy_ms_median"), gpu = N("gpu_busy_ms_median"), ft = N("frametime_median_ms");
@@ -194,7 +224,7 @@ namespace Ltl
                 var c = new StackPanel();
                 UIElement chart = null; if (fp.Spec != null) { try { chart = ChartView.Make(fp.Spec); } catch { } }
                 if (chart == null && fp.Chart != null) chart = Picture(Path.Combine(dir, fp.Chart), 0);
-                if (chart != null) c.Children.Add(chart); row.Children.Add(panel(c));
+                if (chart != null) { c.Children.Add(chart); row.Children.Add(panel(c)); }
             }
             // the picture when the timing started (the deck, or the first screenshot) and when it ended
             var shots = new[] { File.Exists(Path.Combine(dir, "screenshot-deck.jpg")) ? Path.Combine(dir, "screenshot-deck.jpg") : Directory.GetFiles(dir, "screenshot-at-*.jpg").OrderBy(x => x.Length).ThenBy(x => x).FirstOrDefault(), Path.Combine(dir, "screenshot-end.jpg") }.Where(File.Exists).ToList();
@@ -248,17 +278,17 @@ namespace Ltl
                 var commit = Regex.Match(Json.S(run, "memory") ?? "", @"(?:Windows|Linux) ([\d.]+) of ([\d.]+) GB committed at most \((\d+)%\)"); var sys = SystemWords.Of(label); if (commit.Success) add(sys.Name + " memory, peak", $"{commit.Groups[1].Value} of {commit.Groups[2].Value} GB ({commit.Groups[3].Value}%)", U.D(commit.Groups[3].Value) >= 90 ? "bad" : "ok", $"Committed memory against {sys.Its} limit (RAM plus {sys.PageFile})", null);
                 if (util.Count > 0) { var su = util.OrderBy(x => x).ToList(); add("Graphics card busy", $"{su[su.Count / 2]:0}% median", "info", "The card's own readings, once a second while timed", null); }
                 var bt = col2(pa, "game_busiest_thread_pct"); if (bt.Count > 0) add("Busiest game thread", $"{bt.Average():0}% of a core, {bt.Max():0}% at most", bt.Average() >= 90 ? "warn" : "info", "Near 100%: one thread holds the frame back, more cores will not help", null);
-                add("Shader builds while timed", shaders == 0 ? "None" : shaders + " log reports", shaders == 0 ? "ok" : "bad", "Pipelines made during the timed seconds cause stutters; warm the build up and run it again", null);
-                add("Hitches while timed", hitches == 0 ? "None" : hitches.ToString(), hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);
+                add("Shader builds while timed", shaders < 0 ? "Not in the log" : shaders == 0 ? "None" : shaders + " log reports", shaders < 0 ? "info" : shaders == 0 ? "ok" : "bad", "Pipelines made during the timed seconds cause stutters; warm the build up and run it again", null);
+                add("Hitches while timed", hitches < 0 ? "Not in the log" : hitches == 0 ? "None" : hitches.ToString(), hitches < 0 ? "info" : hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);
                 int warns = U.Lines(Path.Combine(dir, "game-warnings.txt")).Select(l => Regex.Match(l, @"^\s*(\d+)x\s")).Where(m => m.Success).Sum(m => int.Parse(m.Groups[1].Value));
                 add("Warnings and errors", warns + " in the log", warns == 0 ? "ok" : "info", "Open the list (Problems)", warns > 0 ? toProblems : null);
-                var bg = Regex.Matches(Json.S(run, "background") ?? "", @"- ([^:\r\n]+): ([\d.]+)% of the CPU").Cast<Match>().Skip(1).FirstOrDefault();
+                string game = Path.GetFileNameWithoutExtension(U.Leaf(Json.S(run, "exe") ?? "")); var bg = Regex.Matches(Json.S(run, "background") ?? "", @"- ([^:\r\n]+): ([\d.]+)% of the CPU").Cast<Match>().Where((x, i) => !IsGame(x.Groups[1].Value, U.D(x.Groups[2].Value), i == 0, game)).FirstOrDefault();
                 if (bg != null) add("Other programs", $"{bg.Groups[1].Value} used {bg.Groups[2].Value}% of the CPU", U.D(bg.Groups[2].Value) >= 3 ? "warn" : "ok", "The busiest program besides the game while it ran", null);
                 c.Children.Add(g); var hp = panel(c); Grid.SetColumn(hp, 2); two.Children.Add(hp);
             }
             sp.Children.Add(two);
             // 5. what stands out (the analysis' own findings, minus the numbers already shown)
-            var sum = parts.FirstOrDefault(x => x.Category == "Summary")?.Table.Where(l => l.StartsWith("- ")).Skip(fr != null ? 1 : 0).Select(l => l.Substring(2)).ToList();
+            var sum = StandsOut(parts);
             if (sum != null && sum.Count > 0)
             {
                 var c = new StackPanel(); c.Children.Add(head("What stands out"));

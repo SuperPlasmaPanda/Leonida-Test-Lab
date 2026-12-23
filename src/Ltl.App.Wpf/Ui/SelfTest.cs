@@ -121,9 +121,79 @@ namespace Ltl
                         File.WriteAllLines(Lab.R(label + "-uncapped.txt"), new[] { pre + "_FRAME_RATE=1000", pre + "_VSYNC=0", pre + "_FRAME_PACING=off" }); File.WriteAllLines(Path.Combine(dir, "game-log.txt"), before);
                         var size = took.First(t => t.Name == "Resolution"); got = (size.Asked ?? "null") + "|" + size.Got + "|" + size.State; var want = "null|" + (pre == "LARP" ? "3840\u00D72160" : "Not in the log") + "|info";
                         if (got != want) throw new Exception($"{pre}: resolution {got} (expected {want})");
+                        // (a launcher's own lines stand last in the file: the test's own win, and the note behind a value is no part of it)
+                        File.Delete(Lab.R(label + "-uncapped.txt")); File.Delete(Lab.R(label + "-pack-settings.txt"));
+                        File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { pre + "_RESOLUTION=2560x1440", pre + "_RESOLUTION=1920x1080   (from its launcher)", pre + "_MOTION_BLUR=off   (from its launcher)" });
+                        File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { "resolution     the title's output size this run: 2560x1440", "settings   ours put in: motion_blur off" });
+                        took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Motion blur" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Asked + "|" + t.State));
+                        if (got != "2560\u00D71440|ok off|ok") throw new Exception($"{pre}: a launcher's settings: {got}");
+                        // (XeSS and FSR as a build's log names them; and a log that says nothing is no proof against what was asked)
+                        foreach (var (ask, told, want2) in new[] {
+                            ("xess", "0.0 INFO gpu::xess: XeSS 3.0.2: made render=1706x960 output=2560x1440", "2560×1440|ok XeSS, 0.67|ok Off|info"),
+                            ("dlss", "0.0 INFO gpu::xess: XeSS 3.0.2: made render=1706x960 output=2560x1440", "2560×1440|ok XeSS, 0.67|bad Off|info"),
+                            ("dlss", "0.0 INFO gpu::dlss: DLSS: feature made render=960x540 output=1920x1080 ray_reconstruction=true", "1920×1080|bad DLSS, 0.50 (960×540)|bad On|info"),
+                            ("fsr", "nothing of it", "Not in the log|info Not in the log|info Not in the log|info") })
+                        {
+                            File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { pre + "_RESOLUTION=2560x1440", pre + "_UPSCALER=" + ask, pre + "_UPSCALER_SCALE=quality" }); File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { told });
+                            took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Upscaler", "Ray Reconstruction" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Got + "|" + t.State));
+                            if (got != want2) throw new Exception($"{pre}, {ask} asked: {got} (expected {want2})");
+                        }
+                        // (hitches and shader work in the timed seconds: counted by the times on the lines; with none, not known)
+                        File.WriteAllLines(Lab.R(label + "-timed.txt"), new[] { "start_utc=2026-12-22T17:00:00.0000000Z", "seconds=30" });
+                        foreach (var (at, h, sh) in new[] { ("2026-12-22T17:00:10.000000Z", 1, 0), ("2026-12-22T17:05:00.000000Z", 0, 0), ("+10.0", -1, -1) })
+                        {
+                            File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { at + "  INFO frame: hitch: 80 ms" }); SettingsTook(dir, label, out var h1, out var sh1);
+                            if (h1 != h || sh1 != sh) throw new Exception($"{pre}, log times {at}: {h1} hitches, {sh1} shader builds (expected {h}, {sh})");
+                        }
                     }
-                    finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
+                    finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt", "-timed.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }
+            });
+            step("a finished test of a queue is not told as failed while the next one runs", () =>
+            {
+                var sum = Lab.R("summary.csv"); var had = File.Exists(sum) ? File.ReadAllBytes(sum) : null;
+                try
+                {
+                    File.WriteAllLines(sum, new[] { "label,when,world_rows,fps,ms_per_frame,result", "selftest-a-1.0-1,2026-12-23 10:00:00,1,61.5,16.2,done", "selftest-b-1.0-1,2026-12-23 10:05:00,,,,crashed" });
+                    if (!TimedInIndex("selftest-a-1.0-1")) throw new Exception("the timed run counts as failed");
+                    if (TimedInIndex("selftest-b-1.0-1") || TimedInIndex("selftest-c-1.0-1")) throw new Exception("a run with no fps counts as timed");
+                }
+                finally { if (had != null) File.WriteAllBytes(sum, had); else File.Delete(sum); }
+            });
+            step("the Analysis summary: what stands out is shown beside the top findings, with the person's note", () =>
+            {
+                var parts = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "Top findings", Text = "The largest", Table = new List<string> { "| | Finding |", "| 1 | the card |" } },
+                    new Analysis.Part { Category = "Summary", Title = "Summary", Text = "", Table = new List<string> { "- Note: windows open", "- 61.5 fps, 1% low 40.2", "- The card held it back" } } };
+                var got = string.Join("; ", StandsOut(parts)); if (got != "Note: windows open; The card held it back") throw new Exception(got);
+                got = string.Join("; ", StandsOut(new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = "disk full" } })); if (got != "The analysis could not be made: disk full") throw new Exception(got);
+            });
+            step("other programs: the game is told from them, and the busiest one is not left out where the list has no game", () =>
+            {
+                if (!IsGame("vodka", 12, false, "vodka") || !IsGame("wine64-preloader", 45, true, "vodka")) throw new Exception("the game counts as another program");
+                if (IsGame("chrome", 45, true, "victory") || IsGame("chrome", 12, true, "vodka") || IsGame("chrome", 45, false, "vodka")) throw new Exception("another program counts as the game");
+            });
+            step("the Analysis header: a warm-up that failed is not told as made, a run the boards refuse says why", () =>
+            {
+                Func<string, string> v = json => { var x = RunVerdict(Json.Parse(json)); return x[0] + "|" + x[3]; };
+                if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"crashed after 12 s\"}").StartsWith("Failed|")) throw new Exception("a crashed warm-up reads as made");
+                if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"done\"}").StartsWith("Warm-up|")) throw new Exception("a finished warm-up reads as failed");
+                var no = v("{\"label\":\"a-1.0-1\",\"result\":\"done\",\"counted\":false,\"integrity_issue\":\"the camera did not turn\"}"); if (no != "Not counted|The camera did not turn") throw new Exception(no);
+            });
+            step("the queue put in another order: every test in its place, more than 99 too, and one put first later goes first", () =>
+            {
+                var dir = Path.Combine(Lab.Results, "selftest-queue"); Directory.CreateDirectory(dir);
+                try
+                {
+                    var made = Enumerable.Range(1, 120).Select(i => Path.Combine(dir, $"t20261223101500123-{i:D3}.txt")).ToList(); foreach (var f in made) File.WriteAllText(f, Path.GetFileName(f));
+                    Func<List<string>> now = () => Directory.GetFiles(dir).OrderBy(f => f, StringComparer.Ordinal).ToList();
+                    for (int turn = 0; turn < 2; turn++)
+                    {
+                        var want = now(); want.Reverse(); var said = want.Select(File.ReadAllText).ToList(); Reorder(want);
+                        if (!now().Select(File.ReadAllText).SequenceEqual(said)) throw new Exception("another order than asked: " + string.Join(" ", now().Take(12).Select(Path.GetFileName)));
+                    }
+                    File.WriteAllText(Path.Combine(dir, "0-20261223101600123-01.txt"), "first"); if (File.ReadAllText(now()[0]) != "first") throw new Exception("a test put first waits behind the ordered ones");
+                }
+                finally { Directory.Delete(dir, true); }
             });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>

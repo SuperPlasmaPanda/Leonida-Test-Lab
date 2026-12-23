@@ -134,18 +134,23 @@ namespace Ltl
             }
             return sb.ToString().Trim();
         }
-        void CheckUpdate()
+        // (asked beside the window: with a slow or no connection the answer can take a minute, and the window stood still)
+        void CheckUpdate(Button b, Window owner)
         {
-            string page = "https://github.com/" + Updates.Repo + "/releases";
-            try
+            string page = "https://github.com/" + Updates.Repo + "/releases", newer = null; Exception bad = null; b.IsEnabled = false;
+            System.Threading.Tasks.Task.Run(() => { try { newer = Updates.NewerVersion(out page); } catch (Exception ex) { bad = ex; } })
+                .ContinueWith(t => b.Dispatcher.BeginInvoke(new Action(() => { b.IsEnabled = true; UpdateAnswer(newer, page, bad, owner); })));
+        }
+        void UpdateAnswer(string newer, string page, Exception bad, Window owner)
+        {
+            if (bad == null)
             {
-                var newer = Updates.NewerVersion(out page);
-                if (newer == null) { Box($"This is the newest version ({Report.Version}).", "Updates"); return; }
-                if (Box($"Version {newer} is out (this is {Report.Version}).\n\nIts download page opens in your browser. Unzip it over this folder: your builds, results and settings stay.", "Updates", "Open the download page")) U.Open(page, "");
+                if (newer == null) { Box($"This is the newest version ({Report.Version}).", "Updates", owner: owner); return; }
+                if (Box($"Version {newer} is out (this is {Report.Version}).\n\nIts download page opens in your browser. Unzip it over this folder: your builds, results and settings stay.", "Updates", "Open the download page", owner: owner)) U.Open(page, "");
             }
-            catch (Exception ex)
+            else
             {
-                if (Box("Could not look for a newer version (" + ex.Message + ").\n\nOpen the Test Lab's GitHub page to look yourself?", "Updates", "Open the page")) U.Open(page, "");
+                if (Box("Could not look for a newer version (" + bad.Message + ").\n\nOpen the Test Lab's GitHub page to look yourself?", "Updates", "Open the page", owner: owner)) U.Open(page, "");
             }
         }
 
@@ -302,7 +307,7 @@ namespace Ltl
             var overlayParts = (WrapPanel)d.FindName("OverlayParts"); var hidden = ("," + Lab.Get("OverlayHide", "") + ",");
             foreach (var p in OverlayParts.All) overlayParts.Children.Add(new CheckBox { Content = p[1], Tag = p[0], IsChecked = !hidden.Contains("," + p[0] + ","), Margin = new Thickness(0, 0, 16, 6) });
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
-            ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate();
+            ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate((Button)s, d);
             var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
             var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
             var share = (CheckBox)d.FindName("Share"); share.IsChecked = Community.On;

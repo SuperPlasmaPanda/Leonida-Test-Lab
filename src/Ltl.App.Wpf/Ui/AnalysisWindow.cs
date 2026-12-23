@@ -62,7 +62,7 @@ namespace Ltl
             Action show = () =>
             {
                 bodyP.Children.Clear(); var dir = dirNow();
-                object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
+                object run = RunValid.Read(dir);   // (as the boards judge it: one they refuse is not "Valid" here)
                 bodyP.Children.Add(RunHeader(run, dir));
                 if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle); return; }
                 var catStrip = CategoryStrip(dir, cat); if (catStrip != null) bodyP.Children.Add(catStrip);
