@@ -283,7 +283,9 @@ namespace Ltl
                     // (the tests of one build must have the same game settings, or their results cannot be compared)
                     string exe = l.Skip(1).Where(x => x.StartsWith("EXE=") || x.StartsWith("REPO=")).OrderBy(x => x).FirstOrDefault() ?? "";
                     string set = string.Join("\n", l.Skip(1).Where(x => (QueueCheck.GameSetting(x) || QueueCheck.PassedAsIs(QueueCheck.Key(x) ?? "") || Regex.IsMatch(x, "^(ARGS|GUARD|HOME)=")) && !Regex.IsMatch(x, "^[A-Z]+_(INPUT_SCRIPT|PAR_INPUT_UNTIL_DRAWS)=")).OrderBy(x => x, StringComparer.Ordinal));
-                    if (!groups.ContainsKey(exe)) groups[exe] = new List<Tuple<string, string>>(); groups[exe].Add(Tuple.Create(l[0], set));
+                    if (!groups.ContainsKey(exe)) groups[exe] = new List<Tuple<string, string>>();
+                    // (an A/B set, a fair A/B test and an exploration differ on purpose)
+                    if (!RunTools.Experiment(l[0]) && !Regex.IsMatch(U.Key(l, "WHY") ?? "", @"^\s*(Fair )?A/B\b|^Settings explorer: ")) groups[exe].Add(Tuple.Create(l[0], set));
                 }
                 foreach (var g in groups.Values) foreach (var x in g.Skip(1)) if (x.Item2 != g[0].Item2)
                 {

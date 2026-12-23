@@ -78,7 +78,8 @@ namespace Ltl
                     var dir = Path.Combine(build, "queue"); U.Write(Path.Combine(build, "victory"), "VICTORY_FRAME_GENERATION");
                     U.Write(Path.Combine(dir, "a.txt"), $"{id}-a\nWHY=x\nREPO={build}\nTIMED=20\nVICTORY_MOD={Path.Combine(build, "gone.bin")}\n"); U.Write(Path.Combine(dir, "b.txt"), $"{id}-b\nREPO={build}-new\nFETCH=https://example.invalid/x.zip\nTIMED=20\n");
                     var said = Text(Json.At(Agent.Ask("preflight", Json.Write(new D { ["folder"] = dir })), "problems"));
-                    Is(said.Contains("gone.bin") && !said.Contains("can generate frames") && !said.Contains("-new"), said); Directory.Delete(dir, true);
+                    Is(said.Contains("gone.bin") && !said.Contains("can generate frames") && !said.Contains("-new"), said); foreach (var (v, i) in new[] { ("1", "a"), ("2", "b") }) U.Write(Path.Combine(dir, i + ".txt"), $"{id}-{i}\\nWHY=Settings explorer: VICTORY_X={v}\\nREPO={build}\\nVICTORY_X={v}\\n");
+                    said = Text(Json.At(Agent.Ask("preflight", Json.Write(new D { ["folder"] = dir })), "problems")); Is(!said.Contains("like for like"), said); Directory.Delete(dir, true);
                 });
                 step("agent: boards, the report and the guard say the same of the same runs", () =>
                 {
