@@ -218,7 +218,12 @@ namespace Ltl
                 else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
                     SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep : lr.Dir, Lines = lr.Lines ?? new string[0] });
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
-                Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)"); Event("done: " + r.Label);
+                Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
+                // (how it handles its settings, known from the start: BuildSettings)
+                try { var prog = lr != null && File.Exists(lr.Exe) ? lr.Exe : exeP; var picked = (r.Key("REPO") ?? "").Trim().Trim('"'); var bn = U.BuildName(r.Tree);
+                    if (File.Exists(prog)) Event($"{bn}: its settings were read. {BuildSettings.Read(bn, SettingsInfo.TopDir(r.Tree) ?? (picked != "" && BuildSettings.Inside(r.Tree, picked) ? picked : Data.TreeOf(r.Tree)), prog)}"); }
+                catch (Exception ex) { Err($"{r.Label}: its settings could not be read: {ex.Message}"); }
+                Event("done: " + r.Label);
                 return null;
             }
             Launch launch = null;
@@ -297,6 +302,12 @@ namespace Ltl
             // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). Not for a warm-up (<setup>-warm),
             // which is there to make shaders.
             var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env);
+            // No generated frames in a test (nor in its warm-up, so both make the same shaders), whatever the build or its launcher
+            // chose: Thanos ships with FSR 2x on (23 Dec 2026). Kept with the no-cap lines: the Lab's own, over the launcher's.
+            {
+                var program = exeLine != "" ? exeLine : rtExe; var off = FrameGenOff.Put(own ?? "VICTORY_", w => !string.IsNullOrEmpty(program) && File.Exists(program) && ExeWords.Has(program, w, true), r.Lines.Skip(1), env);
+                uncapped.AddRange(off); if (off.Count > 0) Event($"{r.Label}: frame generation is kept off for the test ({string.Join(", ", off.Select(l => l.EndsWith("=") ? l.TrimEnd('=') + " taken out" : l))})");
+            }
             env["VICTORY_DATA_DIR"] = data; env["VICTORY_SKIP_BINK"] = "1";
             if (!env.ContainsKey("LARP_GAMERTAG")) env["LARP_GAMERTAG"] = "Benchmark";
             // CARDTIMES=1: the build's own timer of each pass on the card (CardTimes.cs), under the build's prefix like the rest
@@ -368,7 +379,7 @@ namespace Ltl
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
-            foreach (var old in new[] { "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
+            foreach (var old in new[] { "-started-with.txt", "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
             var prevFront = Os.Windows.Front();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
@@ -563,8 +574,27 @@ namespace Ltl
                 if (Os.Windows.FrontProcess() == (uint)pid) facts.InFrontS = (facts.InFrontS ?? 0) + dt;
                 else if (dt > 0) try { if (Os.Windows.Over(Os.Windows.Front(), Os.Windows.Largest((uint)pid))) facts.CoveredS = (facts.CoveredS ?? 0) + dt; } catch { }
             }
+            // What the build says it started with, once, as soon as its log has it; and frame generation at work, the moment the
+            // log shows it (<run>-started-with.txt; the finished run's settings check has the last word).
+            string startedWith = null; bool fgSaid = false; int logTick = -5;
+            void WatchSettings(double secs)
+            {
+                if ((int)secs - logTick < 5 || (startedWith != null && fgSaid) || timedFrom >= 0) return; logTick = (int)secs;
+                try
+                {
+                    var log = new[] { "-ztrx.log", "-ztrx.err" }.SelectMany(x => U.Head(Lab.R(r.Label + x), 1 << 20)).ToList();
+                    if (startedWith == null && StartedWith.Read(log) is { Count: > 0 } said)
+                    {
+                        startedWith = StartedWith.Words(said); U.Write(Lab.R(r.Label + "-started-with.txt"), string.Join("\r\n", said.Select(x => $"{x.Key}={x.Value} ({x.From})")) + "\r\n");
+                        Event($"{r.Label}: the build says it started with {(startedWith == "" ? "its default picture settings" : startedWith)}");
+                    }
+                    if (!fgSaid && FrameGen.FromLog(log) is string on) { fgSaid = true; Event($"{r.Label}: frame generation is ON in this game ({on}): a result with generated frames is not counted"); }
+                }
+                catch (Exception ex) { Err($"{r.Label}: could not read its settings from its log: {ex.Message}"); logTick = int.MaxValue - 10; }
+            }
             void ObserveScene(double secs, IntPtr gw)
             {
+                WatchSettings(secs);
                 if ((int)secs - memTick >= 5)
                 {
                     memTick = (int)secs;
@@ -1317,7 +1347,7 @@ namespace Ltl
                 double med = flightPm || routeResult == null ? ms[ms.Length / 2] : routeResult.Median;
                 double worst = flightPm || routeResult == null ? ms[ms.Length - 1] : routeResult.Worst;
                 // (generated frames are not a result: the run is kept, on a list of its own, and says why)
-                var gen = FrameGen.Check(r.Label); if (gen != null) { why += "; frame generation was on: not counted"; Event($"{r.Label}: frame generation was on ({gen}). The run is not counted among real results. Set the build's frame generation switch to off in the queue file"); RunTools.ResetCache(); }
+                var gen = FrameGen.Check(r.Label); if (gen != null) { why += "; frame generation was on: not counted"; Event($"{r.Label}: frame generation was on ({gen}). The run is not counted among real results. build_settings_study shows how this build sets it"); RunTools.ResetCache(); }
                 facts.Eligible = gen == null && Report.RunName(r.Label) != "warm" && facts.FrameStats != null;
                 if (gen != null) facts.Rejection = "frame generation was on";
                 facts.SummaryRow = $"{r.Label},{DateTime.Now:HH:mm},0,{U.F(Math.Round(1000 / med, 1), "0.#")},{U.F(Math.Round(med, 1), "0.#")},{U.F(Math.Round(worst, 1), "0.#")},,,,,,{why.Replace(',', ';')}";

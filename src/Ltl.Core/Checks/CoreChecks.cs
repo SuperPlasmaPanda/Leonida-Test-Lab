@@ -774,6 +774,7 @@ namespace Ltl
             });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
+            BuildSettingsChecks.Run(step);
             Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)

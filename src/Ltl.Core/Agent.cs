@@ -895,6 +895,16 @@ namespace Ltl
                 return l.OrderBy(x => (string)x["setting"]).ToList();
             });
 
+            Add("build_settings_study", "How a build handles the common settings, read without running it: for frame generation, upscaler, resolution, frame cap, HDR, ray tracing and the like, the switch its program has and what the files it ships (its launcher's settings, scripts, option files) choose; whether it ships with frame generation on, and how tests turn it off; and what its last run said it started with. Page in Results\\Comparisons.", new[] { "build:string:A build in the Builds folder" }, new[] { "build" }, a =>
+            {
+                var n = S(a, "build"); var tree = Path.Combine(Lab.Builds, n); if (!Paths.In(tree, Lab.Builds) || !Directory.Exists(tree)) return $"No build '{n}' in {Lab.Builds} (see list_builds).";
+                var eng = Engine.OfTree(tree); var exe = Engine.FindExe(tree); var rows = SettingsStudy.Of(tree, exe, eng.Env);
+                var last = RunsTable().LastOrDefault(r => string.Equals(r.Build, n, StringComparison.OrdinalIgnoreCase) && File.Exists(Lab.R(r.Label + "-started-with.txt"))); var started = last == null ? new string[0] : U.Lines(Lab.R(last.Label + "-started-with.txt")).Where(x => x != "").ToArray();
+                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, "settings-of-" + Safe(n) + ".md"); File.WriteAllLines(page, SettingsStudy.Page(n, exe, rows, string.Join(", ", started)));
+                return new D { ["build"] = n, ["program"] = exe, ["prefix"] = eng.Env, ["page"] = page, ["frame_generation"] = SettingsStudy.FrameGeneration(rows[0], exe != null), ["last_run"] = last?.Label, ["last_run_started_with"] = started,
+                    ["settings"] = SettingsStudy.ToJson(rows) };
+            });
+
             Add("get_events", "The runner's event log (what started, finished, was recognised, redone, saved), newest last; the window's Events tab.", new[] { "count:integer:How many (default 100)", "filter:string:Only lines containing this" }, null, a =>
             {
                 var fl = S(a, "filter"); var l = U.Tail(Lab.R("runner-events.txt"), 5000).Where(x => fl == null || x.Contains(fl)).ToList(); return l.Skip(Math.Max(0, l.Count - I(a, "count", 100))).ToList();
@@ -961,7 +971,7 @@ namespace Ltl
                 var o = Origin(d);
                 return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")),
                     ["exe"] = new[] { Os.Name == "Windows" ? Path.Combine(d, "target", "release", "victory.exe") : Engine.FindExe(d) }.Where(File.Exists).Select(e => (object)new D { ["path"] = e, ["built"] = File.GetLastWriteTime(e).ToString("s") }).ToList(),
-                    ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch,
+                    ["downloaded_from"] = o["source"], ["commit"] = o["commit"], ["git"] = git, ["launcher"] = launch, ["settings_study"] = BuildSettings.Kept(U.BuildName(d) ?? b) ?? BuildSettings.Kept(b),
                     ["runs"] = RunsTable().Where(r => r.Build == b).Select(r => (object)new D { ["label"] = r.Label, ["console"] = r.Console, ["fps"] = r.Fps, ["low"] = r.Low, ["result"] = r.Result }).ToList() };
             });
 

@@ -19,7 +19,7 @@ namespace Ltl
         // What the run's own frames say where the log is silent: the words and the verdict (null: they do not tell either).
         public Func<string, Measured, Tuple<string, bool>> Frames;
         const string UwAtWork = @"^uw: (patched the game|game code differs)|ultrawide on res=", UwSilent = "no line of the add-on changing the game";
-        const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b";   // (a build's line of frame generation at work)
+        const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b|\bdispatched its first generated frame\b";   // (a build's line of frame generation at work)
         public static readonly CheckRule[] All =
         {
             new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
@@ -55,7 +55,7 @@ namespace Ltl
                 } },
             // Frame generation asked off: the build's log says when it is on; and when the game drew as many frames as were
             // shown, none was made up. (nativ64 logs its own frame count each second: metrics.frames ... frames=)
-            new CheckRule { Name = "Frame generation", KeyRx = @"(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = FgAtWork,
+            new CheckRule { Name = "Frame generation", KeyRx = @"^(?!.*(ANTI_?LAG|REFLEX|LATENCY)).*(^|_)(FG|FRAME_?GEN(ERATION)?)$", LogRx = FgAtWork,
                 // (a line of what the build can do is not one of what it does: "frame generation by DLSS available: at most 3 generated to each frame", VODKA 0.9; the words FrameGen.cs leaves out too)
                 Not = @"\bavailable\b|\bat most\b|\bnot there\b",
                 // (no line of it at work: the build's own word on the setting, "frame_generation=off" in its settings or presents
@@ -238,7 +238,7 @@ namespace Ltl
     static class SettingsCheck
     {
         public class Item { public string Name, Said = ""; public List<string> Asked = new List<string>(); public bool? Ok; public List<string> Proof = new List<string>(); }
-        public class Result { public List<Item> Items = new List<Item>(); public bool? Ok; public string Why = ""; public string Source = ""; public Upscale.Seen Upscaler; }
+        public class Result { public List<Item> Items = new List<Item>(); public bool? Ok; public string Why = ""; public string Source = ""; public Upscale.Seen Upscaler; public List<StartedWith.Fact> Started = new List<StartedWith.Fact>(); }
 
         // A switches file's lines as KEY=value, without paths and the launcher note (what a check compares).
         // One line per setting: the last one given wins, as in the game's environment (so give a launcher's lines first, then the
@@ -247,7 +247,8 @@ namespace Ltl
         {
             var kept = lines.Select(l => Regex.Replace(l.Trim('\uFEFF').Trim(), @"\s*\(from its launcher\)\s*$", ""))
                 .Where(l => Regex.IsMatch(l, @"^[A-Z0-9_]+=") && !Regex.IsMatch(l, @"^[A-Z0-9_]*(PATH|DIR|FILE|HOME)=|=[A-Za-z]:\\")).ToList();
-            return kept.Where((l, i) => !kept.Skip(i + 1).Any(x => x.Split('=')[0] == l.Split('=')[0])).ToList();
+            // (KEY= is a setting the Lab took out of the environment, a launcher's own: nothing was asked by it)
+            return kept.Where((l, i) => !kept.Skip(i + 1).Any(x => x.Split('=')[0] == l.Split('=')[0]) && !l.EndsWith("=")).ToList();
         }
         // A run's settings in the order the runner puts them into the game's environment (RunnerSteps): its launcher's lines,
         // the test's own over them, the Lab's no-cap lines over both, then the build pack's test settings (only names the test left out).
@@ -279,7 +280,7 @@ namespace Ltl
             // the build's NVIDIA shader-heap setting (the Lab's driver profile) refused: always a finding, asked or not
             var heap = log.FirstOrDefault(HeapNote.LogSaysMissing);
             if (heap != null) { bad.Add("NVIDIA profile"); r.Items.Add(new Item { Name = "NVIDIA profile", Asked = { "the build's shader-heap setting" }, Said = heap.Trim(), Ok = false, Proof = { heap.Length > 300 ? heap.Substring(0, 300) + "…" : heap } }); }
-            r.Upscaler = Upscale.Read(log);
+            r.Upscaler = Upscale.Read(log); r.Started = StartedWith.Read(log);
             var unsure = r.Items.Where(x => x.Asked.Count > 0 && x.Ok == null).Select(x => x.Name).ToList();
             r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
             r.Why = bad.Count > 0 ? "The game's log" + (r.Items.Any(x => x.Ok == false && x.Said.StartsWith("measured: ")) ? " or its measured frames show " : " shows ") + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
@@ -290,6 +291,8 @@ namespace Ltl
         public static Dictionary<string, object> ToJson(Result r) => new Dictionary<string, object>
         {
             ["ok"] = r.Ok, ["why"] = r.Why, ["source"] = r.Source, ["checked_at"] = DateTime.Now.ToString("s"), ["upscaler"] = Upscale.ToJson(r.Upscaler),
+            // (every setting the build itself says it started with, its value, and what set it: its options file or the environment)
+            ["started_with"] = r.Started.Select(f => (object)new Dictionary<string, object> { ["setting"] = f.Key, ["value"] = f.Value, ["from"] = f.From }).ToList(),
             ["items"] = r.Items.Select(i => (object)new Dictionary<string, object> { ["name"] = i.Name, ["asked"] = i.Asked.Cast<object>().ToList(), ["log_says"] = i.Said, ["ok"] = i.Ok, ["proof"] = i.Proof.Cast<object>().ToList() }).ToList(),
         };
         // Checks a log file against a switches list and writes settings-check.json into dir. Never throws (a check must not break a run).
