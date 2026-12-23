@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -536,7 +537,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice card, const 
     if (d->stamps)
     {
         d->pending = calloc(WAITING, sizeof(Pending)); for (uint32_t i = 0; i < d->families; i++) { d->validBits[i] = fam[i].timestampValidBits; d->family[i] = calloc(1, sizeof(Family)); d->family[i]->family = i; d->family[i]->kind = fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT ? DRAWING : fam[i].queueFlags & VK_QUEUE_COMPUTE_BIT ? COMPUTE : COPYING; }
-        align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); d->stamps = d->reading;
+        sigset_t all, had; sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &had);   // (the game's signals are not for this thread: a handler of the game's may ask for the thread it runs on)
+        align(d); d->reading = !pthread_create(&d->reader, 0, reader, d); pthread_sigmask(SIG_SETMASK, &had, 0); d->stamps = d->reading;
     }
     else { d->shows = false; SAY("the card's work is not timed: %s", !block ? "no shared memory" : "the driver has no queries that a program can reset"); }
     pthread_mutex_lock(&tables); int i = 0; while (i < 16 && devices[i]) i++; if (i < 16) devices[i] = d; pthread_mutex_unlock(&tables); if (i == 16) SAY("too many Vulkan devices");

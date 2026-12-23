@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <csignal>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -742,7 +743,9 @@ void Start()
     snprintf(g_blockName, sizeof g_blockName, "/LTL-timer-%d", getpid()); int f = shm_open(g_blockName, O_CREAT | O_RDWR | O_TRUNC, 0600); if (f < 0 || ftruncate(f, SIZE)) { Log("no block: %m"); if (f >= 0) close(f); return; }
     void* m = mmap(nullptr, SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0); close(f); if (m == MAP_FAILED) { Log("no block: %m"); return; }
     uint8_t* b = (uint8_t*)m; uint32_t version = 1, pid = (uint32_t)getpid(); memcpy(b + 8, &version, 4); memcpy(b + PID_AT, &pid, 4); strcpy((char*)b + BUILD_AT, "card timer"); std::atomic_thread_fence(std::memory_order_release); memcpy(b, "LTLHOOK1", 8); g_block = b;
-    pthread_t t; if (pthread_create(&t, nullptr, Keep, nullptr)) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
+    // (the game's signals are not for this thread: a handler of the game's may ask for the thread it runs on)
+    sigset_t all, was; sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &was); pthread_t t; const bool failed = pthread_create(&t, nullptr, Keep, nullptr); pthread_sigmask(SIG_SETMASK, &was, nullptr);
+    if (failed) Log("no thread: nothing is told"); else pthread_detach(t); Log("card timer in pid %u", pid);
 }
 __attribute__((destructor)) void Stop() { if (!g_block || *(uint32_t*)(g_block + PID_AT) != (uint32_t)getpid()) return; shm_unlink(g_blockName); Log("the game is closing"); }   // (not by a copy the game made of itself, fork: the block is the game's)
 
