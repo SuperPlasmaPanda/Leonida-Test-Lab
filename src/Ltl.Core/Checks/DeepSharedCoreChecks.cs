@@ -169,6 +169,11 @@ namespace Ltl
                 finally { File.Delete(link); File.Delete(f); }
             });
             if (!OperatingSystem.IsWindows()) step("what a program said is kept when it leaves another one running", () => Must((U.Run("/bin/sh", "-c \"echo said; sleep 30 &\"", null, 20000) ?? "").Contains("said"), "lost"));
+            step("a run's name the Windows helper would refuse is refused in the queue", () =>
+            {
+                foreach (var ok in new[] { "vodka-0.9.1-r1", "a_b.c", new string('a', 114) }) Must(QueueCheck.NameProblem(ok) == null, QueueCheck.NameProblem(ok));
+                foreach (var no in new[] { "my test-r1", "caf\u00e9-r1", "a,b", "a+b", "a'b", "a/b", "", "con-r1", "nul.x-r1", "a.-r1", new string('a', 115) }) Must(QueueCheck.Problems(new[] { no, "REPO=x" }, out _).Count > 0, no + " was let in");
+            });
         }
     }
 }

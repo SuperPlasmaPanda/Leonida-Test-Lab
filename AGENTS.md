@@ -295,14 +295,14 @@ of a build), unless it is a letter or two away from a Test Lab key or a known pr
 `Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
 (so `wait_for_runs` returns; a run going on, or an earlier run of that name, keeps its own status), and the events
 get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
-Refused: line 1 missing or a `KEY=value` line; a line that is not `KEY=value`; a key in small letters (`home=user`
+Refused: line 1 missing or a `KEY=value` line; a run's name with anything but letters A-Z, digits, dots, `-` and `_`, or over 114 of them; a line that is not `KEY=value`; a key in small letters (`home=user`
 is not read); a key not in the table below (`VICTORY_` and the packs' prefixes are settings: any name); the same key
 twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file; `WHY` may);
 `LAUNCHER` not `1`/`capture`/`0`, `HOME` not `user`/`lab`, `EXTERNAL` not `deck` or seconds, `MAXSECONDS`/`TIMED`/
 `ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`, or with no value; the name of a finished
 run (its results would be written over; a redo or retry may; looked at again when the runner takes the file). Only
 noted, in the events: a value with a note after it (`VICTORY_X=1  # note` gives the game `1  # note`).
-`queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
+`queue_test`, `queue_benchmark`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
 queueing; `queue_test` and `requeue_run` also refuse a name that was used before or is already queued, paused or held
 (`requeue_run` drops the runner's own `RETRY=`/`REDO=` marks). A file written by hand straight into `queue\` is taken 2 s after its last change (a file time in the future
 counts as old). **Writing queue files from outside** (a mounted folder, a script): write `<name>.tmp` in `queue\`, then

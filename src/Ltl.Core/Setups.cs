@@ -76,6 +76,7 @@ namespace Ltl
             if (!lines.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=deck");
             if (!lines.Any(l => l.StartsWith("MAXSECONDS="))) lines.Add("MAXSECONDS=300");
             // (the runner refuses a name a finished run has: said here, not queued to be refused)
+            if (QueueCheck.NameProblem(lines[0]) is string no) { problem = $"This setup cannot be run again under its name: {no}."; return null; }
             if (Data.LabelTaken(lines[0])) { problem = $"The run name {lines[0]} was used by a finished run already: nothing was queued."; return null; }
             return lines;
         }
