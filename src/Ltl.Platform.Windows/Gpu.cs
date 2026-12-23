@@ -407,7 +407,7 @@ namespace Ltl
             const int InitSize = 36, PropsSize = 320, TeleSize = 1024, ItemSize = 24;
             const int TypeInt64 = 6, TypeUInt64 = 7, TypeDouble = 9, DeviceGraphics = 1;
             const int TimeStamp = 8, GpuEnergy = 32, GpuVoltage = 56, GpuClock = 80, GpuTemp = 104, GlobalBusy = 128, RenderBusy = 152,
-                PowerLimited = 200, TempLimited = 201, CurrentLimited = 202, VramClock = 256, VramEffective = 280, VramTemp = 352, CardEnergy = 384, Fans = 688, FanCount = 5;
+                PowerLimited = 200, TempLimited = 201, CurrentLimited = 202, VramClock = 256, VramTemp = 352, CardEnergy = 384, Fans = 688, FanCount = 5;
 
             static IntPtr api; static bool tried; static readonly object gate = new object();
             static readonly Dictionary<string, IntPtr> byLuid = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
@@ -509,7 +509,7 @@ namespace Ltl
                 var busy = rate(rb, prev?.HasRender == true, prev?.Render ?? 0) ?? rate(gb, prev?.HasBusy == true, prev?.Busy ?? 0);
                 if (busy != null) r.Busy = Math.Max(0, Math.Min(100, busy.Value * 100));
                 var v = item(GpuClock); if (v > 0) { r.CoreMhz = Math.Round(v.Value, 1); seen.Add("clock"); }
-                v = item(VramEffective) ?? item(VramClock); if (v > 0) { r.MemMhz = Math.Round(v.Value, 1); seen.Add("vram_clock"); }
+                v = item(VramClock); if (v > 0) { r.MemMhz = Math.Round(v.Value, 1); seen.Add("vram_clock"); }
                 v = item(GpuTemp); if (v > 0) { r.Temp = v; seen.Add("temp"); }
                 v = item(VramTemp); if (v > 0) { r.MemTemp = v; seen.Add("vram_temp"); }
                 v = item(GpuVoltage); if (v > 0) { r.Volts = v; seen.Add("volts"); }
