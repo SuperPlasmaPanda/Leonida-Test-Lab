@@ -2,37 +2,41 @@
 //
 //   dotnet run --project tools/pack-windows -- <the release zip before> <a folder with RouteBench and Capture>
 //   dotnet run --project tools/pack-windows -- check <zip>
+//   dotnet run --project tools/pack-windows -- published        (right after publishing: is GitHub's "Latest" mark where it must be?)
 //
 // The first gives src/bin/Leonida-Test-Lab-<version>.zip. From the zip before come the parts that are not in the repository
-// (the benchmark save, PresentMon, the empty Settings.txt). The folder is what the two stage.ps1 (tools/ltl-route-bench,
-// tools/ltl-capture) write with -Into, on Windows. All else is built or copied from here.
+// (the benchmark save, PresentMon). The folder is what the two stage.ps1 (tools/ltl-route-bench, tools/ltl-capture) write with
+// -Into, on Windows. All else is built or copied from here.
 //
-// "Leonida Test Lab.exe" in the zip is the starter (src/Ltl.Starter), and the real program is Data/App/Program/Leonida Test
-// Lab.program: a Lab before 3.0 updates itself only to a .NET Framework program of that name, and copies only that, the four
-// texts and Data/App. Check() does what its Update button does before it takes a download, and fails when it would refuse.
+// There is no Settings.txt in it: the Lab writes its own, and an empty one replaced the person's when they unzipped a new
+// version over the old folder.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
+using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 static class Pack
 {
-    const string Name = "Leonida Test Lab", Top = Name + "/", Exe = Name + ".exe", Program = "Data/App/Program/" + Name + ".program";
+    const string Name = "Leonida Test Lab", Top = Name + "/", Exe = Name + ".exe";
+    // The one release that keeps GitHub's "Latest" mark: a Lab before 2.0.13 asks GitHub for that one alone, and can install no 3.x.
+    const string Bridge = "v2.0.13", Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
 
     static int Main(string[] args)
     {
         try
         {
             if (args.Length == 2 && args[0] == "check") { Check(args[1]); return 0; }
-            if (args.Length != 2) throw new Exception("give the release zip before and the folder with RouteBench and Capture, or: check <zip>");
+            if (args.Length == 1 && args[0] == "published") { Published(); return 0; }
+            if (args.Length != 2) throw new Exception("give the release zip before and the folder with RouteBench and Capture, or: check <zip>, or: published");
             Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1])); return 0;
         }
-        catch (Exception e) { Console.Error.WriteLine("NOT PACKED: " + e.Message); return 1; }
+        catch (Exception e) { Console.Error.WriteLine((args.Length == 2 && args[0] != "check" ? "NOT PACKED: " : "NOT RIGHT: ") + e.Message); return 1; }
     }
 
     static void Make(string before, string parts)
@@ -44,10 +48,8 @@ static class Pack
         if (!File.ReadAllText(R("src", "Ltl.Core", "Report.cs")).Contains($"Version = \"{version}\"")) throw new Exception($"Report.Version is not {version}, as src/Directory.Build.props says");
 
         // (never a test copy, whatever was built here last)
-        foreach (var project in new[] { "Ltl.App.Wpf", "Ltl.Starter" }) foreach (var d in new[] { "obj", "bin" }) if (Directory.Exists(R("src", project, d))) Directory.Delete(R("src", project, d), true);
+        foreach (var d in new[] { "obj", "bin" }) if (Directory.Exists(R("src", "Ltl.App.Wpf", d))) Directory.Delete(R("src", "Ltl.App.Wpf", d), true);
         Dotnet(root, "publish", R("src", "Ltl.App.Wpf"), "-c", "Release", "-p:TestCopy=false");
-        Dotnet(root, "build", R("src", "Ltl.Starter"), "-c", "Release");
-        var real = R("src", "bin", "Lab", Exe);
 
         // place in the zip -> where it comes from; the later of two wins
         var files = new SortedDictionary<string, Func<Stream>>(StringComparer.Ordinal);
@@ -57,14 +59,13 @@ static class Pack
         foreach (var e in old.Entries.Where(e => !e.FullName.EndsWith('/')))
         {
             var at = e.FullName.StartsWith(Top) ? e.FullName.Substring(Top.Length) : throw new Exception("not a Test Lab download: " + before);
-            if (at == "Settings.txt" || at.StartsWith("Data/Benchmark save/") || at.StartsWith("Data/App/PresentMon/")) files[at] = e.Open;
+            if (at.StartsWith("Data/Benchmark save/") || at.StartsWith("Data/App/PresentMon/")) files[at] = e.Open;
         }
         All("Data/App/", R("app"), f => f.StartsWith("linux/"));
         All("Data/App/RouteBench/", Path.Combine(parts, "RouteBench")); All("Data/App/Capture/", Path.Combine(parts, "Capture"));
         All("Data/App/font-licenses/", R("src", "bin", "Lab", "font-licenses"));   // (in Data/App, which an update copies)
         One("AGENTS.md", R("AGENTS.md")); One("CHANGELOG.md", R("CHANGELOG.md")); One("LICENSE.txt", R("LICENSE")); One("README.txt", R("docs", "README.txt"));
-        One(Exe, R("src", "bin", "Starter", Exe)); One(Program, real);
-        var sum = Sha(real); files[Program + ".sha256"] = () => new MemoryStream(System.Text.Encoding.ASCII.GetBytes(sum));
+        One(Exe, R("src", "bin", "Lab", Exe));
 
         var zip = R("src", "bin", $"Leonida-Test-Lab-{version}.zip"); File.Delete(zip);
         using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
@@ -72,37 +73,49 @@ static class Pack
         Check(zip);
     }
 
-    // What the Update button of 2.0.12 asks of a download (its src/Ui/Update.cs), then what the starter needs.
+    // What the Update button (2.0.13 and later) asks of a download, and that nothing is missing.
     static void Check(string zip)
     {
-        var named = Regex.Match(Path.GetFileName(zip), @"\d+(\.\d+){1,3}").Value; if (!System.Version.TryParse(named, out var release)) throw new Exception("no version in the zip's name");
+        var m = Regex.Match(Path.GetFileName(zip), @"^Leonida-Test-Lab-(\d+\.\d+\.\d+)\.zip$"); if (!m.Success) throw new Exception("the Update button knows the Windows download by its name: Leonida-Test-Lab-<version>.zip");
+        var release = m.Groups[1].Value;
         var to = Path.Combine(Path.GetTempPath(), "ltl-pack-check-" + Guid.NewGuid().ToString("N"));
         try
         {
             ZipFile.ExtractToDirectory(zip, to);
             // (it takes the first file of this name it finds, wherever it is)
             var exes = Directory.GetFiles(to, Exe, SearchOption.AllDirectories);
-            if (exes.Length != 1) throw new Exception($"{exes.Length} files named {Exe}: an older Lab may take the wrong one");
-            AssemblyName a; try { a = AssemblyName.GetAssemblyName(exes[0]); } catch (Exception e) { throw new Exception($"a Lab before 3.0 refuses it: {Exe} is no .NET Framework program ({e.Message})"); }
-            if (a.Name != Name) throw new Exception($"a Lab before 3.0 refuses it: the program calls itself {a.Name}");
-            if (a.Version < release || a.Version <= new Version(2, 0, 12)) throw new Exception($"a Lab before 3.0 refuses it: the program says it is {a.Version}, the release is {release}");
+            if (exes.Length != 1) throw new Exception($"{exes.Length} files named {Exe}: the Update button may take the wrong one");
             var root = Path.GetDirectoryName(exes[0]);
-            foreach (var f in new[] { Program, Program + ".sha256", "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt", "Settings.txt", "Data/App/ltl-cardtimer.dll", "Data/App/world-spin.txt", "Data/App/Deck/deck-1.jpg",
+            foreach (var f in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt", "Data/App/ltl-cardtimer.dll", "Data/App/world-spin.txt", "Data/App/Deck/deck-1.jpg",
                 "Data/App/PresentMon/LICENSE.txt", "Data/App/Capture/capture-window.exe", "Data/App/RouteBench/ltl-route-bench.dll", "Data/App/RouteBench/VISE-LICENSE.txt", "Data/App/font-licenses/Selawik-LICENSE.txt", "Data/Benchmark save" })
                 if (!File.Exists(Path.Combine(root, f)) && !Directory.Exists(Path.Combine(root, f))) throw new Exception("missing in the zip: " + f);
-            if (Sha(Path.Combine(root, Program)) != File.ReadAllText(Path.Combine(root, Program + ".sha256"))) throw new Exception("the program's checksum is not the one beside it");
+            if (File.Exists(Path.Combine(root, "Settings.txt"))) throw new Exception("there is a Settings.txt in the zip: unzipped over a Lab in use, it replaces the person's settings");
             // (Windows alone reads a program's version block)
             if (OperatingSystem.IsWindows())
             {
-                var v = FileVersionInfo.GetVersionInfo(Path.Combine(root, Program));
-                if (v.ProductName != Name || v.OriginalFilename != Name + ".dll" || new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart) != new Version(a.Version.Major, a.Version.Minor, a.Version.Build)) throw new Exception($"the program is not Test Lab {a.Version}: {v.ProductName} {v.FileVersion}");
-                var s = FileVersionInfo.GetVersionInfo(exes[0]);
-                if (s.ProductName != Name || s.OriginalFilename != Exe) throw new Exception("Test Lab 3.0 refuses it (LabExe.VersionOf)");
+                var v = FileVersionInfo.GetVersionInfo(exes[0]);
+                if (v.ProductName != Name || v.OriginalFilename != Name + ".dll" || $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}" != release) throw new Exception($"the Update button refuses it: the program says it is {v.ProductName} {v.FileVersion}");
             }
-            if (!Regex.IsMatch(File.ReadAllText(Path.Combine(root, "CHANGELOG.md")), @"(?m)^## " + Regex.Escape(a.Version.ToString(3)))) throw new Exception($"CHANGELOG.md has no section for {a.Version.ToString(3)}");
-            Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\nThe Update button of 2.0.x takes it. Offer it as the release's only .zip.");
+            if (!Regex.IsMatch(File.ReadAllText(Path.Combine(root, "CHANGELOG.md")), @"(?m)^## " + Regex.Escape(release))) throw new Exception($"CHANGELOG.md has no section for {release}");
+            Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nPublish it with \"Set as the latest release\" OFF (API: \"make_latest\": \"false\"): {Bridge} keeps that mark.\nThen run: pack-windows published");
         }
         finally { try { Directory.Delete(to, true); } catch { } }
+    }
+
+    // After publishing, on GitHub as everyone sees it: Bridge has the "Latest" mark, and the newest release has both downloads.
+    static void Published()
+    {
+        using var web = new HttpClient(); web.DefaultRequestHeaders.UserAgent.ParseAdd("Leonida-Test-Lab");
+        JsonElement Ask(string what) => JsonDocument.Parse(web.GetStringAsync($"https://api.github.com/repos/{Repo}/releases{what}").Result).RootElement;
+        var latest = Ask("/latest").GetProperty("tag_name").GetString();
+        if (latest != Bridge) throw new Exception($"GitHub's \"Latest\" is {latest}, it must be {Bridge}: a Lab before 2.0.13 sees that one alone and can install no 3.x. Edit {Bridge} on GitHub and tick \"Set as the latest release\"");
+        var newest = Ask("?per_page=100").EnumerateArray().Where(r => !r.GetProperty("draft").GetBoolean() && !r.GetProperty("prerelease").GetBoolean() && Regex.IsMatch(r.GetProperty("tag_name").GetString(), @"^v\d+(\.\d+){1,3}$"))
+            .OrderByDescending(r => Version.Parse(r.GetProperty("tag_name").GetString().Substring(1))).First();
+        var tag = newest.GetProperty("tag_name").GetString(); var files = newest.GetProperty("assets").EnumerateArray().ToList();
+        if (tag == Bridge) throw new Exception($"no release newer than {Bridge} is published");
+        foreach (var name in new[] { $"Leonida-Test-Lab-{tag.Substring(1)}.zip", $"leonida-test-lab-{tag.Substring(1)}-linux-x64.tar.gz" })
+            if (!files.Any(f => f.GetProperty("name").GetString() == name && f.TryGetProperty("digest", out var d) && (d.GetString() ?? "").StartsWith("sha256:"))) throw new Exception($"{tag} has no {name} with a checksum: the Update button on that system does not offer it");
+        Console.WriteLine($"OK: \"Latest\" is {Bridge}, and the newest release is {tag} with both downloads.");
     }
 
     static string Sha(string file) { using var f = File.OpenRead(file); return Convert.ToHexString(SHA256.HashData(f)); }

@@ -5,7 +5,7 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The main window"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest"><b>Download 2.0.1</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases"><b>Download 2.0.1</b></a> ·
   <a href="#first-benchmark">First benchmark</a> ·
   <a href="#comparing-builds">Comparing builds</a> ·
   <a href="#analysis">Analysis</a> ·
@@ -30,7 +30,7 @@ VIctory and its forks, as ready releases, folders or source code.
 
 ## Download
 
-1. Get `Leonida-Test-Lab-2.0.1.zip` from the [latest release](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest).
+1. Get `Leonida-Test-Lab-2.0.1.zip` from the [newest release](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases).
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 

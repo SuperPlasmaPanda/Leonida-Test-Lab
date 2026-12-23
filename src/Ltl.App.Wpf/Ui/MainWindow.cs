@@ -1174,10 +1174,31 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         {
             try { foreach (var o in Directory.GetFiles(Path.GetDirectoryName(ProgramPath), Path.GetFileNameWithoutExtension(ProgramPath) + ".old-*" + Path.GetExtension(ProgramPath))) try { File.Delete(o); } catch { } } catch { }
         }
-        // Deletes the download an update came from (about 150 MB). At start alone: a swap still copies from it.
-        internal static void ForgetDownload()
+        // What goes beside the program: its four texts and Data/App (never Settings.txt, builds, saves or results).
+        internal static void CopyParts(string from)
         {
-            try { foreach (var o in new[] { "files", "update.zip", "update.tar.gz" }.Select(n => Path.Combine(Lab.Cache, "LabUpdate", n))) if (Directory.Exists(o)) Directory.Delete(o, true); else File.Delete(o); } catch { }
+            var here = AppDomain.CurrentDomain.BaseDirectory;
+            foreach (var name in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md", "LICENSE.txt" })
+                if (File.Exists(Path.Combine(from, name))) File.Copy(Path.Combine(from, name), Path.Combine(here, name), true);
+            var app = Path.Combine(from, "Data", "App"); if (Directory.Exists(app)) U.CopyDir(app, Path.Combine(here, "Data", "App"));
+        }
+        // At the start: the download an update came from (about 150 MB) is deleted. When this version came from it, its parts are
+        // copied once more first: an update cut off after the program was swapped (a power cut) left the version before's.
+        internal static void FinishUpdate()
+        {
+            try
+            {
+                var dir = Path.Combine(Lab.Cache, "LabUpdate"); var files = Path.Combine(dir, "files");
+                if (Directory.Exists(files))
+                {
+                    var exe = Directory.GetFiles(files, Updates.Program, SearchOption.AllDirectories).FirstOrDefault();
+                    if (exe != null && Shell.VersionOf(exe)?.ToString(3) == Report.Version) CopyParts(Path.GetDirectoryName(exe));
+                    Directory.Delete(files, true);
+                }
+                foreach (var f in new[] { "update.zip", "update.tar.gz" }) File.Delete(Path.Combine(dir, f));
+            }
+            catch (DirectoryNotFoundException) { }   // (no update yet)
+            catch (Exception e) { Diagnostics.Log("finish an update", e); }   // (kept: the next start tries again)
         }
         // Puts it back: the program kept as .old-* takes its name again (an install that could not finish).
         internal static void UnswapProgram(string old)

@@ -475,10 +475,14 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 
 Windows: build with `build.cmd`; the result is `src\bin\Lab\Leonida Test Lab.exe`, one file with .NET inside.
 
-The Windows download of a release is packed by `tools/pack-windows` alone (how: the top of its `Pack.cs`), never by hand. The
-`Leonida Test Lab.exe` in it is a small starter (`src/Ltl.Starter`) and the program travels in `Data/App/Program`: the Update button
-of a Test Lab before 3.0 refuses anything else. The packer checks that, and `pack-windows check <zip>` checks a finished one. It must
-be the release's only `.zip`.
+The Windows download of a release is packed by `tools/pack-windows` alone (how: the top of its `Pack.cs`), never by hand;
+`pack-windows check <zip>` checks a finished one.
+
+**Publishing a 3.x release: "Set as the latest release" must be OFF** (API: `"make_latest": "false"`). GitHub's "Latest" mark stays on
+2.0.13. A Lab before 2.0.13 asks GitHub for the "Latest" release alone and can install no 3.x: it installs 2.0.13, which goes on to
+the newest 3.x by itself. 2.0.13 and later look through all releases and take the highest version. Run `pack-windows published` right
+after publishing: it fails when the mark is on another release or a download is missing. So never link people to `/releases/latest`:
+link `/releases` or the release's own page.
 
 Linux: `dotnet publish src/Ltl.Cli -c Release` (one file with .NET inside), then `src/bin/ltl/ltl selftest` (exit code 0, ends with ALL OK). It builds the Windows program too: `dotnet publish src/Ltl.App.Wpf -c Release`.
 After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK).

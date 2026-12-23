@@ -35,6 +35,7 @@ namespace Ltl
                 }
                 finally { try { Directory.Delete(dir, true); } catch { } }
             });
+            step("updates: the newest release that this system can install", LabReleases.Check);
             step("a test copy sends nothing and finds no update", () =>
             {
                 bool was = Report.TestCopy;

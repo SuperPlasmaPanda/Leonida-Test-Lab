@@ -10,7 +10,8 @@ The Test Lab now runs on Linux as well as Windows, with the same window, tests a
 - Community board: a row is the average of every run in it, as on the website
 - Benchmark page: "Community results" opens the community leaderboard on the web
 - Share picture: a camera flight is said to be timed on a camera flight, not on the deck, and several runs are called their average
-- The Update button of a 2.0 Test Lab takes 3.0. An update that was cut off is finished at the next start, or the version before is put back, and says so
+- Update from any 2.0 version with one press: it installs 2.0.13 first, which goes on to 3.0 by itself. The Update button now finds the newest version by its number among all releases. An update that was cut off is finished at the next start
+- The download has no empty Settings.txt any more: unzipped over an older version by hand, that one replaced your settings
 - The first-start question about bug reports and stats is answered only by the button you pick: Enter, pressed for something else as the window came up, was a yes
 - Benchmark page: the arrow of the sorted column is no longer cut off in a narrow column. On Linux, Deck spin | Camera flight shows which one you are on again
 - The download an update came from (about 150 MB) is deleted once the new version runs

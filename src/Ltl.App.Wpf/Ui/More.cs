@@ -127,12 +127,10 @@ namespace Ltl
         public static string NotesSince(string mine)
         {
             Version.TryParse(mine, out var me); var sb = new System.Text.StringBuilder();
-            foreach (var r in Json.Parse(Net.Get("https://api.github.com/repos/" + Updates.Repo + "/releases?per_page=30")) as List<object> ?? new List<object>())
+            foreach (var r in Updates.Releases().Where(r => me == null || r.Version > me))
             {
-                var tm = System.Text.RegularExpressions.Regex.Match(Json.S(r, "tag_name") ?? "", @"\d+(\.\d+){1,3}");
-                if (Json.B(r, "draft") || Json.B(r, "prerelease") || !tm.Success || !Version.TryParse(tm.Value.Contains(".") ? tm.Value : tm.Value + ".0", out var v) || (me != null && v <= me)) continue;
-                var body = string.Join("\n", (Json.S(r, "body") ?? "").Replace("\r", "").Split('\n').Where(l => !l.StartsWith("Already on ") && !l.StartsWith("SHA-256 of the zip"))).Trim();
-                sb.Append($"## Version {tm.Value}\n\n{(body == "" ? "No notes." : body)}\n\n");
+                var body = string.Join("\n", r.Notes.Replace("\r", "").Split('\n').Where(l => !l.StartsWith("Already on ") && !l.StartsWith("SHA-256 of the zip"))).Trim();
+                sb.Append($"## Version {r.Number}\n\n{(body == "" ? "No notes." : body)}\n\n");
             }
             return sb.ToString().Trim();
         }
