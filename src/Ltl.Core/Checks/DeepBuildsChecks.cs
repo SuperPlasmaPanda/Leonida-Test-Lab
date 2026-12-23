@@ -43,6 +43,12 @@ namespace Ltl
                 Must(of("NEW_XESS_FG=off", "Upscaler / RR", "upscaler: dlss") == true, "a frame generation setting was judged as an upscaler");
                 Must(of("NEW_FPSCAP=30", "Frame cap", "frame_rate = 60") == false && of("NEW_FRAME_CAP=30", "Frame cap", "frame_rate = 60") == false, "a frame cap is not judged any more");
             });
+            step("settings check: a size in the log is not proof of another way to ask for one", () =>
+            {
+                bool? of(string asked, string log) => SettingsCheck.Run(new[] { asked }, new[] { log }).Items.First(i => i.Name == "Picture size").Ok;
+                Must(of("NEW_RESOLUTION=4k", "output=1920x1080") == null, "4k was confirmed by a 1080p picture");
+                Must(of("NEW_RENDER_SCALE=quality", "display  drawn at 1280x720 output=2560x1440") == false && of("NEW_RENDER_SCALE=0.5", "display  1280x720 of 2560x1440") == true, "a render scale is not judged by the sizes");
+            });
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
                 int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();

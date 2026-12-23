@@ -87,9 +87,8 @@ namespace Ltl
                     var made = Regex.Match(lo, @"\b(?:output|upscale)=(\d+x\d+)"); if (made.Success && Regex.IsMatch(v, @"\d{3,4}x\d{3,4}")) lo = made.Groups[1].Value;
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
                     var asked = Regex.Match(v, @"(\d{3,4})x(\d{3,4})"); if (asked.Success && sizes.Count > 0) return Regex.IsMatch(lo, @"\b" + asked.Groups[1].Value + @"\s*[x×]\s*" + asked.Groups[2].Value + @"\b");
-                    var sc = Regex.Match(v, @"0?\.\d+|1(\.0+)?\b");
-                    if (sc.Success && sizes.Count >= 2) { double want = double.Parse(sc.Value, System.Globalization.CultureInfo.InvariantCulture); double got = sizes.Min() / sizes.Max(); return Math.Abs(got - want) < 0.02; }
-                    return sc.Success || sizes.Count == 0 ? (bool?)null : true;
+                    double want = Upscale.RatioOf(v); if (want > 0 && sizes.Count >= 2) return Math.Abs(sizes.Min() / sizes.Max() - want) < 0.02;
+                    return null;   // (4k, auto: a size in the log does not say it is the one asked)
                 } },
             // The upscaler's quality mode, from the size it really draws at against the size it shows (any build that logs
             // both sizes), else the mode its log names. Asked as a name (quality, balanced, ...) or a share (0.58).
