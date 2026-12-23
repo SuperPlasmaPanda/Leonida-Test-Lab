@@ -127,13 +127,20 @@ namespace Ltl
             kind(); ready();
 
             bool withLogs() => isBug.IsChecked == true || logsOn.IsChecked == true;
-            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? BugReport.RecentLogs(build, Trail()) : null);
-            peek.Click += (s, e) => ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { make() });
+            // (what was shown is what is sent: the same report while nothing in the window is changed, the same logs after that)
+            List<KeyValuePair<string, string>> shownLogs = null; Dictionary<string, object> shownReport = null; string shownFor = null;
+            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? shownLogs ?? BugReport.RecentLogs(build, Trail()) : null);
+            string words() => $"{isBug.IsChecked}|{withLogs()}|{title.Text.Length}|{title.Text}|{msg.Text}";
+            peek.Click += (s, e) =>
+            {
+                shownLogs = withLogs() ? BugReport.RecentLogs(build, Trail()) : null; shownReport = make(); shownFor = words();
+                ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { shownReport });
+            };
             cancel.Click += (s, e) => w.Close();
             send.Click += (s, e) =>
             {
                 send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
-                var r = make(); string why = ""; int issue = 0;
+                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0;
                 System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); if (f != null) issue = BugReport.SendNow(f, out why); else why = "it could not be saved"; })
                     .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() => SetFrameContent(w, BugSent(w, issue, why)))));
             };
