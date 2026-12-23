@@ -1140,6 +1140,21 @@ namespace Ltl
                     var dir = Path.Combine(Lab.Export, Report.BuildName(label)); if (dir.Contains("selftest-again-") && Directory.Exists(dir)) Directory.Delete(dir, true);
                 }
             });
+            step("a name the Test Lab makes itself is always free, also for a second test in the same minute", () =>
+            {
+                // (the name is the build and the time to the minute: "Queue it" refused the Lab's own name for the second test)
+                var name = "selftest-name-" + Guid.NewGuid().ToString("N"); var held = Lab.R("queue-held"); bool made = !Directory.Exists(held); var f = Path.Combine(held, name + ".txt");
+                void Is(string want) { var got = Data.FreeName(name); if (got != want) throw new Exception($"{got} instead of {want}"); }
+                try
+                {
+                    Is(name);
+                    File.WriteAllText(Lab.R(name + "-r1-status.txt"), "done"); Is(name + "_2");
+                    if (Data.NameUsed(name + "_2")) throw new Exception("a free name counts as used");
+                    Directory.CreateDirectory(held); File.WriteAllText(f, name + "_2-warm\r\n"); Is(name + "_3");
+                    if (!Data.NameUsed(name)) throw new Exception("a used name counts as free");
+                }
+                finally { File.Delete(Lab.R(name + "-r1-status.txt")); if (File.Exists(f)) File.Delete(f); if (made && Directory.Exists(held)) Directory.Delete(held); }
+            });
             step("benchmark again: a repeated run's own marks are not copied to the new test", () =>
             {
                 // (REDO=2 or RETRY=1 copied along: the new test is never run again after a touched mouse, and one crash sets the build aside)

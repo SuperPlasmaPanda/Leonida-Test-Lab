@@ -98,11 +98,12 @@ namespace Ltl
             var builds = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild> { k };
             foreach (var b in builds) { var p = U.Pretty(b.Name); pickBox.Items.Add(new ComboBoxItem { Tag = b, ToolTip = b.Name, Content = p[1] == "" ? p[0] : p[0] + "   " + p[1] }); }
             pickBox.SelectedIndex = Math.Max(0, builds.IndexOf(k));
-            string tree = null;
+            string tree = null, wanted = null, made = null;   // (wanted: the name the Lab makes; made: the free one it filled in for it)
+            Action freeName = () => name.Text = made = Data.FreeName(wanted);
             Action setBuild = () =>
             {
                 k = (pickBox.SelectedItem as ComboBoxItem)?.Tag as KnownBuild ?? k; tree = Data.TreeOf(k.Dir);
-                name.Text = $"{k.Name}-{DateTime.Now:MMdd-HHmm}";
+                wanted = $"{k.Name}-{DateTime.Now:MMdd-HHmm}"; freeName();
             };
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
@@ -236,6 +237,7 @@ namespace Ltl
             d.Get<Button>("Ok").Click += (s, e) =>
             {
                 err.Foreground = Brush("#FF8A8A");
+                if (name.Text == made) freeName();   // (the Lab's own name, used since this window opened: another one, not a refusal)
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }

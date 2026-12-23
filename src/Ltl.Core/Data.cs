@@ -404,10 +404,20 @@ namespace Ltl
         public static bool NameUsed(string name)
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
+            // (the test just taken from the queue: it has no status file for a moment)
+            try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).StartsWith(name + "-")) return true; } catch { }
             try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
             // (queued, paused or held: a set waiting anywhere has the name too)
             foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch { }
             return false;
+        }
+        // A name the Lab makes itself (a build and the time to the minute, say) that is free: as wanted, else with _2, _3, ...
+        // ('_', not '-': a set's tests are found by "<name>-", so x-2 would count as one of x's). Only for names the Lab made:
+        // one a person or an agent gave is refused when it is used, never changed. used: another test than NameUsed.
+        public static string FreeName(string wanted, Func<string, bool> used = null)
+        {
+            used = used ?? NameUsed; if (!used(Clean(wanted))) return wanted;
+            for (int i = 2; ; i++) if (!used(Clean($"{wanted}_{i}"))) return $"{wanted}_{i}";
         }
         public static string TreeOf(string dir) => Paths.OutOfTarget((dir ?? "").TrimEnd('\\', '/'));
 

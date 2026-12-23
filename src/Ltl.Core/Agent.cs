@@ -447,7 +447,7 @@ namespace Ltl
                         if (Directory.Exists(repo)) { var from = Regex.Match(U.Read(Path.Combine(repo, "downloaded-from.txt")), @"(?m)^link:\s*(\S+)").Groups[1].Value; if (!string.Equals(from, v, StringComparison.OrdinalIgnoreCase)) return $"There is a build named {Safe(bas)} already" + (from == "" ? " (not downloaded from a link)" : $" (from {from})") + ": add this one with add_build and a name of its own, then benchmark it by build."; }
                         break;
                 }
-                var name = Safe(S(a, "name") ?? $"{bas}-{DateTime.Now:MMddHHmm}");
+                var name = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{bas}-{DateTime.Now:MMddHHmm}"));
                 if (Data.NameUsed(name)) return $"The name '{name}' was used before: pick another (runs are kept by name).";
                 var mode = S(a, "console") == "series-s" ? "series-s" : "series-x"; int n = Math.Max(1, Math.Min(10, I(a, "runs", 1)));
                 var set = new List<string>();
@@ -515,7 +515,7 @@ namespace Ltl
                 var vals = Json.L(a, "values").Select(x => Convert.ToString(x, U.Inv)).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList(); string key = S(a, "setting");
                 if (vals.Count < 2 || vals.Count > 6) return "Give 2 to 6 different values.";
                 if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
-                string bas = Safe(S(a, "name") ?? $"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}"); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
+                string bas = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}")); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
                 foreach (var v in vals)
                 {
                     var set = new D(); if (Json.At(a, "settings") is D more) foreach (var kv in more) set[kv.Key] = kv.Value; set[key] = v;
@@ -547,7 +547,7 @@ namespace Ltl
                 new[] { "build:string:A build in Builds\\", "setting:string:The setting that changes the number of pixels drawn (default: the build's prefix + UPSCALER_SCALE)", "values:strings:Two or more values (default 0.3333 and 0.6667)", "name:string:A name (default: the build + -scaling)", "runs:integer:Timed runs for each value (default 2)", "settings:map:Other game settings, the same for both" }, new[] { "build" }, a =>
             {
                 string repo = Path.Combine(Lab.Builds, S(a, "build")); if (!Directory.Exists(repo)) return $"No build '{S(a, "build")}' in {Lab.Builds} (see list_builds).";
-                var eng = Engine.OfTree(repo); var args = new D { ["build"] = S(a, "build"), ["setting"] = S(a, "setting") ?? (eng?.Env ?? "VICTORY_") + "UPSCALER_SCALE", ["values"] = Json.At(a, "values") ?? new List<object> { "0.3333", "0.6667" }, ["name"] = S(a, "name") ?? Safe(S(a, "build")) + $"-scaling-{DateTime.Now:MMddHHmm}", ["runs"] = (double)I(a, "runs", 2) };
+                var eng = Engine.OfTree(repo); var args = new D { ["build"] = S(a, "build"), ["setting"] = S(a, "setting") ?? (eng?.Env ?? "VICTORY_") + "UPSCALER_SCALE", ["values"] = Json.At(a, "values") ?? new List<object> { "0.3333", "0.6667" }, ["name"] = S(a, "name") ?? Data.FreeName(Safe(S(a, "build")) + $"-scaling-{DateTime.Now:MMddHHmm}"), ["runs"] = (double)I(a, "runs", 2) };
                 if (Json.At(a, "settings") != null) args["settings"] = Json.At(a, "settings");
                 return Tools.First(t => t.Name == "explore_setting").Run(args);
             });
@@ -984,7 +984,7 @@ namespace Ltl
                 // (the same capture tools as that run really had, whatever Settings has on now: TOOLS=0 and its own keys)
                 RunTools.SameTools(lines, S(a, "label"), RunTools.Of(S(a, "label")));
                 // (seconds in the default name: two requeues of one run within a minute are two names)
-                var nw = Safe(S(a, "name") ?? $"{S(a, "label")}-again-{DateTime.Now:MMddHHmmss}");
+                var nw = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{S(a, "label")}-again-{DateTime.Now:MMddHHmmss}"), l => NameInUse(l) != null);
                 var used = NameInUse(nw); if (used != null) return new D { ["refused"] = nw, ["problems"] = new List<string> { used } };
                 var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all); if (problems.Count > 0) return new D { ["refused"] = nw, ["problems"] = problems, ["lines"] = all };
