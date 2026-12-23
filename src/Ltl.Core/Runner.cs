@@ -80,7 +80,7 @@ namespace Ltl
             if (Running) return;
             stop = false;
             Os.OwnGames.Keep(Lab.R("runner-games.txt"));   // (games of an earlier window's run that still run are the runner's)
-            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; } }) { IsBackground = true, Name = "runner" };
+            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; } }) { IsBackground = true, Name = "runner", CurrentCulture = System.Globalization.CultureInfo.InvariantCulture };   // (numbers and times as the Lab reads them back, whatever Windows' language: "3.4 GB", "14:05", not "3,4 GB", "14.05")
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
             new Thread(() => { try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); } }) { IsBackground = true, Name = "packs" }.Start();   // (the packs agreed to: GitHub's newer copy)
@@ -250,7 +250,7 @@ namespace Ltl
         public static void Skip() { Interlocked.Increment(ref skipAsked); U.KillGame(); }
 
         static void Err(string s) => U.Log(Lab.R("runner-errors.txt"), DateTime.Now.ToString("s") + " " + s);
-        public static void Event(string text) => U.Log(Lab.R("runner-events.txt"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}");
+        public static void Event(string text) => U.Log(Lab.R("runner-events.txt"), $"[{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", U.Inv)}] {text}");
         // A run's last line in the events: "done: label (how it ended, mm:ss in all)".
         // (a timed run's result is itself "done (how, mm:ss in all)": its inside is what the line says. The whole of it went in
         //  from 2.x until 22 Dec 2026, "done: label (done (...))", and the Events window read every such run as failed.)

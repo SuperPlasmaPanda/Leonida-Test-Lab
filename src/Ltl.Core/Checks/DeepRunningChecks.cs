@@ -94,6 +94,18 @@ namespace Ltl
                 }
                 finally { Os.Processes.EndTree(game); Os.Processes.EndTree(other); foreach (var f in new[] { log, log + ".err" }) File.Delete(f); }
             });
+            step("running: the events have their time as the Events window reads it, in every language of Windows", () =>
+            {
+                var was = System.Globalization.CultureInfo.CurrentCulture; var file = Lab.R("runner-events.txt"); var mark = "selftest " + Guid.NewGuid().ToString("N");
+                try
+                {
+                    // (Finnish writes 14.05.06; made here, as a system may have no language data)
+                    var other = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone(); other.DateTimeFormat.TimeSeparator = ".";
+                    System.Globalization.CultureInfo.CurrentCulture = other; Runner.Event(mark);
+                    var line = U.Lines(file).Last(l => l.Contains(mark)); if (!System.Text.RegularExpressions.Regex.IsMatch(line, @"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] ")) throw new Exception(line);
+                }
+                finally { System.Globalization.CultureInfo.CurrentCulture = was; }
+            });
             //--next
         }
     }
