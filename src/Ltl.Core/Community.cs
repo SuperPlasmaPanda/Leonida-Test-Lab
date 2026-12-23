@@ -25,6 +25,7 @@ namespace Ltl
         public static string Dir => Path.Combine(Lab.Data, "Community");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
+        internal static string Refused => Path.Combine(Dir, "refused");   // (the board will never take these: kept, not sent again)
         static string Relay(string path) => BugReport.Relay.TrimEnd('/') + "/" + path;
         static readonly object gate = new object(), sendGate = new object();   // (gate: the outbox's files; sendGate: the sending, so that a slow network never holds up the runner, which adds a run)
 
@@ -277,7 +278,8 @@ namespace Ltl
                 var hz = Regex.Match(Json.S(Json.At(run, "pc"), "display") ?? "", @"at (\d+(\.\d+)?) Hz");
                 var why = Why(run, check, ms, hz.Success ? U.D(hz.Groups[1].Value) : 0);
                 if (why != null) { if (!dryRun) Log($"not shared {label}: {why}"); return why; }
-                if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
+                string had() => File.Exists(Path.Combine(Refused, label + ".json")) ? "the board refused this run before (" + Words.Folder("Data\\Community") + ": community-log.txt says why)" : new[] { Outbox, Sent }.Any(d => File.Exists(Path.Combine(d, label + ".json"))) ? "already shared" : null;
+                if (had() is string before) return before;
                 if (dryRun) return null;
                 var route = (Json.S(run, "route") ?? "") != "";
                 // (the save the test was made with; not kept in runs from before 24 Dec 2026: then the one here now)
@@ -285,7 +287,7 @@ namespace Ltl
                 var r = Make(run, check, BugReport.LabId(), save, ms);
                 lock (gate)
                 {
-                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
+                    if (had() is string since) return since;
                     Directory.CreateDirectory(Outbox); U.Write(Path.Combine(Outbox, label + ".json"), Json.Write(r));
                 }
                 Log($"queued {label}: {Json.S(r, "build_name")} {Json.S(r, "build_version")}, {Json.S(r, "fps_median")} fps");
@@ -313,11 +315,11 @@ namespace Ltl
                             using (var resp = (HttpWebResponse)req.GetResponse()) { }
                         }
                         catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400)
-                        {   // (refused for good: kept beside the sent ones so it isn't tried again)
+                        {   // (refused for good: kept in a folder of its own, not tried again, and not one of the person's results on the board)
                             string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
                             refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
-                        lock (gate) { Directory.CreateDirectory(Sent); File.Move(f, Path.Combine(Sent, Path.GetFileName(f)), true); }
+                        var to = refused ? Refused : Sent; lock (gate) { Directory.CreateDirectory(to); File.Move(f, Path.Combine(to, Path.GetFileName(f)), true); }
                         if (!refused) { Log($"sent {Path.GetFileName(f)}"); n++; }
                     }
             }
