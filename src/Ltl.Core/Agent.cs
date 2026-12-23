@@ -416,7 +416,7 @@ namespace Ltl
                 a =>
                 {
                     var bd = Path.Combine(Lab.Export, S(a, "build")); if (!Directory.Exists(bd)) return "No results folder for that build.";
-                    var rn = S(a, "run"); var rd = !string.IsNullOrEmpty(rn) ? Path.Combine(bd, rn) : Directory.GetDirectories(bd).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => Directory.GetLastWriteTime(d)).FirstOrDefault();
+                    var rn = S(a, "run"); var rd = !string.IsNullOrEmpty(rn) ? Path.Combine(bd, rn) : Directory.GetDirectories(bd).Where(d => File.Exists(Path.Combine(d, "run.json"))).OrderByDescending(d => { try { return Json.S(Json.Parse(U.Read(Path.Combine(d, "run.json"))), "started") ?? ""; } catch { return ""; } }, StringComparer.Ordinal).FirstOrDefault();   // (by when it ran: a note or an analysis changes the folder's time)
                     if (rd == null || !File.Exists(Path.Combine(rd, "run.json"))) return "No such run.";
                     Analysis.Write(rd); var cat = S(a, "category"); int max = I(a, "max_chars", 60000); string outp;
                     if (S(a, "format") == "json")
@@ -866,14 +866,15 @@ namespace Ltl
             Add("export_run", "One file to share a run: a .zip with its analysis (text and data), charts, frame times, PC activity, settings and pictures. The game's own log is left out unless with_log is true (it can hold folder names of this PC). Kept in Results\\Shared.", new[] { "label:string:The run's name", "with_log:boolean:Also the game's own log" }, new[] { "label" }, a =>
             {
                 var l = S(a, "label"); var dir = ExportDir(l); if (!Directory.Exists(dir)) return $"No run named '{l}' has a folder yet. list_runs gives the names of the runs there are.";
-                var shared = Path.Combine(Lab.Export, "Shared"); Directory.CreateDirectory(shared); var zip = Path.Combine(shared, Safe(l) + ".zip"); if (File.Exists(zip)) File.Delete(zip);
+                var shared = Path.Combine(Lab.Export, "Shared"); Directory.CreateDirectory(shared); var zip = Path.Combine(shared, Safe(l) + ".zip"); var part = zip + ".part"; File.Delete(part);
                 int n = 0;
-                using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                using (var z = System.IO.Compression.ZipFile.Open(part, System.IO.Compression.ZipArchiveMode.Create))
                     foreach (var f in Directory.GetFiles(dir).Where(f => (B(a, "with_log") || !Regex.IsMatch(Path.GetFileName(f), "(?i)^(game-log|build-log|crash)\\.")) && !f.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)))
                     {
                         if (Regex.IsMatch(f, @"(?i)\.(md|json|csv|txt|html?)$")) using (var w = new StreamWriter(z.CreateEntry(Path.GetFileName(f)).Open())) w.Write(U.NoUserFolder(File.ReadAllText(f)));
                         else System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, f, Path.GetFileName(f)); n++;
                     }
+                File.Move(part, zip, true);   // (whole, or the earlier one stays)
                 return new D { ["file"] = zip, ["files_inside"] = n, ["mb"] = Math.Round(new FileInfo(zip).Length / 1048576.0, 1) };
             });
 
@@ -944,7 +945,8 @@ namespace Ltl
             Add("select_build", "Picks the build in the window's BUILD menu (what Play starts and Benchmark tests).", new[] { "build:string:A build in the BUILD menu" }, new[] { "build" }, a =>
             {
                 if (WindowOpen()) return $"asked ({AskWindow("select", new D { ["build"] = S(a, "build") })})";
-                U.Write(Lab.R("selected-build.txt"), Path.Combine(Lab.Builds, S(a, "build"))); return $"The window is not open: it will start with {S(a, "build")} picked.";
+                var k = Data.KnownBuilds().FirstOrDefault(x => x.Name == S(a, "build")); if (k == null) return $"No build '{S(a, "build")}' in the BUILD menu.";
+                U.Write(Lab.R("selected-build.txt"), k.Dir); return $"The window is not open: it will start with {k.Name} picked.";
             });
 
             Add("build_settings", "The VICTORY_* settings a build understands, found in its source (name, and the comment above where it is read).", new[] { "build:string:A source build in the Builds folder", "filter:string:Part of the setting name" }, new[] { "build" }, a =>
