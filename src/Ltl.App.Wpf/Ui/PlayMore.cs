@@ -389,6 +389,7 @@ namespace Ltl
         // The warm-up a build's program offers, read from its own command list (its --help), once per program:
         //   prepare-shaders (larp forks), preload (VIctory), precompile (frontier, dilih: the game's shader archive and programs).
         //   null: none (the build makes its shaders while the game runs).
+        // The first and the last come as the bare command: how each build's is called is read from its own help as it starts (Runner.PrepArgs).
         static readonly Dictionary<string, string> warmCmds = new Dictionary<string, string>(); static readonly HashSet<string> warmAsking = new HashSet<string>();
         // later: not asked yet: asked on a worker (it can take seconds), later() called when known, null returned for now.
         internal static string WarmCmd(string exe, Action later = null)
@@ -414,14 +415,9 @@ namespace Ltl
                     lock (warmCmds) warmCmds[key] = cmds; if (answered) Lab.Set(key, cmds);   // (no answer in time: asked again next start)
                 }
                 var has = new HashSet<string>(cmds.Split(',')); var g = Lab.GameDir;
-                if (has.Contains("prepare-shaders")) return "prepare-shaders --prepare-mode balanced";
+                if (has.Contains("prepare-shaders")) return "prepare-shaders";
                 if (has.Contains("preload")) return $"preload \"{g}\"";
-                if (has.Contains("precompile"))
-                {
-                    var files = Directory.GetFiles(g, "shaders*.rpf").Concat(Directory.GetFiles(g, "*.exe")).Concat(Directory.GetFiles(g, "*.dll")).Select(U.Quote);
-                    return "precompile " + string.Join(" ", files);
-                }
-                return null;
+                return has.Contains("precompile") ? "precompile" : null;
             }
             catch { return null; }
         }
@@ -435,7 +431,7 @@ namespace Ltl
             warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                var t0 = DateTime.Now; bool ok = false;
+                var t0 = DateTime.Now; bool ok = false; string first = null;   // (first: what the person has to do before a warm-up can work)
                 try
                 {
                     // The same settings Play passes (MainWindow.Play), so the shaders made are the ones Play reads: the build's saved
@@ -456,6 +452,14 @@ namespace Ltl
                     }
                     foreach (var kv in Runtimes.Folders(k.Exe, eng.Env)) if (!env.ContainsKey(kv.Key)) env[kv.Key] = kv.Value;   // (after the download: as in Play)
                     var how = WarmCmd(k.Exe);
+                    if (how == "prepare-shaders" || how == "precompile")
+                    {
+                        // (HOME=user, not passed on: the player's own victory folder, where such a launcher keeps its shaders)
+                        var at = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
+                        if (!at.ContainsKey("LOCALAPPDATA")) at["LOCALAPPDATA"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+                        how = Runner.PrepArgs(k.Exe, how, at);
+                        if (how == null) { first = "Play this build once first: it warms up the shaders its first start lists"; throw new Exception(first); }
+                    }
                     int id = Os.Processes.Start(k.Exe, how, eng.Prepare != "" ? Lab.GameDir : Path.GetDirectoryName(k.Exe), log, log + ".err", EnvBlock.With(env), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch { }
                     if (warmStopped) try { wp?.Kill(); } catch { }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
@@ -488,8 +492,8 @@ namespace Ltl
                     var a = U.Read(log).Trim(); var b = U.Read(log + ".err").Trim();
                     return a != "" && b != "" ? a + "\r\n--- stderr ---\r\n" + b : b != "" ? b : a;
                 };
-                string whyFail = $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
-                if (!ok && !warmStopped)
+                string whyFail = first ?? $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
+                if (!ok && !warmStopped && first == null)
                 {
                     var lastErr = fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => Regex.IsMatch(l, @"(?i)error|fail|missing|cannot|panic|not found|denied"))
                         ?? fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
