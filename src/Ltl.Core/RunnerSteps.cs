@@ -682,7 +682,10 @@ namespace Ltl
                 if (r.Has("GUARD=0")) why += "; controllers could reach the game (GUARD=0), so a moved player is not ruled out";
                 var completion = U.Read(doneFile).Trim();
                 if (completion != "done") facts.Rejection = completion == "" ? "capture timed out" : completion;
-                if (routeMode)
+                // (a flight that failed or was stopped has its reason in its own last line; what was captured of it is no result)
+                bool noFlight = routeMode && routeResult == null, sawFrames = routeMode && FlightTrim.LastQpc(Lab.R(r.Label + "-presentmon.csv")) > 0;
+                if (noFlight) { facts.Rejection = null; try { File.Delete(Lab.R(r.Label + "-presentmon.csv")); } catch { } }
+                else if (routeMode)
                 {
                     // (a flight: PresentMon's capture is cut to the zones' own frames; the flight's own length is what was timed)
                     var flightLog = routeResultsFile != null && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err");
@@ -698,15 +701,16 @@ namespace Ltl
                     if (redo < 2) Data.Enqueue($"a-redo-{r.Label}.txt", r.Lines.Where(l => !Regex.IsMatch(l, "^(REDO|FETCH)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).Concat(new[] { "REDO=" + (redo + 1) }));
                     why = $"not counted: the game's window had a person's keyboard or mouse while timed ({(int)inputAt.Value} s)" + (redo < 2 ? ", run again" : ""); ms = null;
                 }
+                else if (noFlight) ms = null;
                 else if (ms.Length == 0 && captionMs.Count >= Math.Max(8, timedSecs / 2))
                 {
                     ms = captionMs.OrderBy(v => v).ToArray();
                     try { File.WriteAllLines(Lab.R(r.Label + "-caption.csv"), new[] { "ms_per_frame_from_window_title" }.Concat(captionMs.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))); } catch { }
                     why = $"external: timed from the game's window title for {timedSecs} s" + (deckSeen != null ? $" from the deck ({timedFrom} s)" : $" from {timedFrom} s") + " (" + FrameTimer.Name + " saw no frames: the PC is locked or its screen is off; one value a second, so lows are not comparable)";
                     Event($"{r.Label}: {FrameTimer.Name} saw no frames, so the game's own ms/frame from its window title is used ({captionMs.Count} values)");
-                    PauseForNoFrames(r.Label);
+                    if (!sawFrames) PauseForNoFrames(r.Label);
                 }
-                else if (ms.Length == 0) { why = "not timed: " + FrameTimer.Name + " recorded no frames (see " + r.Label + "-presentmon.err)"; if (!Crash.CardLost(r.Label, started)) PauseForNoFrames(r.Label); }   // (a crash of this game says nothing of the next one)
+                else if (ms.Length == 0) { why = "not timed: " + FrameTimer.Name + " recorded no frames (see " + r.Label + "-presentmon.err)"; if (!sawFrames && !Crash.CardLost(r.Label, started)) PauseForNoFrames(r.Label); }   // (a crash of this game says nothing of the next one, nor does a flight whose frames were seen and could not be cut)
                 // A start screen or menu, not the game: a flat 30 fps where the deck was never recognised, with next to nothing
                 // drawn (or, for a build whose title gives no draw count, nothing to say it was the game). Not counted.
                 if (ms != null && ms.Length > 0 && deckSeen == null && worldSeen == null && !routeMode)   // (a run the watch saw in the world is the game, whatever its frame rate; a flight's own route says it was in the world)
@@ -846,8 +850,9 @@ namespace Ltl
                                 var ended = Os.Helper.Request("time_end", new string[0], 20000);
                                 if (!ended.StartsWith("ok")) Event($"{r.Label}: {FrameTimer.Name} could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
                                 while (!File.Exists(doneFile) && Clock - begun < timingStart + timedSecs + 30 && Os.Processes.Alive(pid)) Sleep(250);
+                                var flew = why;   // (the route's last line, or that it makes no sense)
                                 ReadTiming();
-                                FlightOutcome(routeFinishedLine, inputAt != null, ref routeResult, ref ms, ref why);
+                                FlightOutcome(flew, inputAt != null, ref routeResult, ref ms, ref why);
                             }
                             else { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); timedFrom = (int)secs; }
                             // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
