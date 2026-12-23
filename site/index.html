@@ -113,7 +113,8 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   /* a row opens to show every run behind its average */
   table.board tr.grp { cursor: pointer; }
   table.board tr.grp:hover td { background: rgba(255,255,255,.02); }
-  table.board tr.grp td.b { position: relative; padding-left: 24px; }
+  table.board tr.grp td.b { position: relative; padding-left: 24px; min-width: 132px; }
+  table.board th:last-child { white-space: normal; }
   button.exp { all: unset; cursor: pointer; position: absolute; left: 0; top: 10px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--t3); }
   button.exp:hover { background: var(--raised); color: var(--t1); }
   button.exp svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .12s ease; }
@@ -169,6 +170,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
     table.board tr.run { background: var(--surf); padding: 8px 10px 8px 24px; }
     table.board tr.run td.b { padding-left: 0; }
     button.exp { top: 0; }
+    table.board td.test + td { grid-column: 1 / -1; }   /* (the card on a line of its own, so processor and picture stay side by side) */
     table.board tr.run td.fps { font-size: 16px; }
     table.board tr.run td:empty { display: none; }
   }
@@ -318,7 +320,7 @@ function home(view, _, query) {
       h("div", {}, h("b", {}, gpus.length), "graphics cards"),
       h("div", {}, h("b", {}, cpus.length), "processors")),
     h("h2", {}, "Newest results"),
-    boardTable(group(ROWS).sort((a, b) => Math.max(...b.rows.map(x => Date.parse(x.last) || 0)) - Math.max(...a.rows.map(x => Date.parse(x.last) || 0))).slice(0, 8), { sortable: false }),
+    boardTable(group(ROWS).sort((a, b) => Math.max(...b.rows.map(x => Date.parse(x.last) || 0)) - Math.max(...a.rows.map(x => Date.parse(x.last) || 0))).slice(0, 8), { sortable: false, showTest: true }),
     h("p", { class: "more" }, link(["board"], "The whole leaderboard")));
   draw();
 }
@@ -356,13 +358,14 @@ function findFor(gpu, cpu) {
 
 // ---------- the leaderboard ----------
 const COLS = [
-  ["build", "Build", r => buildOf(r)], ["gpu", "Graphics card", r => r.gpu], ["cpu", "Processor", r => r.cpu], ["ram", "RAM", r => r.ram, "n"],
+  ["build", "Build", r => buildOf(r)], ["test", "Test", r => TESTS[r.test] || r.test], ["gpu", "Graphics card", r => r.gpu], ["cpu", "Processor", r => r.cpu], ["ram", "RAM", r => r.ram, "n"],
   ["pic", "Picture", r => picOf(r)], ["fps", "FPS", r => r.fps, "n"], ["low", "1% low", r => r.low_1, "n"], ["low01", "0.1% low", r => r.low_01, "n"],
   ["limited", "Held back by", r => r.limited || ""], ["pcs", "Testers", r => r.pcs, "n"], ["runs", "Runs", r => r.runs, "n"], ["ltl", "Lab version", r => r.ltl[0] || ""], ["range", "Slowest–fastest run", r => r.max - r.min, "n"]];
 const TIPS = { runs: "How many timed runs are behind this row. Open the row to see each one.", pcs: "How many people (different PCs) sent results for this row. ", ltl: "The Leonida Test Lab version the testers measured with (newest first when they differ).", range: "The fps of the slowest and the fastest run in this row (shown once it has 2 or more runs).",
   low01: "The slowest 0.1% of frames, as fps.", limited: "Whether the processor or the graphics card was busy longer each frame." };
 const CELLS = {
   build: r => h("td", { class: "b" }, buildLink(r)),
+  test: r => h("td", { class: "test", "data-l": "" }, TESTS[r.test] || r.test),
   gpu: r => h("td", { "data-l": "" }, link(["gpu", r.gpu], r.gpu)),
   cpu: r => h("td", { "data-l": "" }, link(["cpu", r.cpu], r.cpu)),
   ram: r => h("td", { class: "n hide-sm" }, r.ram == null ? "–" : Math.round(r.ram) + " GB"),
@@ -377,13 +380,13 @@ const CELLS = {
   range: r => h("td", { class: "n t2 hide-sm" }, r.max > r.min ? `${f1(r.min)}–${f1(r.max)}` : "") };
 // One run of an open row, under the same columns: its own numbers, nothing repeated from the row above.
 const RUN_CELLS = {
-  build: (x, i, g) => h("td", { class: "b", colspan: 5 }, x.of > 1 ? `Average of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : "")),
+  build: (x, i, g, span) => h("td", { class: "b", colspan: span }, x.of > 1 ? `Average of ${x.of} runs` : `Run ${i + 1}`, h("span", { class: "meta" }, Date.parse(x.at) ? " · " + new Date(x.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "", g.pcs > 1 ? " · PC " + x.pc : "")),
   fps: x => h("td", { class: "n fps" }, f1(x.fps_median)),
   low: x => h("td", { class: "n", "data-l": "1% low" }, f1(x.low_1)),
   low01: x => h("td", { class: "n hide-sm" }, f1(x.low_01)),
   limited: x => h("td", { "data-l": "Held back by" }, pill(limitedBy(x.cpu_busy_ms, x.gpu_busy_ms))),
   ltl: x => h("td", { class: "t2 hide-sm" }, x.lab_version || "–") };
-const runRows = (g, cols) => runsOf(g).map((x, i) => h("tr", { class: "run" }, cols.map(([k]) => RUN_CELLS[k] ? RUN_CELLS[k](x, i, g) : ["gpu", "cpu", "ram", "pic"].includes(k) ? null : h("td", { class: "hide-sm" }))));
+const runRows = (g, cols) => runsOf(g).map((x, i) => h("tr", { class: "run" }, cols.map(([k]) => RUN_CELLS[k] ? RUN_CELLS[k](x, i, g, cols.findIndex(c => c[0] === "fps")) : ["test", "gpu", "cpu", "ram", "pic"].includes(k) ? null : h("td", { class: "hide-sm" }))));
 function groupRow(g, cols) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(svg.namespaceURI, "path");
   svg.setAttribute("viewBox", "0 0 10 10"); svg.setAttribute("aria-hidden", "true"); p.setAttribute("d", "M3 1 L7 5 L3 9"); svg.append(p);
@@ -398,12 +401,14 @@ function groupRow(g, cols) {
   return OPENED.has(g.key) ? [tr, ...runRows(g, cols)] : [tr];
 }
 // Columns with nothing in them on this page are left out (no range with one PC a row).
-function shownCols(groups) {
-  if (!groups.length) return COLS;
-  return COLS.filter(([k]) => k === "range" ? groups.some(g => g.max > g.min) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
+// The Test column is only for a list with both tests in it (showTest): elsewhere the page says which test it shows.
+function shownCols(groups, showTest) {
+  const cols = COLS.filter(([k]) => k !== "test" || showTest);
+  if (!groups.length) return cols;
+  return cols.filter(([k]) => k === "range" ? groups.some(g => g.max > g.min) : k === "low01" ? groups.some(g => g.low_01 != null) : k === "limited" ? groups.some(g => g.limited) : true);
 }
-function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort } = {}) {
-  const cols = shownCols(groups);
+function boardTable(groups, { sortable = true, sort = "fps", desc = true, onSort, showTest = false } = {}) {
+  const cols = shownCols(groups, showTest);
   const head = h("tr", {}, cols.map(([k, label, , cls]) =>
     h("th", { class: (cls || "") + (["low01", "range", "ram", "ltl"].includes(k) ? " hide-sm" : ""), title: TIPS[k] || null, "aria-sort": sortable && sort === k ? (desc ? "descending" : "ascending") : null }, sortable ? h("button", { onclick: () => onSort(k) }, label + (sort === k ? (desc ? " ↓" : " ↑") : "")) : label)));
   const body = h("tbody", {}, groups.flatMap(g => groupRow(g, cols)));
@@ -497,7 +502,7 @@ function build(view, [name]) {
     h("h2", {}, "Version to version"),
     vers.length < 2 ? h("p", { class: "t2" }, "Only one version so far.") : h("ul", {}, versionChanges(rows).map(c => h("li", {}, `${c.a} → ${c.b}: `, changeText(c)))),
     h("h2", {}, `${newest} by PC`),
-    boardTable(sorted(group(rows.filter(r => r.build_version === newest)), "fps", true), { sortable: false }),
+    boardTable(sorted(group(rows.filter(r => r.build_version === newest)), "fps", true), { sortable: false, showTest: true }),
     h("p", { class: "more" }, link(["compare"], "Compare it with another build")));
 }
 
