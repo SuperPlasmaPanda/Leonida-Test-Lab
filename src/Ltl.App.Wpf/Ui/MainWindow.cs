@@ -796,23 +796,29 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
 
+        string runtimesFor;   // (the build whose runtimes are being downloaded before it starts)
         // Play: the picked build as its own launcher starts it; the player's controller, keyboard and
         // save (My save). Benchmarks wait while it is open.
         void StartPlay(KnownBuild k, string mode)
         {
             if (Runner.Cleaning) { Msg("Wait for Free up space to finish.", "Play"); return; }
             if (playProc != null && !playProc.HasExited) return;   // (one Play at a time: a second press while the first starts does nothing)
+            if (runtimesFor != null && (runtimesFor == k.Name || Runtimes.Missing(k.Exe))) { Toast("Still downloading runtimes", $"{runtimesFor} starts when they are there.", Txt2C, null); return; }
             if (Runtimes.Missing(k.Exe))
             {
+                runtimesFor = k.Name;
                 var rtLog = Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log"));
                 Toast("Downloading runtimes before Play…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    var err = Runtimes.Ensure(k.Exe, rtLog);
+                    string err; try { err = Runtimes.Ensure(k.Exe, rtLog); } catch (Exception ex) { err = ex.Message; }
                     win.Dispatcher.BeginInvoke(new Action(() =>
                     {
+                        runtimesFor = null;
                         if (err != null) Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(rtLog)));
-                        if (!Runtimes.Missing(k.Exe)) StartPlay(k, mode);   // (without its upscaler alone the game still starts)
+                        if (Runtimes.Missing(k.Exe)) return;   // (without its upscaler alone the game still starts)
+                        if (U.GameRunning()) { Toast("Runtimes downloaded", $"The game is running (a test, or one you started), so {k.Name} was not started. Press Play when it is closed.", WarnC, null); return; }
+                        try { StartPlay(k, mode); SafeRefresh(); } catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
                     }));
                 });
                 return;
