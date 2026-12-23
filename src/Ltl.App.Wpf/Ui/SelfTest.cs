@@ -127,6 +127,17 @@ namespace Ltl
                         File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { "resolution     the title's output size this run: 2560x1440", "settings   ours put in: motion_blur off" });
                         took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Motion blur" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Asked + "|" + t.State));
                         if (got != "2560\u00D71440|ok off|ok") throw new Exception($"{pre}: a launcher's settings: {got}");
+                        // (XeSS and FSR as a build's log names them; and a log that says nothing is no proof against what was asked)
+                        foreach (var (ask, told, want2) in new[] {
+                            ("xess", "0.0 INFO gpu::xess: XeSS 3.0.2: made render=1706x960 output=2560x1440", "2560×1440|ok XeSS, 0.67|ok Off|info"),
+                            ("dlss", "0.0 INFO gpu::xess: XeSS 3.0.2: made render=1706x960 output=2560x1440", "2560×1440|ok XeSS, 0.67|bad Off|info"),
+                            ("dlss", "0.0 INFO gpu::dlss: DLSS: feature made render=960x540 output=1920x1080 ray_reconstruction=true", "1920×1080|bad DLSS, 0.50 (960×540)|bad On|info"),
+                            ("fsr", "nothing of it", "Not in the log|info Not in the log|info Not in the log|info") })
+                        {
+                            File.WriteAllLines(Lab.R(label + "-switches.txt"), new[] { pre + "_RESOLUTION=2560x1440", pre + "_UPSCALER=" + ask, pre + "_UPSCALER_SCALE=quality" }); File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { told });
+                            took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Upscaler", "Ray Reconstruction" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Got + "|" + t.State));
+                            if (got != want2) throw new Exception($"{pre}, {ask} asked: {got} (expected {want2})");
+                        }
                     }
                     finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }
