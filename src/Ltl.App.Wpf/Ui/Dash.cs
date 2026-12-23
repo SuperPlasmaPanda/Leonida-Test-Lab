@@ -131,7 +131,7 @@ namespace Ltl
                         if (l.StartsWith("## ")) { inSec = l.StartsWith("## Other programs"); continue; }
                         if (!inSec) continue; var m = Regex.Match(l, @"^- (.+?): ([\d.]+)% of the CPU"); if (!m.Success) continue;
                         var name = m.Groups[1].Value; double pct = double.Parse(m.Groups[2].Value, U.Inv);
-                        bool game = (exe != "" && name.Equals(exe, StringComparison.OrdinalIgnoreCase)) || (first && pct > 30); first = false;
+                        bool game = IsGame(name, pct, first, exe); first = false;
                         if (!game && pct >= 1) c.Others.Add($"{name} {pct:0}%");
                     }
                 }

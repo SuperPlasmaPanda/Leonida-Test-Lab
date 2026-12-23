@@ -62,6 +62,10 @@ namespace Ltl
             var dir = Report.RunDir(label); var f = dir == null ? null : Path.Combine(dir, "game-log.txt");
             try { return f != null && File.Exists(f) && !string.IsNullOrEmpty(U.Key(U.Lines(Lab.R(label + "-timed.txt")), "start_utc")) && File.ReadLines(f).Take(2000).Any(l => l.Length > 20 && l[4] == '-' && l[10] == 'T'); } catch { return false; }
         }
+        // Whether a line of the run's list of busy programs is the game itself: by its name, else the busiest one over 30%. The
+        // Lab leaves some games' programs out of that list (RunnerLaunch.Background): with one of those, every line is another program.
+        static bool IsGame(string name, double pct, bool first, string exe) =>
+            exe != "" && name.Equals(exe, StringComparison.OrdinalIgnoreCase) || first && pct > 30 && !Regex.IsMatch(exe, "^(victory|xcl|kyty|KytyPS5)$", RegexOptions.IgnoreCase);
         // The settings the test asked for, against what the game's log says took effect; and from the same pass over the
         // log, the hitches and shader builds inside the timed seconds (-1: the log can not tell).
         static List<Took> SettingsTook(string dir, string label, out int hitches, out int shaders)
@@ -276,7 +280,7 @@ namespace Ltl
                 add("Hitches while timed", hitches < 0 ? "Not in the log" : hitches == 0 ? "None" : hitches.ToString(), hitches < 0 ? "info" : hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);
                 int warns = U.Lines(Path.Combine(dir, "game-warnings.txt")).Select(l => Regex.Match(l, @"^\s*(\d+)x\s")).Where(m => m.Success).Sum(m => int.Parse(m.Groups[1].Value));
                 add("Warnings and errors", warns + " in the log", warns == 0 ? "ok" : "info", "Open the list (Problems)", warns > 0 ? toProblems : null);
-                var bg = Regex.Matches(Json.S(run, "background") ?? "", @"- ([^:\r\n]+): ([\d.]+)% of the CPU").Cast<Match>().Skip(1).FirstOrDefault();
+                string game = Path.GetFileNameWithoutExtension(U.Leaf(Json.S(run, "exe") ?? "")); var bg = Regex.Matches(Json.S(run, "background") ?? "", @"- ([^:\r\n]+): ([\d.]+)% of the CPU").Cast<Match>().Where((x, i) => !IsGame(x.Groups[1].Value, U.D(x.Groups[2].Value), i == 0, game)).FirstOrDefault();
                 if (bg != null) add("Other programs", $"{bg.Groups[1].Value} used {bg.Groups[2].Value}% of the CPU", U.D(bg.Groups[2].Value) >= 3 ? "warn" : "ok", "The busiest program besides the game while it ran", null);
                 c.Children.Add(g); var hp = panel(c); Grid.SetColumn(hp, 2); two.Children.Add(hp);
             }
