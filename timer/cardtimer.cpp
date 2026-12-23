@@ -137,15 +137,18 @@ struct Rec
 SRWLOCK g_recsLock = SRWLOCK_INIT;
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_open;     // recording now
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_closed;   // closed, not yet run
-thread_local ID3D12GraphicsCommandList* t_list = nullptr; thread_local Rec* t_rec = nullptr;
+std::atomic<uint64_t> g_openGen{0};   // (goes up each time g_open changes)
+// (what this thread found last, good until g_open changes: a list begun or closed on another thread has another record, or
+//  none, and the one this thread knew is already freed)
+thread_local ID3D12GraphicsCommandList* t_list = nullptr; thread_local Rec* t_rec = nullptr; thread_local uint64_t t_gen = 0;
 
 Rec* RecOf(ID3D12GraphicsCommandList* l)
 {
-    if (t_list == l) return t_rec;
-    AcquireSRWLockShared(&g_recsLock);
+    if (t_list == l && t_gen == g_openGen.load(std::memory_order_acquire)) return t_rec;
+    AcquireSRWLockShared(&g_recsLock); uint64_t gen = g_openGen.load(std::memory_order_relaxed);
     auto it = g_open.find(l); Rec* r = it == g_open.end() ? nullptr : it->second;
     ReleaseSRWLockShared(&g_recsLock);
-    t_list = l; t_rec = r; return r;
+    t_list = l; t_rec = r; t_gen = gen; return r;
 }
 
 void FreeRec(Rec* r) { for (auto& c : r->chunks) GiveChunk(c.idx); delete r; }
@@ -234,9 +237,10 @@ HRESULT STDMETHODCALLTYPE H_Reset(ID3D12GraphicsCommandList* l, ID3D12CommandAll
     auto it = g_open.find(l); if (it != g_open.end()) { old = it->second; g_open.erase(it); }
     auto ct = g_closed.find(l); Rec* oldClosed = nullptr; if (ct != g_closed.end()) { oldClosed = ct->second; g_closed.erase(ct); }   // closed and never run
     if (r) g_open[l] = r;
+    uint64_t gen = old || r ? g_openGen.fetch_add(1, std::memory_order_release) + 1 : g_openGen.load(std::memory_order_relaxed);
     ReleaseSRWLockExclusive(&g_recsLock);
     if (old) FreeRec(old); if (oldClosed) FreeRec(oldClosed);
-    t_list = l; t_rec = r;
+    t_list = l; t_rec = r; t_gen = gen;
     if (r) Mark(r, g_keyStart);
     return hr;
 }
@@ -248,7 +252,7 @@ HRESULT STDMETHODCALLTYPE H_Close(ID3D12GraphicsCommandList* l)
     {
         Mark(r, UINT32_MAX - 1);   // the end
         for (auto& c : r->chunks) ID3D12GraphicsCommandList_ResolveQueryData(l, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, (UINT)c.idx * CHUNK, c.used, g_back, (UINT64)c.idx * CHUNK * 8);
-        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; ReleaseSRWLockExclusive(&g_recsLock);
+        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; g_openGen.fetch_add(1, std::memory_order_release); ReleaseSRWLockExclusive(&g_recsLock);
         t_list = nullptr; t_rec = nullptr;
     }
     return o_(Close, l)(l);
