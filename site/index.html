@@ -328,6 +328,11 @@ function home(view, _, query) {
       "and ", sel(names("cpu"), cpu, "Processor", v => has(gpu, v), v => choose(gpu, v, "cpu")), h("br"),
       "on ", sel(Object.entries(SYSTEMS), SYS, "System", v => v === SYS || ALL.some(r => systemOf(r) === v && !r.unconfirmed && r.gpu === gpu && r.cpu === cpu), setSystem), ".");
     ask.lastElementChild.id = "system"; ask.lastElementChild.title = SYSTEM_TIP;
+    // each drop-down is as wide as the name it shows (a browser makes it as wide as its longest choice), in em so it follows the text size
+    for (const e of ask.querySelectorAll("select")) {
+      const one = h("select", {}, h("option", {}, e.selectedOptions[0]?.textContent || "")); ask.append(one);
+      const width = one.getBoundingClientRect().width / parseFloat(getComputedStyle(one).fontSize); one.remove(); e.style.width = width + "em";
+    }
     if (focused) ask.querySelector(`[aria-label="${focused}"]`).focus();
     answer.replaceChildren(...findFor(gpu, cpu));
   };
