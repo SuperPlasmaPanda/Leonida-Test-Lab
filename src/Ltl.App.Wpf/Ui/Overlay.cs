@@ -58,6 +58,9 @@ namespace Ltl
             pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
         }
 
+        // While the screen is photographed (MainUi.WithoutOverlay): seen by no one, whatever the tick does meanwhile.
+        public volatile bool Aside;
+
         // Over the game's top left corner while it is in front and the mode is on; hidden otherwise.
         void Place()
         {
@@ -82,7 +85,7 @@ namespace Ltl
             Left = (at.X + spot.Left) / scale; Top = (at.Y + spot.Top) / scale;
             // Never past the picture's foot: with every section on, the panel is shrunk to the room left below the bars.
             over.Fit(spot.Room / scale);
-            Opacity = 1;
+            Opacity = Aside ? 0 : 1;
             if (!IsVisible) Show();
             shownHwnd = over.Handle;
             if (bench != null) over.Raise();   // (above the game, which the runner keeps on top)
