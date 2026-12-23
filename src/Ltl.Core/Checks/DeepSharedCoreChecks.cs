@@ -183,6 +183,11 @@ namespace Ltl
                 foreach (var (from, to) in new[] { (@"C:\Games\Smith, John\save gone", "<path> gone"), (@"C:\My games\Old Smith, John Paul\save\a.txt x", @"<path>\a.txt x"), (@"C:\a\plan(Some Name).txt x", "<path> x"),
                     (@"C:\a\b.dll, Bin\c failed", @"<path>\b.dll, Bin\c failed"), (@"C:\a\b, then more", "<path>, then more"), (@"C:\a\b, C:\c\d", "<path>, <path>") }) Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
             });
+            step("a settings check names the settings it did not look at", () =>
+            {
+                string why(params string[] asked) => SettingsCheck.Run(asked, new[] { "present: frame_generation=off" }).Why;
+                Must(why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x").Contains("Not checked: VICTORY_HAZE."), why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x")); Must(why("LARP_FRAME_GENERATION=off").StartsWith("Every setting"), why("LARP_FRAME_GENERATION=off"));
+            });
         }
     }
 }
