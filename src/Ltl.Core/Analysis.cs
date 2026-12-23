@@ -182,6 +182,8 @@ namespace Ltl
                     if (shown.Count > 2) add("How the frames were shown", (sys.Name == "Linux" ? (flip ? "The X server passes the frames on without a copy, its fastest way." : x11 ? "The X server copies every frame, which costs a little. Fullscreen at the desktop's resolution usually avoids it." : "Wayland does not tell which way the frames take.") : fast ? "Frames go straight to the screen, the fastest way." : ("Frames pass through " + sys.Its + " compositor, which costs a little. Fullscreen or borderless at the desktop's resolution usually avoids it.")) + (gen ? " Generated frames are being counted, so the fps is not like for like." : ""), null, shown, "shown");
                 }
                 var telRows = U.Csv(F("pc-activity.csv")); double t0 = times.Length > 0 ? times[0] : 0;
+                // The row of pc-activity.csv a frame falls in: its row 0 is the timing's second 0 (written when that second is over).
+                Func<int, int> rowAt = i => Math.Max(0, Math.Min(telRows.Count - 1, (int)Math.Floor(times[i] - t0)));
                 // Frame anatomy: one usual frame laid out as its fparts, in the order they happen (medians, so one odd frame
                 // does not show). The same columns for every build, so two builds can be laid side by side.
                 {
@@ -255,7 +257,7 @@ namespace Ltl
                 if (telRows.Count > 5)
                 {
                     var rd = Col(telRows, "game_disk_read_mb_s").Select(v => v ?? 0).ToArray(); var grow = Grown(Col(telRows, "game_vram_mb"));
-                    var stSec = new HashSet<int>(); for (int i = 0; i < ft.Length; i++) if (ft[i] > 2 * med) stSec.Add(Math.Max(0, Math.Min(telRows.Count - 1, (int)Math.Round(times[i] - t0) - 1)));
+                    var stSec = new HashSet<int>(); for (int i = 0; i < ft.Length; i++) if (ft[i] > 2 * med) stSec.Add(rowAt(i));
                     double rmed = Med(rd); Func<int, bool> burst = i => (rd[i] > 2 * rmed && rd[i] >= 20) || grow[i] >= 50; var bursts = Enumerable.Range(0, rd.Length).Where(burst).ToList(); int both = bursts.Count(stSec.Contains);
                     add("Upload traffic: data loaded while timed", $"The game read {rd.Average():0.0} MB a second from disk on average ({rd.Max():0} MB in its heaviest second) and its memory on the card grew by {grow.Sum():0} MB in all. " + (bursts.Count == 0 ? "No bursts: nothing large was loaded while it was timed." : $"{bursts.Count} seconds had a burst (a read over twice the usual, or 50 MB more on the card)" + (stSec.Count > 0 ? $"; {both} of the {stSec.Count} seconds that stuttered were burst seconds" + (both >= 0.5 * stSec.Count ? ": the stutters are streaming stutters." : ": most stutters have another cause.") : "; none of them stuttered: the build streams without hitching.")), null, null, "upload");
                     json["upload_traffic"] = new Dictionary<string, object> { ["disk_read_mb_s"] = Math.Round(rd.Average(), 1), ["disk_read_peak_mb_s"] = Math.Round(rd.Max()), ["card_memory_growth_mb"] = Math.Round(grow.Sum()), ["burst_seconds"] = bursts.Count, ["stutter_seconds"] = stSec.Count, ["stutter_seconds_in_bursts"] = both };
@@ -304,7 +306,7 @@ namespace Ltl
                 if (telRows.Count > 5)
                 {
                     var secs = Enumerable.Range(0, telRows.Count).Where(i => GameWatch.Making(U.D(telRows[i].Get("game_disk_write_mb_s")), Shader(telRows[i]))).ToList();
-                    int hit = secs.Count(sx => Enumerable.Range(0, pm.Count).Any(i => ft[i] > 2 * med && (int)Math.Round(times[i] - t0) - 1 == sx));
+                    int hit = secs.Count(sx => Enumerable.Range(0, pm.Count).Any(i => ft[i] > 2 * med && rowAt(i) == sx));
                     bool always = secs.Count >= 0.8 * telRows.Count;
                     add("Shaders compiled while timed", secs.Count == 0 ? "None: the game wrote nothing to disk while timed. It was warmed up." : always ? $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds, evenly: more likely a log it always writes than shaders." : $"The game wrote to disk in {secs.Count} of {telRows.Count} seconds (at second {string.Join(", ", secs.Take(20).Select(sx => sx + 1))}{(secs.Count > 20 ? ", ..." : "")}); {hit} of those seconds had a stutter. Shaders this build still compiles after its warm-up are not being kept: warm it longer, or its cache is not saved.", null, null, "shader_tracker");
                     json["compiled_while_timed"] = new Dictionary<string, object> { ["seconds"] = secs.Count, ["of_seconds"] = telRows.Count, ["seconds_with_a_stutter"] = hit, ["looks_like_a_log"] = always };
@@ -316,8 +318,9 @@ namespace Ltl
                     var wt = new List<string> { "| At second | Frame (ms) | Likely cause | CPU busy (ms) | Card busy (ms) | Free RAM (MB) | Hard page faults /s | Disk read (MB/s) | Busiest thread (%) |", "|---|---|---|---|---|---|---|---|---|" };
                     // What each second of the run usually looks like: a stutter's second is judged against it.
                     Func<string, double> usual = c => { var v = telRows.Select(x => U.D(x.Get(c))).OrderBy(x => x).ToList(); return v.Count > 0 ? v[v.Count / 2] : 0; };
-                    double uRead = usual("game_disk_read_mb_s"), uPage = usual("pages_read_from_disk_per_s"); var causes = new List<string>();
-                    foreach (var i in worst) { int sec = (int)Math.Round(times[i] - t0); var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null; var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb")), tr == null ? -1 : Shader(tr)); causes.Add(cause); wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {cause} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {(tr != null && U.D(tr.Get("game_busiest_thread_pct")) > 0 ? tr.Get("game_busiest_thread_pct") : "")} |"); }
+                    double uRead = usual("game_disk_read_mb_s"), uPage = usual("pages_read_from_disk_per_s"); var causes = new List<string>(); var sharedGrew = Grown(Col(telRows, "game_shared_gpu_mb"));
+                    Func<int, string> causeOf = i => { if (telRows.Count == 0) return Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), -1, -1, uRead, -1, uPage, 0); int row = rowAt(i); var tr = telRows[row]; return Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), U.D(tr.Get("game_disk_write_mb_s")), U.D(tr.Get("game_disk_read_mb_s")), uRead, U.D(tr.Get("pages_read_from_disk_per_s")), uPage, sharedGrew[row], Shader(tr)); };
+                    foreach (var i in worst) { var tr = telRows.Count > 0 ? telRows[rowAt(i)] : null; var cause = causeOf(i); causes.Add(cause); wt.Add($"| {times[i] - t0:0.0} | {ft[i]:0.0} | {cause} | {pm.N(i, "MsCPUBusy"):0.0} | {pm.N(i, "MsGPUBusy"):0.0} | {tr?.Get("ram_free_mb")} | {tr?.Get("hard_page_faults_per_s")} | {tr?.Get("game_disk_read_mb_s")} | {(tr != null && U.D(tr.Get("game_busiest_thread_pct")) > 0 ? tr.Get("game_busiest_thread_pct") : "")} |"); }
                     add("The worst frames (stutters)", $"{Enumerable.Range(0, pm.Count).Count(i => ft[i] > 2 * med)} stutters (over twice the median, {med:0.0} ms). The longest, with the PC's state that second. Likely causes of these: {string.Join(", ", causes.GroupBy(c => c).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))}." + (worst.Count > 0 && times[worst[0]] - t0 < 0.3 ? " The one at the very start is the first frame after timing began and may be a measuring artifact." : ""), null, wt, "stutters");
                         // Stutter to cause: every stutter of the run (not only the longest) is given its cause, and the time lost to
                     // each cause is added up: the cause at the top is the one fix to aim at.
@@ -325,9 +328,7 @@ namespace Ltl
                         var lost = new Dictionary<string, double>(); var cnt = new Dictionary<string, int>();
                         for (int i = 0; i < ft.Length; i++)
                         {
-                            if (ft[i] <= 2 * med) continue; int sec = (int)Math.Round(times[i] - t0);
-                            var tr = telRows.Count > 0 ? telRows[Math.Max(0, Math.Min(telRows.Count - 1, sec - 1))] : null; var before = tr != null && sec >= 2 && telRows.Count >= sec - 1 ? telRows[Math.Max(0, sec - 2)] : null;
-                            var cause = Frames.StutterCause(pm.N(i, "MsCPUBusy"), pm.N(i, "MsGPUBusy"), tr == null ? -1 : U.D(tr.Get("game_disk_write_mb_s")), tr == null ? -1 : U.D(tr.Get("game_disk_read_mb_s")), uRead, tr == null ? -1 : U.D(tr.Get("pages_read_from_disk_per_s")), uPage, tr == null || before == null ? 0 : U.D(tr.Get("game_shared_gpu_mb")) - U.D(before.Get("game_shared_gpu_mb")), tr == null ? -1 : Shader(tr));
+                            if (ft[i] <= 2 * med) continue; var cause = causeOf(i);
                             lost[cause] = (lost.TryGetValue(cause, out var lv) ? lv : 0) + ft[i] - med; cnt[cause] = (cnt.TryGetValue(cause, out var cv) ? cv : 0) + 1;
                         }
                         double all = lost.Values.Sum();

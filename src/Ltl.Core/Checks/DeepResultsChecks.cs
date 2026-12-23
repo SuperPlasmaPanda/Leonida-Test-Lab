@@ -31,6 +31,17 @@ namespace Ltl
 
         internal static void Run(Action<string, Action> step)
         {
+            step("results: a stutter is judged by the readings of its own second", () =>
+            {
+                // Stutters at 5.2 s and 5.7 s; the shaders were made in the second from 5 to 6 (the row written at 6 s).
+                var pc = new[] { "time_s,game_disk_write_mb_s,game_shader_write_mb_s,game_disk_read_mb_s,pages_read_from_disk_per_s,game_shared_gpu_mb" }.Concat(Enumerable.Range(1, 10).Select(s => $"{s},{(s == 6 ? "40,40" : "0,0")},0,0,10"));
+                Analysed(new Dictionary<string, string[]> { ["frametimes.csv"] = Timed(10, 5200, 5700), ["pc-activity.csv"] = pc.ToArray() }, (parts, json) =>
+                {
+                    var causes = Json.L(json, "stutter_causes");
+                    if (causes.Count != 1 || Json.S(causes[0], "cause") != "shaders compiled" || Json.N(causes[0], "stutters") != 2) throw new Exception("causes: " + Json.Write(causes, false));
+                    if (Json.N(Json.At(json, "compiled_while_timed"), "seconds_with_a_stutter") != 1) throw new Exception("the second with the shaders had no stutter");
+                });
+            });
             step("results: a first second without a memory reading is not gigabytes loaded", () =>
             {
                 var pc = new[] { "time_s,game_disk_read_mb_s,game_vram_mb,game_shared_gpu_mb" }.Concat(Enumerable.Range(1, 10).Select(s => s == 1 ? "1,0,," : $"{s},0,{6000 + s},300"));
