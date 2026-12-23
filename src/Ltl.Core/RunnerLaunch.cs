@@ -505,24 +505,25 @@ namespace Ltl
             }
             catch (Exception e) { Err($"{r.Label}: the build's other queued tests could not be set aside: {e.Message}"); }
         }
-        static Dictionary<int, double> CpuTimes()
+        internal static Dictionary<int, double> CpuTimes()
         {
             var d = new Dictionary<int, double>();
             foreach (var p in Process.GetProcesses()) { try { d[p.Id] = p.TotalProcessorTime.TotalSeconds; } catch { } }
             return d;
         }
-        // Other programs that used the CPU during the timing (they lower the numbers).
-        static string Background(Dictionary<int, double> a, int secs)
+        // Other programs that used the CPU during the timing (they lower the numbers): never the game itself, whatever its program is
+        // called, nor what the Lab times it with.
+        internal static string Background(Dictionary<int, double> a, int secs)
         {
             if (a == null) return "";
             try
             {
-                var used = new Dictionary<string, double>(); int me = Process.GetCurrentProcess().Id;
+                var used = new Dictionary<string, double>(); int me = Process.GetCurrentProcess().Id; var game = new HashSet<int>(Os.OwnGames.Pids());
                 foreach (var p in Process.GetProcesses())
                 {
                     try
                     {
-                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|xcl|kyty|KytyPS5|PresentMon.*|nvidia-smi|Idle|System)$")) continue;
+                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || game.Contains(p.Id) || Regex.IsMatch(p.ProcessName, "^(PresentMon.*|nvidia-smi|Idle|System)$")) continue;
                         used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + p.TotalProcessorTime.TotalSeconds - before;
                     }
                     catch { }

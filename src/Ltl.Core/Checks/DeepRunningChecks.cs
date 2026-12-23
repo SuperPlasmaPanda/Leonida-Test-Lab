@@ -78,6 +78,22 @@ namespace Ltl
                 }
                 finally { File.Delete(note); }
             });
+            if (Os.Name == "Linux") step("running: the game is not listed among the other programs that used the CPU", () =>
+            {
+                var log = Lab.R("selftest-busy-" + Guid.NewGuid().ToString("N") + ".log"); int Busy(bool own) => Os.Processes.Start("/bin/sh", "-c \"while :; do :; done\"", Lab.Results, log, log + ".err", own: own);
+                int game = Busy(true), other = Busy(false);
+                try
+                {
+                    System.Threading.Thread.Sleep(200); var before = Runner.CpuTimes(); System.Threading.Thread.Sleep(1500); var after = Runner.CpuTimes();
+                    double Used(int pid) => after[pid] - before[pid]; string name = System.Diagnostics.Process.GetProcessById(other).ProcessName;
+                    // (told for a time so short that both count, on a PC busy with other work too)
+                    var said = Runner.Background(before, 1); var line = said.Split("\r\n").FirstOrDefault(l => l.StartsWith("- " + name + ":"));
+                    if (Used(other) < 0.7) return;   // (this PC gave them no time: nothing to tell)
+                    double told = line == null ? 0 : U.D(System.Text.RegularExpressions.Regex.Match(line, @": ([\d.]+)%").Groups[1].Value) * Environment.ProcessorCount / 100;
+                    if (told < 0.6 || told > Used(other) + 0.6 * Used(game)) throw new Exception($"told: {said}; the other program used {U.F(Used(other), "0.0")} s, the game {U.F(Used(game), "0.0")} s");
+                }
+                finally { Os.Processes.EndTree(game); Os.Processes.EndTree(other); foreach (var f in new[] { log, log + ".err" }) File.Delete(f); }
+            });
             //--next
         }
     }
