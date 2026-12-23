@@ -129,13 +129,13 @@ namespace Ltl
             {
                 toastRuns.Add(l); toastWait.Remove(l); if (l.EndsWith("-warm")) continue;
                 var r = runInfo[l];
-                var others = runInfo.Values.Where(o => o.Mode == r.Mode && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
+                var others = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
                 double best = others.Count > 0 ? others.Max() : 0;
                 string vs = best <= 0 ? "" : r.Fps > best ? "  ·  new best" : "  ·  " + ((r.Fps / best - 1) * 100).ToString("+0.0;-0.0;0.0", U.Inv) + "% vs the best";
                 var label = l;
                 Toast($"Test finished: {Shown(l)}", r.Fps.ToString("0.0", U.Inv) + " fps on Series " + r.Mode + vs, GoodC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
-                // a regression: this build's own earlier best (same series and method) was clearly better (beyond 3% and its spread)
-                var mine = runInfo.Values.Where(o => o.Mode == r.Mode && o.Label != l && o.Method == r.Method && o.Build == r.Build && !o.Label.EndsWith("-warm") && o.Fps > 0).ToList();
+                // a regression: this build's own earlier best (same leaderboard, series and method) was clearly better (beyond 3% and its spread)
+                var mine = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Label != l && o.Method == r.Method && o.Build == r.Build && !o.Label.EndsWith("-warm") && o.Fps > 0).ToList();
                 if (mine.Count > 0)
                 {
                     double prev = mine.Max(o => o.Fps), spread = mine.Count > 1 ? (mine.Max(o => o.Fps) - mine.Min(o => o.Fps)) / 2 : prev * 0.02;
