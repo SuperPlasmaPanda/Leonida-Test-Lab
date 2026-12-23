@@ -643,12 +643,13 @@ namespace Ltl
                 hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (LabScreen.Now.BenchOverlayMode == "detailed" && LabScreen.Now.Open && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop || Volatile.Read(ref cardStop), Event);   // (cardStop: the timing is over, also when a flight ends before its capture's length)   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
-                var card = Os.Cards.GameCard(pid); cardStop = false;
-                var meant = Os.Cards.Main(); if (card != null && meant != null && card.BusId != meant.BusId) Event($"{r.Label}: the game draws on {card.Name}, not on {meant.Name}: its result is that card's");
-                try { U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card?.Name}\r\nmaker={card?.Vendor}\r\ndriver={card?.DriverShown}\r\ndriver_windows={card?.Driver}\r\nluid={card?.Luid}\r\npci_bus={card?.Bus}\r\nvram_mb={Math.Round(card?.VramMb ?? 0)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
+                // (a driver that does not tell what a game uses, such as nouveau: on a PC with one card it is that one)
+                var meant = Os.Cards.Main(); var card = Os.Cards.GameCard(pid) ?? (Os.Cards.All().Count == 1 ? meant : null); cardStop = false;
+                if (card != null && meant != null && card.BusId != meant.BusId) Event($"{r.Label}: the game draws on {card.Name}, not on {meant.Name}: its result is that card's");
+                try { if (card == null) File.Delete(Lab.R(r.Label + "-gpu-card.txt")); else U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card.Name}\r\nmaker={card.Vendor}\r\ndriver={card.DriverShown}\r\ndriver_windows={card.Driver}\r\nluid={card.Luid}\r\npci_bus={card.Bus}\r\nvram_mb={Math.Round(card.VramMb)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
                 var smi = Os.Cards.NvidiaSmi;
                 bool readCard = plan.Smi || r.Has("DEEP=1");
-                if (readCard && card != null && card.Vendor != "nvidia")
+                if (readCard && card != null && (card.Vendor != "nvidia" || smi == null))   // (an NVIDIA card with the free driver, nouveau, has no nvidia-smi)
                 {
                     cardRec = Os.Cards.Record(card, timedSecs + 5, r.Has("DEEP=1") ? 100 : 1000, Lab.R(r.Label + "-gpu.csv"), () => stop || Volatile.Read(ref cardStop));
                     Event($"{r.Label}: the game draws on {card.Name}: its readings from {(Os.Name != "Windows" ? "its driver" : card.Vendor == "amd" ? "AMD's display library and Windows" : card.Vendor == "intel" ? "Intel's graphics library and Windows" : "Windows")}");
