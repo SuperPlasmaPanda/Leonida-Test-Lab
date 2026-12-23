@@ -252,7 +252,9 @@ namespace Ltl
         {
             var bar = new Border { Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(2) };
             var sp = new StackPanel { Orientation = Orientation.Horizontal }; bar.Child = sp; var group = "seg-" + row.Key + "-" + Guid.NewGuid().ToString("N");
-            var eff = row.Value != "" ? row.Value : row.Dflt; bool tagged = tagDefault && row.Dflt != null && opts.Any(o => SameVal(o.Key, row.Dflt));
+            var eff = row.Value != "" ? row.Value : row.Dflt;
+            if (!string.IsNullOrEmpty(eff) && !opts.Any(o => SameVal(o.Key, eff))) opts = opts.Concat(new[] { new KeyValuePair<string, string>(eff, ValueText(row, eff)) }).ToList();   // (a value of the build's own that is none of these, as a 144 fps cap: shown too, or nothing would be lit)
+            bool tagged = tagDefault && row.Dflt != null && opts.Any(o => SameVal(o.Key, row.Dflt));
             foreach (var o in opts)
             {
                 bool isDef = row.Dflt != null && SameVal(o.Key, row.Dflt);
@@ -418,7 +420,8 @@ namespace Ltl
             var cap = find(@"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$");
             if (cap != null)
             {
-                var unl = Regex.IsMatch(cap.Value, "^(unlimited|0)$", RegexOptions.IgnoreCase) ? cap.Value : ExeWords.Has(k.Exe, "unlimited") ? "unlimited" : "0";
+                var now = cap.Value != "" ? cap.Value : cap.Dflt ?? "";
+                var unl = Regex.IsMatch(now, "^(unlimited|0)$", RegexOptions.IgnoreCase) ? now : ExeWords.Has(k.Exe, "unlimited") ? "unlimited" : "0";
                 add("Frame cap", tipOf(cap), cap, SegsFor(cap, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("30", "30"), new KeyValuePair<string, string>("40", "40"), new KeyValuePair<string, string>("60", "60"), new KeyValuePair<string, string>("120", "120"), new KeyValuePair<string, string>(unl, "Off") }, false));
             }
             card("Picture");
