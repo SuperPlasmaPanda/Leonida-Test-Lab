@@ -287,9 +287,9 @@ namespace Ltl
             var minus = btn("−"); var plus = btn("+"); DockPanel.SetDock(minus, Dock.Left); DockPanel.SetDock(plus, Dock.Right);
             Action<int> step = dir =>
             {
-                double cur = U.TryD(row.Value != "" ? row.Value : row.Dflt, out var c) ? c : 0;
+                double cur = U.TryD(box.Text.Trim() != "" ? box.Text : row.Dflt, out var c) ? c : 0;   // (the number being typed: the buttons take no focus, so it is not in the row yet)
                 double st = isInt ? Math.Max(1, Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, Math.Abs(cur)))) - 1)) : Math.Abs(cur) < 2 ? 0.05 : Math.Abs(cur) < 20 ? 0.5 : 5;
-                var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); SetValue(row, nv.ToString(isInt ? "0" : "0.###", U.Inv));
+                var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); box.Text = nv.ToString(isInt ? "0" : "0.###", U.Inv); SetValue(row, box.Text);
             };
             minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
             box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "" || U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
