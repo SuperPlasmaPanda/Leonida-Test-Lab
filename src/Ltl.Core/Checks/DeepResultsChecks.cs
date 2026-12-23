@@ -82,6 +82,23 @@ namespace Ltl
                 }
                 finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
             });
+            step("results: a Linux run's analysis speaks of Linux and its own frame timer", () =>
+            {
+                foreach (var linux in new[] { true, false }) OnSystem(linux, label =>
+                {
+                    var frames = new Dictionary<string, object> { ["fps_median"] = 50, ["gpu_busy_ms_median"] = 12 }; string timer = linux ? FrameTimer.Linux : FrameTimer.Windows, name = linux ? "Linux" : "Windows";
+                    var mem = new[] { "time_s,game_committed_mb,game_in_ram_mb,windows_committed_mb,windows_commit_limit_mb,ram_free_mb", "5,100,100,99,100,1", "10,100,100,99,100,1" };
+                    var waits = new[] { "thread_id,name,cpu_seconds,looks,context_switches_per_s,running_pct,lock_pct,source", $"7,main,3,100,5,60,40,{(linux ? "linux" : "exact")}" };
+                    string[] run(string method, object bench) => new[] { Json.Write(new Dictionary<string, object> { ["label"] = label, ["result"] = "the game closed by itself", ["method"] = method, ["route_bench"] = bench, ["frames"] = frames }) };
+                    Analysed(new Dictionary<string, string[]> { ["run.json"] = run(timer, null), ["memory.csv"] = mem, ["thread-waits.csv"] = waits }, (parts, json) =>
+                    {
+                        if (!Text(parts, "Frames").Contains("Whichever is higher")) throw new Exception("what limits the fps is not said: " + Text(parts, "Frames"));
+                        if (!Text(parts, "Why it closed").Contains(name + " had 99%")) throw new Exception(Text(parts, "Why it closed"));
+                        if (Text(parts, "What the game's threads wait for").Contains("approximately")) throw new Exception(Text(parts, "What the game's threads wait for"));
+                    });
+                    Analysed(new Dictionary<string, string[]> { ["run.json"] = run("RouteBench", new Dictionary<string, object>()) }, (parts, json) => { if (!Text(parts, "Frames").Contains("from " + timer)) throw new Exception(Text(parts, "Frames")); });
+                });
+            });
         }
     }
 }

@@ -123,10 +123,10 @@ namespace Ltl
                     Tuple.Create("CPU busy per frame", fv("cpu_busy_ms_median", "ms")), Tuple.Create("Card busy per frame", fv("gpu_busy_ms_median", "ms")), Tuple.Create("Card waiting per frame", fv("gpu_wait_ms_median", "ms")), Tuple.Create("Limited by", fr.ContainsKey("limited_by") ? Val(fr["limited_by"]) : null) })
                     if (r.Item2 != null) tb.Add($"| {r.Item1} | {r.Item2} |");
                 add("Frames", Json.S(run, "method") == "RouteBench" && Json.At(run, "route_bench") != null
-                    ? "Every frame of the camera flight, from PresentMon (the zones' own frames; the route benchmark's own numbers are in run.json as route_bench). Whichever is higher, CPU busy or card busy, limits the fps."
+                    ? $"Every frame of the camera flight, from {sys.Timer} (the zones' own frames; the route benchmark's own numbers are in run.json as route_bench). Whichever is higher, CPU busy or card busy, limits the fps."
                     : Json.S(run, "method") == "RouteBench"
                     ? "RouteBench script ticks during the camera flight. The 1% low uses the mean of the slowest 1% of tick times."
-                    : $"Every timed frame, from {sys.Timer}." + (Json.N(Json.At(run, "frames"), "gpu_busy_ms") > 0 || sys.Name == "Windows" ? " Whichever is higher, CPU busy or card busy, limits the fps." : ""), null, tb, "frames");
+                    : $"Every timed frame, from {sys.Timer}." + (Json.N(Json.At(run, "frames"), "gpu_busy_ms_median") > 0 || sys.Name == "Windows" ? " Whichever is higher, CPU busy or card busy, limits the fps." : ""), null, tb, "frames");
                 if (File.Exists(F("frametimes.png"))) parts[parts.Count - 1].Chart = "frametimes.png";
                 json["frames"] = fr;
             }
@@ -593,7 +593,7 @@ namespace Ltl
                 var busiest = top[0]; Func<Dictionary<string, string>, string, double> pc = (t, c) => U.D(t.Get(c));
                 var why = cols.Where(c => c != "running_pct").Select(c => new { c, v = pc(busiest, c) }).Where(x => x.v >= 3).OrderByDescending(x => x.v).Select(x => { var l = Regex.Replace(Pretty(x.c), @" \(%\)$", ""); return $"{char.ToLower(l[0]) + l.Substring(1)} {x.v:0}%"; }).ToList();
                 var txt = $"Each thread was checked {busiest.Get("looks")} times during the timing; figures are % of those checks. {nm(busiest)} (the busiest) was running {pc(busiest, "running_pct"):0}%" + (why.Count > 0 ? "; the rest: " + string.Join(", ", why) + "." : ".")
-                    + (exact ? "" : " This run recorded the reasons approximately: locks show as 'Other'.")
+                    + (exact || tw[0].Get("source") == "linux" ? "" : " This run recorded the reasons approximately: locks show as 'Other'.")
                     + string.Concat(top.Where(t => pc(t, readyCol) >= 25).Take(2).Select(t => $" {nm(t)} wanted a CPU {pc(t, readyCol):0}% of the time and had none: threads are competing for the CPU."))
                     + (top.Take(10).Sum(t => pc(t, "memory_pct") + pc(t, "waiting_PageIn_pct")) >= 3 ? " Threads were seen waiting for memory: the PC is short of RAM for this build." : "");
                 double lockAvg = top.Take(10).Average(t => pc(t, "lock_pct")); if (exact && lockAvg >= 15) txt += $" The ten busiest threads spent {lockAvg:0}% of the time waiting on locks held by each other.";
@@ -789,7 +789,7 @@ namespace Ltl
                 bool xess = Regex.IsMatch(ups, @"(?i)XeSS\s*\d*\s*(on|active|enabled|quality|balanced|performance|native|ultra)") && !Regex.IsMatch(ups, @"(?i)XeSS asked, not available");
                 bool upOn = dlss || fsr || xess; string upKind = dlss ? "DLSS" : fsr ? "FSR" : xess ? "XeSS" : "";
                 bool fg = Regex.IsMatch(ups, @"(?i)frame generation (on|active|enabled|\dx)");
-                var note = native && !upOn && !fg ? "Like for like: the scene is drawn at the display's size, with no upscaling and no generated frames." : "NOT like for like with a native run:" + (!native ? " the scene is drawn smaller than the display;" : "") + (upOn ? $" {upKind} upscaling is on;" : "") + (fg ? " frame generation is on (PresentMon counts generated frames too);" : "");
+                var note = native && !upOn && !fg ? "Like for like: the scene is drawn at the display's size, with no upscaling and no generated frames." : "NOT like for like with a native run:" + (!native ? " the scene is drawn smaller than the display;" : "") + (upOn ? $" {upKind} upscaling is on;" : "") + (fg ? $" frame generation is on ({sys.Timer} counts generated frames too);" : "");
                 string upRow = upOn ? $"| {(dlss ? "DLSS" : "Upscaling")} | {(dlss ? "On" : upKind + " on")} |" : Regex.IsMatch(ups, "(?i)DLSS asked, not available") ? "| DLSS | Asked for, but its files are missing: off |" : "| Upscaling | Off |";
                 add("The picture (like for like?)", note, null, new List<string> { "| | |", "|---|---|", "| Display | " + Regex.Replace(disp, @",?\s*scene.*$", "").Replace("x", "×") + " |", "| Scene drawn at | " + (dm.Success ? dm.Groups[3].Value + "×" + dm.Groups[4].Value : "") + " |", upRow, "| Frame generation | " + (fg ? "On" : Regex.IsMatch(ups, "(?i)frame generation asked, not available") ? "Asked for, but its files are missing: off" : "Off") + " |", "| Console | " + (con != "" ? con : Json.S(run, "console")) + " |" }, "picture");
                 json["picture"] = new Dictionary<string, object> { ["display"] = disp, ["upscaling"] = ups, ["native"] = native, ["dlss"] = dlss, ["fsr"] = fsr, ["xess"] = xess, ["frame_generation"] = fg, ["like_for_like"] = native && !upOn && !fg };
@@ -801,7 +801,7 @@ namespace Ltl
                 double memAtEnd = 0; { var mm = U.Csv(F("memory.csv")); foreach (var r0 in mm.Skip(Math.Max(0, mm.Count - 6))) { double l0 = U.D(r0.Get("windows_commit_limit_mb")); if (l0 > 0) memAtEnd = Math.Max(memAtEnd, 100 * U.D(r0.Get("windows_committed_mb")) / l0); } }
                 if (memAtEnd >= 95 && !errs.Any(l => Regex.IsMatch(l, "unhandled exception|panicked|refusing|not a size"))) { errs.Clear(); all = "out of memory"; }
                 string kind = Regex.IsMatch(all, "DEVICE_REMOVED|DEVICE_HUNG|device removed") ? "the graphics card's driver dropped the game (device removed)"
-                    : Regex.IsMatch(all, "(?i)OUTOFMEMORY|out of memory|commit") || result.Contains("out of memory") ? (memAtEnd >= 95 ? $"very likely out of memory: Windows had {memAtEnd:0}% of its memory limit committed in the last half minute, and the log shows no other error" : "out of memory")
+                    : Regex.IsMatch(all, "(?i)OUTOFMEMORY|out of memory|commit") || result.Contains("out of memory") ? (memAtEnd >= 95 ? $"very likely out of memory: {sys.Name} had {memAtEnd:0}% of its memory limit committed in the last half minute, and the log shows no other error" : "out of memory")
                     : Regex.IsMatch(all, "refusing to use") ? "the build refused a folder it was given (cache or game data inside its own folder)"
                     : Regex.IsMatch(all, "not a size|not a value|unknown value|invalid value|cannot parse") ? "the build refused a setting's value"
                     : Regex.IsMatch(all, "(?i)no such file|cannot find|not found") ? "a file the build needs is missing"

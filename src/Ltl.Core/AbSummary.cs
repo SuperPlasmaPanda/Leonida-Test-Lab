@@ -198,7 +198,7 @@ namespace Ltl
             if (!r.Finished) { if (r.Status != null && !queued && r.Status != "queued") r.Status = "running: " + r.Status; return r; }
             foreach (var l in U.Lines(Lab.R(label + "-switches.txt")).Select(x => x.Trim()).Where(x => x != "" && !x.EndsWith("(from its launcher)")))
             { var k = QueueCheck.Key(l); if (k != null && !r.Settings.ContainsKey(k)) r.Settings[k] = QueueCheck.Value(l); }
-            var dir = Dir(label);
+            var dir = Dir(label); var sys = SystemWords.Of(label);
 
             // Frames.
             var frames = SavedResult.StatsFor(label, () => Frames.Stats(Lab.R(label + "-presentmon.csv")));
@@ -209,9 +209,9 @@ namespace Ltl
             // (timed from the world with the camera turning: how the deck test starts by default)
             deckTimed = deckTimed || (Json.S(Json.At(SavedResult.ReadReport(label), "measurement"), "trigger") ?? "").StartsWith("world:");
             if (r.Fps != null && !deckTimed)
-                r.Flags.Add(st.Contains("window title") ? "timing: from the window title (PresentMon saw no frames: PC locked?); lows not comparable"
-                    : st.Contains("deck was not recognised") ? "timing: PresentMon, but the deck was not recognised (timed from a fixed time)"
-                    : Regex.IsMatch(st, "timed by " + FrameTimer.Either) ? "timing: PresentMon from a fixed time, not from the deck" : "timing: not PresentMon from the deck (" + Cut(st, 80) + ")");
+                r.Flags.Add(st.Contains("window title") ? $"timing: from the window title ({sys.Timer} saw no frames: PC locked?); lows not comparable"
+                    : st.Contains("deck was not recognised") ? $"timing: {sys.Timer}, but the deck was not recognised (timed from a fixed time)"
+                    : Regex.IsMatch(st, "timed by " + FrameTimer.Either) ? $"timing: {sys.Timer} from a fixed time, not from the deck" : $"timing: not {sys.Timer} from the deck (" + Cut(st, 80) + ")");
             // The capture tools it ran with (RunTools: its leaderboard). Runs are compared only with runs of the same set: a
             // set that mixes them is flagged ("set: ... different capture tools").
             var saved = SavedResult.ReadReport(label);
@@ -222,7 +222,7 @@ namespace Ltl
             bool savedPm = !savedSays || FrameTimer.Is(Json.S(saved, "method"));
             r.Usable = r.Fps != null && deckTimed && savedPm && (savedSays ? savedCounted : !st.Contains("not counted"));   // (frame generation on, a start screen: never in the means)
             if (r.Fps != null && savedSays && !savedCounted) r.Flags.Add("counted: its saved result says it is not counted: left out of the means");
-            if (r.Fps != null && deckTimed && !savedPm) r.Flags.Add($"timing: its saved result says it was timed by {Json.S(saved, "method") ?? "an unknown timer"}, not PresentMon: left out of the means");
+            if (r.Fps != null && deckTimed && !savedPm) r.Flags.Add($"timing: its saved result says it was timed by {Json.S(saved, "method") ?? "an unknown timer"}, not {sys.Timer}: left out of the means");
             // What it measured, on which console, with which timer and tools (RunKind), from the result already read.
             r.Kind = RunKind.Of(label, saved, FrameTimer.Of(label), r.ToolSet);
             if (r.Fps == null) return r;
@@ -255,14 +255,14 @@ namespace Ltl
             if (from >= 0)
             {
                 double peak = 0; foreach (var m in mem) { if (!U.TryD(m.Get("time_s"), out var ts) || ts < from || ts > from + secs) continue; double lim = U.D(m.Get("windows_commit_limit_mb")); if (lim > 0) peak = Math.Max(peak, 100 * U.D(m.Get("windows_committed_mb")) / lim); }
-                if (peak >= 90) r.Flags.Add($"memory: Windows nearly out of memory while timed ({peak:0}% of the commit limit committed)");
+                if (peak >= 90) r.Flags.Add($"memory: {sys.Name} nearly out of memory while timed ({peak:0}% of the commit limit committed)");
                 else
                 {
                     var ev = reads.Events; int s0 = Array.FindLastIndex(ev, x => x.EndsWith("] started: " + label));
                     for (int i = Math.Max(0, s0); i < ev.Length; i++)
                     {
                         var em = Regex.Match(ev[i], Regex.Escape(label) + @": (?:Windows|Linux) is nearly out of memory at (\d+) s"); if (!em.Success) continue;
-                        int at = int.Parse(em.Groups[1].Value); if (at >= from && at <= from + secs) r.Flags.Add($"memory: the runner's warning, Windows nearly out of memory at {at} s (while timed)");
+                        int at = int.Parse(em.Groups[1].Value); if (at >= from && at <= from + secs) r.Flags.Add($"memory: the runner's warning, {sys.Name} nearly out of memory at {at} s (while timed)");
                     }
                 }
             }
