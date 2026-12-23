@@ -311,7 +311,7 @@ namespace Ltl
                 var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); box.Text = nv.ToString(isInt ? "0" : "0.###", U.Inv); typed = null; SetValue(row, box.Text);
             };
             minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
-            Typing(box, () => { typed = null; var t = box.Text.Trim(); if (t == "") SetValue(row, row.Own); else if (U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; });
+            Typing(box, () => { typed = null; var t = box.Text.Trim(); if (box.Text == row.Value) return; if (t == "") SetValue(row, row.Own); else if (U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; });
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             var mid = new Grid(); mid.Children.Add(box); mid.Children.Add(ph);
@@ -325,7 +325,7 @@ namespace Ltl
             var box = new TextBox { Text = row.Value, Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), Foreground = Brush("#EEE8F2"), CaretBrush = Brush("#EEE8F2"), Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center, FontSize = 12 };
             var ph = new TextBlock { Text = DefaultText(row), Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(9, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-            Typing(box, () => { typed = null; SetValue(row, box.Text.Trim() == "" ? row.Own : box.Text); });   // (emptied: what stands there greyed, the build's own)
+            Typing(box, () => { typed = null; if (box.Text != row.Value) SetValue(row, box.Text.Trim() == "" ? row.Own : box.Text); });   // (emptied: what stands there greyed, the build's own)
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             grid.Children.Add(box); grid.Children.Add(ph); return grid;
         }
