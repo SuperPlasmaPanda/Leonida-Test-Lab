@@ -164,7 +164,7 @@ namespace Ltl
                     var dirs = Directory.GetDirectories(root); if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
                 }
                 if (m2.Success) { try { FetchNested(m2.Groups[1].Value, m2.Groups[2].Value, commit.Split(' ')[0], root, r); } catch (StopRunner) { throw; } catch (Exception e) { Event($"{r.Label}: a project nested in this one could not be downloaded ({e.Message})"); } }
-                U.Write(Path.Combine(root, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n");
+                U.Write(Path.Combine(root, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n{TimesTold}\r\n");
                 PutInPlace(root, dest, old);
             }
             finally { if (!Directory.Exists(old)) try { Directory.Delete(tmp, true); } catch { } }   // (old still there: the build that was there could not be put back, so it is kept)
@@ -172,6 +172,9 @@ namespace Ltl
 
         // The build in `fresh` takes the place of the one in dest, which steps aside to `old` and goes when all is done: a build
         // whose folder is in use stays as it is, whole. What was compiled before (target\) is kept for the new source code.
+        // TimesTold in downloaded-from.txt: the times of this build's files say what changed. Without it (put there by a Test Lab before 3.0.3)
+        // new code may stand beside the game made from the code before, both with old times, so nothing is taken as unchanged: once.
+        internal const string TimesTold = "file times: new where a file changed";
         internal static void PutInPlace(string fresh, string dest, string old)
         {
             bool was = Directory.Exists(dest); if (was) Directory.Move(dest, old);
@@ -185,17 +188,17 @@ namespace Ltl
                 // time its zip gives it: a commit made before the last build, or a zip's time read in another time zone, looked
                 // older than the game built from the code before it, and that old game was tested as the new one. So a file that
                 // is not the same as before is as new as its download.
-                var now = DateTime.UtcNow;
+                var now = DateTime.UtcNow; bool told = U.Lines(Path.Combine(old, "downloaded-from.txt")).Contains(TimesTold);
                 foreach (var f in Directory.EnumerateFiles(dest, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
                 {
                     var before = Path.Combine(old, Path.GetRelativePath(dest, f));
-                    if (Directory.Exists(kept)) File.SetLastWriteTimeUtc(f, SameFile(before, f) ? File.GetLastWriteTimeUtc(before) : now);
+                    if (Directory.Exists(kept)) File.SetLastWriteTimeUtc(f, told && SameFile(before, f) ? File.GetLastWriteTimeUtc(before) : now);
                     else if (File.GetLastWriteTimeUtc(f) > now) File.SetLastWriteTimeUtc(f, now);
                 }
                 if (Directory.Exists(kept) && !Directory.Exists(target)) Directory.Move(kept, target);
             }
             catch { if (was) { if (Directory.Exists(dest)) Directory.Delete(dest, true); Directory.Move(old, dest); } throw; }
-            if (was) try { Directory.Delete(old, true); } catch { }
+            if (was) try { Directory.Delete(old, true); } catch { try { Directory.Move(old, old + "-replaced"); } catch { } }   // (a file in it is open: the next download clears it away, once it is no longer "before")
         }
         static bool SameFile(string a, string b)
         {
