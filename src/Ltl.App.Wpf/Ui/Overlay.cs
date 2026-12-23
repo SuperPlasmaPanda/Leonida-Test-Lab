@@ -285,7 +285,8 @@ namespace Ltl
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
             string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
             var live = new LiveFrames(Lab.R("live-presentmon.csv"));
-            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
+            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
+            try { timerZero = game.StartTime.ToUniversalTime(); } catch { }
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
             int stutterTotal = 0, stutterSeen = 0;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
@@ -345,12 +346,19 @@ namespace Ltl
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
-                    if (tsnap != null)   // (the card timer says what happened in each stutter: its word, not a guess)
-                        foreach (var m in tsnap.Messages.Where(m => m.Value.StartsWith("stutter: ") && timerSeen.Add(m.Key)))
+                    if (tnew != null)   // (the card timer says what happened in each stutter: its word, not a guess)
+                    {
+                        // (it keeps its last 64, each with its milliseconds since it was loaded: in the first reading they may be old. One
+                        //  that comes while it is being read is new, and tells when it was loaded, closer than the game's start does)
+                        var read = DateTime.UtcNow; bool following = (read - timerRead).TotalSeconds < 2; timerRead = read;
+                        foreach (var m in tnew.Messages.Where(m => m.Value.StartsWith("stutter: ") && timerSeen.Add(m.Key)))
                         {
                             var why = m.Value.Substring(m.Value.IndexOf("): ") + 3); var ms = System.Text.RegularExpressions.Regex.Match(m.Value, @"stutter: (\d+) ms");
-                            stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
+                            if (following) timerZero = read.AddMilliseconds(-(double)m.Key);
+                            var when = following || timerZero == DateTime.MinValue ? read : timerZero.AddMilliseconds(m.Key);
+                            stutters.Add(new KeyValuePair<DateTime, string>(when < read ? when : read, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
                         }
+                    }
                     foreach (var f in added.Where(f => tsnap == null && f.T >= added[added.Count - 1].T - 1000 && all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
                     {
                         bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
