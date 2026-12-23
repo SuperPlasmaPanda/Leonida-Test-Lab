@@ -68,7 +68,7 @@ namespace Ltl
         public static void ResetIndex() { imgIndex = null; }
         public static Dictionary<string, List<FileInfo>> Index()
         {
-            if (imgIndex != null) return imgIndex;
+            var had = imgIndex; if (had != null) return had;   // (read once: a refresh of the window empties it at any moment)
             var d = new Dictionary<string, List<FileInfo>>();
             try
             {
