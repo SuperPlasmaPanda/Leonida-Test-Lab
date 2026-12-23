@@ -28,22 +28,17 @@ namespace Ltl
             }
             return null;
         }
-        // A run's name in use: a run has it (one refused at the queue's door does not count), or a queued test has it.
-        static bool LabelInUse(string label)
-        {
-            var st = Status(label); if (st != null && !st.StartsWith("not run: queue file refused")) return true;
-            return QueueFiles().Concat(PausedFiles()).Any(f => U.First(f) == label);
-        }
 
         static void DefineAb()
         {
-            Add("queue_ab", "Queues an A/B set in one call: the test (the base plus the change) and the reference (the base alone), in alternating pairs <stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ... (files that sort in that order, CRLF). The base: a preset (Data\\Presets\\<name>.txt: line 1 the build's folder, then KEY=value lines) or a build, with base lines on top (or base lines alone with a REPO= line). LAUNCHER=1 and EXTERNAL=deck are added when the base has none. Refuses: ARGS with --console when LAUNCHER=1 (the launcher passes it), a key twice in one list, a change that is already in the base, a name in use, a build folder that is not there, and anything the queue check refuses. Follow with wait_for_runs, then ab_summary {stem}.",
+            Add("queue_ab", "Queues an A/B set in one call: the test (the base plus the change) and the reference (the base alone), in alternating pairs <stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ... (files that sort in that order, CRLF). The base: a preset (Data\\Presets\\<name>.txt: line 1 the build's folder, then KEY=value lines) or a build, with base lines on top (or base lines alone with a REPO= line). LAUNCHER=1 and EXTERNAL=world:30 are added when the base has none. Refuses: ARGS with --console when LAUNCHER=1 (the launcher passes it), a key twice in one list, a change that is already in the base, a name in use, a build folder that is not there, and anything the queue check refuses. Follow with wait_for_runs, then ab_summary {stem}.",
                 new[] { "stem:string:The set's name: tests are <stem>-a, <stem>-b..., references ref-<stem>-a... (letters, digits, . _ -)", "preset:string:A preset in Data\\Presets (its name, without .txt)", "build:string:Build folder in Builds (then REPO is that folder)", "benchmark_preset:string:Saved benchmark preset applied to both sides",
                     "base:strings:KEY=value lines of the base, on top of the preset (a key in the preset is replaced)", "change:strings:The change: KEY=value lines for the test runs only (several VICTORY_ lines are one change)",
                     "pairs:integer:How many test + reference pairs (default 2, at most 8)", "why:string:Why (shown in the window)", "switch_check:string:Text the changed setting prints in the game's log when it is on; ab_summary flags a test run without it",
                     "first:boolean:Put the set at the front of the queue", "dry_run:boolean:Only show the files it would queue" }, new[] { "stem", "change" }, a =>
             {
                 var stem = S(a, "stem"); if (stem == null || Safe(stem) != stem) return "stem: letters, digits, . _ - only.";
+                if (stem.StartsWith("ref-")) return "stem: not one that starts with ref-, which is what the reference runs are told by.";
                 var baseLines = new List<string>(); string err;
                 if (S(a, "preset") != null && S(a, "build") != null) return "Give a preset or a build, not both.";
                 if (S(a, "preset") != null)
@@ -86,7 +81,7 @@ namespace Ltl
                     files.Add(new[] { $"{stem}-{c}", $"WHY={why}: test, pair {i + 1} of {n} ({chg})" }.Concat(testLines).Concat(new[] { "FROM=agent" }).ToList());
                     files.Add(new[] { $"ref-{stem}-{c}", $"WHY={why}: reference, pair {i + 1} of {n}" }.Concat(baseLines).Concat(new[] { "FROM=agent" }).ToList());
                 }
-                var used = files.Select(f => f[0]).Where(LabelInUse).ToList(); if (used.Count > 0) return $"Names in use: {string.Join(", ", used)}. Pick another stem.";
+                var used = files.Select(f => f[0]).Where(l => NameInUse(l) != null).ToList(); if (used.Count > 0) return $"Names in use: {string.Join(", ", used)}. Pick another stem.";
                 var notes = new List<string>();
                 foreach (var f in files) { var p = QueueCheck.Problems(f, out var nt); if (p.Count > 0) return new D { ["refused"] = f[0], ["problems"] = p, ["lines"] = f }; notes.AddRange(nt); }
                 var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var names = new List<string>(); int k2 = 0;
