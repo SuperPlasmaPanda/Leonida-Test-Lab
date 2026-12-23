@@ -192,6 +192,11 @@ namespace Ltl
             {
                 foreach (var k in new[] { "VICTORY_SELFTEST", "XCL_SELFTEST", "KYTY_SELFTEST" }) { Environment.SetEnvironmentVariable(k, "1"); try { Must(!EnvBlock.With(new Dictionary<string, string>()).Contains(k), k + " went in"); Must(EnvBlock.With(new Dictionary<string, string> { [k] = "2" }).Contains(k + "=2"), k + " asked for, but left out"); } finally { Environment.SetEnvironmentVariable(k, null); } }
             });
+            step("a game closed from outside is not called crashed", () =>
+            {
+                foreach (var code in new[] { unchecked((int)0xC000013A), -1 }) { var said = Crash.Cause("exit code: 0x" + code.ToString("x8") + " (" + code + ")"); Must(said.Contains("from outside") && !said.Contains("crashed"), said); Must(PlayRecord.NormalEnd(code, "Windows"), code + " is a crash"); }
+                Must(Crash.Cause("exit code: 0xc0000005 (-1073741819)").Contains("memory it must not"), "an access violation");
+            });
         }
     }
 }
