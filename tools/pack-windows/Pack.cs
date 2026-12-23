@@ -113,7 +113,10 @@ static class Pack
             .OrderByDescending(r => Version.Parse(r.GetProperty("tag_name").GetString().Substring(1))).First();
         var tag = newest.GetProperty("tag_name").GetString(); var files = newest.GetProperty("assets").EnumerateArray().ToList();
         if (tag == Bridge) throw new Exception($"no release newer than {Bridge} is published");
-        foreach (var name in new[] { $"Leonida-Test-Lab-{tag.Substring(1)}.zip", $"leonida-test-lab-{tag.Substring(1)}-linux-x64.tar.gz" })
+        var both = new[] { $"Leonida-Test-Lab-{tag.Substring(1)}.zip", $"leonida-test-lab-{tag.Substring(1)}-linux-x64.tar.gz" };
+        // (the program alone is put in a draft for a virus scan: it must not stay in the release)
+        var extra = files.Select(f => f.GetProperty("name").GetString()).Except(both).ToList(); if (extra.Count > 0) throw new Exception($"{tag} has files that are no download: {string.Join(", ", extra)}. Delete them from the release");
+        foreach (var name in both)
             if (!files.Any(f => f.GetProperty("name").GetString() == name && f.TryGetProperty("digest", out var d) && (d.GetString() ?? "").StartsWith("sha256:"))) throw new Exception($"{tag} has no {name} with a checksum: the Update button on that system does not offer it");
         Console.WriteLine($"OK: \"Latest\" is {Bridge}, and the newest release is {tag} with both downloads.");
     }
