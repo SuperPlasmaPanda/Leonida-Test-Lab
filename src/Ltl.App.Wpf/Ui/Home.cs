@@ -209,7 +209,7 @@ namespace Ltl
                 stat.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
                 stat.Inlines.Add(new Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
-            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? $"Not benchmarked on Series {m} yet: Benchmark mode tests it." : "";
+            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? NoFps(playPick, k, m) + (boardEvery.TryGetValue(m, out var tested) && tested.Any(o => o.Item1 == playPick) ? "." : ": Benchmark mode tests it.") : "";
             if (playPick != null && k == null && !loading) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
@@ -223,6 +223,17 @@ namespace Ltl
             if (playMode) try { FillPlaySettings(playPick, k, mine); } catch { }   // (Play mode only, as the cards)
             Mark("  play settings");
             return mine;
+        }
+
+        const string ArchivedFps = "Its results are archived";
+        // Why a build has no fps on the board shown: said on its card and in the big panel.
+        string NoFps(string build, KnownBuild k, string m)
+        {
+            bool mine(string b) => b != null && (b == build || b == k?.Name || (k != null && b == U.BuildName(k.Dir)));
+            if (boardEvery.TryGetValue(m, out var every) && every.Any(o => mine(o.Item1)))
+                return every.FirstOrDefault(o => mine(o.Item1) && every.Any(n => BuildVersion.Newer(n.Item1, o.Item1))) is { } old ? $"An older version ({U.F(every.Where(o => o.Item1 == old.Item1).Max(o => o.Item2), "0.0")} fps)" : ArchivedFps;
+            var runs = boardable.Where(r => mine(r.Build)).ToList();
+            return runs.Any(r => r.Mode == m) ? "No result on the leaderboard chosen" : runs.Count > 0 ? $"Not benchmarked on Series {m} yet" : "Not benchmarked yet";
         }
 
         string cardsSig; string libSort = "fps";
@@ -245,7 +256,7 @@ namespace Ltl
             var pins = Pins();
             // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
             var known = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>();
-            var fresh = known.Where(b => b.New && !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir))).ToList();
+            var fresh = known.Where(b => !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir)) && (b.New || NoFps(b.Name, b, Series) != ArchivedFps)).ToList();   // (New is as of when the builds were last read; one just archived goes)
             // the family of each build (from its program: the same switches, the same family), for the chips above the cards
             var kOf = groups.Select(g => g.Build).Concat(fresh.Select(b => b.Name)).Distinct().ToDictionary(b => b, b => FindBuild(b));
             var fam = kOf.ToDictionary(x => x.Key, x => x.Value == null || string.IsNullOrEmpty(x.Value.Exe) || !File.Exists(x.Value.Exe) ? "" : Family(x.Value.Exe));
@@ -268,7 +279,7 @@ namespace Ltl
                 return (shaderSize.TryGetValue(k?.Name ?? b, out var sz) ? (sz > 0 ? "s" : "0") : "?") + (k == null ? "" : Lab.Get("UpdChk:" + UpdateRepo(k), "")) + CardPic(b);
             };
             var sig = libSort + ";" + libFam + ";" + find + ";" + list + ";" + string.Join(",", pins) + ";" + playPick + ";" + plays.Count + ";" + Series + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N + "|" + live(g.Build) + "|" + (FairCached(NewestTimed(g.Best))?.Ok) + "|" + (sparks.ContainsKey(NewestTimed(g.Best) ?? "") ? 1 : 0)))
-                + ";" + string.Join(";", fresh.Select(b => b.Name + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0);
+                + ";" + string.Join(";", fresh.Select(b => b.Name + NoFps(b.Name, b, Series) + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0);
             Mark("   card sig"); if (sig == cardsSig) return; cardsSig = sig;
             ((RadioButton)win.FindName(list ? "LibList" : "LibGrid")).IsChecked = true;
             DateTime added(KnownBuild b) { try { return Directory.GetCreationTime(b.Dir); } catch { return DateTime.MinValue; } }
@@ -306,9 +317,9 @@ namespace Ltl
             }).Concat(fresh.Select(b =>
             {
                 var c = NewCard(b.Name, b, U.Pretty(b.Name), list, pins.Contains(b.Name), plays, fam[b.Name]);
-                c.Pic = CardImage(b.Name, new BoardRow[0]); c.RankText = "new"; c.RankBg = Brush("#B3120F18"); c.RankFg = Brush("#D9D2E2");
-                c.Fps = ""; c.FpsUnit = ""; c.LowText = "Not benchmarked yet"; c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
-                c.Tip = $"{b.Name}\nNot benchmarked yet\nClick to pick, double-click to play, right-click for more";
+                c.Pic = CardImage(b.Name, new BoardRow[0]); c.RankText = b.New && c.LowText == "Not benchmarked yet" ? "new" : "–"; c.RankBg = Brush("#B3120F18"); c.RankFg = Brush("#D9D2E2");
+                c.Fps = ""; c.FpsUnit = ""; c.LowText = NoFps(b.Name, b, Series); c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
+                c.Tip = $"{b.Name}\n{c.LowText}\nClick to pick, double-click to play, right-click for more";
                 return c;
             })).OrderBy(c => order.IndexOf(c.Build)).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
             Mark("   card items");
