@@ -189,10 +189,19 @@ namespace Ltl
             // Community test: its lines (Community.CommunityLines: no cap, no card timer, COMMUNITY=1) in the settings; unticked, they come out again.
             var community = d.Get<CheckBox>("CommunityRun");
             List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeWords.Has(k.Exe, w)); }
-            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); community.IsChecked = NoCap().All(lines.Contains); }
+            List<string> communityLines = null;   // (the ones the box was last ticked for, by the build picked then)
+            void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var its = NoCap(); bool on = its.All(lines.Contains); if (on) communityLines = its; community.IsChecked = on; }
             // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity unticks the box until every line is there)
             community.Click += (s, e) => { bool on = community.IsChecked == true; foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], on ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
+            // (another build names its settings another way, LARP_ for VICTORY_: the tick's lines are written anew for it)
+            pickBox.SelectionChanged += (s, e) =>
+            {
+                var had = communityLines; bool on = had != null && had.All(l => editor.Text.Split('\n').Select(x => x.Trim()).Contains(l));
+                if (!on) { SyncCommunity(); return; }
+                foreach (var l in had) SetWprOption(l.Split('=')[0], null);
+                foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], kv[1]); }
+            };
             SyncWprOptions(); SyncTest();
             if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
             BenchmarkPreset chosen = null;
