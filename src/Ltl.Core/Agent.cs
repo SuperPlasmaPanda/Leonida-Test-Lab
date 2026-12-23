@@ -746,9 +746,9 @@ namespace Ltl
                 mine = mine.Where(r => mineL.Contains(r.Label)).ToList(); refs = refs.Where(r => refsL.Contains(r.Label)).ToList();
                 Func<string, object> an = l => { try { return Json.Parse(U.Read(Path.Combine(ExportDir(l), "analysis.json"))); } catch { return null; } };
                 // (a number a run did not record is left out, never read as 0; none on a side: that check is not known)
-                Func<List<RunRow>, string, double> fr = (rs, key) => Guard.MidOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frames"), key)));
-                Func<List<RunRow>, double> late = rs => Guard.MidOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frame_delivery"), "off_beat_pct")));
-                double fm = Guard.Mid(mine.Select(r => r.Fps)), fref = Guard.Mid(refs.Select(r => r.Fps)), spread = Math.Max(refs.Max(r => r.Fps) - refs.Min(r => r.Fps), mine.Max(r => r.Fps) - mine.Min(r => r.Fps));
+                Func<List<RunRow>, string, double> fr = (rs, key) => Guard.AverageOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frames"), key)));
+                Func<List<RunRow>, double> late = rs => Guard.AverageOf(rs.Select(r => an(r.Label)).Where(j => j != null).Select(j => Json.S(Json.At(j, "frame_delivery"), "off_beat_pct")));
+                double fm = Data.OfRuns(mine.Select(r => r.Fps)), fref = Data.OfRuns(refs.Select(r => r.Fps)), spread = Math.Max(refs.Max(r => r.Fps) - refs.Min(r => r.Fps), mine.Max(r => r.Fps) - mine.Min(r => r.Fps));
                 var checks = new List<Guard.Check> { Guard.Higher("fps", fm, fref, Math.Max(0.02 * fref, spread)), Guard.Higher("1% low fps", fr(mine, "fps_1pct_low"), fr(refs, "fps_1pct_low"), 0.04 * fr(refs, "fps_1pct_low")),
                     Guard.Lower("stutters", fr(mine, "stutters"), fr(refs, "stutters"), 1), Guard.Lower("frames shown off the beat (%)", late(mine), late(refs), 5) };
                 var ch = BuildMap.Changes(BuildMap.Metrics(ExportDir(refs.Last().Label)), BuildMap.Metrics(ExportDir(mine.Last().Label)), null);

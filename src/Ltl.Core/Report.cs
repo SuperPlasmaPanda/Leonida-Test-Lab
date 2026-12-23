@@ -316,7 +316,8 @@ namespace Ltl
         }
 
         static string Fn(object o, string fmt) => o == null ? "" : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d.ToString(fmt, U.Inv) : "";
-        static double? Med(IEnumerable<object> xs) { var a = xs.Select(o => o == null ? (double?)null : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d : (double?)null).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(); return a.Length > 0 ? a[a.Length / 2] : (double?)null; }
+        // A build's number from its runs, as the leaderboard takes it (Data.OfRuns); null: no run has it.
+        internal static double? OfRuns(IEnumerable<object> xs) { var a = xs.Select(o => o == null ? (double?)null : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d : (double?)null).Where(v => v != null).Select(v => v.Value).ToArray(); return a.Length > 0 ? Data.OfRuns(a) : (double?)null; }
 
         public static List<object> AllRuns()
         {
@@ -384,7 +385,7 @@ namespace Ltl
                 foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
                 {
                     var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
-                    Func<string, string, string> m = (k, fmt) => { var v = Med(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
+                    Func<string, string, string> m = (k, fmt) => { var v = OfRuns(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
                     var lim = f.Select(x => Json.S(x, "limited_by")).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
                     var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
                     md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_average", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
