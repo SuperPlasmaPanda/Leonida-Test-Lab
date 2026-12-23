@@ -106,6 +106,8 @@ assert.equal(pcs.length, 3, "one row per PC");
 assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs only");
 // (a row carries each of its runs for the website to open: numbers only, as many as it counts)
 { const a = pcs.find(p => p.pc === "aaaaaaaa"); assert.equal(a.all.length, a.runs, "a row's run list is not its runs"); assert.deepEqual(Object.keys(a.all[0]).sort(), ["at", "cpu_busy_ms", "fps_median", "gpu_busy_ms", "lab_version", "low_01", "low_1"], "a run in the list tells more than its numbers"); }
+assert.equal(pcs.find(p => p.pc === "aaaaaaaa").all.length, 20, "every run of the PC's row is listed");
+assert.deepEqual(Object.keys(pcs[1].all[0]).sort(), ["at", "cpu_busy_ms", "fps_median", "gpu_busy_ms", "lab_version", "low_01", "low_1"], "a listed run carries its numbers only");
 const board = groupBoard(pcs);
 assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
 assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
