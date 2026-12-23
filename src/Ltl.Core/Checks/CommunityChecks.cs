@@ -369,6 +369,16 @@ namespace Ltl
                 if (Json.Write(h, false) != "[[33,3],[66,1]]") throw new Exception("frame times: " + Json.Write(h, false));
                 if (Community.LimitedBy(20, 21) != "both" || Community.LimitedBy(20, 30) != "GPU") throw new Exception("limited by rule");
             });
+            step("community: a build with no version is refused here, and a 20 s test timed for 19.6 s is not", () =>
+            {
+                var none = RunOf(41.2); none["build"] = none["benchmark_build"] = "mybuild";
+                if (!(Community.Why(none, Check(), Spread(41.2), 144) ?? "").Contains("no version")) throw new Exception("a build with no version is sent, and refused by the board");
+                var brief = RunOf(41.2); ((Dictionary<string, object>)brief["frames"])["seconds"] = 19.6; var why = Community.Why(brief, Check(), Spread(41.2), 144); if (why != null) throw new Exception(why);
+            });
+            step("community: a result names the build as it was when tested", () =>
+            {
+                var r = RunOf(41.2); r["build_fingerprint"] = "0123456789abcdef"; if ((string)Community.Make(r, Check(), "fedcba9876543210", null)["build_fingerprint"] != "0123456789abcdef") throw new Exception("read from the build there now");
+            });
         }
     }
 }

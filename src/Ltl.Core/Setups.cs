@@ -63,20 +63,28 @@ namespace Ltl
                 if (t.StartsWith("REPO="))
                 {
                     // (a build measured in another folder before: the one of the same name in Builds)
-                    repo = t.Substring(5); var here = Path.Combine(Lab.Builds, U.Leaf(repo));
+                    repo = Moved(t.Substring(5)); var here = Path.Combine(Lab.Builds, U.Leaf(repo));
                     if (!Directory.Exists(repo) && Directory.Exists(here)) repo = here;
                     t = "REPO=" + repo;
                 }
+                else if (t.StartsWith("EXE=")) t = "EXE=" + Moved(t.Substring(4).Trim('"'));
                 lines.Add(t);
             }
             if (repo == null || !Directory.Exists(repo)) { problem = $"The build of {r.Key} is not on this PC any more ({repo ?? "no folder kept"})."; return null; }
             // The same capture tools as the setup's runs (its leaderboard), whatever Settings has on now; nvidia-smi as its last run had it.
             RunTools.SameTools(lines, last, r.Tools ?? "");
-            if (!lines.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=deck");
+            if (!lines.Any(l => l.StartsWith("EXTERNAL=") || l.StartsWith("ROUTE="))) lines.Add("EXTERNAL=" + Runner.TurningStart);   // (deck: the camera stands still, and no such run is counted)
             if (!lines.Any(l => l.StartsWith("MAXSECONDS="))) lines.Add("MAXSECONDS=300");
             // (the runner refuses a name a finished run has: said here, not queued to be refused)
+            if (QueueCheck.NameProblem(lines[0]) is string no) { problem = $"This setup cannot be run again under its name: {no}."; return null; }
             if (Data.LabelTaken(lines[0])) { problem = $"The run name {lines[0]} was used by a finished run already: nothing was queued."; return null; }
             return lines;
+        }
+        // A path in the Builds folder of a Lab that was moved since: the same place in this one's, when it is there.
+        static string Moved(string path)
+        {
+            int i = path.Replace('/', '\\').IndexOf(@"\Data\Builds\", StringComparison.OrdinalIgnoreCase); if (i < 0 || Directory.Exists(path) || File.Exists(path)) return path;
+            var here = Path.Combine(Lab.Builds, Paths.Local(path.Substring(i + @"\Data\Builds\".Length))); return Directory.Exists(here) || File.Exists(here) ? here : path;
         }
         public static int NextRun(Setup r)
         {
@@ -153,7 +161,7 @@ namespace Ltl
                 line(r.Item1, va.Value.ToString(fmt, U.Inv), vb.Value.ToString(fmt, U.Inv), pc.ToString("+0;-0;0", U.Inv) + "%" + (r.Item3 == null || !like ? "" : (pc > 0) == r.Item3.Value ? "  better" : "  worse"), r.Item3 == null || !like ? "#A39AB3" : (pc > 0) == r.Item3.Value ? "#4FD1C5" : "#FF8A8A");
             }
             int nRes = rows.Count - at;
-            rows.Insert(at, new Difference { Name = $"RESULTS: {nRes} DIFFER BY 2% OR MORE, {same} ABOUT THE SAME", Sub = "The middle value of each one's runs. Green: B is better; red: B is worse; grey: neither good nor bad by itself (how busy the PC was, power, clocks). CPU busy against GPU busy shows which of the two holds the frames back.", Head = true });
+            rows.Insert(at, new Difference { Name = $"RESULTS: {nRes} DIFFER BY 2% OR MORE, {same} ABOUT THE SAME", Sub = "The average of each one's runs. Green: B is better; red: B is worse; grey: neither good nor bad by itself (how busy the PC was, power, clocks). CPU busy against GPU busy shows which of the two holds the frames back.", Head = true });
             if (nRes > 0) parts.Add($"{nRes} result{(nRes != 1 ? "s" : "")}");
             // 4. how the frame times spread
             double[] edges = { 0, 16.7, 25, 33.4, 40, 50, 66.7, 100, 200, 100000 };

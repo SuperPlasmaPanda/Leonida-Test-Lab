@@ -23,6 +23,13 @@ jobs:
       - name: Build the window capture tool (tools/ltl-capture)
         shell: pwsh
         run: ./tools/ltl-capture/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+      - name: Note which source the two were built from (tools/pack-windows asks for it)
+        shell: pwsh
+        run: |
+          "tools/ltl-route-bench", "tools/ltl-capture" | ForEach-Object {
+            $id = git rev-parse "HEAD:$_"; if ($LASTEXITCODE -ne 0) { throw "git does not know $_" }
+            "$_ $id"
+          } | Set-Content -Encoding ascii "$env:RUNNER_TEMP/App/built-from.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: leonida-test-lab
@@ -30,10 +37,14 @@ jobs:
             src/bin/Lab/Leonida Test Lab.exe
             ${{ runner.temp }}/App/RouteBench
             ${{ runner.temp }}/App/Capture
+            ${{ runner.temp }}/App/built-from.txt
   linux:
     runs-on: ubuntu-latest
     steps:
+      # (with its history: build-linux.sh asks it whether the timers kept built in app/linux are older than their source)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -41,6 +52,13 @@ jobs:
         run: dotnet publish src/Ltl.Cli -c Release
       - name: Run the shared checks
         run: ./src/bin/ltl/ltl selftest
+      - name: Check that every feature has its row in docs/linux-parity.md
+        run: python3 tests/parity.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the relay (reports, results, stats; no network)
+        run: node tools/report-relay/test.mjs
       # (the Linux download a release offers beside the Windows .zip: one .tar.gz, the program with .NET and its own files inside)
       - name: Build the Linux download (build-linux.sh)
         run: sh ./build-linux.sh

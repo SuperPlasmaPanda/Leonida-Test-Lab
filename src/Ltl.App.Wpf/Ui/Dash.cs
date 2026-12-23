@@ -131,7 +131,7 @@ namespace Ltl
                         if (l.StartsWith("## ")) { inSec = l.StartsWith("## Other programs"); continue; }
                         if (!inSec) continue; var m = Regex.Match(l, @"^- (.+?): ([\d.]+)% of the CPU"); if (!m.Success) continue;
                         var name = m.Groups[1].Value; double pct = double.Parse(m.Groups[2].Value, U.Inv);
-                        bool game = (exe != "" && name.Equals(exe, StringComparison.OrdinalIgnoreCase)) || (first && pct > 30); first = false;
+                        bool game = IsGame(name, pct, first, exe); first = false;
                         if (!game && pct >= 1) c.Others.Add($"{name} {pct:0}%");
                     }
                 }
@@ -142,8 +142,8 @@ namespace Ltl
         }
 
         // ---------- the tools under the leaderboard ----------
-        List<BuildLine> benchLines = new List<BuildLine>();
-        BoardRow DashPick() => cmp[0] ?? benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
+        List<BuildLine> benchLines = new List<BuildLine>(), foundLines = new List<BuildLine>();   // (every build of the board, and those the search leaves)
+        BoardRow DashPick() => cmp[0] ?? foundLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
         UIElement Dashboard()
         {
             var sel = DashPick(); var first = benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
@@ -295,7 +295,7 @@ namespace Ltl
         }
         UIElement BottleneckTool(string sel)
         {
-            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx("No GPU busy time for this run (PresentMon's GPU columns are missing).", 13, Txt3C);
+            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx($"No GPU busy time for this run ({SystemWords.Of(sel).Timer}'s GPU columns are missing).", 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
@@ -314,7 +314,7 @@ namespace Ltl
             if (m != null)
             {
                 var busiest = m.CpuBusiest; var cpu = m.CpuAll;
-                if (busiest != null || cpu != null) { var c = Tx($"CPU {G(cpu)}% in all · busiest thread {G(busiest)}%", 11, Txt3C); c.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(c); }
+                if (busiest != null || cpu != null) { var c = Tx($"CPU {G(cpu)}% in all · busiest core {G(busiest)}%", 11, Txt3C); c.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(c); }
             }
             return sp;
         }
@@ -345,6 +345,7 @@ namespace Ltl
             var allX = series.SelectMany(s => s.Item1).Select(p => p.X).ToList(); double span = allX.Max() - allX.Min();
             return Lines(series, new List<Tuple<double, string, string>>(), "", "fps", 170, x => DateTime.FromOADate(x).ToString(oneDay ? "HH:mm" : span <= 3 ? "ddd HH:mm" : "d MMM", U.Inv));
         }
+        static string ProgramOf(string other) => Regex.Replace(other, @" [\d.]+%$", "");   // ("Steam Client 4%": all of its name, not its first word)
         UIElement ConditionsTool(string sel, string first, bool isFirst)
         {
             var c = CondOf(sel); if (c == null) return Tx("No record of this run's conditions.", 13, Txt3C);
@@ -366,13 +367,14 @@ namespace Ltl
                 if (dd.ThrottlePct != null) item("Throttled", dd.ThrottlePct < 0.5 ? "never" : $"{dd.ThrottlePct:0}% of the time", dd.ThrottlePct >= 5 && (dr?.ThrottlePct == null || dd.ThrottlePct > dr.ThrottlePct + 5), (dd.ThrottleWhy != "" ? "Why: " + dd.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power, heat, hardware), from the card's own readings" + (dr?.ThrottlePct != null ? $"\n#1: {dr.ThrottlePct:0}%" : ""));
                 if (dd.Pcie != null) item("PCIe", dd.Pcie, dd.PcieLow, dd.PcieLow ? $"Below the card's maximum (Gen {dd.PcieMax}) while timed" : "The card's link while timed");
                 if (dd.DpcPct != null) item("Driver time", $"{dd.DpcPct:0.0}%", dd.DpcPct >= 2 && (dr?.DpcPct == null || dd.DpcPct > dr.DpcPct * 2), "CPU time in drivers (DPC and interrupts) while timed" + (dr?.DpcPct != null ? $"\n#1: {dr.DpcPct:0.0}%" : ""));
-                item("Warm-up", dd.CompileEvents == 0 ? "done" : dd.CompileEvents + " shader lines", dd.CompileEvents > 0, dd.CompileEvents == 0 ? "No shader or pipeline work in the game's log while timed" : "Shader or pipeline work while timed: not fully warmed up\n" + string.Join("\n", dd.CompileLines));
+                if (dd.CompileEvents > 0 || LogTells(sel)) item("Warm-up", dd.CompileEvents == 0 ? "done" : dd.CompileEvents + " shader lines", dd.CompileEvents > 0, dd.CompileEvents == 0 ? "No shader or pipeline work in the game's log while timed" : "Shader or pipeline work while timed: not fully warmed up\n" + string.Join("\n", dd.CompileLines));
             }
-            var extra = r == null ? new List<string>() : c.Others.Where(o => !r.Others.Any(x => x.Split(' ')[0] == o.Split(' ')[0])).ToList();
+            var extra = r == null ? new List<string>() : c.Others.Where(o => !r.Others.Any(x => ProgramOf(x) == ProgramOf(o))).ToList();
             item("Also running", c.Others.Count == 0 ? "nothing over 1% CPU" : string.Join(", ", c.Others), extra.Count > 0, extra.Count > 0 ? "Not running during #1's test: " + string.Join(", ", extra) : "Programs using 1% of the CPU or more while timed");
             var sp = new StackPanel(); sp.Children.Add(wrap);
             int diffs = wrap.Children.OfType<StackPanel>().Count(s => ((TextBlock)s.Children[1]).Text.StartsWith("⚠"));
-            if (!isFirst) sp.Children.Add(Tx(diffs == 0 ? "The same as #1's test: a fair comparison." : diffs + (diffs == 1 ? " thing differs" : " things differ") + " from #1's test: the comparison is less fair.", 11, diffs == 0 ? GoodC : WarnC));
+            if (!isFirst && diffs == 0 && r?.Driver == null && r?.TempV == null) sp.Children.Add(Tx("#1's test has no record of its conditions: it can't be told whether the comparison is fair.", 11, Txt3C));
+            else if (!isFirst) sp.Children.Add(Tx(diffs == 0 ? "The same as #1's test: a fair comparison." : diffs + (diffs == 1 ? " thing differs" : " things differ") + " from #1's test: the comparison is less fair.", 11, diffs == 0 ? GoodC : WarnC));
             return sp;
         }
 
@@ -408,13 +410,13 @@ namespace Ltl
                 var nm = Tx(name, 13, TxtC); nm.ToolTip = why != null ? why.Substring(4) : null; g.Children.Add(nm);
                 var row = new Border { Child = g, Tag = f, Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 0, 0), AllowDrop = true };
                 row.MouseEnter += (s, e) => { if (dragging == null) row.Background = Brush("#1C1824"); }; row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
-                grip.MouseLeftButtonDown += (s, e) => { dragging = row; DragDrop.DoDragDrop(row, file, DragDropEffects.Move); dragging = null; };
+                grip.MouseLeftButtonDown += (s, e) => { dragging = row; var tip = grip.ToolTip; grip.ToolTip = null; DragDrop.DoDragDrop(row, file, DragDropEffects.Move); grip.ToolTip = tip; dragging = null; };   // (its tip would stay open over the next row, and take the drop on Linux)
                 row.DragOver += (s, e) => { row.Background = Brush("#2E2639"); e.Effects = DragDropEffects.Move; e.Handled = true; };
                 row.DragLeave += (s, e) => row.Background = Brushes.Transparent;
                 row.Drop += (s, e) =>
                 {
                     var from = e.Data.GetData(typeof(string)) as string; if (from == null || from == file || !files.Contains(from)) return;   // (only a row of this list: text dragged in from elsewhere is no file)
-                    var order = files.ToList(); order.Remove(from); order.Insert(Math.Max(0, order.IndexOf(file)), from);
+                    var order = files.ToList(); order.Remove(from); order.Insert(files.IndexOf(file), from);   // (it takes the place of the row it is dropped on: before it going up, behind it going down)
                     Reorder(order); benchSig = null; SafeRefresh();
                 };
                 list.Children.Add(row);
@@ -422,17 +424,17 @@ namespace Ltl
             if (files.Count > 20) sp.Children.Add(Tx($"and {files.Count - 20} more", 11, Txt3C));
             return sp;
         }
-        // The queue runs in file-name order: new names "0-NN-<name>" in the order wanted (the runner reads only .txt files, so
-        // a rename is seen whole).
+        // The queue runs in file-name order: new names "1-NN-<name>" in the order wanted (the runner reads only .txt files, so
+        // a rename is seen whole). Behind every "0-" name: a test put first later still goes first.
         static void Reorder(List<string> order)
         {
-            int n = 0;
+            int n = 0; var wide = "D" + Math.Max(2, order.Count.ToString().Length);   // (as many digits as the last one needs: "100" sorts before "11")
             foreach (var f in order)
             {
                 try
                 {
-                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^0-\d+-", "");
-                    var to = System.IO.Path.Combine(dir, $"0-{n:D2}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
+                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^[01]-\d{2,4}-", "");
+                    var to = System.IO.Path.Combine(dir, $"1-{n.ToString(wide)}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
                 }
                 catch { }
             }

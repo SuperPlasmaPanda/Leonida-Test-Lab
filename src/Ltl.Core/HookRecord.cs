@@ -1,9 +1,11 @@
 // A benchmark's timed seconds as a build with the Lab hook tells them (HookReader): every reading into
 // Results\Internal\<run>-hook.csv, and their averages, weighted by the game's frames, into <run>-hook.json:
 // the card's time by game phase, the heaviest kinds of card work and CPU jobs, game frames against frames shown.
+// Of a camera flight only the readings inside the flight are averaged: its loading, before and between the zones, is not timed.
 // Nothing for a build without the hook.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -38,27 +40,28 @@ namespace Ltl
             var timer = r.Outside ? null : HookReader.OpenTimer(gamePid, HookReader.Frames);   // (a build with its own hook: the timer's readings too)
             var t = new Thread(() =>
             {
-                var snaps = new List<HookSnapshot>(); var tsnaps = new List<HookSnapshot>(); var until = DateTime.UtcNow.AddSeconds(seconds);
+                var snaps = new List<HookSnapshot>(); var tsnaps = new List<HookSnapshot>(); var at = new List<long>(); var tat = new List<long>(); long began = Stopwatch.GetTimestamp(); double until = Runner.Clock + seconds;
                 try
                 {
                     using (r)
                     using (var csv = new StreamWriter(Lab.R(label + "-hook.csv"), false, new UTF8Encoding(false)))
                     {
                         csv.WriteLine("utc,period_ms,presents,game_frames,frame_ms_avg,frame_ms_max,state,top_phase,top_phase_ms");
-                        while (DateTime.UtcNow < until && !stop())
+                        while (Runner.Clock < until && !stop())
                         {
-                            if (timer != null) { var ts = timer.Read(); if (ts != null) tsnaps.Add(ts); }
+                            if (timer != null) { var ts = timer.Read(); if (ts != null) { tsnaps.Add(ts); tat.Add(Stopwatch.GetTimestamp()); } }
                             var s = r.Read();
                             if (s != null)
                             {
-                                snaps.Add(s); var top = s.Phases.OrderByDescending(p => p.A).FirstOrDefault();
+                                snaps.Add(s); at.Add(Stopwatch.GetTimestamp()); var top = s.Phases.OrderByDescending(p => p.A).FirstOrDefault();
                                 csv.WriteLine(string.Join(",", DateTime.UtcNow.ToString("o"), F(s.PeriodMs), s.Presents, s.GameFrames, F(s.FrameMsAvg), F(s.FrameMsMax), s.State, "\"" + HookSnapshot.Plain(top?.Name ?? "") + "\"", F(top?.A ?? 0)));
                             }
                             Thread.Sleep(100);
                         }
                     }
-                    var sum = Summarize(snaps); sum.Build = r.Build;
-                    if (timer != null) { var ts = Summarize(tsnaps); sum.Values = ts.Values; sum.Events = ts.Events; }
+                    var route = Lab.R(label + "-route.txt"); var zones = FlightTrim.Clocks(U.Lines(File.Exists(route) ? route : Lab.R(label + "-ztrx.err")));
+                    var sum = Summarize(snaps, Timed(snaps, at, began, zones, Stopwatch.Frequency)); sum.Build = r.Build;
+                    if (timer != null) { var ts = Summarize(tsnaps, Timed(tsnaps, tat, began, zones, Stopwatch.Frequency)); sum.Values = ts.Values; sum.Events = ts.Events; }
                     if (!r.Outside) CardNames.Learn(sum.WorkPhases);   // (a build that says its passes teaches the Lab their names)
                     U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
                 }
@@ -70,9 +73,19 @@ namespace Ltl
 
         static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
-        // Averages over readings, each weighted by its game frames (its frames shown where the game counted none).
-        public static Summary Summarize(IList<HookSnapshot> snaps)
+        // Which readings count: those wholly inside a zone of the flight (zones: their clocks); every one where no zone was flown since `began`.
+        // at: when each was read (each tells of the PeriodMs before it).
+        internal static bool[] Timed(IList<HookSnapshot> snaps, IList<long> at, long began, List<Tuple<long, long>> zones, double perSecond)
         {
+            var flown = zones.Where(z => z.Item1 >= began).ToList();
+            return snaps.Select((s, i) => flown.Count == 0 || flown.Any(z => at[i] - s.PeriodMs / 1000 * perSecond >= z.Item1 && at[i] <= z.Item2)).ToArray();
+        }
+
+        // Averages over readings, each weighted by its game frames (its frames shown where the game counted none).
+        // timed: which of them count (null: all).
+        public static Summary Summarize(IList<HookSnapshot> read, bool[] timed = null)
+        {
+            var snaps = timed == null ? read : read.Where((s, i) => timed[i]).ToList();
             var sum = new Summary { Readings = snaps.Count };
             var acc = new Dictionary<string, Avg>(); double weight = 0;
             foreach (var s in snaps)
@@ -113,7 +126,7 @@ namespace Ltl
             sum.Rows = rows.Values.OrderByDescending(a => a.Ms).ToList();
             Func<int, int, List<Avg>> top = (kind, n) => acc.Values.Where(a => a.Kind == kind).OrderByDescending(a => a.Ms).Take(n).ToList();
             sum.Phases = top(HookReader.Phase, 64); sum.Works = top(HookReader.Work, 30); sum.Cpu = top(HookReader.CpuZone, 30);
-            var pc = new Dictionary<string, int>(); var seen = new HashSet<string>();
+            var pc = new Dictionary<string, int>();
             foreach (var s in snaps)
             {
                 foreach (var e in s.Entries.Where(e => e.Kind == HookReader.PlotValue))
@@ -121,8 +134,12 @@ namespace Ltl
                     if (!sum.Values.TryGetValue(e.Name, out var v)) { sum.Values[e.Name] = v = new double[4]; pc[e.Name] = 0; }
                     v[0] += e.A; v[1] += e.B; v[2] += e.C; v[3] = Math.Max(v[3], e.A); pc[e.Name]++;
                 }
-                foreach (var m in s.Messages) if (seen.Add(m.Key + "|" + m.Value)) sum.Events.Add(new KeyValuePair<double, string>(m.Key / 1000.0, m.Value));
             }
+            // (each reading holds the game's last 64 messages, from its start on: what the first one holds, and what is new in one that
+            //  does not count, was said while the game loaded, not in the timed seconds)
+            var seen = new HashSet<string>();
+            for (int i = 0; i < read.Count; i++)
+                foreach (var m in read[i].Messages) if (seen.Add(m.Key + "|" + m.Value) && i > 0 && (timed == null || timed[i])) sum.Events.Add(new KeyValuePair<double, string>(m.Key / 1000.0, m.Value));
             foreach (var kv in sum.Values) for (int i = 0; i < 3; i++) kv.Value[i] /= Math.Max(pc[kv.Key], 1);
             foreach (var n in new[] { "render size", "output size" })   // (a size is the last one read: an average of two sizes is no size)
             {

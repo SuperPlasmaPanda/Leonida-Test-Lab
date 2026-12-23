@@ -1,6 +1,7 @@
 // node test.mjs : checks the relay's pure parts (scrub, validate, title, body).
 import { scrub, validate, title, body, PER_DAY, limitOf } from "./worker.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\settings.ini from C:\\Users\\max\\x.dll at 192.168.1.20 and fe80::1ff:fe23:4567:890a mac 00:1A:2B:3C:4D:5E max@example.com /Users/max/a S-1-5-21-1-2-3 build 2.14.16.0 driver 32.0.15.6614 at 05:08:26");
 for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "fe80", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
@@ -19,6 +20,32 @@ for (const [from, to] of [
   ["C:\\Program Files\\Game\\game.exe crashed in d3d12.dll", "<path> crashed in d3d12.dll"],
   ["E:\\Games\\Some Game\\Data loaded 3 files", "<path> loaded 3 files"],
 ]) assert.equal(scrub(from), to);
+// (the same cases as the Lab's scrubber has to pass: src/Ltl.Core/BugReport.cs)
+for (const [from, to] of [
+  ["read \\\\?\\C:\\Users\\max\\My games\\a.log ok", "read <path> ok"],
+  ['{"exe":"\\\\\\\\?\\\\C:\\\\Users\\\\max smith\\\\x.exe"}', '{"exe":"<path>"}'],
+  ["from C:\\Program Files (x86)\\Some Name\\save\\a.txt loaded", "from <path> loaded"],
+  ["C:\\Users\\O'Brien\\Documents\\x.txt", "<path>"],
+  ["C:\\a\\plan (Some Name).txt x", "<path> x"],
+  ["/home/max/My Games (old)/Secret/x.log y", "<path> y"],
+  ["E:\\src\\a.cpp(12): error 5", "<path>(12): error 5"],
+  ["C:\\Games\\Smith, John\\save gone", "<path> gone"],
+  ["C:\\My games\\Old Smith, John Paul\\save\\a.txt x", "<path> x"],
+  ["/home/max/Smith, John/save gone", "<path> gone"],
+  ["C:\\a\\plan(Some Name).txt x", "<path> x"],
+  ["C:\\a\\b.dll, Bin\\c failed", "<path>, Bin\\c failed"],
+  ["C:\\a\\b, then more", "<path>, then more"],
+  ["(C:\\Users\\max\\x)", "(<path>)"],
+  ["C:\\a\\b.exe failed (see logs\\run.txt)", "<path> failed (see logs\\run.txt)"],
+  ["C:\\a\\b.dll, C:\\c\\d e\\f.dll, done", "<path>, <path>, done"],
+  ["'C:\\Games\\X' and 'bin\\y'", "'<path>' and 'bin\\y'"],
+  ["id 76561198012345678 [U:1:52079950] STEAM_0:1:26039975", "id <id> <id> <id>"],
+  ["Authorization: Bearer abcDEF12345xyz", "Authorization: <secret>"], ["token=9f8e7d6c5b4a, gamertag = Some Name", "token=<secret>, gamertag = <name>"],
+  ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", "<secret>"],
+  ["frame 1234567890123456 at C:/Users/Some Name/a b/c.txt", "frame 1234567890123456 at <path>"],
+]) assert.equal(scrub(from), to);
+// (texts the Lab's own scrubber has to clean alike: its selftest runs the same file. What is clean stays as it is, sent through again)
+{ const both = JSON.parse(readFileSync(new URL("./fixtures/scrub.json", import.meta.url))); for (const [from, to] of [...both.both, ...both.linux]) { assert.equal(scrub(from), to); assert.equal(scrub(to), to); } }
 // every short form of an IPv6 address goes; times, versions, ratios and C++ names stay
 for (const [from, to] of [
   ["listening on ::1 port 80", "listening on <ip> port 80"],
@@ -40,7 +67,10 @@ assert(!v.proof[0].includes("Games"), "proof not scrubbed");
 assert.equal(validate({ ...ok, kind: "x" }), "unknown kind");
 assert.equal(validate({ ...ok, fingerprint: "zz" }), "bad fingerprint");
 assert.equal(validate({ ...ok, proof: Array(6).fill("a") }), "bad proof");
-assert.equal(validate({ ...ok, note: "x".repeat(2000) }), "bad note");
+// (too long is cut, never refused: a refused report stays in the Lab's outbox and stops those behind it)
+assert.equal(validate({ ...ok, note: "x".repeat(2000) }).note.length, 1000);
+assert.equal(validate({ ...ok, check: "lab error: " + "x".repeat(300) }).check.length, 200);
+assert.equal(validate({ ...ok, note: 5 }), "bad note");
 assert.equal(title(v), "[auto] bandaid-0.0.4: DLSS mode");
 assert(body(v).includes("fingerprint: 0123456789abcdef"));
 // the person's own bug or request
@@ -55,8 +85,21 @@ assert(!ub.includes("@someone") && ub.includes("<details>") && ub.includes("> Cl
 assert.equal(ub.split("```").length - 1, 2, "a fence in the message was not defused: " + ub);
 assert.equal(validate({ ...u, title: "" }), "no title");
 assert.equal(validate({ ...u, message: " " }), "no message");
-assert.equal(validate({ ...u, logs: Array(9).fill({ name: "a", text: "b" }) }), "bad logs");
-assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
+assert.equal(validate({ ...u, logs: Array(13).fill({ name: "a", text: "b" }) }), "bad logs");
+assert.equal(validate({ ...u, message: "x".repeat(4001) }).message.length, 4000);
+// what is scrubbed out is seen on GitHub, which takes <path> for a tag and shows nothing
+assert(ub.includes("nothing in &lt;path>"), ub);
+assert(body(validate({ ...ok, log_says: "no C:\\a\\b.dll" })).includes("| The log says | no &lt;path> |"));
+// GitHub takes 65536 letters: longer logs keep their newest part, and the fingerprint is always there
+{ const long = body(validate({ ...u, message: "a\n".repeat(2000), logs: Array(8).fill({ name: "log", text: "old " + "x".repeat(7000) + " new" }) }));
+  assert(long.length <= 65000 && long.length > 60000, "length " + long.length); assert.equal(long.split(" new\n```").length - 1, 8, "a log lost its end"); assert(long.endsWith("fingerprint: 0123456789abcdef")); }
+// a crash report: the record, the settings and the end of the game's log folded in, scrubbed; the processor and memory shown
+{ const crash = validate({ ...ok, kind: "crash", cpu: "AMD Ryzen 7", ram: "32 GB", logs: [{ name: "End of the game's log (60 lines)", text: "ERROR lost C:\\Users\\max\\x @someone\n```" }] }); const b = body(crash);
+  assert(b.includes("| Processor and memory | AMD Ryzen 7, 32 GB |") && b.includes("<summary>End of the game's log (60 lines)</summary>") && b.includes("ERROR lost <path>") && !b.includes("max") && !b.includes("@someone"), b);
+  assert(!body(v).includes("Processor") && !body(v).includes("<details>"), "an older Lab's report shows empty parts");
+  const long = body(validate({ ...ok, kind: "crash", logs: Array(12).fill({ name: "log", text: "x".repeat(7000) }) })); assert(long.length <= 65000 && long.endsWith("fingerprint: 0123456789abcdef"));
+  // (only the longest gives way: the short ones stay whole)
+  const uneven = body(validate({ ...ok, kind: "crash", logs: [...Array(4).fill({ name: "long", text: "x".repeat(20000) }), { name: "short", text: "first " + "y".repeat(6000) }] })); assert(uneven.includes("first y") && uneven.length > 64900 && uneven.length <= 65000, "a short log was cut"); }
 // limits: automatic and the person's own counted apart; the person's own more generous
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
@@ -87,7 +130,7 @@ assert.equal(validateResult({ ...res, system: "mac" }), "unknown system");
 const lw = groupBoard(pcRows([{ ...rv, pc: "p1", received: "" }, { ...lv, pc: "p2", received: "" }]));
 assert.equal(lw.length, 2, "Linux and Windows runs were mixed"); assert.deepEqual(lw.map(r => r.system).sort(), ["linux", "windows"]);
 assert.equal(pcRows([{ ...rv, system: undefined, pc: "p1", received: "" }])[0].system, "windows", "a stored row from before 3.0 was not Windows");
-assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds");
+assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds"); assert.equal(validateResult({ ...res, seconds: 19.4 }), "bad seconds");
 assert.equal(validateResult({ ...res, gpu: "" }), "no gpu");
 assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
 assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
@@ -122,8 +165,8 @@ console.log("results: all good");
 // routes, with a stand-in database
 import worker from "./worker.js";
 const stored = [];
-const db = { prepare: sql => ({ bind: (...a) => ({ run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
-  all: async () => ({ results: stored }) }) };
+const db = { prepare: sql => ({ bind: (...a) => ({ first: async () => ({ n: 2 }), run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
+  all: async () => ({ results: stored }) }) };   // (first: how much the address sent today)
 const post = (path, o, env) => worker.fetch(new Request("https://relay.test" + path, { method: "POST", body: JSON.stringify(o) }), env);
 assert.equal((await post("/results", res, {})).status, 503, "no database: 503");
 assert.equal((await post("/results", { ...res, fps_median: 0 }, { RESULTS_DB: db })).status, 400);
@@ -157,7 +200,7 @@ assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1
 assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1" }), "object", "a camera flight with its frame times was refused");
 // a Lab before 3.0.1 timed its flights through a black screen, so they read too high: none is refused, each is put right
 // from its frame times, or marked when that can't be done
-{ const { adjustFlight } = await import("./flights.js"); const { readFileSync } = await import("node:fs");
+{ const { adjustFlight } = await import("./flights.js");
   // real flights: what the Lab sent, and what the recording gives without the black screen ([median, average, 1% low, 0.1% low, ...])
   const flights = JSON.parse(readFileSync(new URL("./fixtures/old-flights.json", import.meta.url)));
   const KEYS = ["fps_median", "fps_average", "low_1", "low_01"], OFF = [0.3, 0.6, 0.3, 0.2]; let done = 0;
@@ -191,7 +234,14 @@ assert.equal(validateResult({ ...res, gpu_busy_ms: 90 }), "busy times longer tha
 const good = { ...res, frame_hist: hist(24.27, 33.9, 1800) };
 assert.equal(typeof validateResult(good), "object", validateResult(good));
 assert.equal(validateResult({ ...good, fps_median: 50, low_1: 29.5, frametime_p99_ms: 33.9, cpu_busy_ms: 18, gpu_busy_ms: 19, fps_average: 49 }), "fps_median doesn't fit the frame times");
-assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 200) }), "too few frames");
+assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 150) }), "too few frames");
+// a slow PC's shortest test (20 s, the Lab's own setting) counts, and so does a very fast one
+{ const at = (ms, slow, secs) => { const n = Math.round(secs * 1000 / ms), f = 1000 / ms, l = 1000 / slow; return validateResult({ ...res, fps_median: f, fps_average: f, low_1: l, low_01: l, frametime_p99_ms: slow, seconds: secs, cpu_busy_ms: ms * 0.9, gpu_busy_ms: ms * 0.5, frame_hist: hist(ms, slow, n) }); };
+  assert.equal(typeof at(40, 60, 20), "object", "25 fps for 20 s was refused: " + at(40, 60, 20)); assert.equal(typeof at(100, 100, 19.9), "object", "10 fps for 20 s was refused: " + at(100, 100, 19.9)); assert.equal(typeof at(5, 7, 44), "object", "200 fps was refused: " + at(5, 7, 44)); }
+assert.equal(validateResult({ ...res, lab_version: "3.0." + "1".repeat(9000) }), "bad lab_version");
+assert.equal(validateResult({ ...res, build_name: "\u202eADKOV\u200b" }).build_name, "ADKOV", "a name can turn the board's text around");
+// two names without a Latin letter are two builds
+assert.equal(pcRows([{ ...rv, pc: "p1", received: "2", build_name: "\u041b\u0438\u0441\u0430" }, { ...rv, pc: "p1", received: "1", build_name: "\u0412\u043e\u043b\u043a" }]).length, 2);
 assert.equal(validateResult({ ...good, frame_hist: [[1, -5]] }), "bad frame_hist");
 // a new outlier waits; a second PC near it confirms it; hidden PCs leave
 const pr = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, runs: 1 });
@@ -227,6 +277,9 @@ import { checkChanges, changesOf } from "./results.js";
   assert.equal(checkChanges([{ setting: "BEER_X", value: "1" }, { setting: "BEER_X", value: "2" }]), "bad changes: a setting twice");
   assert.equal(checkChanges("BEER_X=1"), "bad changes");
   assert.deepEqual(checkChanges([{ setting: "B_Y", value: "2" }, { setting: "A_X", value: "1" }]).map(x => x.setting), ["A_X", "B_Y"], "not sorted");
+  // (a changed setting can hold a folder of the person's: the board is public)
+  const own = validateResult({ ...res, changes: [{ setting: "BEER_MOD", value: "C:\\Users\\Some Name\\mods\\a.lua", why: "asked by a@b.co" }] }, scrub);
+  assert.deepEqual(JSON.parse(own.changes), [{ setting: "BEER_MOD", value: "(path)", why: "asked by (email)" }]);
   // a run with changes is a setup of its own (never mixed with base runs), whatever its note says
   const base = { ...rv, pc: "p1", received: "" }, edited = { ...rv, pc: "p2", received: "", changes: JSON.stringify(ch) };
   const other = { ...rv, pc: "p3", received: "", changes: JSON.stringify([{ ...ch[0], why: "another note" }]) };
@@ -245,13 +298,51 @@ const sv = validateStats({ schema: 1, events: [st] }, scrub);
 assert(Array.isArray(sv) && sv.length === 1, sv);
 assert(!sv[0].data.includes("max"), "stat data not scrubbed: " + sv[0].data);
 assert.equal(validateStats({ schema: 1, events: [{ ...st, kind: "x" }] }, scrub), "unknown kind");
+assert.equal(validateStats({ schema: 1, events: [st, { ...st, kind: "x" }, st] }, scrub).length, 2, "a bad event took the good ones with it");
 assert.equal(sv[0].system, "windows"); assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "linux" }] }, scrub)[0].system, "linux");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "beos" }] }, scrub), "unknown system");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { "a/b": 1 } }] }, scrub), "bad data key");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { x: { y: 1 } } }] }, scrub), "bad x");
 assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1 to 50 events");
 // (the row that is stored says the system too: without it the database files a Linux Lab's stats under Windows)
-{ let sql = "", put; const sdb = { prepare: q => { sql = q; return { bind: (...v) => (put = v) }; }, batch: async () => {} };
+{ let sql = "", put; const sdb = { prepare: q => { if (!q.includes("INTO sent")) sql = q; return { bind: (...v) => q.includes("INTO sent") ? { first: async () => ({ n: 2 }) } : (put = v) }; }, batch: async () => {} };
   assert.equal((await post("/stats", { schema: 1, events: [{ ...st, system: "linux" }] }, { RESULTS_DB: sdb })).status, 200);
   assert.equal(put[sql.match(/\(([^)]*)\)/)[1].split(",").indexOf("system")], "linux", "the system of a stats event was not stored"); }
 console.log("stats ok");
+
+// ---------- the routes against a real database (Node's own SQLite, from Node 22.5: left out on an older one) ----------
+import { network, SENT } from "./worker.js";
+assert.equal(network("203.0.113.9"), "203.0.113.9");
+assert.equal(network("2001:0db8:1:2:aaaa::1"), network("2001:db8:1:2:bbbb:1:2:3")); assert.notEqual(network("2001:db8:1:2::1"), network("2001:db8:1:3::1")); assert.equal(network("2001:db8::1"), "2001:db8:0:0");
+const sqlite = await import("node:sqlite").catch(() => null);
+if (!sqlite) console.log("database: left out (this Node has no SQLite)");
+else {
+  const d1 = new sqlite.DatabaseSync(":memory:"); d1.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  let reads = 0;
+  const DB = { prepare: q => { const s = d1.prepare(q), on = (...a) => ({ run: async () => s.run(...a), first: async () => s.get(...a) ?? null, all: async () => { reads++; return { results: s.all(...a) }; } }); return { ...on(), bind: on }; }, batch: async l => { for (const x of l) await x.run(); } };
+  const env = { RESULTS_DB: DB, REPORTS_KV: KV, SALT: "s" }, count = t => d1.prepare("SELECT COUNT(*) n FROM " + t).get().n;
+  const send = (path, o, ip = "203.0.113.9") => worker.fetch(new Request("https://relay.test" + path, { method: "POST", headers: { "CF-Connecting-IP": ip }, body: JSON.stringify(o) }), env);
+  d1.exec("INSERT INTO sent VALUES ('2020-01-01', 'x', 'results', 9)");
+  assert.equal((await send("/results", res)).status, 200); assert.equal((await send("/results", res)).status, 200); assert.equal(count("results"), 1, "a run sent twice was kept twice");
+  assert.equal(count("sent"), 1, "yesterday's counts stay");
+  assert.equal((await send("/results", { ...res, fps_average: 40.9 })).status, 200); assert.equal((await send("/results", { ...res, changes: [{ setting: "A_B", value: "1" }] })).status, 200); assert.equal(count("results"), 3, "another run was taken for the same one");
+  // many at once, and from many addresses of one IPv6 connection: the limit holds
+  const flood = await Promise.all([...Array(100)].map((_, i) => send("/results", { ...res, stutters: 100 + i }, "2001:db8:1:2::" + i.toString(16))));
+  assert.equal(flood.filter(r => r.status === 200).length, 60, "a flood got through"); assert.equal(flood.filter(r => r.status === 429).length, 40);
+  assert.equal((await send("/results", { ...res, stutters: 999 }, "2001:db8:1:3::1")).status, 200, "a neighbour was held too");
+  for (const n of [...Array(8).fill(50), 50, 1]) await send("/stats", { schema: 1, events: Array(n).fill(st) }); assert.equal(count("stats"), 400);
+  // the board is read from the database once, whatever is added to its address
+  const kept = new Map(); globalThis.caches = { default: { match: async k => kept.get(k)?.clone(), put: async (k, r) => { kept.set(k, r); } } };
+  const read = q => worker.fetch(new Request("https://relay.test/board" + q), env, { waitUntil() {} }); reads = 0;
+  for (const q of ["", "?x=1", "?x=2", "?systems=all", "?systems=all&x=3"]) assert.equal((await read(q)).status, 200); assert.equal(reads, 2, "another spelling of the address read the whole table again"); delete globalThis.caches;
+  // a report's comment that failed is made the next time
+  const really = globalThis.fetch; let fail = true, comments = 0;
+  globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: 1, items: [{ number: 7 }] }) : fail ? new Response("no", { status: 502 }) : (comments++, Response.json({ number: 7 }));
+  { const no = await send("/", ok); assert.equal(no.status, 503); assert.match((await no.json()).error, /GitHub/); } fail = false; assert.equal((await (await send("/", ok)).json()).action, "seen-again"); assert.equal((await (await send("/", ok)).json()).action, "known"); assert.equal(comments, 1);
+  globalThis.fetch = really;
+  // a database that has no `sent` table yet gets it at the first post; one that fails is said to
+  assert(readFileSync(new URL("./schema.sql", import.meta.url), "utf8").includes(SENT + ";"), "the sent table is not schema.sql's");
+  d1.exec("DROP TABLE sent"); assert.equal((await send("/results", { ...res, stutters: 777 })).status, 200, "a result was refused without the sent table"); assert.equal(count("sent"), 1);
+  d1.exec("DROP TABLE results"); { const no = await send("/results", res); assert.equal(no.status, 503); assert.match((await no.json()).error, /database/); }
+  console.log("database: all good");
+}

@@ -350,8 +350,13 @@ namespace Ltl
         // (with "under": topmost, but just below that window — the Lab's overlay — so keeping the game on top never puts it over
         // the overlay for a moment, which made the overlay blink every 10 s in benchmarks)
         public static void KeepOnTop(IntPtr h, IntPtr under = default(IntPtr)) { if (h != IntPtr.Zero) SetWindowPos(h, under != IntPtr.Zero ? under : (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); }   // (asynchronous: a game that stopped answering never holds the runner here)
-        // A window back in front with the keyboard focus.
+        // A window back in front with the keyboard focus. Joined to the window in front, this thread waits for that program and
+        // for the other one, and a game that builds shaders or froze answers nobody: so on a thread of its own, waited for 3 s.
         public static void GiveFocus(IntPtr h)
+        {
+            var t = new System.Threading.Thread(() => Focus(h)) { IsBackground = true, Name = "focus" }; t.Start(); t.Join(3000);
+        }
+        static void Focus(IntPtr h)
         {
             uint front = GetWindowThreadProcessId(GetForegroundWindow(), out _), me = GetCurrentThreadId();
             if (front != me) AttachThreadInput(me, front, true);

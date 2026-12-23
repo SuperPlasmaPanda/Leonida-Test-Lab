@@ -20,8 +20,9 @@ namespace Ltl
         // How a game ended, from its exit code: 1 and -1 are a close from outside (Task Manager, the Lab's stop) or the game's
         // own error exit. Linux: a program ended by a signal exits with 128 + the signal; asked to stop (SIGHUP 129, SIGINT
         // 130, SIGTERM 143) is a close from outside too; SIGKILL (137) can be Linux's out-of-memory killer, so it is not.
+        // Windows: 0xC000013A is Ctrl+C, or its console window closed.
         public static bool NormalEnd(int code) => NormalEnd(code, Os.Name);
-        internal static bool NormalEnd(int code, string system) => code == 0 || code == 1 || code == -1 || (system == "Linux" && (code == 129 || code == 130 || code == 143));
+        internal static bool NormalEnd(int code, string system) => code == 0 || code == 1 || code == -1 || (system == "Linux" && (code == 129 || code == 130 || code == 143) || system == "Windows" && code == unchecked((int)0xC000013A));
         // The words after "with exit code N" in a session's ending.
         public static string Why(int code) => Why(code, Os.Name);
         internal static string Why(int code, string system)
@@ -44,7 +45,7 @@ namespace Ltl
                 File.WriteAllLines(Path.Combine(dir, "settings.txt"), settings);
                 var check = SettingsCheck.Save(dir, settings, logFile, build, 3);   // (the log's first three lines are the Lab's own)
                 if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, null, 0, code);
-                BugReport.FromCheck(check, build, exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe);   // (only when the person turned bug reports on)
+                BugReport.FromCheck(check, build, exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe, settings, logFile);   // (only when the person turned bug reports on)
                 Stats.FromPlay(dir, build, settings, secs, code, check);   // (only when the person turned anonymous stats on)
                 long after = SizeOf(cacheDir);
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>

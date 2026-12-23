@@ -64,13 +64,13 @@ namespace Ltl
             {
                 // readings from 12:00:00 on, one a second; the flight from 12:00:08.2 for 5 s
                 var began = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc); var flew = began.AddSeconds(8.2);
-                var pc = FlightTrim.CutPc(new[] { "time_s,game_ram_mb" }.Concat(Enumerable.Range(1, 20).Select(i => $"{i},{i * 100}")).ToList(), 8.2, 5);
+                var pc = FlightTrim.CutPc(new[] { "time_s,game_ram_mb" }.Concat(Enumerable.Range(1, 20).Select(i => $"{i},{i * 100}")).ToList(), 8.2, new[] { (0.0, 5.0) });
                 if (string.Join("|", pc) != "time_s,game_ram_mb|1,900|2,1000|3,1100|4,1200|5,1300") throw new Exception("pc: " + string.Join("|", pc));
                 string At(double s) => began.ToLocalTime().AddSeconds(s).ToString("yyyy/MM/dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-                var card = FlightTrim.CutCard(new[] { "timestamp, power.draw [W]" }.Concat(Enumerable.Range(0, 20).Select(i => $"{At(i)}, {i}")).ToList(), flew, 5);
+                var card = FlightTrim.CutCard(new[] { "timestamp, power.draw [W]" }.Concat(Enumerable.Range(0, 20).Select(i => $"{At(i)}, {i}")).ToList(), flew, new[] { (0.0, 5.0) });
                 if (string.Join("|", card.Skip(1).Select(l => l.Split(',')[1].Trim())) != "9|10|11|12|13") throw new Exception("card: " + string.Join("|", card));
                 // the window: its start and length are the flight's own, and it says so
-                var window = FlightTrim.Window(new[] { "start_utc=" + began.ToString("o"), "seconds=300", "from_s=40", "pc_locked=1" }, flew, 5);
+                var window = FlightTrim.Window(new[] { "start_utc=" + began.ToString("o"), "seconds=300", "from_s=40", "pc_locked=1" }, flew, new[] { (0.0, 5.0) });
                 if (string.Join("|", window) != $"start_utc={flew:o}|seconds=5|from_s=48|pc_locked=1|flight_only=1") throw new Exception("window: " + string.Join("|", window));
             });
             step("flight: a capture that misses part of the flight is refused, never guessed", () =>
@@ -88,7 +88,7 @@ namespace Ltl
             });
             step("flight: the last whole frame PresentMon has written is read while it writes", () =>
             {
-                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-flighttrim-last.csv");
+                var path = Lab.R("selftest-flighttrim-last.csv");
                 var cap = Capture(0, 10, 20); var lastWhole = long.Parse(cap[cap.Count - 2].Split(',')[3], CultureInfo.InvariantCulture);
                 System.IO.File.WriteAllText(path, string.Join("\r\n", cap.Take(cap.Count - 1)) + "\r\n" + cap.Last().Substring(0, 12));   // (the last line half written)
                 try { var got = FlightTrim.LastQpc(path); if (got != lastWhole) throw new Exception($"read {got}, the last whole frame is {lastWhole}"); }
@@ -97,7 +97,7 @@ namespace Ltl
             step("flight: a cut flight's frames give its stats as a deck spin's do", () =>
             {
                 var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 2), Clock(1, "end", 7) });
-                var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-flighttrim-check.csv");
+                var path = Lab.R("selftest-flighttrim-check.csv");
                 System.IO.File.WriteAllLines(path, FlightTrim.Cut(Capture(0, 10, 20), zones, Freq));
                 try
                 {

@@ -30,6 +30,8 @@ namespace Ltl
         public static bool In(string inside, string folder) => Folder(inside).StartsWith(Folder(folder), StringComparison.OrdinalIgnoreCase);
         // Whether part, written with \ ("\\target\\"), is anywhere in the path, whichever separator the path has.
         public static bool Has(string path, string part) => path.Replace('/', '\\').IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+        // The part of a file's path inside a folder it is in, with its first separator ("/src/main.rs"): what is looked for in it is not found in the folders above.
+        public static string Inside(string folder, string file) => file.Substring(Bare(folder).Length);
         // The folder a build's source is in, from the one its program was built into (<tree>\target\release).
         public static string OutOfTarget(string dir) => Regex.Replace(dir ?? "", @"[\\/]target[\\/](release|debug)$", "");
     }

@@ -77,8 +77,10 @@ fn linux() {
         .flag("-fno-rtti")
         .flag("-fvisibility=hidden")
         .warnings(true)
+        .cpp_link_stdlib(None)
         .compile("ltlhost");
-    println!("cargo:rustc-cdylib-link-arg=-static-libstdc++");
-    println!("cargo:rustc-cdylib-link-arg=-static-libgcc");
+    // (the C++ library goes into the file, as in the card timer: named itself, as the linker is asked for as a C one, which
+    // does not know -static-libstdc++. Asked of the system it would have to be newer than Ubuntu 22.04's and Debian 12's.)
+    println!("cargo:rustc-link-arg=-l:libstdc++.a");
     println!("cargo:rustc-cdylib-link-arg=-Wl,-z,defs");
 }

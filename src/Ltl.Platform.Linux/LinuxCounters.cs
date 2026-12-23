@@ -46,9 +46,12 @@ namespace Ltl
         // ---- once a second ----
         const string Columns = "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb,game_shader_write_mb_s";
 
+        // (time since the PC started: the clock on the wall goes back an hour in autumn, and is set right now and then)
+        internal static TimeSpan Clock() => Stopwatch.GetElapsedTime(0);
         sealed class Snapshot
         {
-            public DateTime At = DateTime.Now; public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long DiskBusyMs, DiskQueue;
+            public TimeSpan At = Clock(); public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long? DiskBusyMs, DiskQueue;   // (null: not told of this drive)
+           
             public Snapshot(int pid, string disk)
             {
                 var stat = Sys.Lines("/proc/stat");
@@ -69,12 +72,12 @@ namespace Ltl
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
             var disk = DiskOf(Lab.GameDir); var names = new Dictionary<int, string>(); var perThread = new Dictionary<int, List<double>>();
             long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
-            using (var smi = card?.Vendor == "nvidia" ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
+            using (var smi = LinuxCards.ByNvidia(card) ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
             {
                 var counted = ring?.Counted() ?? default;
                 for (int i = 1; i <= seconds && !stop(); i++)
                 {
-                    var wait = (t0.AddSeconds(i) - DateTime.Now).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
+                    var wait = (t0 + TimeSpan.FromSeconds(i) - Clock()).TotalMilliseconds; if (wait > 0) Thread.Sleep((int)wait);
                     if (!Os.Processes.Alive(pid)) break;
                     var b = new Snapshot(pid, disk); double s = Math.Max(0.001, (b.At - a.At).TotalSeconds);
                     double? rate(string name) => b.Vm.TryGetValue(name, out var y) && a.Vm.TryGetValue(name, out var x) ? (y - x) / s : (double?)null;
@@ -87,6 +90,7 @@ namespace Ltl
                     }
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
                     double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
+                    else if (card == null) { gpu = vram = vramAll = null; }
                     else { var d = LinuxCards.Drm(pid, card); gpu = LinuxCards.Busy(drm0, d, s); drm0 = d; vram = d.Mb; shared = d.Shared; vramAll = LinuxCards.Reading(card).MemUsedMb; }
                     // (from inside the game, by the Lab's own layer: each kind of engine's time, as Windows' counters tell it, and what NVIDIA's driver tells only there)
                     var told = ring?.Counted() ?? default; var engines = FrameRing.Shares(counted, told); counted = told; if (engines != null) gpu = engines[0]; if (shared == null && told.MemoryAt > 0 && FrameRing.Now() - told.MemoryAt < 3000000000L) shared = told.InRam / 1048576.0;
@@ -96,7 +100,7 @@ namespace Ltl
                     string w(double? v, int digits = 1) => v == null ? "" : Math.Round(v.Value, digits).ToString(U.Inv);
                     lines.Add(string.Join(",", w((b.At - t0).TotalSeconds), w(Busy(a.Cpu["cpu"], b.Cpu["cpu"])), w(each.DefaultIfEmpty(0).Max()), "", w(ClockMhz(), 0), w(game), b.Tasks.Count, w((b.Status.GetValueOrDefault("RssAnon") + b.Status.GetValueOrDefault("VmSwap")) / 1024.0, 0), w(m("MemAvailable") / 1024.0, 0),
                         w(gpu), w(engines?[2]), w(engines?[1]), w(vram, 0), w(vramAll, 0), w(shared, 0), w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
-                        w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(Math.Min(100, (b.DiskBusyMs - a.DiskBusyMs) / 10.0 / s)), b.DiskQueue,
+                        w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(b.DiskBusyMs - a.DiskBusyMs is long ms ? Math.Min(100, ms / 10.0 / s) : null), b.DiskQueue,
                         w(rate("pswpin")), w(rate("pswpout")), w(rate("pgmajfault")), m("SwapTotal") > 0 ? w(100.0 * (m("SwapTotal") - m("SwapFree")) / m("SwapTotal")) : "", w((m("Cached") + m("Buffers")) / 1024.0, 0), w(m("Dirty") / 1024.0, 0), b.WaitingNow, w((b.Faults - a.Faults) / s, 0), w(b.Status.GetValueOrDefault("VmHWM") / 1024.0, 0), w(shader, 4)));
                     a = b;
                 }
@@ -110,7 +114,7 @@ namespace Ltl
         }
         static string Quoted(string s) => "\"" + (s ?? "").Replace("\"", "'") + "\"";
         static double? ClockMhz() { var l = Sys.Folders("/sys/devices/system/cpu", "cpu*").Select(d => Sys.Whole(d + "/cpufreq/scaling_cur_freq")).Where(v => v != null).Select(v => v.Value / 1000.0).ToList(); return l.Count > 0 ? l.Average() : (double?)null; }
-        static string DiskOf(string folder) { var at = (Sys.Ask("findmnt", $"-no SOURCE -T {U.Quote(folder ?? "/")}") ?? "").Trim(); return Path.GetFileName(at); }
+        static string DiskOf(string folder) { var at = (Sys.Ask("findmnt", $"-no SOURCE -T {U.Quote(folder ?? "/")}") ?? "").Trim().Split('\n')[0]; return LinuxPcFacts.Block(at); }
 
         // ---- what the threads wait for, ten looks a second ----
         // The kernel tells where a waiting thread sleeps (wchan). Locks of the C++ and Rust kind sleep
@@ -133,8 +137,8 @@ namespace Ltl
         }
         static void Waits(int pid, int seconds, string outFile, Func<bool> stop)
         {
-            var seen = new Dictionary<int, Dictionary<string, int>>(); var first = Tasks(pid, true).ToDictionary(t => t.Id); var last = new Dictionary<int, Task>(first); var t0 = DateTime.Now; var end = t0.AddSeconds(seconds);
-            while (DateTime.Now < end && !stop() && Os.Processes.Alive(pid))
+            var seen = new Dictionary<int, Dictionary<string, int>>(); var first = Tasks(pid, true).ToDictionary(t => t.Id); var last = new Dictionary<int, Task>(first); var t0 = Clock(); var end = t0 + TimeSpan.FromSeconds(seconds);
+            while (Clock() < end && !stop() && Os.Processes.Alive(pid))
             {
                 foreach (var d in Sys.Folders($"/proc/{pid}/task"))
                 {
@@ -144,7 +148,7 @@ namespace Ltl
                 Thread.Sleep(100);
             }
             foreach (var t in Tasks(pid, true)) { last[t.Id] = t; if (!first.ContainsKey(t.Id)) first[t.Id] = new Task { Id = t.Id }; }
-            double secs = Math.Max(0.5, (DateTime.Now - t0).TotalSeconds); var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", Groups.Select(g => g + "_pct")) + ",source" };
+            double secs = Math.Max(0.5, (Clock() - t0).TotalSeconds); var rows = new List<string> { "thread_id,name,cpu_seconds,looks,context_switches_per_s," + string.Join(",", Groups.Select(g => g + "_pct")) + ",source" };
             foreach (var k in seen.Where(k => last.ContainsKey(k.Key)).OrderByDescending(k => last[k.Key].CpuS - first[k.Key].CpuS))
             {
                 Task a = first[k.Key], b = last[k.Key]; int looks = k.Value.Values.Sum(); double wanted = Math.Min(100, 100 * Math.Max(0, b.WaitedS - a.WaitedS) / secs);
@@ -159,24 +163,28 @@ namespace Ltl
     // nvidia-smi's own list of programs on the card, once a second, from one nvidia-smi that stays open.
     sealed class NvidiaByProgram : IDisposable
     {
-        readonly Process p; double? busy, mb; DateTime at; readonly object one = new object(); readonly Dictionary<string, Tuple<double, DateTime>> each = new Dictionary<string, Tuple<double, DateTime>>();
-        // (all programs on the card together)
-        public double? CardUsedMb { get { lock (one) { var now = each.Values.Where(x => (DateTime.Now - x.Item2).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Item1) : (double?)null; } } }
+        readonly Process p; double? busy, mb; DateTime at; readonly object one = new object(); readonly Dictionary<(string Card, string Pid), (double Mb, DateTime At)> each = new(); string card;   // (card: the one the game holds most memory on)
+        // (all programs on the game's card together)
+        public double? CardUsedMb { get { lock (one) { var now = each.Where(x => x.Key.Card == card && (DateTime.Now - x.Value.At).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Value.Mb) : (double?)null; } } }
         public NvidiaByProgram(int pid)
         {
-            var psi = new ProcessStartInfo(Sys.Program("nvidia-smi"), "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi); string[] names = null;
-            p.OutputDataReceived += (s, e) =>
-            {
-                if (e.Data == null) return; var f = e.Data.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                if (e.Data.StartsWith("# gpu")) { names = f; return; }
-                int at(string n) => names == null ? -1 : Array.IndexOf(names, n); if (e.Data.StartsWith("#") || at("pid") < 0 || at("fb") < 0 || f.Length < names.Length) return;
-                lock (one) if (U.TryD(f[at("fb")], out var used)) each[f[at("pid")]] = Tuple.Create(used, DateTime.Now); if (f[at("pid")] != pid.ToString()) return;
-                lock (one) { this.at = DateTime.Now; busy = at("sm") >= 0 && U.TryD(f[at("sm")], out var b) ? b : 0; mb = at("fb") >= 0 && U.TryD(f[at("fb")], out var m) ? m : (double?)null; }
-            };
-            p.BeginOutputReadLine();
+            var tool = Sys.Program("nvidia-smi"); if (tool == null) return;   // (a package of its own on some systems: its readings stay empty)
+            var psi = new ProcessStartInfo(tool, "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi);
+            var told = pid.ToString(); p.OutputDataReceived += (s, e) => { if (e.Data != null) Line(e.Data, told); }; p.BeginOutputReadLine();
+        }
+        internal NvidiaByProgram() { }   // (for the checks: lines given to it by hand)
+        string[] names;
+        internal void Line(string line, string pid)
+        {
+                var f = line.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (line.StartsWith("# gpu")) { names = f; return; }
+                int at(string n) => names == null ? -1 : Array.IndexOf(names, n); if (line.StartsWith("#") || at("pid") < 0 || at("fb") < 0 || f.Length < names.Length) return;
+                bool held = U.TryD(f[at("fb")], out var used); lock (one) if (held) each[(f[0], f[at("pid")])] = (used, DateTime.Now); if (f[at("pid")] != pid) return;
+                // (on a PC with two NVIDIA cards a game has a line for each, with next to nothing on the one it does not draw on)
+                lock (one) { if (f[0] != card && card != null && each.TryGetValue((card, pid), out var most) && (DateTime.Now - most.At).TotalSeconds < 5 && most.Mb >= used) return; card = f[0]; this.at = DateTime.Now; busy = at("sm") >= 0 && U.TryD(f[at("sm")], out var b) ? b : 0; mb = at("fb") >= 0 && U.TryD(f[at("fb")], out var m) ? m : (double?)null; }
         }
         public void Now(out double? busyPct, out double? vramMb) { lock (one) { bool fresh = (DateTime.Now - at).TotalSeconds < 5; busyPct = fresh ? busy : null; vramMb = fresh ? mb : null; } }
-        public void Dispose() { try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); }
+        public void Dispose() { if (p == null) return; try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); }
     }
 
     sealed class LinuxGameMeter : IGameMeter
@@ -197,10 +205,10 @@ namespace Ltl
         void Smi(int pid, out double? busy, out double? mb) { if (smi == null || smiPid != pid) { smi?.Dispose(); smi = new NvidiaByProgram(pid); smiPid = pid; } smi.Now(out busy, out mb); }
         public double GpuBusy(int pid)
         {
-            var c = cards.Main(); if (c == null) return 0; if (c.Vendor == "nvidia") { Smi(pid, out var b, out _); return b ?? 0; }
+            var c = cards.Main(); if (c == null) return 0; if (LinuxCards.ByNvidia(c)) { Smi(pid, out var b, out _); return b ?? 0; }
             var now = LinuxCards.Drm(pid, c); double s = (DateTime.Now - drmAt).TotalSeconds, pct = drmAt == default(DateTime) || drm == null ? 0 : LinuxCards.Busy(drm, now, s); drm = now; drmAt = DateTime.Now; return pct;
         }
-        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (c.Vendor != "nvidia") return LinuxCards.Drm(pid, c).Mb ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
+        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (!LinuxCards.ByNvidia(c)) return LinuxCards.Drm(pid, c).Mb ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
         Dictionary<string, (double busy, double all)> cpusBefore;
         public double[] CpuLoads()
         {

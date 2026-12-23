@@ -14,13 +14,15 @@ namespace Ltl
     public static partial class Runner
     {
         // ---------------- the tools of a run ----------------
-        class ToolPlan { public bool Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        internal class ToolPlan { public bool Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
         // A Radeon GPU Profiler capture of one frame: room kept for it (instruction tracing off; AMD's default trace buffers).
         const long RgpMb = 1024;
         // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
         // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off).
         // (PIX captures were taken out on 21 Dec 2026. A PIX= line in an old queue file is refused by QueueCheck.)
         // (NVIDIA Nsight Systems was tried for 1.2 and left out: on the test PC its report never finished saving.)
+        // What a queue file's lines choose, read as a run reads them (for the checks).
+        internal static ToolPlan PlanOf(IEnumerable<string> lines) { var l = lines.ToList(); return PlanTools(new Run { Label = l[0], Lines = l }, report: false); }
         static ToolPlan PlanTools(Run r, bool report = true)
         {
             var p = new ToolPlan(); bool settings = !r.Has("TOOLS=0");
@@ -283,8 +285,8 @@ namespace Ltl
                 if (f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) { run = CmdFor(f, r.Tree); if (run == null) throw new NotSupportedException("a .ps1 launcher with no .cmd is read, not run"); dir = Path.GetDirectoryName(run); }
                 GameDirFile(run, f);
                 lid = Os.Processes.StartScript(run, dir, Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env);
-                Process g = null; var t0 = DateTime.Now; DateTime? windowSince = null;
-                while ((DateTime.Now - t0).TotalSeconds < 180 && g == null)
+                Process g = null; var t0 = Clock; DateTime? windowSince = null;
+                while (Clock - t0 < 180 && g == null)
                 {
                     Sleep(500);
                     // (the game this launcher started: in the runner's job; never a game the person runs. Known by that alone, not by
@@ -292,7 +294,7 @@ namespace Ltl
                     g = Engine.ProcNames.SelectMany(n => Os.Processes.Named(n)).FirstOrDefault(p => Os.OwnGames.Is(p.Id));
                     if (g == null && !Os.Processes.Alive(lid)) break;
                     // (a window its text did not give away, such as a program of its own)
-                    if (g == null && WaitsForClick(OwnWindowOpen(), DateTime.Now, ref windowSince))
+                    if (g == null && WaitsForClick(OwnWindowOpen(), DateTime.MinValue.AddSeconds(Clock), ref windowSince))
                     { clickLaunchers.Add(f); Event($"{r.Label}: its launcher ({Path.GetFileName(f)}) opened a window and waits for a click: it is closed, and its settings are read from its file"); break; }
                 }
                 if (g != null)
@@ -343,16 +345,16 @@ namespace Ltl
             var room = new[] { userHome ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : cacheDir, Lab.Results };
             if (DiskRoom.Short(room, DiskRoom.StartGb) is string noRoom) { Event($"{r.Label}: no preload: {noRoom}"); return; }
             int limit = int.TryParse(r.Key("PRELOAD_MINUTES"), out var m) && m > 0 ? m : 120;
-            var t0 = DateTime.Now; int lid = 0;
+            var t0 = Clock; int lid = 0;
             try
             {
                 Event($"{r.Label}: preloading shaders and pipelines with {exe} (at most {limit} min)");
                 lid = Os.Processes.Start(exe, $"preload \"{Lab.GameDir}\"", Path.GetDirectoryName(exe), Lab.R(r.Label + "-preload.log"), Lab.R(r.Label + "-preload.err"), EnvBlock.With(e0), own: true);
                 string full = null;
-                while (Os.Processes.Alive(lid) && (DateTime.Now - t0).TotalMinutes < limit && (full = DiskRoom.Short(room, DiskRoom.StopGb)) == null) Sleep(2000);
+                while (Os.Processes.Alive(lid) && (Clock - t0) / 60 < limit && (full = DiskRoom.Short(room, DiskRoom.StopGb)) == null) Sleep(2000);
                 if (full != null && Os.Processes.Alive(lid)) { Os.Processes.EndTree(lid); Event($"{r.Label}: preload stopped: {full}"); return; }
                 if (Os.Processes.Alive(lid)) { Os.Processes.EndTree(lid); Event($"{r.Label}: preload stopped at {limit} min (it goes on where it was next time)"); }
-                else Event($"{r.Label}: preload done in {(DateTime.Now - t0).TotalMinutes:0.0} min");
+                else Event($"{r.Label}: preload done in {(Clock - t0) / 60:0.0} min");
             }
             catch (StopRunner) { if (lid != 0 && Os.Processes.Alive(lid)) Os.Processes.EndTree(lid); throw; }
             catch (Exception e) { Event($"{r.Label}: preload failed: {e.Message}"); }
@@ -402,8 +404,8 @@ namespace Ltl
                 // (In the player's own home its F1 settings decide, DLSS included, as its launcher starts it.)
                 var args = $"play \"{Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")}\"" + (userHome ? "" : " --dlss off");
                 lid = Os.Processes.Start(exe, args, Path.GetDirectoryName(exe), Lab.R("launcher-run.log"), Lab.R("launcher-run.err"), env, own: true);
-                var t0 = DateTime.Now; string[] envs = null;
-                while ((DateTime.Now - t0).TotalSeconds < 60 && Os.Processes.Alive(lid))
+                var t0 = Clock; string[] envs = null;
+                while (Clock - t0 < 60 && Os.Processes.Alive(lid))
                 {
                     Sleep(500);
                     var e = Os.Processes.EnvironmentOf(lid); if (e != null && e.Any(x => x.StartsWith("VICTORY_LOG_FILE=", StringComparison.OrdinalIgnoreCase))) { envs = e; break; }
@@ -505,24 +507,25 @@ namespace Ltl
             }
             catch (Exception e) { Err($"{r.Label}: the build's other queued tests could not be set aside: {e.Message}"); }
         }
-        static Dictionary<int, double> CpuTimes()
+        internal static Dictionary<int, double> CpuTimes()
         {
             var d = new Dictionary<int, double>();
             foreach (var p in Process.GetProcesses()) { try { d[p.Id] = p.TotalProcessorTime.TotalSeconds; } catch { } }
             return d;
         }
-        // Other programs that used the CPU during the timing (they lower the numbers).
-        static string Background(Dictionary<int, double> a, int secs)
+        // Other programs that used the CPU during the timing (they lower the numbers): never the game itself, whatever its program is
+        // called, nor what the Lab times it with.
+        internal static string Background(Dictionary<int, double> a, int secs)
         {
             if (a == null) return "";
             try
             {
-                var used = new Dictionary<string, double>(); int me = Process.GetCurrentProcess().Id;
+                var used = new Dictionary<string, double>(); int me = Process.GetCurrentProcess().Id; var game = new HashSet<int>(Os.OwnGames.Pids());
                 foreach (var p in Process.GetProcesses())
                 {
                     try
                     {
-                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || Regex.IsMatch(p.ProcessName, "^(victory|xcl|kyty|KytyPS5|PresentMon.*|nvidia-smi|Idle|System)$")) continue;
+                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || game.Contains(p.Id) || Regex.IsMatch(p.ProcessName, "^(PresentMon.*|nvidia-smi|Idle|System)$")) continue;
                         used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + p.TotalProcessorTime.TotalSeconds - before;
                     }
                     catch { }

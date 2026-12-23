@@ -426,9 +426,9 @@ namespace Ltl
                 var dir = CompareExport.Export(CompareExport.Spec(a.Key, a.Mode, a.Labels), CompareExport.Spec(b.Key, b.Mode, b.Labels), Setups.ComparisonMismatch(a, b));
                 if (dir != null && File.Exists(System.IO.Path.Combine(dir, "Compare.md")))
                 {
-                    Clipboard.SetText(U.Read(System.IO.Path.Combine(dir, "Compare.md")));
+                    bool copied = true; try { Clipboard.SetText(U.Read(System.IO.Path.Combine(dir, "Compare.md"))); } catch { copied = false; }   // (another program has it open)
                     Os.Desktop.OpenFolder(dir);
-                    Msg($"Exported to {dir} (Compare.md and the charts as compare.png), and copied: paste it into a chat or an AI.", "Export comparison");
+                    Msg($"Exported to {dir} (Compare.md and the charts as compare.png)" + (copied ? ", and copied: paste it into a chat or an AI." : ". It was not copied: another program is using the clipboard."), "Export comparison");
                 }
                 else Msg("The comparison could not be exported.", "Export comparison");
             }

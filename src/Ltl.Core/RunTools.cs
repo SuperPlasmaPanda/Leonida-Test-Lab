@@ -169,7 +169,7 @@ namespace Ltl
                 bool tracy = st.Contains("Tracy profile"), deep = has("DEEP");
                 var p = new List<string> { TracyPart(tracy, deep, has("TRACY_ALLOC"), has("TRACY_GPU")) };
                 if (has("WPR")) p.Add("WPR");
-                set = SetName(p); final = st != "" && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$");
+                set = SetName(p); final = st != "" && !Data.Going(st);
             }
             if (U.Key(U.Lines(tf), "os") == "Linux") set = With(set, LinuxRun);
             // (the pass timer costs the card a little: such runs go on a list of their own)

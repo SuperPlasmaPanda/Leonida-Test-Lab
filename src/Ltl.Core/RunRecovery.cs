@@ -25,11 +25,41 @@ namespace Ltl
         internal static int HoldWarmUp(string cur, string queue, string paused)
         {
             if (!File.Exists(cur) || !Runner.IsWarmUp(U.First(cur))) return 0;
-            Directory.CreateDirectory(paused); var waiting = Lab.QueueFiles(queue);
-            foreach (var f in waiting) File.Move(f, Data.FreePath(paused, Path.GetFileName(f)));
+            Directory.CreateDirectory(paused); int moved = 0;
+            // (a file another program holds stays where it is: until 3.0.1 it stopped the runner here, at every start)
+            foreach (var f in Lab.QueueFiles(queue))
+                try { File.Move(f, Data.FreePath(paused, Path.GetFileName(f))); moved++; }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("hold a queued test", e, Path.GetFileName(f)); }
+            // (its next try was queued already, and waits now too: that one stands for it)
+            if (QueuedAgain(U.First(cur), paused, queue)) { File.Delete(cur); return moved; }
             File.Move(cur, Data.FreePath(paused, $"0-again-{DateTime.Now:HHmmss}.txt"));
-            return waiting.Length + 1;
+            return moved + 1;
         }
+        // A test cut off after its next try was queued (a person touched it, it closed early): that try stands for it. Run from the
+        // start as well, it ran twice, and the second one was written over the first one's result.
+        internal static bool QueuedAgain(string label, params string[] queues) => !string.IsNullOrEmpty(label) &&
+            queues.SelectMany(Lab.QueueFiles).Any(f => (Path.GetFileName(f).StartsWith("a-redo-") || Path.GetFileName(f).StartsWith("a-retry-")) && U.First(f) == label);
+
+        // How often in a row this test was cut off with the Lab not closed by a person: the PC froze or went off, or the Lab was
+        // ended. A test that takes the PC down did it again at every start of the Lab. Kept in cut-off.txt: name, times, and
+        // "closed" once the person closes the Lab in the middle of the test (that never counts).
+        internal static int CutOff(string note, string label)
+        {
+            var was = U.Lines(note); int n = was.Length > 1 && was[0] == label && int.TryParse(was[1], out var v) ? v : 0;
+            if (!(was.Length > 2 && was[0] == label && was[2] == "closed")) n++;
+            Note(note, $"{label}\r\n{n}\r\n"); return n;
+        }
+        // The status of a test that waits for the person after that.
+        internal const string CutTwice = "waiting: cut off twice, it does not start by itself";
+        static void Note(string note, string text) { try { U.Write(note, text); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("note a test cut off", e); } }
+        internal static void Closed(string note, string label)
+        {
+            var was = U.Lines(note);
+            Note(note, $"{label}\r\n{(was.Length > 1 && was[0] == label ? was[1] : "0")}\r\nclosed\r\n");
+        }
+
+        // How the person starts what waits in the paused queue (`ltl run` has no button).
+        internal static string Resume => "Resume starts it" + (Os.Name == "Linux" ? " (without the window: ltl pause_queue '{\"resume\":true}')" : "");
 
         static string Pending(string label) => Lab.R(label + "-pending-export.json");
 
@@ -104,6 +134,7 @@ namespace Ltl
             return File.Exists(Pending(label)) || File.ReadLines(sum).Any(l => l.StartsWith(label + ",", StringComparison.OrdinalIgnoreCase));
         }
 
+        static readonly System.Collections.Generic.HashSet<string> told = new System.Collections.Generic.HashSet<string>();   // (each one's error is said once)
         internal static void Retry()
         {
             foreach (var path in Directory.GetFiles(Lab.Results, "*-pending-export.json"))
@@ -111,10 +142,10 @@ namespace Ltl
                 try
                 {
                     var facts = Read(path);
-                    Publish(facts);
+                    Publish(facts); told.Remove(path);
                     Runner.Event("Recovered report for " + facts.Label);
                 }
-                catch (Exception ex) { Diagnostics.Log("recover " + Path.GetFileName(path), ex); }
+                catch (Exception ex) { if (told.Add(path)) Diagnostics.Log("recover " + Path.GetFileName(path), ex); }
             }
         }
     }

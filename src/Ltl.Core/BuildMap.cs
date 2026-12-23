@@ -124,11 +124,11 @@ namespace Ltl
         public static Dictionary<string, string> SourceFiles(string tree)
         {
             var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return res;
-            string root = Directory.EnumerateDirectories(tree, "crates", SearchOption.AllDirectories).Where(d => !Paths.Has(d, @"\target\")).OrderBy(d => d.Length).FirstOrDefault(); if (root == null) return res; root = Path.GetDirectoryName(root);
+            string root = Directory.EnumerateDirectories(tree, "crates", SearchOption.AllDirectories).Where(d => !Paths.Has(Paths.Inside(tree, d), @"\target\")).OrderBy(d => d.Length).FirstOrDefault(); if (root == null) return res; root = Path.GetDirectoryName(root);
             using (var sha = System.Security.Cryptography.SHA1.Create())
                 foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                 {
-                    if (!Regex.IsMatch(Path.GetExtension(f).ToLowerInvariant(), @"^\.(rs|c|cc|cpp|h|hpp|hlsl|glsl|toml)$") || Regex.IsMatch(f, @"(?i)\\(target|\.git|node_modules)\\")) continue;
+                    if (!Regex.IsMatch(Path.GetExtension(f).ToLowerInvariant(), @"^\.(rs|c|cc|cpp|h|hpp|hlsl|glsl|toml)$") || Regex.IsMatch(Paths.Inside(root, f), @"(?i)[\\/](target|\.git|node_modules)[\\/]")) continue;
                     try { res[f.Substring(root.Length + 1)] = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines(f).Select(l => l.TrimEnd()))))); } catch { }
                 }
             return res;
@@ -143,13 +143,13 @@ namespace Ltl
             var res = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return new Dictionary<string, string>();
             foreach (var f in Directory.EnumerateFiles(tree, "*.dll", SearchOption.AllDirectories))
             {
-                if (Regex.IsMatch(f, @"(?i)\\(target|\.git|linux|tools)\\")) continue;
+                if (Regex.IsMatch(Paths.Inside(tree, f), @"(?i)[\\/](target|\.git|linux|tools)[\\/]")) continue;
                 try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); string ver = v.FileVersion ?? v.ProductVersion; string n = Path.GetFileName(f); if (!string.IsNullOrWhiteSpace(ver) && !res.ContainsKey(n)) res[n] = ver.Trim().Replace(", ", "."); } catch { }
             }
             // (a Linux library states its version in its file's name; the longest is the whole one, the shorter ones are links to it)
             foreach (var f in Directory.EnumerateFiles(tree, "*.so*", SearchOption.AllDirectories))
             {
-                var m = LinuxLibrary.Match(Path.GetFileName(f)); if (!m.Success || !m.Groups[2].Success || Paths.Has(f, @"\target\") || Paths.Has(f, @"\.git\")) continue;
+                var m = LinuxLibrary.Match(Path.GetFileName(f)); if (!m.Success || !m.Groups[2].Success || Paths.Has(Paths.Inside(tree, f), @"\target\") || Paths.Has(Paths.Inside(tree, f), @"\.git\")) continue;
                 string n = m.Groups[1].Value, ver = m.Groups[2].Value; if (!res.TryGetValue(n, out var had) || had.Length < ver.Length) res[n] = ver;
             }
             return new Dictionary<string, string>(res);
@@ -168,7 +168,7 @@ namespace Ltl
                     var hash = Regex.Match(txt, @"[/\\]rustc[/\\]([0-9a-f]{40})[/\\]"); if (hash.Success) d["compiler_commit"] = hash.Groups[1].Value.Substring(0, 12);
                     d["ships_symbol_file"] = File.Exists(Path.ChangeExtension(exe, ".pdb")) || File.Exists(exe + ".debug"); d["built_on_a_path_like"] = Regex.Match(txt, @"[A-Za-z]:\\[\w\\\-. ]{4,60}\\(src|crates)\\|/(home|build|builds|work|workspace|tmp)/[\w/\-. ]{2,60}/(src|crates)/").Value;
                 }
-                foreach (var f in Directory.EnumerateFiles(tree, "*.toml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(Path.GetFileName(f), @"(?i)^(cargo|config)\.toml$") && !Regex.IsMatch(f, @"(?i)\\(target|\.git|vendor)\\")).OrderBy(f => f.Length).Take(40))
+                foreach (var f in Directory.EnumerateFiles(tree, "*.toml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(Path.GetFileName(f), @"(?i)^(cargo|config)\.toml$") && !Regex.IsMatch(Paths.Inside(tree, f), @"(?i)[\\/](target|\.git|vendor)[\\/]")).OrderBy(f => f.Length).Take(40))
                 {
                     var lines = File.ReadAllLines(f); bool inRel = false;
                     foreach (var l in lines) { var t = l.Trim(); if (t.StartsWith("[")) inRel = Regex.IsMatch(t, @"^\[(profile\.release|build|target\.)"); else if (inRel && Regex.IsMatch(t, @"^(opt-level|lto|codegen-units|panic|debug|rustflags|target-cpu|strip)\s*=")) { string k = t.Substring(0, t.IndexOf('=')).Trim(); if (!d.ContainsKey(k)) d[k] = t.Substring(t.IndexOf('=') + 1).Trim(); } }

@@ -284,11 +284,10 @@ namespace Ltl
             md.Add(""); md.Add("## Second by second"); md.Add("");
             md.Add("| s | fps | worst frame ms | CPU busy ms | GPU busy ms | CPU use % | busiest CPU % | CPU MHz | GPU 3D % | game VRAM MB |" + (hasN ? " GPU W | GPU °C | GPU MHz |" : ""));
             md.Add("|---|---|---|---|---|---|---|---|---|---|" + (hasN ? "---|---|---|" : ""));
-            int secs = (int)Math.Floor(times[times.Length - 1]);
-            for (int s = 0; s <= secs; s++)
+            int secs = PerSecond.Whole(times).Length;   // (whole seconds only: the cut-off last one read as a few fps)
+            for (int s = 0; s < secs; s++)
             {
                 var idx = Enumerable.Range(0, t.Count).Where(i => times[i] >= s && times[i] < s + 1).ToArray();
-                if (idx.Length == 0) continue;
                 var f = idx.Select(i => ft[i]).Where(v => v != null && v != 0).Select(v => v.Value).OrderBy(v => v).ToArray();
                 var cb = idx.Select(i => t.N(i, "MsCPUBusy")).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
                 var gb = idx.Select(i => t.N(i, "MsGPUBusy")).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();

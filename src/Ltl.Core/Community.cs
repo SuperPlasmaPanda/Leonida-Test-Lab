@@ -25,8 +25,9 @@ namespace Ltl
         public static string Dir => Path.Combine(Lab.Data, "Community");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
+        internal static string Refused => Path.Combine(Dir, "refused");   // (the board will never take these: kept, not sent again)
         static string Relay(string path) => BugReport.Relay.TrimEnd('/') + "/" + path;
-        static readonly object gate = new object();
+        static readonly object gate = new object(), sendGate = new object();   // (gate: the outbox's files; sendGate: the sending, so that a slow network never holds up the runner, which adds a run)
 
         // Frame rates that caps and screens hold a game at.
         static readonly double[] Rates = { 30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 175, 180, 200, 240, 280, 360 };
@@ -76,7 +77,7 @@ namespace Ltl
             NoCapLines(env, has).Concat(new[] { "TIMER=0", "COMMUNITY=1" }).ToList();
 
         // run: run.json; check: settings-check.json; frameMs: its frame times (a camera flight's cut to the flight: FlightTrim).
-        public const int MinSeconds = 20;   // (tools/report-relay/results.js: "bad seconds" under 20)
+        public const double MinSeconds = 19.5;   // (20 s, less what a frame timer's start and end cost it: tools/report-relay/results.js refuses under this too)
         public static string Why(object run, object check, double[] frameMs, double refreshHz)
         {
             if (run == null) return "no run report";
@@ -84,8 +85,9 @@ namespace Ltl
             var fr = Json.At(run, "frames"); var fps = Json.N(fr, "fps_median"); var low = Json.N(fr, "fps_1pct_low");
             if (fps == null || low == null) return "no frame numbers";
             // (the board takes 20 s or more, as its relay checks: a shorter run was sent and refused there, 21 Dec 2026)
-            if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0} s (the board takes {MinSeconds} s or more)";
+            if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0.#} s (the board takes 20 s or more)";
             if ((Json.S(run, "route") ?? "") != "" && !(Json.S(Json.At(run, "measurement"), "key") ?? "").StartsWith(Measurement.Flight + "/")) return "flown before Test Lab 3.0.1: its fps reads too high";
+            if (VersionOf(run) == "") return "the build's name has no version in it (such as 1.2.0): the board needs one";
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
@@ -151,6 +153,10 @@ namespace Ltl
             return ratio > 0 ? "other" : null;
         }
 
+        // The version the board shows a build under, from its name; "": the name has none, and the board refuses such a result.
+        static string VersionOf(object run) => U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "")[1];
+        // The Lab that measured the run, not the one that sends it: community_share also sends runs from earlier versions, which measured in other ways.
+        static string MeasuredBy(object run) => Json.S(run, "test_lab_version") is string v && Regex.IsMatch(v, @"^\d+\.\d+\.\d+$") ? v : Report.Version;
         public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
@@ -161,10 +167,10 @@ namespace Ltl
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             var up = new Dictionary<string, object>
             {
-                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
+                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = MeasuredBy(run), ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
                 ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
-                ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
+                ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = Json.S(run, "build_fingerprint") is { Length: > 0 } print ? print : BuildPrint.Of(Json.S(run, "exe") ?? ""),   // (as it was when tested: it may have been updated since)
                 // (the card the game drew on, read while it ran; else the PC's main card)
                 ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(other, "vram_mb") is double mb && mb > 0 ? Math.Round(mb / 1024) : Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),
                 // (windows_build on Linux: the system's name and version, such as "Pop!_OS 26.04")
@@ -206,12 +212,17 @@ namespace Ltl
                 var m = Regex.Match(l ?? "", @"^\s*([A-Z][A-Z0-9]*_)([A-Z0-9_]+)\s*=(.*)$"); if (!m.Success) continue;
                 string key = m.Groups[1].Value + m.Groups[2].Value, value = m.Groups[3].Value.Trim();
                 if (Regex.IsMatch(m.Groups[2].Value, StandardRx) || given.Contains(key + "=" + value)) continue;
-                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = value };
-                if (why.TryGetValue(key, out var w)) c["why"] = w;
+                var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = Public(key, value) };
+                if (why.TryGetValue(key, out var w)) c["why"] = Public("", w);
                 list.Add(c);
             }
             return list;
         }
+
+        // A setting's value as the public board may show it: a name or an account is "(private)", a folder in it "(path)" (the relay takes no < or >). Not the
+        // PC's own names, which could be a word of a setting ("max").
+        internal static bool IsPrivate(string key) => Regex.IsMatch(key, "(^|_)(GAMERTAG|NAME|USER|USERNAME|ACCOUNT|XUID|TOKEN|PASSWORD)$");
+        static string Public(string key, string value) => IsPrivate(key) ? "(private)" : BugReport.ScrubValue(value).Replace('<', '(').Replace('>', ')');
 
         // What a build does when nothing is set: its pack's own= lines, and its launcher's defaults.
         public static List<string> OwnDefaults(string exe) => LauncherDefaults(exe).Concat(Engine.OfExe(exe)?.Own ?? new string[0]).ToList();
@@ -271,14 +282,16 @@ namespace Ltl
                 var hz = Regex.Match(Json.S(Json.At(run, "pc"), "display") ?? "", @"at (\d+(\.\d+)?) Hz");
                 var why = Why(run, check, ms, hz.Success ? U.D(hz.Groups[1].Value) : 0);
                 if (why != null) { if (!dryRun) Log($"not shared {label}: {why}"); return why; }
-                if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
+                string had() => File.Exists(Path.Combine(Refused, label + ".json")) ? "the board refused this run before (" + Words.Folder("Data\\Community") + ": community-log.txt says why)" : new[] { Outbox, Sent }.Any(d => File.Exists(Path.Combine(d, label + ".json"))) ? "already shared" : null;
+                if (had() is string before) return before;
                 if (dryRun) return null;
                 var route = (Json.S(run, "route") ?? "") != "";
-                var save = SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
+                // (the save the test was made with; not kept in runs from before 24 Dec 2026: then the one here now)
+                var save = Json.S(run, "save_fingerprint") is { Length: > 0 } kept ? kept : SaveFingerprint(route && Directory.Exists(Path.Combine(Lab.Data, "Route save")) ? Path.Combine(Lab.Data, "Route save") : Lab.BenchSave);
                 var r = Make(run, check, BugReport.LabId(), save, ms);
                 lock (gate)
                 {
-                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, label + ".json")).Any()) return "already shared";
+                    if (had() is string since) return since;
                     Directory.CreateDirectory(Outbox); U.Write(Path.Combine(Outbox, label + ".json"), Json.Write(r));
                 }
                 Log($"queued {label}: {Json.S(r, "build_name")} {Json.S(r, "build_version")}, {Json.S(r, "fps_median")} fps");
@@ -294,7 +307,7 @@ namespace Ltl
             try
             {
                 if (!On || !BugReport.RelayOk(Relay("results")) || !Directory.Exists(Outbox)) return 0;
-                lock (gate)
+                lock (sendGate)
                     foreach (var f in Directory.GetFiles(Outbox, "*.json").OrderBy(File.GetLastWriteTime))
                     {
                         var req = (HttpWebRequest)WebRequest.Create(Relay("results")); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
@@ -306,11 +319,11 @@ namespace Ltl
                             using (var resp = (HttpWebResponse)req.GetResponse()) { }
                         }
                         catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400)
-                        {   // (refused for good: kept beside the sent ones so it isn't tried again)
+                        {   // (refused for good: kept in a folder of its own, not tried again, and not one of the person's results on the board)
                             string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
                             refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
-                        Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to);
+                        var to = refused ? Refused : Sent; lock (gate) { Directory.CreateDirectory(to); File.Move(f, Path.Combine(to, Path.GetFileName(f)), true); }
                         if (!refused) { Log($"sent {Path.GetFileName(f)}"); n++; }
                     }
             }

@@ -13,6 +13,9 @@ namespace Ltl
     public static class U
     {
         public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        // The first line of every program of the Lab: numbers, dates and searches in text are the same whatever language the PC speaks. What the Lab
+        // writes it also reads back: Swedish writes -1 with another sign, German 3.0 as 3,0, Thai counts the years from Buddha and skips signs in a search.
+        public static void OneLanguage() => CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = Inv;
         // When the PC was started. (.NET's tick count stands still on Linux while the PC sleeps; the kernel's uptime does not)
         public static DateTime PcStarted()
         {
@@ -40,7 +43,27 @@ namespace Ltl
         }
         public static string[] Tail(string path, int n) { var l = Lines(path); return l.Skip(Math.Max(0, l.Length - n)).ToArray(); }
         public static string First(string path) { var l = Lines(path); return l.Length > 0 ? l[0].Trim('﻿').Trim() : ""; }
-        public static void Write(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text, new UTF8Encoding(false)); }
+        // Written beside the file, then put in its place: a write that fails half-way (a full disk, the PC going off) leaves the
+        // old file as it was, not an empty one, and whoever reads it meanwhile gets the old or the new one, never half of it.
+        public static void Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)); var enc = new UTF8Encoding(false);
+            // (a link is written through, not replaced by a file; a file made read-only, hidden or the system's is written, or refused, as ever)
+            var was = new FileInfo(path); bool there = was.Exists;
+            if (there && (was.Attributes & (FileAttributes.ReparsePoint | FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0) { File.WriteAllText(path, text, enc); return; }
+            // (a long name is cut in it: Windows takes 255 characters, and refuses a longer one as a wrong name, not as too long)
+            var leaf = Path.GetFileName(path); var beside = Path.Combine(Path.GetDirectoryName(path), (leaf.Length > 200 ? leaf.Substring(0, 200) : leaf) + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+            try
+            {
+                // (a folder that takes no new file, or a name with no room for more: into the file itself, as ever)
+                try { File.WriteAllText(beside, text, enc); } catch (Exception e) when (e is UnauthorizedAccessException || e is PathTooLongException) { File.WriteAllText(path, text, enc); return; }
+                if (there && !OperatingSystem.IsWindows()) try { File.SetUnixFileMode(beside, was.UnixFileMode); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                // (most readers are done in a moment)
+                for (int i = 0; i < 5; i++) { try { File.Move(beside, path, true); return; } catch (IOException) { } catch (UnauthorizedAccessException) { } System.Threading.Thread.Sleep(20); }
+                File.WriteAllText(path, text, enc);   // (Windows puts no file in the place of one that another program has open, but may let it be written)
+            }
+            finally { try { File.Delete(beside); } catch { } }
+        }
         public static void Append(string path, string line)
         {
             try { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.AppendAllText(path, line + "\r\n", new UTF8Encoding(false)); } catch { }
@@ -127,7 +150,7 @@ namespace Ltl
         {
             var d = Names(); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
             if (name == "") d.Remove(build); else d[build] = name;
-            try { File.WriteAllLines(Lab.R("display-names.txt"), d.Select(x => x.Key + "=" + x.Value)); } catch { }
+            try { Write(Lab.R("display-names.txt"), string.Concat(d.Select(x => x.Key + "=" + x.Value + Environment.NewLine))); } catch { }
         }
         public static string[] Pretty(string name, bool given = true)
         {
@@ -193,12 +216,19 @@ namespace Ltl
                 if (dir != null) psi.WorkingDirectory = dir;
                 using (var p = Process.Start(psi))
                 {
-                    var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } }
-                    return so.Result + se.Result;
+                    StringBuilder so = new StringBuilder(), se = new StringBuilder(); var read = new[] { Drain(p.StandardOutput, so), Drain(p.StandardError, se) };
+                    // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
+                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
+                    System.Threading.Tasks.Task.WaitAll(read, 5000);
+                    lock (so) lock (se) return so.ToString() + se;   // (what was said until then, also when one left running still holds the output)
                 }
             }
             catch (Exception e) { return "error: " + e.Message; }
+        }
+        static async System.Threading.Tasks.Task Drain(StreamReader from, StringBuilder to)
+        {
+            var b = new char[4096]; int n;
+            while ((n = await from.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0) lock (to) to.Append(b, 0, n);
         }
         public static void Open(string target, string args = null)
         {

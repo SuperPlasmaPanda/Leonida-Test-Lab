@@ -41,11 +41,11 @@ export function validateStat(e, scrub) {
   return out;
 }
 
-// The batch: { schema: 1, events: [...] } -> stored events, or an error string (one bad event refuses the batch).
+// The batch: { schema: 1, events: [...] } -> stored events, or an error string. A bad event is left out alone: the Lab drops a
+// refused batch for good, and the good events in it went with the bad one.
 export function validateStats(b, scrub) {
   if (!b || b.schema !== 1 || !Array.isArray(b.events)) return "not a stats batch";
   if (b.events.length === 0 || b.events.length > 50) return "1 to 50 events";
-  const out = [];
-  for (const e of b.events) { const v = validateStat(e, scrub); if (typeof v === "string") return v; out.push(v); }
-  return out;
+  const all = b.events.map(e => validateStat(e, scrub)), good = all.filter(v => typeof v !== "string");
+  return good.length ? good : all[0];
 }

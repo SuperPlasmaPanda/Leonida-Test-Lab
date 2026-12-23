@@ -7,6 +7,8 @@
 //            ones at most MaxPerDay a day (the person's own have no cap here); a sent report moves to reports\sent
 //   Issues   the public GitHub issues labelled auto-report (read without a token, cached, never on the window's thread):
 //            which of this PC's reports were fixed, and which builds have a confirmed build bug (label build-bug)
+//   CrashLogs  what a crash report carries besides: the whole crash record, the settings the game was started with and the end of its log
+//            (Full: only when the person said yes to that; a yes from before 3.1.0 was to a few log lines, and is asked again)
 //   MakeUser / QueueUser / SendNow  a bug or a request the person writes (the bug button in the title bar): sent even
 //            with automatic reports off (pressing Send is the consent), never merged with another, recent logs attached
 // The relay (tools\report-relay) files or merges the GitHub issue. Nothing here throws.
@@ -26,24 +28,47 @@ namespace Ltl
         public const int MaxPerDay = 5;   // automatic reports only: a build crashing in a loop must not flood the issues
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         public static bool On => Lab.Get("SendBugReports", "0") == "1";
+        // Did the person who turned reports on also say yes to the log's end, the settings, the processor and the memory?
+        public static bool Full => On && Lab.Get("ReportsFull", "0") == "1";
         public const string DefaultRelay = "https://ltl-report-relay.leonida-test-lab.workers.dev/";
         public static string Relay => Lab.Get("ReportRelay", DefaultRelay);   // (ReportRelay= in Settings.txt: another relay; empty: none)
         static string Dir => Lab.R("reports");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
+        internal static string Refused => Path.Combine(Dir, "refused");   // (the relay will never take these: kept, not sent again)
         static readonly object gate = new object();
 
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
         // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
         const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
-        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
+        // What a folder's name may hold, on both systems: an apostrophe or a comma inside a word, and a pair of brackets ("Games (old)", "[mods]")
+        // when more of the path follows it: without a \ or / after it, "(x)" is the sentence's own.
+        const string Brackets = @"[(\[][^\s""'<>|,;:()\[\]\\/]*(?:[ ][^\s""'<>|,;:()\[\]\\/]+)*[)\]]";
+        // A comma and a space inside a folder's name ("Smith, John\save"): only before one or two words with a capital and more of the path, and never
+        // after a file's name. A file's name may end in brackets too ("plan(Some Name).txt").
+        const string Comma = @"(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*(?:[ ][A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*)?[\\/])", NameEnd = @"\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)";
+        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s""'<>|,;:]*[\\/])|" + Brackets + @"(?=[^""'<>|,;:\r\n]*[\\/]|" + NameEnd + ")|" + Comma + ")", InPathWord = @"(?:[^\s""'<>|,;()\[\]\\/:=]|'(?=\w)|" + Brackets + "|" + Comma + ")";
+        // After a path that ended with no file extension, the words with a capital that go on with its last folder's name ("D:\Games\Jane Doe").
+        const string Rest = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ][A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*(?=[\s""',;)]|$))+)?";
+        // A path that is all there is between two quotes, or after KEY= to the end of its line: every word of it, with a capital or without.
+        static Regex[] Whole(string start) => new[] {
+            new Regex(@"(?<="")" + start + @"(?![^""\r\n]*[ ]-)[^""\r\n:;|<>=*?]*?(?=\\?"")|(?<=(?<!\w)')" + start + @"(?![^""\r\n]*[ ]-)[^""\r\n:;|<>=*?]*?(?='(?!\w))", RegexOptions.Compiled),
+            new Regex(@"(?<=^[ \t]*[\w.-]+[ \t]*=[ \t]*)" + start + @"[^""\r\n:;|<>=*?]*?(?=[ \t]*(?:[\r\n;|]|$)|[ \t]{2})", RegexOptions.Compiled | RegexOptions.Multiline) };
+        static readonly Regex[] winWhole = Whole(@"(?:[A-Za-z]:|\\[^\\\s""']+)[\\/]"), linuxWhole = Whole("(?:/(?!/)" + InPathWord + @"+|~|\$\{?HOME\}?)/");
+        // (a drive's letter may follow a line break written as \n, as in a .json file)
+        static readonly Regex winPath = new Regex(@"(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s""']+)[\\/]" + InPath + "*(?:(?:[ ]" + InPathWord + @"+)+[\\/]" + InPath + "*)*" + NameTail + Rest, RegexOptions.Compiled);
         static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
-        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
-        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
+        static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail + Rest, RegexOptions.Compiled);
         static readonly Regex linuxDump = new Regex(@"\bcore\._[^\s""'/]+", RegexOptions.Compiled);   // (a dump kept by apport is named after its program's whole path)
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
+        // Names, ids and secrets: a gamertag or user name by the word before it, Steam's and Xbox's account numbers, passwords, tokens and signed links.
+        static readonly Regex named = new Regex(@"((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?[""']?\s*[:=]\s*\\?[""']?)[^\s\\""',;}\]][^\r\n\\""',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\""',;}\]]|$))", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex account = new Regex(@"\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b", RegexOptions.Compiled);
+        static readonly Regex secret = new Regex(@"((?:authorization|cookie)\\?[""']?\s*[:=]\s*\\?[""']?)[^\r\n""\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?[""']?\s*[:=]\s*\\?[""']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s""'\\,;&]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex bareToken = new Regex(@"\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)", RegexOptions.Compiled);
+        static readonly Regex linkUser = new Regex(@"(?<=://)[^\s/@""'<>]+@", RegexOptions.Compiled);   // (https://name:password@site)
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
         // IPv6, the relay's rules in the relay's order (tools/report-relay/worker.js scrub): one with an IPv4 tail (::ffff:192.168.1.20),
@@ -59,18 +84,35 @@ namespace Ltl
         static readonly Regex keepName = new Regex(@"^[\w.+-]{1,60}\.(dll|exe|ini|log|txt|json|cmd|bat|ps1|pdb|sys|toml|cfg|csv|so(?:\.\d+)*)$", RegexOptions.IgnoreCase);
         // A path keeps only its file name when that is a plain file name (_nvngx.dll); a folder, a save or a picture is <path>.
         static string PathOut(string p) { var n = Regex.Split(p.TrimEnd('\\', '/', '.'), @"[\\/]").Last(); return keepName.IsMatch(n) && !Regex.IsMatch(n, @"\.(sav|jpg|png)$", RegexOptions.IgnoreCase) ? "<path>\\" + n : "<path>"; }
+        // The Lab's own folders and the person's home are known: written without the spaces in their names, no word of those can be left behind.
+        static string KnownFolders(string s)
+        {
+            foreach (var f in new[] { Lab.BenchSave, Lab.MySave, Lab.Cache, Lab.Results, Lab.Builds, Lab.Tools, Lab.GameDir, Lab.Ps5Dir, Lab.Root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
+            {
+                var names = (f ?? "").TrimEnd('\\', '/').Split('\\', '/'); if (names.Length < 2 || !f.Contains(' ')) continue;
+                s = Regex.Replace(s, string.Join(@"[\\/]{1,2}", names.Select(Regex.Escape)) + @"(?!\w)", m => m.Value.Replace(' ', '_'), RegexOptions.IgnoreCase);
+            }
+            return s;
+        }
+        // One setting's value: a path in it goes to its end, whatever words its last folder's name has.
+        public static string ScrubValue(string value) => Scrub("v=" + value, "", "").Substring(2);
         public static string Scrub(string s, string user = null, string pc = null)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
-            user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            // (the folder of a person's own files can have another name than the account: "maxpo" for "Max Power")
+            string home = user == null ? U.Leaf(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) : null; user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            s = linkUser.Replace(s, "<user>@"); s = named.Replace(s, "$1<name>"); s = secret.Replace(s, "$1$2<secret>"); s = bareToken.Replace(s, "<secret>"); s = account.Replace(s, "<id>");
             s = longPath.Replace(s, "");   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
+            s = KnownFolders(s); foreach (var r in winWhole) s = r.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") foreach (var r in linuxWhole) s = r.Replace(s, m => PathOut(m.Value).Replace('\\', '/'));
             s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = linuxDump.Replace(s, "<path>"); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); foreach (var r in ipv6) s = r.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
-            foreach (var w in new[] { user, pc }.Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
-                s = Regex.Replace(s, Regex.Escape(w), w == user ? "<user>" : "<pc>", RegexOptions.IgnoreCase);
+            foreach (var w in new[] { user, home, pc }.Distinct().Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
+                s = Regex.Replace(s, Regex.Escape(w), w == pc && w != user ? "<pc>" : "<user>", RegexOptions.IgnoreCase);
             return s;
         }
-        static object ScrubAll(object o) => o is string s ? Scrub(s) : o is Dictionary<string, object> d ? d.ToDictionary(k => k.Key, k => ScrubAll(k.Value)) : o is IEnumerable<object> l ? (object)l.Select(ScrubAll).ToList() : o;
+        // Scrubbed first and cut to what the relay takes after it (tools/report-relay/worker.js validate): half an address at a cut is not
+        // recognised, and "<user>" can be longer than the name it stands for. (cut before too: a log's line can be megabytes)
+        static string Say(string s, int max) { if (s == null) return null; if (s.Length > 3 * max) s = s.Substring(0, 3 * max); s = Scrub(s); return s.Length > max ? s.Substring(0, max - 1) + "…" : s; }
 
         // ---------------- making a report ----------------
         static string Hash(string s) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s))).Replace("-", "").Substring(0, 16).ToLowerInvariant(); }
@@ -82,17 +124,19 @@ namespace Ltl
         public static Dictionary<string, object> Make(string kind, string check, string build, string exe, string asked, string logSays, IEnumerable<string> proof, string note = null)
         {
             var h = new Dictionary<string, object>(); try { h = Os.Pc.Hardware(); } catch { }
-            object hw(string k) => h.TryGetValue(k, out var v) ? Convert.ToString(v) : null;
-            var p = U.Pretty(build ?? "");
+            string hw(string k) => h.TryGetValue(k, out var v) ? Convert.ToString(v) : null;
+            var p = U.Pretty(build ?? ""); check = Say(check, 200);
             var r = new Dictionary<string, object>
             {
+                // (the Lab's own words and numbers go as they are: with an account called "user", kind "user-bug" became "<user>-bug", which the relay refuses)
                 ["schema"] = 1, ["kind"] = kind, ["created"] = DateTime.UtcNow.ToString("s") + "Z", ["lab_version"] = Report.Version, ["lab_id"] = LabId(),
-                ["build"] = build, ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(exe),
-                ["check"] = check, ["asked"] = asked, ["log_says"] = logSays, ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)(x.Length > 300 ? x.Substring(0, 300) + "…" : x)).ToList(),
-                ["gpu"] = hw("gpu"), ["driver"] = hw("gpu_driver"), ["windows"] = Words.SystemOf(Os.Pc.Hardware()), ["self_test"] = StartupCheck.Last(), ["note"] = note ?? "",
+                ["build"] = Say(build, 120), ["build_name"] = Say(p[0], 120), ["build_version"] = Say(p[1], 60), ["build_fingerprint"] = BuildPrint.Of(exe),
+                ["check"] = check, ["asked"] = Say(asked, 1000), ["log_says"] = Say(logSays, 1000), ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)Say(x, 300)).ToList(),
+                ["gpu"] = Say(hw("gpu"), 200), ["driver"] = Say(hw("gpu_driver"), 60), ["windows"] = Say(Words.SystemOf(h), 200), ["self_test"] = Say(StartupCheck.Last(), 500), ["note"] = Say(note ?? "", 1000),
             };
+            if (Full || kind.StartsWith("user-")) { r["cpu"] = Say(hw("cpu"), 200); r["ram"] = string.IsNullOrEmpty(hw("ram_gb")) ? null : hw("ram_gb") + " GB"; }
             r["fingerprint"] = Fingerprint(Report.Version, check, build);
-            return (Dictionary<string, object>)ScrubAll(r);
+            return r;
         }
 
         // ---------------- the outbox ----------------
@@ -104,7 +148,7 @@ namespace Ltl
                 if (!On || r == null) return null; var fp = Json.S(r, "fingerprint");
                 lock (gate)
                 {
-                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, fp + "-*.json")).Any()) return null;
+                    if (new[] { Outbox, Sent, Refused }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, fp + "-*.json")).Any()) return null;
                     var f = Path.Combine(Outbox, $"{fp}-{DateTime.Now:yyyyMMdd-HHmmss}.json"); U.Write(f, Json.Write(r));
                     U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} queued {Path.GetFileName(f)}: {Json.S(r, "kind")} {Json.S(r, "check")} ({Json.S(r, "build")})");
                     System.Threading.Tasks.Task.Run(() => SendPending());
@@ -129,12 +173,39 @@ namespace Ltl
         }
         // A crash record's likely cause; a record with none (or a blank one, from before 2.0.9) says it is not known.
         public static string CrashCause(string[] lines) { var c = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14); return string.IsNullOrWhiteSpace(c) ? Crash.NoSign : c.Trim(); }
-        public static void FromCrash(string crashFile, string build, string exe)
+        // The lines of a crash record that say most, first: how the game ended, and what the system or the game itself wrote about it.
+        internal static IEnumerable<string> Signs(string[] record) => record.Skip(2).TakeWhile(l => !l.StartsWith(Crash.LastLines)).OrderByDescending(l => Regex.IsMatch(l, @"exception: |^exit code: |^graphics card lost: |^the game's own crash report: |^hang:|out of resources|display driver"));
+        // asked: the settings the game was started with; log: its own output (what it printed, then its error stream).
+        internal static List<KeyValuePair<string, string>> CrashLogs(string[] record, IEnumerable<string> asked, params string[] log)
+        {
+            var o = new List<KeyValuePair<string, string>>(); var end = log.Where(File.Exists).SelectMany(f => U.Tail(f, 60 / log.Length)).ToList();
+            // (the record ends with the log's last lines too: they are not sent twice)
+            Add(o, "Crash record", end.Count == 0 ? record : record.TakeWhile(l => !l.StartsWith(Crash.LastLines)));
+            Add(o, "Settings the game was started with", asked.Select(Setting));
+            Add(o, "End of the game's log (60 lines)", end);
+            return o;
+        }
+        // One log of a report: scrubbed, and its newest part when it is long.
+        static void Add(List<KeyValuePair<string, string>> o, string name, IEnumerable<string> lines)
+        {
+            var t = string.Join("\n", (lines ?? new string[0]).Where(l => l != null)).Trim(); if (t == "") return;
+            t = Scrub(t); if (t.Length > LogMax) t = "…" + t.Substring(t.Length - LogMax + 1);
+            o.Add(new KeyValuePair<string, string>(name, t));
+        }
+        // (a setting whose name says it holds a person's name or account goes without its value, as on the results board)
+        static string Setting(string line) { int i = line.IndexOf('='); return i > 0 && Community.IsPrivate(line.Substring(0, i).Trim()) ? line.Substring(0, i + 1) + "(private)" : line; }
+        static List<object> AsSent(IEnumerable<KeyValuePair<string, string>> logs) => logs.Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = l.Value }).ToList();
+        // The settings a benchmark's game was started with, from the files its test left.
+        internal static List<string> AskedOf(string label) => SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), U.Lines(Lab.R(label + "-pack-settings.txt")));
+
+        public static void FromCrash(string crashFile, string build, string exe, IEnumerable<string> asked, params string[] log)
         {
             if (!On || !File.Exists(crashFile)) return;
             var lines = U.Lines(crashFile); var cause = CrashCause(lines);
             if (!Worth(lines)) return;
-            Queue(Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, lines.Skip(2).Take(5)));
+            var r = Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, Signs(lines));
+            if (Full) r["logs"] = AsSent(CrashLogs(lines, asked, log));
+            Queue(Fit(r));
         }
         public static void FromLabError(string what)
         {
@@ -154,6 +225,8 @@ namespace Ltl
         public static void FromRun(RunFacts x)
         {
             if (!On) return; var why = NoResult(x); if (why == null) return;
+            // (the game or the card crashed: that is the report, by FromCrash, and the missing result only what came of it)
+            var crash = Lab.R(x.Label + "-crash.txt"); if (File.Exists(crash) && Worth(U.Lines(crash))) return;
             // (what the Lab wrote about this test: each try and why it was run again)
             var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
             Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
@@ -180,7 +253,10 @@ namespace Ltl
                 {
                     if (!File.Exists(f) || !On && !IsUser(f)) continue;   // (automatic ones only while reports are on; the person's own always)
                     if (Capped(f)) continue;
-                    Post(url, f); n++;
+                    // (a report the relay answers but does not take, refused or over its day's limit, never holds up those behind it)
+                    try { Post(url, f); n++; }
+                    catch (WebException e) when (e.Response is HttpWebResponse) { U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox) {Path.GetFileName(f)}: {e.Message}"); }
+                    catch (InvalidDataException) { }   // (refused for good: Post logged it)
                 }
             }
             catch (Exception e) { U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); }
@@ -200,42 +276,46 @@ namespace Ltl
             }
             catch (Exception e) { why = e.Message; U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); return 0; }
         }
-        // Posts one outbox file and moves it to sent. The relay's answer; throws when it could not be sent.
+        // Posts one outbox file and moves it to sent. The relay's answer; throws when it could not be sent (InvalidDataException: the
+        // relay refuses it as it is, and would every time: it is moved to refused).
         static string Post(string url, string f)
         {
             var body = Encoding.UTF8.GetBytes(U.Read(f));
             var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
             using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
-            string answer; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd();
+            string answer;
+            try { using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd(); }
+            catch (WebException e) when (e.Response is HttpWebResponse no && ((int)no.StatusCode == 400 || (int)no.StatusCode == 413))
+            {
+                string why; using (var rd = new StreamReader(((HttpWebResponse)e.Response).GetResponseStream())) why = Crash.One(rd.ReadToEnd(), 200);
+                Directory.CreateDirectory(Refused); File.Move(f, Path.Combine(Refused, Path.GetFileName(f)), true);
+                U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} refused {Path.GetFileName(f)}: {why}"); throw new InvalidDataException("the relay refused it: " + why);
+            }
             Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); File.SetLastWriteTime(to, DateTime.Now);
             U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} sent {Path.GetFileName(f)}: {(answer.Length > 200 ? answer.Substring(0, 200) : answer)}");
             return answer;
         }
 
         // ---------------- a bug or request the person writes ----------------
-        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000;
+        public const int TitleMax = 120, MessageMax = 4000, LogMax = 20000, BytesMax = 60 * 1024, LogsMax = 12;   // (the relay takes 64 KB in all)
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
         // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
         public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
         {
             var o = new List<KeyValuePair<string, string>>();
-            void add(string name, IEnumerable<string> lines)
-            {
-                var t = string.Join("\n", (lines ?? new string[0]).Where(l => l != null)).Trim(); if (t == "") return;
-                t = Scrub(t); if (t.Length > LogMax) t = "…" + t.Substring(t.Length - LogMax);
-                o.Add(new KeyValuePair<string, string>(name, t));
-            }
+            void add(string name, IEnumerable<string> lines) => Add(o, name, lines);
             try
             {
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
-                // (one entry: the relay takes 8 at most)
                 add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)));
                 add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
                 var play = Lab.R("play");
-                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();
+                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
                 if (last != null)
                 {
+                    add("Last Play: crash record", U.Lines(Path.Combine(last, "crash.txt")));
+                    add("Last Play: settings the game was started with", U.Lines(Path.Combine(last, "settings.txt")).Select(Setting));
                     add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
                     add("Last Play: end of the game's log (60 lines)", U.Tail(last + ".log", 60));
                 }
@@ -244,6 +324,8 @@ namespace Ltl
                 if (test != null)
                 {
                     var label = Path.GetFileNameWithoutExtension(test.Name); label = label.Substring(0, label.Length - "-ztrx".Length);
+                    add("Last benchmark: crash record", U.Lines(Lab.R(label + "-crash.txt")));
+                    add("Last benchmark: settings the game was started with", AskedOf(label).Select(Setting));
                     add("Last benchmark: end of the game's log (60 lines)", new[] { "Test: " + label }.Concat(U.Tail(Lab.R(label + "-ztrx.log"), 30)).Concat(U.Tail(Lab.R(label + "-ztrx.err"), 30)));
                 }
                 add("Start-up self-test and PC state", U.Lines(Lab.R("startup-check.txt")).Concat(U.Tail(Lab.R("pc-state.txt"), 1)));
@@ -274,13 +356,20 @@ namespace Ltl
             return (null, null, false);
         }
         internal static string UsedBuild(object run) { var b = Json.S(run, "benchmark_build"); return string.IsNullOrEmpty(b) ? Json.S(run, "build") : b; }
+        // Letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its oldest part, bit by bit, until the relay takes the report.
+        static Dictionary<string, object> Fit(Dictionary<string, object> r)
+        {
+            while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && Json.L(r, "logs").Cast<Dictionary<string, object>>().OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
+                l["text"] = "…" + t.Substring(Math.Max(100, t.Length / 10));
+            return r;
+        }
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)
         {
             var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);
-            r["title"] = Scrub(Cut(title, TitleMax)); r["message"] = Scrub(Cut(message, MessageMax));
-            r["logs"] = (logs ?? new List<KeyValuePair<string, string>>()).Take(8).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList();
+            r["title"] = Say(Cut(title, TitleMax), TitleMax); r["message"] = Say(Cut(message, MessageMax), MessageMax);
+            var kept = (logs ?? new List<KeyValuePair<string, string>>()).Take(LogsMax).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList(); r["logs"] = kept;
             r["fingerprint"] = Hash(Guid.NewGuid().ToString());   // (each its own issue: never merged with another)
-            return r;
+            return Fit(r);
         }
         static string Cut(string s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s.Substring(0, max) : s; }
         // The outbox file (user-*.json), or null. Whatever automatic reports are set to: pressing Send is the consent.
@@ -334,7 +423,7 @@ namespace Ltl
             var o = new List<Issue>();
             try
             {
-                var mine = Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Select(f => Path.GetFileName(f).Split('-')[0]).Distinct().ToList() : new List<string>();
+                var mine = Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Select(f => Path.GetFileName(f).Split('-')[IsUser(f) ? 1 : 0]).Distinct().ToList() : new List<string>();
                 var told = Lab.Get("FixedTold", "").Split(',').ToList();
                 foreach (var i in Issues().Where(x => x.State == "closed" && !told.Contains(x.Number.ToString())))
                     if (mine.Any(fp => i.Body.Contains(fp))) o.Add(i);
@@ -346,6 +435,16 @@ namespace Ltl
         // An open issue labelled build-bug about this build (its name in the title), or null.
         public static Issue BuildBug(string build, List<Issue> issues) => string.IsNullOrEmpty(build) ? null : issues.FirstOrDefault(i => i.State == "open" && i.Labels.Contains("build-bug") && Regex.IsMatch(i.Title, @"(^|[\s\[(])" + Regex.Escape(build) + @"($|[\s\]):,])", RegexOptions.IgnoreCase));
         // A sample, for the first time reports are turned on (what a report holds).
-        public static string Sample() => Json.Write(Make("settings", "Upscaler mode", "example-1.0.0", null, "VICTORY_UPSCALER_MODE=quality", "draws at ×0.580 of the shown size: mode balanced", new[] { "INFO dlss: made render=1485x835 output=2560x1440" }, "(your note, if you add one)"));
+        public static string Sample()
+        {
+            var r = Make("crash", "crash: the graphics card dropped the game", "example-1.0.0", null, "", "the graphics card dropped the game (device removed): the build sent the card something it refused, or the driver was reset", new[] { "exit code: 0x887a0005 (-2005270523)" }, "(your note, if you add one)");
+            string hw(string k) { try { return Os.Pc.Hardware().TryGetValue(k, out var v) ? Convert.ToString(v) : null; } catch (NotOnThisSystem) { return null; } }
+            r["cpu"] = Say(hw("cpu"), 200); r["ram"] = hw("ram_gb") + " GB";
+            var o = new List<KeyValuePair<string, string>>();
+            Add(o, "Crash record", new[] { "crash record of example-1.0.0", "likely cause: the graphics card dropped the game (device removed)", "exit code: 0x887a0005 (-2005270523)", "card at the end: 98% busy, the game held 11200 MB of video memory" });
+            Add(o, "Settings the game was started with", new[] { "VICTORY_UPSCALER_MODE=quality", "VICTORY_FRAME_GENERATION=off" });
+            Add(o, "End of the game's log (60 lines)", new[] { "INFO dlss: made render=1485x835 output=2560x1440", "ERROR gpu: DXGI_ERROR_DEVICE_REMOVED" });
+            r["logs"] = AsSent(o); return Json.Write(r);
+        }
     }
 }

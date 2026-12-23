@@ -142,14 +142,14 @@ namespace Ltl
             // ---- the game's log: shader/pipeline work and when, against the timed start ----
             var logEv = new List<Tuple<double, string>>();
             DateTime startUtc = DateTime.MinValue;
-            foreach (var l in U.Lines(Lab.R(label + "-timed.txt"))) if (l.StartsWith("start_utc=") && DateTime.TryParse(l.Substring(10), U.Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var su)) startUtc = su;
+            var timed = U.Lines(Lab.R(label + "-timed.txt")); foreach (var l in timed) if (l.StartsWith("start_utc=") && DateTime.TryParse(l.Substring(10), U.Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var su)) startUtc = su;
             var gl = dir != null ? Path.Combine(dir, "game-log.txt") : null;
             if (startUtc != DateTime.MinValue && gl != null && File.Exists(gl))
                 foreach (var l in File.ReadLines(gl))
                 {
                     if (l.Length < 28 || l[4] != '-' || !compileRx.IsMatch(l)) continue;
                     var sp = l.IndexOf(' '); if (sp < 0 || !DateTime.TryParse(l.Substring(0, sp), U.Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var lt)) continue;
-                    double s = (lt - startUtc).TotalSeconds; if (s < -1 || s > d.Secs + 1) continue;
+                    if (!(FlightTrim.Flown(timed, (lt - startUtc).TotalSeconds) is double s) || s < -1 || s > d.Secs + 1) continue;
                     logEv.Add(Tuple.Create(s, Regex.Replace(l.Substring(sp).Trim(), @"^(INFO|WARN|DEBUG|ERROR)\s+\S+:\s*", "")));
                 }
             var evAt = logEv.Select(e => e.Item1).OrderBy(x => x).ToArray();   // (sorted once: each spike counts its events by two binary searches)
@@ -203,7 +203,7 @@ namespace Ltl
         internal static Dictionary<string, string> DlssOf(string label)
         {
             var o = new Dictionary<string, string>(); string root = null;
-            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = (Json.At(j, "source") as string) ?? Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch { }
+            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = Json.At(j, "source") as string; if (!Directory.Exists(root)) root = Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch { }
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return o;
             lock (dlssCache) if (dlssCache.TryGetValue(root, out var c)) return c;
             try

@@ -447,7 +447,8 @@ const STEADY: f32 = 2.0;
 
 /// Each tick from the first zone on: has the game's picture been there for a while? Says when it goes and comes back.
 fn picture(s: &mut State, now: Instant) -> bool {
-    let there = call(IS_SCREEN_FADED_IN, &[]).is_some_and(|r| r[0] & 0xFF != 0);
+    // (no answer is no black picture)
+    let there = call(IS_SCREEN_FADED_IN, &[]).is_none_or(|r| r[0] & 0xFF != 0);
     if there == s.dark {
         s.dark = !there;
         log(if there { "bench route: the picture is back" } else { "bench route: the game took the picture away" });
@@ -547,9 +548,14 @@ pub(super) fn tick() {
         }
         Phase::Fly(zone, since) => {
             let t = now.duration_since(since).as_secs_f32();
-            // Black in the first seconds is the game's own fade after loading: the zone is held and timed from its start again.
+            // Black pictures are drawn so fast that the zone would read too high: it is held and timed from its start again.
             let _ = picture(s, now);
-            if s.dark && t < 10.0 && s.again < 3 {
+            if s.dark {
+                if s.again >= 3 {
+                    log("bench route: FAILED: the game's picture went black again and again during the flight");
+                    finish(s);
+                    return;
+                }
                 s.again += 1;
                 log(&format!("bench route: zone {} {} begins again: the picture was black at {t:.1} s", zone + 1, s.route.zones[zone].name));
                 enter(s, zone, now);

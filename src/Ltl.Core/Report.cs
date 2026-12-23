@@ -22,6 +22,7 @@ namespace Ltl
         public string Label, Tree, Exe, Background, ExternalAt, Result, Stage, Memory, StageTimes, Cache;
         public string[] Lines = new string[0];
         public DateTime Started;
+        public string Save;   // (the save it started from: Community.SaveFingerprint)
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
         public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
         public double? InFrontS, TimedSeenS, CoveredS; public string ShownOn; public int ScreenHz;   // (the game's window in front while timed: seconds of the seconds looked at; the screen's refresh)
@@ -62,7 +63,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "3.0.2";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
+        public const string Version = "3.1.0";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
         // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
         // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
         public static bool TestCopy;
@@ -154,7 +155,7 @@ namespace Ltl
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
                 ["measured"] = measured, ["method"] = method, ["route"] = route,
-                ["measurement"] = x.Measurement?.Describe(),
+                ["measurement"] = x.Measurement?.Describe(), ["save_fingerprint"] = x.Save, ["build_fingerprint"] = BuildPrint.Of(x.Exe),
                 ["frames"] = stats,
                 // (a flight's own numbers from the route benchmark, beside PresentMon's: a cross-check)
                 ["route_bench"] = flightPm ? result?.Stats() : null,
@@ -235,7 +236,7 @@ namespace Ltl
                 run["counted"] = false; run["integrity_issue"] = invalid; U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
                 U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {invalid}"); Runner.Event($"{label}: not counted: {invalid}");
             }
-            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
+            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe, BugReport.AskedOf(label), Path.Combine(dir, "game-log.txt"));   // (only when the person turned bug reports on)
             Stats.FromRun(dir, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
             if (rn != "warm") Community.FromRun(dir, label);   // (only when the person turned Share my benchmark results on, and only a fair, uncapped run)
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
@@ -316,7 +317,8 @@ namespace Ltl
         }
 
         static string Fn(object o, string fmt) => o == null ? "" : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d.ToString(fmt, U.Inv) : "";
-        static double? Med(IEnumerable<object> xs) { var a = xs.Select(o => o == null ? (double?)null : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d : (double?)null).Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray(); return a.Length > 0 ? a[a.Length / 2] : (double?)null; }
+        // A build's number from its runs, as the leaderboard takes it (Data.OfRuns); null: no run has it.
+        internal static double? OfRuns(IEnumerable<object> xs) { var a = xs.Select(o => o == null ? (double?)null : U.TryD(Convert.ToString(o, U.Inv), out var d) ? d : (double?)null).Where(v => v != null).Select(v => v.Value).ToArray(); return a.Length > 0 ? Data.OfRuns(a) : (double?)null; }
 
         public static List<object> AllRuns()
         {
@@ -384,7 +386,7 @@ namespace Ltl
                 foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
                 {
                     var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
-                    Func<string, string, string> m = (k, fmt) => { var v = Med(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
+                    Func<string, string, string> m = (k, fmt) => { var v = OfRuns(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
                     var lim = f.Select(x => Json.S(x, "limited_by")).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
                     var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
                     md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_average", "0.0")} | {m("fps_1pct_low", "0.0")} | {m("fps_01pct_low", "0.0")} | {m("frametime_p99_ms", "0.0")} | {m("stutters", "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");

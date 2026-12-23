@@ -151,7 +151,7 @@ namespace Ltl
             if (playMode) return;
             var host = E<Border>("BenchView"); if (host == null) return;
             var board = BoardRows();
-            var sig = BoardSet + "|" + Series + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
+            var sig = BoardSet + "|" + Series + "|" + filters[Series] + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + benchDetail + "|" + benchReady + "|" + ((E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + (int)win.ActualWidth / 40;
             // (and the queue the right rail shows: what is queued, paused or running now)
             try { sig += "|" + string.Join(",", Lab.QueueFiles(Lab.Queue).Select(Path.GetFileName)) + "|" + (Directory.Exists(Lab.Paused) ? string.Join(",", Directory.GetFiles(Lab.Paused, "*.txt").Select(Path.GetFileName)) : "") + "|" + Runner.Current; } catch { }
             if (sig == benchSig) return; benchSig = sig;
@@ -312,12 +312,13 @@ namespace Ltl
                 double gap = lines[i - 1].Fps - lines[i].Fps, noise = Math.Max(lines[i - 1].NoiseKnown ? lines[i - 1].Noise : lines[i - 1].Fps * 0.02, lines[i].NoiseKnown ? lines[i].Noise : lines[i].Fps * 0.02);
                 if (gap <= noise) lines[i].Tie = $"Within the noise of #{lines[i - 1].Rank} ({gap:0.0} fps apart, noise about ±{noise:0.0}): treat them as a tie" + (lines[i].NoiseKnown && lines[i - 1].NoiseKnown ? "" : "\n(one run: the usual 2% noise is assumed)");
             }
-            benchLines = lines.ToList();
+            benchLines = lines.ToList(); var find = filters[Series];
+            lines = foundLines = find == "" ? lines : lines.Where(l => l.Setups.Any(b => (b.Key + " " + b.Build + " " + b.Note).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();   // (after the averages and places are made: the one build found is not #1 for that)
             Func<BuildLine, double> sortBy = benchSort == "low" ? (x => x.Low) : benchSort == "low01" ? (x => x.Low01 ?? -1) : benchSort == "stut" ? (x => x.Stutters ?? 1e9) : benchSort == "noise" ? (x => x.NoiseKnown ? x.Noise : 1e9) : benchSort == "runs" ? (x => (double)x.Runs) : benchSort == "ram" ? (x => x.Ram ?? 1e9) : benchSort == "vram" ? (x => x.Vram ?? 1e9) : benchSort == "smooth" ? (x => x.Smooth ?? -1) : benchSort == "lat" ? (x => x.Lat ?? 1e9) : benchSort == "bound" ? (x => x.Bound == "GPU" ? 2 : x.Bound == "Mixed" ? 1 : x.Bound == "CPU" ? 0 : -1) : benchSort == "fair" ? (x => { var f = FairCached(Timed(x.Best).LastOrDefault() ?? ""); return f?.Ok == true ? 2 : f?.Ok == null ? 1 : 0; }) : (Func<BuildLine, double>)(x => x.Fps);
             if (benchSort == "build") lines = (benchDesc ? lines.OrderByDescending(x => U.Pretty(x.Build)[0]) : lines.OrderBy(x => U.Pretty(x.Build)[0])).ToList();
             else lines = (benchDesc ? lines.OrderByDescending(sortBy) : lines.OrderBy(sortBy)).ThenByDescending(x => x.Fps).ToList();
             var list = new StackPanel();
-            double top = lines.Count > 0 ? lines.Max(x => x.Fps) : 1;
+            double top = benchLines.Count > 0 ? benchLines.Max(x => x.Fps) : 1;
             foreach (var ln in lines) { list.Children.Add(BuildRowView(ln, top)); if (benchOpen.Contains(ln.Build)) list.Children.Add(RunsView(ln)); }
             if (lines.Count == 0) list.Children.Add(filters[Series] != ""
                 ? Empty("No build matches \"" + filters[Series] + "\".", "Clear the search", () => { var hs = E<TextBox>("HeadSearch"); if (hs != null) hs.Text = ""; filters[Series] = ""; SafeRefresh(); })
@@ -388,19 +389,42 @@ namespace Ltl
         // Delete a build's files (to the Recycle Bin, so it can be brought back) after asking; its results stay, hidden with the archived.
         void DeleteBuild(string build, KnownBuild k, List<Tuple<string, string>> setups)
         {
-            var dir = k?.Dir; if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var dir = BuildFolder(k); if (dir == null) return;
             if (playProc != null && !playProc.HasExited && playName == k.Name) { Msg("Close the game first: it is being played.", "Delete build"); return; }
             if (warming == k.Name || Runner.Current != null) { Msg("Wait until the warm-up or the test going on is over.", "Delete build"); return; }
+            var keep = NotOnlyThisBuild(k, dir); if (keep != null) { Msg($"{U.Pretty(build)[0]} is not deleted: {keep}.\n\nIts files are in {dir}", "Delete build"); return; }
+            var bin = Os.Name == "Linux" ? "Trash" : "Recycle Bin";
             long size = 0; try { size = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
-            if (!Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the Recycle Bin, where you can restore it. Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)) return;
+            if (!Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the {bin}, where you can restore it. Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)) return;
             try
             {
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                if (Os.Name == "Linux") LinuxTrash(dir);
+                else Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                 foreach (var a in setups) Data.ToggleArchived(a.Item1, a.Item2);
                 if (playPick == build) playPicked = false; cardsSig = null; buildsStamp = null; refChanged = true; SafeRefresh();
-                Toast("Build deleted", U.Pretty(build)[0] + " is in the Recycle Bin", Txt2C, null);
+                Toast("Build deleted", U.Pretty(build)[0] + " is in the " + bin, Txt2C, null);
             }
             catch (Exception e) { Msg("Could not delete it: " + e.Message, "Delete build"); }
+        }
+        string BuildFolder(KnownBuild k) { var dir = KnownBuild.FolderOf(k, allBuilds ?? new List<KnownBuild>()); return Directory.Exists(dir ?? "") ? dir : null; }
+        // Why a build's folder may not be deleted: it holds more than that build (a program picked straight from Downloads has that whole
+        // folder as its own). Null: it may.
+        string NotOnlyThisBuild(KnownBuild k, string dir)
+        {
+            if ((k.Info ?? "").StartsWith("preset of ")) return "it is a " + k.Info + ", with no files of its own";
+            bool holds(string f) => !string.IsNullOrEmpty(f) && Paths.In(f, dir);
+            if (holds(Lab.Root) || holds(Lab.Data) || holds(Lab.Builds) || holds(Lab.MySave) || holds(Lab.BenchSave)) return "its folder also holds the Test Lab's files";
+            if (holds(Lab.GameDir) || holds(Lab.Ps5Dir)) return "its folder also holds the game's files";
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (Path.GetDirectoryName(dir) == null || new[] { home, Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) }.Any(holds)) return "its folder also holds other files of yours";
+            var other = KnownBuild.AlsoIn(dir, k, allBuilds ?? new List<KnownBuild>());
+            return other == null ? null : $"its folder also holds {U.PrettyFull(other.Name)}";
+        }
+        // (gio is part of GLib, which every desktop has; it says itself why it could not)
+        static void LinuxTrash(string dir)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio") { UseShellExecute = false, RedirectStandardError = true }; foreach (var a in new[] { "trash", "--", dir }) psi.ArgumentList.Add(a);
+            using (var p = System.Diagnostics.Process.Start(psi)) { var said = p.StandardError.ReadToEnd(); p.WaitForExit(); if (p.ExitCode != 0) throw new IOException(said.Trim()); }
         }
         // Open folder, Rename, Archive; a row adds what is about that setup.
         ContextMenu BuildMenu(string build, BoardRow r)
@@ -436,7 +460,7 @@ namespace Ltl
             var all = new[] { "X", "S" }.SelectMany(s => (E<ItemsControl>("Board" + s).ItemsSource as List<BoardRow>) ?? new List<BoardRow>()).ToList();
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
             add(isArch ? "Bring back" : playMode ? "Hide" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
-            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), k != null && Directory.Exists(k.Dir ?? ""));
+            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), BuildFolder(k) != null);
             if (r == null) return m;
             // about this setup
             m.Items.Add(new Separator());
@@ -772,7 +796,7 @@ namespace Ltl
             top.Children.Add(stats); body.Children.Add(top);
             // frame times
             var fc = Caps("Frame times"); fc.Margin = new Thickness(0, 18, 0, 6); body.Children.Add(fc);
-            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx("No frame times for this run (not timed by PresentMon).", 13, Txt3C));
+            if (f != null) { body.Children.Add(FrameChart(new List<Tuple<string, string, string>> { Tuple.Create(label, AccC, "") }, 200, false, true)); } else body.Children.Add(Tx(Runner.Current != null ? "Its frame times are read when the test that is running is over." : readPending > 0 ? "Reading its frame times…" : "No frame times for this run (not timed by " + (Os.Name == "Linux" ? "the Lab's frame timer" : "PresentMon") + ").", 13, Txt3C));
             if (f != null)
             {
                 var two = new Grid { Margin = new Thickness(0, 18, 0, 0) }; two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); two.ColumnDefinitions.Add(new ColumnDefinition());

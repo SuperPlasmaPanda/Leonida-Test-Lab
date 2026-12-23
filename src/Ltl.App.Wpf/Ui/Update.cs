@@ -195,7 +195,7 @@ namespace Ltl
                     // download, with MB and percent
                     Directory.CreateDirectory(dir); var zip = Path.Combine(dir, "update" + (Os.Name == "Linux" ? ".tar.gz" : ".zip"));
                     step(1, "starting");
-                    var req = (HttpWebRequest)WebRequest.Create(url); req.UserAgent = "Leonida-Test-Lab";
+                    var req = (HttpWebRequest)WebRequest.Create(url); req.UserAgent = "Leonida-Test-Lab"; req.ReadWriteTimeout = 30000;   // (5 minutes else)
                     using (var resp = req.GetResponse())
                     using (var src = resp.GetResponseStream())
                     using (var dst = File.Create(zip))
@@ -238,10 +238,15 @@ namespace Ltl
                     // (refused while a game or a test runs: then nothing is copied, so the running program and its Data\App stay matched)
                     w.Dispatcher.Invoke(() =>
                     {
+                        if (cancel) { end("Stopped. Nothing was changed.", false); return; }
                         if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end("The new version is ready. A game is running: close it, then press Update again.", false); return; }
                         if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return; }
                         if (Runner.Warming != null) { end("The new version is ready. Shaders are being warmed up: press Update again when that is done (or Stop it).", false); return; }
                         step(3, null);
+                        // (what is replaced is kept first: an install that fails half-way puts all of it back)
+                        var from = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory; var before = Path.Combine(dir, "before");
+                        try { KeepParts(from, here, before); }
+                        catch (Exception ex) { end("Could not keep a copy of the files in use (" + ex.Message + "). Nothing was changed.", false); return; }
                         // (here, on the window's thread, right after the checks: no test can start in between, as a request read
                         //  seconds later could find. The program first, then its files: one that fails puts the program back.)
                         Runner.Stop();
@@ -249,17 +254,39 @@ namespace Ltl
                         if (swapErr != null) { EnsureRunner(false); end("Could not put the new program in place (" + swapErr + "). Nothing was changed.", false); return; }
                         try
                         {
-                            CopyParts(Path.GetDirectoryName(newExe));
+                            CopyParts(from);
                         }
-                        catch (Exception ex) { try { UnswapProgram(kept); } catch { } EnsureRunner(false); end("Could not install its files (" + ex.Message + "). The program in use was kept.", false); return; }
+                        catch (Exception ex)
+                        {
+                            // (the new program stays when the old one's name cannot be given back: it puts its own files in at its first start, FinishUpdate)
+                            Exception stays = null; try { UnswapProgram(kept); } catch (Exception e) { stays = e; }
+                            PutBack(before, here); EnsureRunner(false);
+                            end("Could not install its files (" + ex.Message + "). " + (stays == null ? "The program in use was kept." : "The new program is in place already (" + stays.Message + "): close the Test Lab and open it again, and it finishes the update."), false); return;
+                        }
+                        try { Directory.Delete(before, true); } catch { }
                         step(3, "ok");
                         // restart: the Test Lab swaps its program and opens again
                         step(4, $"to {newest.Number}"); over = true; close.IsEnabled = false; U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version} to {newest.Number}: installed, restarting");
                         updateWith = null; restarting = true; Directory.CreateDirectory(Lab.R("agent-requests"));   // (the window restarts on its next tick, already as the new program)
                     });
                 }
-                catch (Exception ex) { end("Could not update: " + ex.Message, false); }
+                catch (Exception ex) { end(cancel ? "Stopped. Nothing was changed." : "Could not update: " + ex.Message, false); }
             });
+        }
+        // The files beside the program that an update replaces (as CopyParts), copied to "kept" and, when it fails, back again:
+        // else the version in use went on with some of the new version's parts.
+        internal static void KeepParts(string from, string here, string kept)
+        {
+            if (Directory.Exists(kept)) Directory.Delete(kept, true); Directory.CreateDirectory(kept); var app = Path.Combine(from, "Data", "App");
+            foreach (var f in Directory.GetFiles(from).Where(f => Path.GetFileName(f) != Updates.Program).Concat(Directory.Exists(app) ? Directory.GetFiles(app, "*", SearchOption.AllDirectories) : new string[0]))
+            {
+                var name = Path.GetRelativePath(from, f); var old = Path.Combine(here, name); if (!File.Exists(old)) continue;
+                var to = Path.Combine(kept, name); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(old, to, true);
+            }
+        }
+        internal static void PutBack(string kept, string here)
+        {
+            foreach (var f in Directory.GetFiles(kept, "*", SearchOption.AllDirectories)) try { File.Copy(f, Path.Combine(here, Path.GetRelativePath(kept, f)), true); } catch (Exception e) { Diagnostics.Log("put a file back after an update that failed", e); }
         }
     }
 }

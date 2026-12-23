@@ -18,6 +18,7 @@ namespace Ltl
         // exe: the game's program; tree: the build's folder; since: when the game was started; logs: the game's own
         // output files; last: the last reading of the game (card use, video memory); commitPct: Windows' committed
         // memory as a share of its limit at the end. Never throws: a crash record must not break the run.
+        internal const string LastLines = "last lines of the game's own output:";   // (the record's last part starts here)
         public const long DumpLimit = 300L << 20;   // bytes
         public static string SmallDumps => Path.Combine(Lab.Results, "small-dumps");   // (Linux: the Lab's own dumps, waiting for their record)
         public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct, int? exitCode = null)
@@ -43,7 +44,7 @@ namespace Ltl
                     else if (d.Length <= DumpLimit && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); CopyDump(d.FullName, to); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
                     else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
                 }
-                o.Add("last lines of the game's own output:");
+                o.Add(LastLines);
                 foreach (var lf in logs.Where(File.Exists)) foreach (var l in Tail(lf, 20)) o.Add("  " + (l.Length > 300 ? l.Substring(0, 300) + " …" : l));
             }
             catch (Exception ex) { o.Add("the record is incomplete: " + ex.Message); }
@@ -77,7 +78,7 @@ namespace Ltl
         // Linux: a program ended by a signal has 128 + its number as exit code. null: it ended by itself.
         internal static string Signal(int code) => code == 134 ? "SIGABRT" : code == 139 ? "SIGSEGV" : code == 135 ? "SIGBUS" : code == 132 ? "SIGILL" : code == 136 ? "SIGFPE" : code == 133 ? "SIGTRAP" : code == 137 ? "SIGKILL" : code == 143 ? "SIGTERM" : null;
         // What a program's exit code or exception code means, in plain words.
-        internal static string CodeWords(string code) => code == "SIGSEGV" || code == "SIGBUS" ? "read or wrote memory it must not (" + code + ")" : code == "SIGILL" ? "ran a CPU instruction this processor does not have" : code == "SIGFPE" ? "divided by zero" : code == "SIGABRT" ? "stopped itself (SIGABRT)" : code == "SIGTRAP" ? "stopped itself on a check of its own (SIGTRAP)" : code == "SIGKILL" ? "was ended from outside (SIGKILL: by a person, or by Linux when memory runs out)" : code == "SIGTERM" ? "was asked to end from outside (SIGTERM)" : code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
+        internal static string CodeWords(string code) => code == "SIGSEGV" || code == "SIGBUS" ? "read or wrote memory it must not (" + code + ")" : code == "SIGILL" ? "ran a CPU instruction this processor does not have" : code == "SIGFPE" ? "divided by zero" : code == "SIGABRT" ? "stopped itself (SIGABRT)" : code == "SIGTRAP" ? "stopped itself on a check of its own (SIGTRAP)" : code == "SIGKILL" ? "was ended from outside (SIGKILL: by a person, or by Linux when memory runs out)" : code == "SIGTERM" ? "was asked to end from outside (SIGTERM)" : code == "0xc0000005" ? "read or wrote memory it must not (access violation)" : code == "0xc00000fd" ? "ran out of stack" : code == "0xc0000409" ? "stopped itself after finding its own memory damaged" : code == "0xc000001d" ? "ran a CPU instruction this processor does not have" : code == "0xc000013a" ? "was closed from outside (Ctrl+C, or its console window was closed)" : code == "0xe06d7363" ? "threw an error nothing caught" : "crashed (" + code + ")";
 
         // The likely cause, most certain sign first. null when the record holds no sign at all.
         public static string Cause(string record)
@@ -85,7 +86,7 @@ namespace Ltl
             record = record ?? "";
             var vram = Regex.Match(record, @"\((\d+)% of the card's"); var commit = Regex.Match(record, @"(?:windows|linux) memory at the end: (\d+)%");
             var exc = Regex.Match(record, @"exception: (0x[0-9a-f]+|SIG[A-Z]+) in ([^\r\n(]+)"); string code = exc.Groups[1].Value, mod = exc.Groups[2].Value.Trim();
-            string head = record.Split(new[] { "last lines of the game's own output:" }, StringSplitOptions.None)[0], tail = record.Substring(head.Length);
+            string head = record.Split(new[] { LastLines }, StringSplitOptions.None)[0], tail = record.Substring(head.Length);
             // (a game that ends on a DirectX error returns that error as its exit code: DXGI's device removed 0x887a0005,
             //  hung 0x887a0006, reset 0x887a0007 are read the same as when Windows reports them)
             var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)"); string exitHex = exit.Success ? exit.Groups[1].Value : "";
@@ -130,6 +131,7 @@ namespace Ltl
             {
                 if (Regex.Match(head, @"ended by (SIG[A-Z]+)") is Match sig && sig.Success) return "the game " + CodeWords(sig.Groups[1].Value) + ", with nothing in the kernel's log";
                 string hex = exit.Groups[1].Value; long n = Convert.ToInt64(hex, 16);
+                if (n == 0xFFFFFFFFL) return "the game was ended from outside, or by an error of its own (exit code -1), with nothing in its own output";
                 if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + $", with no error report from {Os.Name}";
                 if (n >= 0x80000000L) return $"the game stopped on the error code {hex}, a Windows or DirectX error, with no error report from Windows";
                 if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from " + Os.Name + " and nothing in its own output";

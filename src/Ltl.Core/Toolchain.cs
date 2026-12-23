@@ -53,7 +53,7 @@ namespace Ltl
         public static bool HasFullCpp() => VsPath() != "" || File.Exists(Path.Combine(FullDir, "parts", "sdk.done")) && Directory.Exists(Path.Combine(FullDir, "VC", "Tools", "MSVC"));
 
         // What compiling needs (the Tools window: on this PC or not).
-        public static bool HasCpp() => HasFullCpp() || Directory.Exists(LibsDir);
+        public static bool HasCpp() => HasFullCpp() || File.Exists(Path.Combine(LibsDir, "parts", "sdk.done"));   // (its last mark: a download cut off half way has the folder already)
         // What compiling needs, got into Tools the first time. full: Microsoft's whole C++ compiler; otherwise
         // only its libraries, linked with the linker that comes with Rust
         // (a much smaller download). minimalOnly: for checking that small set on a PC that has more.
@@ -253,7 +253,7 @@ namespace Ltl
             if (!exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;   // (a Linux program has no use for it)
             Os.OnlyWindows("putting the Visual C++ runtime beside a game");
             var win = Environment.GetEnvironmentVariable("windir");
-            if (File.Exists(Path.Combine(win, "System32", "vcruntime140.dll"))) return;
+            if (new[] { "vcruntime140.dll", "vcruntime140_1.dll" }.All(f => File.Exists(Path.Combine(win, "System32", f)))) return;   // (one from before 2019 has only the first, and a game built since needs both)
             var rt = Path.Combine(Lab.Tools, "Microsoft C++ runtime");
             if (!Directory.Exists(rt) || Directory.GetFiles(rt, "vcruntime140*.dll").Length == 0)
             {

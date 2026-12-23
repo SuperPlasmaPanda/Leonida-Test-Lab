@@ -15,15 +15,15 @@ export const RESULTS_PER_DAY = 60;
 // board: Windows measures with PresentMon, Linux with the Lab's own Vulkan layer, so they are setups of their own.
 export const SYSTEMS = ["windows", "linux"];
 
-// text from a PC: no control characters, no markup, trimmed and cut to max
-const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+// text from a PC: no control characters, none that is invisible or turns the text around, no markup, trimmed and cut to max
+const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 
 export function validateResult(r, scrub = s => s) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return "not a JSON object";
   if (r.schema !== 1) return "unknown schema";
   if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
-  if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(r.lab_version || "")) return "bad lab_version";
   if (!TESTS.includes(r.test)) return "unknown test";
   if (!MODES.includes(r.dlss_mode)) return "unknown dlss_mode";
   if (typeof r.rr !== "boolean") return "bad rr";
@@ -49,7 +49,7 @@ export function validateResult(r, scrub = s => s) {
   if (r.low_01 != null && !num(r.low_01, 0.01, r.low_1 * 1.05)) return "bad low_01";
   if (r.stutters != null && !(Number.isInteger(r.stutters) && num(r.stutters, 0, 100000))) return "bad stutters";
   if (r.frametime_p99_ms != null && !num(r.frametime_p99_ms, 1, 2000)) return "bad frametime_p99_ms";
-  if (!num(r.seconds, 20, 3600)) return "bad seconds";
+  if (!num(r.seconds, 19.5, 3600)) return "bad seconds";   // (a test of 20 s, the shortest, less what its start and end cost: the Lab's limit too, Community.MinSeconds)
   if (r.gpu_vram_gb != null && !num(r.gpu_vram_gb, 0, 256)) return "bad gpu_vram_gb";
   // how long the CPU and the card were busy per frame (medians, PresentMon): what held this PC back
   for (const k of ["cpu_busy_ms", "gpu_busy_ms"]) if (r[k] != null && !num(r[k], 0, 2000)) return "bad " + k;
@@ -69,7 +69,7 @@ export function validateResult(r, scrub = s => s) {
   if (r.frame_hist != null) { const why = checkHist(r); if (why) return why; }
   for (const k of ["fps_median", "fps_average", "low_1", "low_01", "stutters", "frametime_p99_ms", "seconds", "gpu_vram_gb", "ram_gb", "cpu_busy_ms", "gpu_busy_ms"]) out[k] = r[k] ?? null;
   // what the run changed from its build's defaults (the Lab works it out: Community.Changes): the board's *. None: null
-  const ch = checkChanges(r.changes); if (typeof ch === "string") return ch;
+  const ch = checkChanges(r.changes, scrub); if (typeof ch === "string") return ch;
   out.changes = ch ? JSON.stringify(ch) : null;
   return settle(out, r.frame_hist);
 }
@@ -77,7 +77,8 @@ export function validateResult(r, scrub = s => s) {
 // changes: [{setting, value, why?}, ...] (at most 10): a setting name in capitals, its value and why, plain short text.
 // Answers the clean list sorted by setting, null for none, or an error string.
 export const MAX_CHANGES = 10;
-export function checkChanges(c) {
+export function checkChanges(c, scrub = s => s) {
+  const own = s => scrub("v=" + s).slice(2).replace(/<(\w+)>/g, "($1)");   // (a value can be a file or a folder of the person's: "(path)")
   if (c == null) return null;
   if (!Array.isArray(c) || c.length > MAX_CHANGES) return "bad changes";
   const out = [];
@@ -86,8 +87,9 @@ export function checkChanges(c) {
     if (typeof x.setting !== "string" || !/^[A-Z][A-Z0-9_]{1,59}$/.test(x.setting)) return "bad changes: setting";
     if (typeof x.value !== "string" || x.value.length > 60 || clean(x.value, 60) !== x.value) return "bad changes: value";
     if (x.why != null && (typeof x.why !== "string" || x.why.length > 60 || !clean(x.why, 60))) return "bad changes: why";
+    const value = own(x.value);
     if (out.some(o => o.setting === x.setting)) return "bad changes: a setting twice";
-    out.push(x.why == null ? { setting: x.setting, value: x.value } : { setting: x.setting, value: x.value, why: clean(x.why, 60) });
+    out.push(x.why == null ? { setting: x.setting, value } : { setting: x.setting, value, why: clean(own(x.why), 60) });
   }
   out.sort((a, b) => a.setting < b.setting ? -1 : a.setting > b.setting ? 1 : 0);
   return out.length ? out : null;
@@ -103,11 +105,13 @@ export function checkHist(r) {
   const h = r.frame_hist;
   if (!Array.isArray(h) || h.length > 4000 || h.some(p => !Array.isArray(p) || p.length !== 2 || !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0] < 0 || p[0] > 20000 || p[1] < 1)) return "bad frame_hist";
   const sorted = [...h].sort((a, b) => a[0] - b[0]), n = sorted.reduce((a, p) => a + p[1], 0);
-  if (n < 30 * 20) return "too few frames";
+  if (n < 19.5 * 10) return "too few frames";   // (20 s, the shortest test, at 10 fps: a slow PC's run counts too)
   const at = q => { let c = 0; for (const [b, k] of sorted) { c += k; if (c > n * q) return b / 2 + 0.25; } return sorted[sorted.length - 1][0] / 2 + 0.25; };
   const med = at(0.5), p99 = at(0.99), secs = sorted.reduce((a, [b, k]) => a + (b / 2 + 0.25) * k, 0) / 1000;
-  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3) return "fps_median doesn't fit the frame times";
-  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3) return "low_1 doesn't fit the frame times";
+  // (a bucket is half a millisecond wide, its middle up to 0.25 ms off: at 200 fps that alone is 10 fps)
+  const off = fps => fps * fps * 0.25 / 1000;
+  if (Math.abs(1000 / med - r.fps_median) > r.fps_median * 0.04 + 0.3 + off(r.fps_median)) return "fps_median doesn't fit the frame times";
+  if (Math.abs(1000 / p99 - r.low_1) > r.low_1 * 0.06 + 0.3 + off(r.low_1)) return "low_1 doesn't fit the frame times";
   if (Math.abs(secs - r.seconds) > r.seconds * 0.1 + 1) return "seconds don't fit the frame times";
   return null;
 }
@@ -129,7 +133,8 @@ const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([cha
 // One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
 // "0.7.0 · hotfix2") would split into rows of their own. Names that match once case, spaces and punctuation are ignored
 // take the newest spelling (rows come newest first).
-export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// (letters of every alphabet: two names in Chinese or Cyrillic are not one name)
+export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // ("v0.9.1" is "0.9.1": some builds name themselves with the v; the same rule as the website's. What was sent stays stored.)
 export const plainVersion = s => String(s ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
 export function sameNames(rows) {

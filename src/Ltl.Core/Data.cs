@@ -46,8 +46,10 @@ namespace Ltl
         internal static bool Over(string status)
         {
             var s = (status ?? "").Trim();
-            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Regex.IsMatch(s, @"\(\d+%, \d\d:\d\d\)$");
+            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Going(s);
         }
+        // A test's status while it goes on ends in how far it is and how long it took: "(85%, 05:00)", over an hour "(85%, 75:12)" and "(85%, 125:00)" (Runner.Minutes).
+        public static bool Going(string status) => Regex.IsMatch(status ?? "", @"\(\d+%, \d+:\d\d\)$");
 
         // What was read of a run is kept until the Lab closes. A run done again under its name has new files: when a try starts
         // (the earlier one's files are deleted) and when it ends, all that was kept of it is dropped, here and in the window.
@@ -68,7 +70,7 @@ namespace Ltl
         public static void ResetIndex() { imgIndex = null; }
         public static Dictionary<string, List<FileInfo>> Index()
         {
-            if (imgIndex != null) return imgIndex;
+            var had = imgIndex; if (had != null) return had;   // (read once: a refresh of the window empties it at any moment)
             var d = new Dictionary<string, List<FileInfo>>();
             try
             {
@@ -296,6 +298,18 @@ namespace Ltl
             return map;
         }
 
+        // Whether a build's program has come into a folder in Builds that was made in the last half hour and is not listed yet: a
+        // folder is made first and unpacked into for minutes after, and only its making shows in the Builds folder's own time.
+        public static bool BuildArrived(IEnumerable<KnownBuild> listed, string builds, DateTime utc)
+        {
+            try
+            {
+                return Directory.Exists(builds) && Directory.GetDirectories(builds).Any(t => !U.Leaf(t).StartsWith("_") && (utc - Directory.GetCreationTimeUtc(t)).TotalMinutes < 30
+                    && !listed.Any(b => string.Equals(b.Name, U.Leaf(t), StringComparison.OrdinalIgnoreCase) || BuildSettings.Inside(b.Dir, t)) && Engine.FindExe(t) != null);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
+        }
+
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
         static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)
         public static List<KnownBuild> KnownBuilds()
@@ -345,7 +359,7 @@ namespace Ltl
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
-                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there)
+                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there; nor is one that is gone: an update can bring a program of another name)
                         if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));

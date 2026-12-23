@@ -54,6 +54,7 @@ namespace Ltl
 #if TESTCOPY
             Report.TestCopy = true;
 #endif
+            U.OneLanguage();
             Os.Use(new LinuxPlatform()); LabScreen.Now = new WindowScreen(); NotOnThisSystem.Told = Diagnostics.Missing;
             string folder = null;
             if (args.Length > 1 && args[0] == "--lab") { folder = Path.GetFullPath(args[1]); args = args.Skip(2).ToArray(); if (!Directory.Exists(folder)) { Console.Error.WriteLine("There is no folder " + folder); return 1; } }

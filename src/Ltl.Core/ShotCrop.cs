@@ -21,8 +21,8 @@ namespace Ltl
             while (rt > r.Right - r.Width * 0.2 && blackCol(rt)) rt--;
             while (tp < r.Top + r.Height * 0.2 && blackRow(tp)) tp++;
             while (bt > r.Bottom - r.Height * 0.2 && blackRow(bt)) bt--;
-            // (a dark picture, a black loading screen, is not all bars: then only the client area is cut)
-            if (rt - l < r.Width / 2 || bt - tp < r.Height / 2) return r;
+            // (a dark picture, a black loading screen, is not all bars: black as far as was looked from every side, and only the client area is cut)
+            if (l >= r.Left + r.Width * 0.2 && rt <= r.Right - r.Width * 0.2 && tp >= r.Top + r.Height * 0.2 && bt <= r.Bottom - r.Height * 0.2) return r;
             return new Rectangle(l, tp, rt - l + 1, bt - tp + 1);
         }
         // What to leave out at the top when comparing a stored shot: 0.04 for one taken before 13 Dec 2026 (a title bar:

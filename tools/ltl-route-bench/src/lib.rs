@@ -311,3 +311,52 @@ pub extern "C" fn ltl_route_start_from_thread() {
     let _ = writeln!(std::io::stderr(), "bench route: universal host started (ok={ok}, root={})", root.display());
     let _ = std::io::stderr().flush();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static BLACK: AtomicBool = AtomicBool::new(false);
+
+    // A stand-in game: its picture goes black as soon as a zone is timed, and comes back once the zone is held again.
+    unsafe extern "C" fn said(_: *mut c_void, _: i32, text: StrView) {
+        let text = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text.data, text.len) }).into_owned();
+        if text.contains("clock 1 start") {
+            BLACK.store(true, Relaxed);
+        } else if text.contains("loading (") {
+            BLACK.store(false, Relaxed);
+        }
+        SAID.lock().unwrap().push(text);
+    }
+    unsafe extern "C" fn native(_: *mut c_void, hash: u64, ctx: *mut NativeCtx) -> i32 {
+        unsafe { (*ctx).returns[0] = if hash == IS_SCREEN_FADED_IN { u64::from(!BLACK.load(Relaxed)) } else { u64::from(50.0_f32.to_bits()) } };
+        0
+    }
+    unsafe extern "C" fn add(_: *mut c_void, _: TickFn, _: *mut c_void, _: *mut Handle) -> i32 { 0 }
+    unsafe extern "C" fn drop_it(_: *mut c_void, _: Handle) -> i32 { 0 }
+
+    #[test]
+    fn a_picture_that_keeps_going_black_is_never_timed() {
+        let none = std::ptr::null();
+        let mut host = HostApi {
+            size: std::mem::size_of::<HostApi>() as u32, abi_major: 1, abi_minor: 1, ctx: std::ptr::null_mut(), log: said, register_tick: add, unregister_tick: drop_it,
+            query_capability: none, register_ui: none, unregister_ui: none, invoke_native: native, invoke_interface: none, resolve_native_name: none,
+        };
+        HOST.store(&mut host, Relaxed);
+        let file = std::env::temp_dir().join(format!("ltl-black-{}.txt", std::process::id()));
+        std::fs::write(&file, "start 0\nsettle 0\nzone a 1\np 0 1 2 3 0 0\np 1 2 2 3 0 0\n").unwrap();
+        bench::load_file(&file);
+        let _ = std::fs::remove_file(&file);
+        let from = std::time::Instant::now();
+        while bench::on() && from.elapsed().as_secs() < 30 {
+            bench::tick();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        HOST.store(std::ptr::null_mut(), Relaxed);
+        let said = SAID.lock().unwrap();
+        assert_eq!(said.iter().filter(|l| l.contains("begins again")).count(), 3, "{said:#?}");
+        assert!(said.last().unwrap().contains("FAILED: the game's picture went black") && !said.iter().any(|l| l.contains("result-v1")), "{said:#?}");
+    }
+}

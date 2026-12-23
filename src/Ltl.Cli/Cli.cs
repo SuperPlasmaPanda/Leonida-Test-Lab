@@ -18,6 +18,7 @@ namespace Ltl
     {
         static int Main(string[] args)
         {
+            U.OneLanguage();
             if (!OperatingSystem.IsLinux()) { Console.Error.WriteLine("ltl is the Linux program. On Windows, use \"Leonida Test Lab.exe\" agent."); return 1; }
             Os.Use(new LinuxPlatform()); NotOnThisSystem.Told = Diagnostics.Missing;
             string folder = null;
@@ -59,6 +60,9 @@ namespace Ltl
                     }
                     Runner.Stop(); for (int i = 0; i < 100 && Runner.Running; i++) System.Threading.Thread.Sleep(100);
                     Show(events, seen); File.Delete(Lab.R("window-heartbeat.txt"));
+                    // (a shader warm-up that was cut off waits there with the tests behind it: said, or the run looks finished)
+                    int paused = Lab.QueueFiles(Lab.Paused).Length;
+                    if (paused > 0) Console.WriteLine($"{paused} test{(paused == 1 ? " is" : "s are")} paused and did not run. To go on: ltl pause_queue '{{\"resume\":true}}', then ltl run");
                 }
             }
             return 0;

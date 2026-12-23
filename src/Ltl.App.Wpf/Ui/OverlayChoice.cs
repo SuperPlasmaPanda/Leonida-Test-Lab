@@ -35,9 +35,9 @@ namespace Ltl
         internal static void WithoutOverlay(Action take)
         {
             var ui = Current; Overlay o = ui?.overlay; bool hid = false;
-            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
+            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { o.Aside = true; if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
             if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
-            try { take(); } finally { if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } }
+            try { take(); } finally { if (o != null) { o.Aside = false; if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } } }
         }
         internal static void BenchOverlayOff() { var ui = Current; if (ui?.win == null) return; try { ui.win.Dispatcher.BeginInvoke(new Action(() => { if (ui.overlay != null && Runner.PlayPid == 0) ui.OverlayStop(); })); } catch { } }
     }
@@ -45,7 +45,7 @@ namespace Ltl
     // The overlay's key in Play: "~", "F8", "Ctrl+Shift+O"... (setting OverlayKey).
     static class OverlayKey
     {
-        public static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
+        static string Shown() { var k = Lab.Get("OverlayKey", "~").Trim(); return k == "`" ? "~" : k; }
         // (a key in Settings.txt that is none: "~", as Settings itself keeps)
         public static string InUse() => Parse(Shown(), out _, out _) ? Shown() : "~";
         public static bool Parse(string text, out uint mods, out uint vk)

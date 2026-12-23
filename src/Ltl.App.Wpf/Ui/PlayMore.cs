@@ -27,7 +27,7 @@ namespace Ltl
                 var f = SessionsFile; bool fresh = !File.Exists(f);
                 // (3.0: a column for the system; a file from before gets it in its first line, its old sessions count as Windows ones)
                 if (!fresh) { var all = File.ReadAllText(f); int nl = all.IndexOf('\n'); var head = (nl < 0 ? all : all.Substring(0, nl)).TrimEnd('\r'); if (!head.EndsWith(",system")) File.WriteAllText(f, head + ",system" + (nl < 0 ? "\r\n" : all.Substring(nl).StartsWith("\n") && nl > 0 && all[nl - 1] == '\r' ? "\r" + all.Substring(nl) : all.Substring(nl))); }
-                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end,system\r\n" : "") + string.Join(",", new[] { build, start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";"), Community.OwnSystem }) + "\r\n");
+                File.AppendAllText(f, (fresh ? "build,start,seconds,exit_code,end,system\r\n" : "") + string.Join(",", new[] { U.CsvField(build), start.ToString("s"), secs.ToString(), code.ToString(), (end ?? "").Replace(",", ";"), Community.OwnSystem }) + "\r\n");
             }
             catch { }
         }
@@ -91,11 +91,15 @@ namespace Ltl
             playTools = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             outer.Children.Insert(outer.Children.IndexOf(hero) + 1, playTools);
             playNote = new TextBox { Background = Brush(SurfC), Foreground = Brush(TxtC), CaretBrush = Brush(TxtC), BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 34, Visibility = Visibility.Collapsed, ToolTip = "Your notes for this build (saved as you leave the box)" };
-            playNote.LostFocus += (s, e) => { if (playNote.Tag is string b) { Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); if (playNote.Text.Trim() == "") playNote.Visibility = Visibility.Collapsed; } };
+            playNote.LostFocus += (s, e) => { if (playNote.Tag is string b) { KeepNote(b); if (playNote.Text.Trim() == "") playNote.Visibility = Visibility.Collapsed; } };
             // (closing the window raises no LostFocus: a note being typed is kept then too)
-            win.Closing += (s, e) => { if (playNote.IsKeyboardFocusWithin && playNote.Tag is string b) Lab.Set("Note:" + b, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); };
+            win.Closing += (s, e) => { if (playNote.IsKeyboardFocusWithin && playNote.Tag is string b) KeepNote(b); };
             outer.Children.Insert(outer.Children.IndexOf(playTools) + 1, playNote);
         }
+
+        // A note is one line of Settings.txt: a new line in it is written \n and a \ is written \\ (an older note's single \ stays one).
+        void KeepNote(string build) => Lab.Set("Note:" + build, playNote.Text.Replace("\r", "").Replace("\\", "\\\\").Replace("\n", "\\n"));
+        static string NoteText(string kept) => Regex.Replace(kept ?? "", @"\\([\\n])", m => m.Groups[1].Value == "n" ? "\n" : "\\");
 
         void FillPlayMore(KnownBuild k, string build)
         {
@@ -125,8 +129,8 @@ namespace Ltl
                 // tools: one quiet row (what the build has, what it offers), the rest in More; the warm-up lives beside Play
                 playTools.Children.Clear(); playTools.Visibility = Visibility.Visible;
                 bool pinned = Pins().Contains(build);
-                var note = (Lab.Get("Note:" + build, "") ?? "").Replace("\\n", "\n");
-                if (playNote.Tag is string was && was != build && playNote.IsKeyboardFocusWithin) { Lab.Set("Note:" + was, playNote.Text.Replace("\r", "").Replace("\n", "\\n")); playNote.Text = note; }   // (the note being typed is the old build's: kept there, not carried to this one)
+                var note = NoteText(Lab.Get("Note:" + build, ""));
+                if (playNote.Tag is string was && was != build && playNote.IsKeyboardFocusWithin) { KeepNote(was); playNote.Text = note; }   // (the note being typed is the old build's: kept there, not carried to this one)
                 playNote.Tag = build; if (!playNote.IsKeyboardFocusWithin) playNote.Text = note; playNote.Visibility = note.Trim() != "" || playNote.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
                 if (k != null)
                 {
@@ -426,6 +430,7 @@ namespace Ltl
             if (Runner.Cleaning) { Toast("Not now", "Wait for Free up space to finish", Txt2C, null); return; }
             if (WarmCmd(k.Exe, () => { }) == null) { Toast("No warm-up in this build", "It makes its shaders while you play", Txt2C, null); return; }
             if (warming != null) return;
+            if (runtimesFor != null) { Toast("Not now", $"{runtimesFor} starts when its runtimes are downloaded: warm up when it is closed", Txt2C, null); return; }
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
             var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-preload.log")); Directory.CreateDirectory(Path.GetDirectoryName(log)); string dir = CacheOf(k);
             warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; playMoreSig = null; FillPlayMore(k, k.Name);
@@ -438,7 +443,7 @@ namespace Ltl
                     // settings, then its Play settings (empty: not passed), the game folder, its cache, its own names, its defaults.
                     var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; bool ours(string key) => key.StartsWith("VICTORY_") || (!string.IsNullOrEmpty(eng.Env) && key.StartsWith(eng.Env));
                     var env = new Dictionary<string, string>();
-                    foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
+                    foreach (var l in LauncherOptions(k).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
                     foreach (var kv in PlayOverrides(k.Name)) { if (!ours(kv.Key)) continue; if (kv.Value == "") env.Remove(kv.Key); else env[kv.Key] = kv.Value; }
                     env["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { Directory.CreateDirectory(dir); env["LOCALAPPDATA"] = dir; }
@@ -583,7 +588,7 @@ namespace Ltl
                 foreach (var l in U.Lines(Path.Combine(Data.TreeOf(k.Dir), "downloaded-from.txt"))) if (l.StartsWith("downloaded: ")) DateTime.TryParse(l.Substring(12), out got);
                 var repo = UpdateRepo(k); if (repo == null) return null;
                 var key = "UpdChk:" + repo; var known = Lab.Get(key, null)?.Split('|');
-                if (known == null || known.Length < 4 || !DateTime.TryParse(known[0], out var when) || (DateTime.Now - when).TotalHours >= 24) { CheckReleasesLater(repo, key); if (known == null || known.Length < 4) return null; }
+                if (known == null || known.Length < 4 || !DateTime.TryParse(known[0], out var when) || (DateTime.Now - when).TotalHours >= 24) { CheckReleasesLater(repo, key, known != null && known.Length >= 4 ? string.Join("|", known.Skip(1)) : "|||"); if (known == null || known.Length < 4) return null; }
                 DateTime.TryParse(known[2], out var rel);
                 if (rel <= got || got == DateTime.MinValue) return null;
                 var ver = U.Pretty(k.Name)[1]; if (ver != "" && known[1].IndexOf(ver, StringComparison.OrdinalIgnoreCase) >= 0) return null;
@@ -592,7 +597,7 @@ namespace Ltl
             catch { return null; }
         }
         string updateNote; readonly HashSet<string> checking = new HashSet<string>();
-        void CheckReleasesLater(string repo, string key)
+        void CheckReleasesLater(string repo, string key, string known)
         {
             if (!checking.Add(repo)) return;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
@@ -604,7 +609,7 @@ namespace Ltl
                         var e = Data.NewestRelease(atom);
                         Lab.Set(key, DateTime.Now.ToString("s") + "|" + (e != null ? e.Name.Replace("|", "/") + "|" + e.Updated + "|" + e.Page : "|||")); }
                 }
-                catch { Lab.Set(key, DateTime.Now.ToString("s") + "||||"); }
+                catch { Lab.Set(key, DateTime.Now.ToString("s") + "|" + known); }   // (no answer: what was known stays)
                 win.Dispatcher.BeginInvoke(new Action(() => { checking.Remove(repo); playMoreSig = null; cardsSig = null; }));   // (asked again when its answer is a day old)
             });
         }
@@ -617,10 +622,9 @@ namespace Ltl
                 var f = PlaySetFile(build);
                 // (no file of its own yet: it starts from what it inherits from its older version, which writing one would end)
                 var start = File.Exists(f) ? U.Lines(f).ToList() : MainUi.PlayOverrides(build).Select(kv => kv.Key + "=" + kv.Value).ToList();
-                var lines = start.Where(l => !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+                var lines = start.Where(l => l.Trim() != "" && !l.Trim().StartsWith("#") && !l.Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (value != null) lines.Add(key + "=" + value);
-                if (!lines.Any(l => l.Trim() != "" && !l.Trim().StartsWith("#"))) { if (File.Exists(f)) File.Delete(f); }
-                else { if (!lines.Any(l => l.StartsWith("#"))) lines.Insert(0, "# Play settings for " + build + " (Test Lab, Play mode). KEY=value; empty value: not passed."); U.Write(f, string.Join("\r\n", lines) + "\r\n"); }
+                WritePlaySets(build, lines);
                 setsFor = null; playMoreSig = null; ShowBest();
             }
             catch (Exception e) { Msg("Could not save: " + e.Message, "Play settings"); }
@@ -628,10 +632,13 @@ namespace Ltl
         static string Family(string exe) => ExeWords.Has(exe, "DARNER_ASPECT") ? "darner" : ExeWords.Has(exe, "LARP_") ? "larp" : ExeWords.Has(exe, "VICTORY_") ? "victory" : "";
         void BuildHelpers(KnownBuild k)
         {
-            var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
+            var exe = k.Exe; var fam = Family(exe);
+            // (what the game gets: the player's pick, else the build's own launcher's; a pick that is the build's own is not kept)
+            string own(string key) => U.Key(k.Settings, key); string now(string key) => PlayOverrides(k.Name).TryGetValue(key, out var v) ? v : own(key) ?? "";
+            void pick(string key, string value, string none) => SetOverride(k.Name, key, value == (own(key) ?? none) ? null : value);
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
             // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
-            bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
+            bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe, () => win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }))) != NvHeapSetting.Kind.None;
             var keys = Controls(exe, fam);
             var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
@@ -645,17 +652,17 @@ namespace Ltl
                     m.Items.Add(new Separator());
                 }
                 string dred = fam == "darner" ? "DARNER_D3D12_DRED" : "LARP_D3D12_DRED";
-                if (ExeWords.Has(exe, dred)) { var on = PlayOverrides(k.Name).TryGetValue(dred, out var dv) && dv == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => SetOverride(k.Name, dred, on ? null : "1"); m.Items.Add(i); }
-                if (ExeWords.Has(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = PlayOverrides(k.Name).TryGetValue("LARP_KEEP_GRAPHICS_PIPELINES", out var kv) && kv == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_KEEP_GRAPHICS_PIPELINES", on ? null : "1"); m.Items.Add(i); }
+                if (ExeWords.Has(exe, dred)) { var on = now(dred) == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => pick(dred, on ? "0" : "1", "0"); m.Items.Add(i); }
+                if (ExeWords.Has(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = now("LARP_KEEP_GRAPHICS_PIPELINES") == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => pick("LARP_KEEP_GRAPHICS_PIPELINES", on ? "0" : "1", "0"); m.Items.Add(i); }
                 if (ExeWords.Has(exe, "zip-logs")) add("Logs for a bug report (zip)", () => ZipLogs(k), Runner.Current == null, "The build's own zip-logs: its logs in one zip, for its makers");
                 // what is made before the game starts (larp family: LARP_WARM), a choice of three
                 if (ExeWords.Has(exe, "LARP_WARM"))
                 {
                     if (m.Items.Count > 0) m.Items.Add(new Separator());
-                    var cur = PlayOverrides(k.Name).TryGetValue("LARP_WARM", out var w0) && !string.IsNullOrEmpty(w0) ? w0 : "off";
+                    var cur = now("LARP_WARM") is { Length: > 0 } w0 ? w0 : "off";
                     m.Items.Add(new MenuItem { Header = new TextBlock { Text = "BEFORE THE GAME STARTS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(Txt3C) }, IsHitTestVisible = false, Cursor = Cursors.Arrow });
                     foreach (var o in new[] { Tuple.Create("off", "Make nothing (default)", "The game makes pipelines as it needs them"), Tuple.Create("used", "Make the pipelines used before", "A short wait at start, fewer stutters"), Tuple.Create("all", "Make every pipeline", "The longest wait, the fewest stutters") })
-                    { var v = o.Item1; var i = new MenuItem { Header = o.Item2, ToolTip = o.Item3 + " (LARP_WARM=" + v + ")", IsCheckable = true, IsChecked = v == cur }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_WARM", v == "off" ? null : v); m.Items.Add(i); }
+                    { var v = o.Item1; var i = new MenuItem { Header = o.Item2, ToolTip = o.Item3 + " (LARP_WARM=" + v + ")", IsCheckable = true, IsChecked = v == cur }; i.Click += (s2, e2) => pick("LARP_WARM", v, "off"); m.Items.Add(i); }
                 }
                 // the keys in game: a quiet list, not greyed-out menu items
                 if (keys != "")
@@ -687,7 +694,22 @@ namespace Ltl
             else if (fam == "larp") { l.Add("F10  settings"); l.Add("F9  performance panel"); if (ExeWords.Has(exe, "first_person") || ExeWords.Has(exe, "LARP_FIRST_PERSON")) l.Add("F7  first person"); if (ExeWords.Has(exe, "LARP_VEHICLE_CAMERA")) l.Add("F8  vehicle camera"); }
             return string.Join("\n", l);
         }
-        static NvHeapSetting.Kind NvKind(string exe) { try { return NvHeapSetting.KindOf(File.ReadAllBytes(exe)); } catch { return NvHeapSetting.Kind.None; } }
+        // Which NVIDIA fix a build's program has. The whole program (a few hundred MB) is searched for it, so once per program and,
+        // with later, on a worker: None for now, and later() when it is known.
+        static readonly Dictionary<string, NvHeapSetting.Kind?> nvKinds = new Dictionary<string, NvHeapSetting.Kind?>();
+        static NvHeapSetting.Kind NvKind(string exe, Action later = null)
+        {
+            try
+            {
+                var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
+                lock (nvKinds) { if (nvKinds.TryGetValue(key, out var known) && (known != null || later != null)) return known ?? NvHeapSetting.Kind.None; nvKinds[key] = null; }   // (null: being read)
+                NvHeapSetting.Kind read() { NvHeapSetting.Kind kind; try { kind = NvHeapSetting.KindOf(File.ReadAllBytes(exe)); } catch { kind = NvHeapSetting.Kind.None; } lock (nvKinds) nvKinds[key] = kind; return kind; }
+                if (later == null) return read();
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => { if (read() != NvHeapSetting.Kind.None) later(); });
+            }
+            catch { }
+            return NvHeapSetting.Kind.None;
+        }
         void NvFix(KnownBuild k, bool undo)
         {
             var name = U.Pretty(k.Name)[0]; var file = Path.GetFileName(k.Exe);

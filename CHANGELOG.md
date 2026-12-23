@@ -1,5 +1,56 @@
 # Changes
 
+## 3.1.0
+
+A read of all the Test Lab's code from start to end, and the bugs it turned up. The ones you may have met:
+
+Tests and results
+- Every test counts on the leaderboard. Only a build's best 40 setups did, so a build could show more fps than it really averages
+- While a queue runs, each finished test shows at once, and a good test is no longer called "Test failed"
+- A test that freezes the PC no longer starts again at every start of the Test Lab. After two cut-offs in a row it waits for Resume
+- A build downloaded again is really compiled again. The old game could be tested as the new one
+- One failed camera flight no longer pauses all other tests
+- A camera flight whose picture goes black is not counted. It starts again, up to three times
+- A clock change, a locked queue file, a hanging helper program or a full disk no longer stops the queue or loses a result
+- Stutters are blamed on what the PC did in that second, and a freeze shows as 0 fps in frames.md
+- Numbers and crash causes are right on a PC in any language. They are written the same everywhere now (3.0, not 3,0)
+- The Analysis page no longer marks right settings red, and no longer says "Warm-up done" or "Valid" when it can't know
+
+Play and builds
+- "Delete build" takes that build only. It could take a whole folder with other things in it, such as Downloads
+- Motion blur can be turned on in Play, a number you typed is kept, and an emptied box gives the game the value it shows
+- Play pressed again during a download no longer starts two games or a half-ready one
+- Your save for Play is never half a copy
+- A build you unpack into the Builds folder shows up within seconds. It could take 5 minutes
+- The window no longer stops every 20 seconds on a PC with an NVIDIA card
+
+- "Warm up shaders" works for LMB, Nerr and other builds that keep their list in a cache folder. It stopped with "unexpected argument"
+- A build you add gets the name you type, also when its program lies in a deeper folder (Nerr 6.0 was added as "runtime")
+- The settings check no longer takes a memory setting with CAP in its name for a frame cap, and a missing upscaler that isn't DLSS is no longer called DLSS
+- NVIDIA: Tequila's shader memory setting is written with the value it asks for
+
+Bug reports
+- A crash report now holds the whole crash record, the settings the game was started with, the last 60 lines of the game's log, and your processor and memory, so a build's crash can be traced. Reports are public, so names and folders are taken out first. The last words of a folder with spaces in its name ("Jane Doe") could stay in a report before
+- If you had bug reports on, you are asked once whether they may hold this. Until you say yes, they stay as short as before
+- The bug button sends the crash record and the settings of the last Play and the last benchmark too
+
+Your private details
+- Folder names, gamertags, Steam and Xbox account numbers and tokens no longer slip into public bug reports or onto the results board
+- A bug report goes out exactly as "Show what gets sent" showed it, and one that is refused no longer holds up the ones behind it
+
+The Test Lab itself
+- An update that fails half-way leaves the Test Lab as it was
+- The overlay shows 60 fps no longer over a frozen game, and old stutters no longer as new
+- The card timer no longer crashes a game now and then as it starts or records its lists
+- AMD, Intel and two-card PCs: compute work, video memory and Intel's memory clock are read right
+
+Linux
+- Clicking a test in Events, a menu or a drop-down no longer freezes the Test Lab
+- A game or helper left running no longer stops the tests or runs into the next one
+- Games start on Intel Arc and on NVIDIA cards with the free driver, and tests no longer fail on KDE when nobody touches the PC
+- A game no longer crashes at its end with the card timer, and one that starts a copy of itself keeps its frame times
+- nativ64 is recognised when it is added, and the camera flight's library no longer needs newer system files than Ubuntu 22.04 and Debian 12 have
+
 ## 3.0.2
 
 - "Community test" in the Run a test window can be queued again. "Queue it" refused the test with "Unsupported benchmark setting TIMER=0", and Save preset did the same

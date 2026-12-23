@@ -13,6 +13,7 @@
 #define CINTERFACE
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX   // windows.h must not take over std::min and std::max
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -137,15 +138,22 @@ struct Rec
 SRWLOCK g_recsLock = SRWLOCK_INIT;
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_open;     // recording now
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_closed;   // closed, not yet run
-thread_local ID3D12GraphicsCommandList* t_list = nullptr; thread_local Rec* t_rec = nullptr;
+// Goes up each time g_open changes for a list. One count for a group of lists, not one for all: with one, every list a game began or
+// closed made all its threads look theirs up again, behind the lock, at every draw.
+struct alignas(64) Gen { std::atomic<uint64_t> n{0}; };
+Gen g_openGens[1024];
+std::atomic<uint64_t>& GenOf(ID3D12GraphicsCommandList* l) { return g_openGens[((uintptr_t)l * 0x9E3779B97F4A7C15ull) >> 54].n; }
+// (what this thread found last, good until g_open changes for it: a list begun or closed on another thread has another record, or
+//  none, and the one this thread knew is already freed)
+thread_local ID3D12GraphicsCommandList* t_list = nullptr; thread_local Rec* t_rec = nullptr; thread_local uint64_t t_gen = 0;
 
 Rec* RecOf(ID3D12GraphicsCommandList* l)
 {
-    if (t_list == l) return t_rec;
-    AcquireSRWLockShared(&g_recsLock);
+    if (t_list == l && t_gen == GenOf(l).load(std::memory_order_acquire)) return t_rec;
+    AcquireSRWLockShared(&g_recsLock); uint64_t gen = GenOf(l).load(std::memory_order_relaxed);
     auto it = g_open.find(l); Rec* r = it == g_open.end() ? nullptr : it->second;
     ReleaseSRWLockShared(&g_recsLock);
-    t_list = l; t_rec = r; return r;
+    t_list = l; t_rec = r; t_gen = gen; return r;
 }
 
 void FreeRec(Rec* r) { for (auto& c : r->chunks) GiveChunk(c.idx); delete r; }
@@ -234,9 +242,10 @@ HRESULT STDMETHODCALLTYPE H_Reset(ID3D12GraphicsCommandList* l, ID3D12CommandAll
     auto it = g_open.find(l); if (it != g_open.end()) { old = it->second; g_open.erase(it); }
     auto ct = g_closed.find(l); Rec* oldClosed = nullptr; if (ct != g_closed.end()) { oldClosed = ct->second; g_closed.erase(ct); }   // closed and never run
     if (r) g_open[l] = r;
+    uint64_t gen = old || r ? GenOf(l).fetch_add(1, std::memory_order_release) + 1 : GenOf(l).load(std::memory_order_relaxed);
     ReleaseSRWLockExclusive(&g_recsLock);
     if (old) FreeRec(old); if (oldClosed) FreeRec(oldClosed);
-    t_list = l; t_rec = r;
+    t_list = l; t_rec = r; t_gen = gen;
     if (r) Mark(r, g_keyStart);
     return hr;
 }
@@ -248,7 +257,7 @@ HRESULT STDMETHODCALLTYPE H_Close(ID3D12GraphicsCommandList* l)
     {
         Mark(r, UINT32_MAX - 1);   // the end
         for (auto& c : r->chunks) ID3D12GraphicsCommandList_ResolveQueryData(l, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, (UINT)c.idx * CHUNK, c.used, g_back, (UINT64)c.idx * CHUNK * 8);
-        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; ReleaseSRWLockExclusive(&g_recsLock);
+        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; GenOf(l).fetch_add(1, std::memory_order_release); ReleaseSRWLockExclusive(&g_recsLock);
         t_list = nullptr; t_rec = nullptr;
     }
     return o_(Close, l)(l);
@@ -545,9 +554,11 @@ int InsnLen(const uint8_t* p, int& rip)
     }
     return i + imm;
 }
-// Hooks the function at `target` to go to `hook`; answers how to call the function as it was (or null).
-void* InlineHook(uint8_t* target, void* hook, const char* name)
+// Hooks the function at `target` to go to `hook`; *was: how to call the function as it was (null: not hooked). It is
+// written before the function is changed: another thread may call the function, and so the hook, at that very moment.
+void InlineHook(uint8_t* target, void* hook, const char* name, void** was)
 {
+    static std::mutex one; std::lock_guard<std::mutex> g(one);   // (one at a time: two functions can share a page, and its protection)
     for (int hops = 0; hops < 4; hops++)   // (a jump at the start: hook where it goes)
     {
         if (target[0] == 0xE9) target = target + 5 + *(int32_t*)(target + 1);
@@ -559,27 +570,28 @@ void* InlineHook(uint8_t* target, void* hook, const char* name)
     while (len < 5)
     {
         int rip; int n = InsnLen(target + len, rip);
-        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return nullptr; }
+        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return; }
         if (rip >= 0) rips[nrip++] = len + rip;
         len += n;
     }
     uint8_t* stub = NearAlloc(target, len + 14 + 14);
-    if (!stub) { Log("%s: no room near it: not hooked", name); return nullptr; }
+    if (!stub) { Log("%s: no room near it: not hooked", name); return; }
     // the trampoline: the moved instructions, then a jump back
     memcpy(stub, target, len);
-    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return nullptr; } *(int32_t*)(stub + at) = (int32_t)nd; }
+    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return; } *(int32_t*)(stub + at) = (int32_t)nd; }
     uint8_t* back = stub + len; back[0] = 0xFF; back[1] = 0x25; *(int32_t*)(back + 2) = 0; *(uint8_t**)(back + 6) = target + len;
     // the relay: a jump to the hook (anywhere)
     uint8_t* relay = back + 14; relay[0] = 0xFF; relay[1] = 0x25; *(int32_t*)(relay + 2) = 0; *(void**)(relay + 6) = hook;
     FlushInstructionCache(GetCurrentProcess(), stub, len + 28);
-    DWORD was; if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &was)) return nullptr;
-    uint8_t patch[16]; memset(patch, 0x90, sizeof patch); patch[0] = 0xE9; *(int32_t*)(patch + 1) = (int32_t)(relay - (target + 5));
-    memcpy(target, patch, len);
-    VirtualProtect(target, len, was, &was); FlushInstructionCache(GetCurrentProcess(), target, len);
+    DWORD had; if (!VirtualProtect(target, 16, PAGE_EXECUTE_READWRITE, &had)) return;
+    *was = stub; std::atomic_thread_fence(std::memory_order_seq_cst);
+    // (the jump, and the three bytes after it as they are, in one write: a thread that calls the function now sees the old start or the new one, never half of each)
+    LONG64 start; memcpy(&start, target, 8); auto* patch = (uint8_t*)&start; patch[0] = 0xE9; int32_t to = (int32_t)(relay - (target + 5)); memcpy(patch + 1, &to, 4);
+    InterlockedExchange64((LONG64*)target, start);
+    VirtualProtect(target, 16, had, &had); FlushInstructionCache(GetCurrentProcess(), target, len);
     Log("%s hooked in the function (%d bytes moved)", name, len);
-    return stub;
 }
-#define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); tr_##name = InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name); } } while (0)
+#define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name, &tr_##name); } } while (0)
 std::mutex g_listHookLock;
 void HookList(ID3D12GraphicsCommandList* l)
 {
@@ -683,6 +695,7 @@ void FrameEnded(double ms, IDXGISwapChain* sc)
         if (why.empty()) why = "nothing on the card's side: the game's own CPU work";
         snprintf(b, sizeof b, "stutter: %.0f ms (usually %.0f): ", ms, usual);
         Say(std::string(b) + why);
+        usual = usual * 0.95 + std::min(ms, usual * 2.5) * 0.05;   // (a little: a game that stays slower, out of its menu, soon has that as its usual)
     }
     else usual = usual > 0 ? usual * 0.95 + ms * 0.05 : ms;
     // the output size (the swap chain), now and then
@@ -785,8 +798,8 @@ void HookRelease(void* obj)
     std::lock_guard<std::mutex> l(g_relLock);
     n = g_relN.load(); for (int i = 0; i < n; i++) if (g_relAt[i] == fn) return;
     if (n >= 4) return;
-    void* tr = InlineHook((uint8_t*)fn, g_relHooks[n], "Release");
-    g_relAt[n] = fn; g_relTr[n] = tr;   // (not hooked: remembered all the same, not tried again)
+    InlineHook((uint8_t*)fn, g_relHooks[n], "Release", &g_relTr[n]);
+    g_relAt[n] = fn;   // (not hooked: remembered all the same, not tried again)
     g_relN.store(n + 1, std::memory_order_release);
 }
 ORIG(CreateCommittedResource, HRESULT, ID3D12Device*, const D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC*, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID, void**)
@@ -903,7 +916,7 @@ const char* OpName(int op)
 std::string Narrow(const char* a, const wchar_t* w)
 {
     if (a && *a) return a;
-    if (w && *w) { char b[256]; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b, nullptr, nullptr); return b; }
+    if (w && *w) { char b[256]{}; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b - 1, nullptr, nullptr); return b; }   // (a longer name: its start)
     return "";
 }
 void CardLost(HRESULT why)
@@ -1080,7 +1093,8 @@ DWORD WINAPI Keep(void*)
     {
         Sleep(20);
         Land();
-        uint64_t now = GetTickCount64();
+        // (the Lab's time before this one: read after it, a time the Lab wrote in between was "later than now", which read as no reader)
+        uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire), now = GetTickCount64();
         {   // (a test of the crash report: GPUCRASHTEST=<seconds> in a run removes the card from the game, as a crash does, with no harm to the PC)
             static double removeAt = -1; if (removeAt < 0) { wchar_t v[16]; removeAt = GetEnvironmentVariableW(L"LTL_TEST_REMOVE_DEVICE", v, 16) ? _wtof(v) : 0; }
             static bool removed = false; ID3D12Device5* d5 = nullptr;
@@ -1088,7 +1102,6 @@ DWORD WINAPI Keep(void*)
             { removed = true; Log("test: removing the card from the game (GPUCRASHTEST)"); ID3D12Device5_RemoveDevice(d5); ID3D12Device5_Release(d5); Log("test: removed: reason 0x%08lX", (unsigned long)ID3D12Device_GetDeviceRemovedReason(g_dev)); }
         }
         { static uint64_t lostAt = 0; if (g_dev && now - lostAt >= 500) { lostAt = now; HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r != S_OK) CardLost(r); } }
-        uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire);
         uint32_t asked = ((std::atomic<uint32_t>*)(g_block + LEVEL_AT))->load(std::memory_order_relaxed);
         int is = reader && now - reader <= STALE_MS ? (int)(asked > 2 ? 2 : asked) : 0;
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
@@ -1104,7 +1117,7 @@ DWORD WINAPI Keep(void*)
         if (now - lastLog >= 5000) { lastLog = now; Log("frames %llu, list resets %llu, timed %llu, run %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_resets.load(), (unsigned long long)g_stampedLists.load(), (unsigned long long)g_executed.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || elapsed < PUBLISH_MS) continue;
         Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); } since = t;
-        double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled && s.presents ? frames * (double)s.sampled / (double)s.presents : frames;
+        double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY;   // (none timed among so few frames: the work read back is that of an earlier one)
         std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end());
         std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; });
         if (w.size() > 512) w.resize(512);

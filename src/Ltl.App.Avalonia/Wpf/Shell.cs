@@ -90,12 +90,14 @@ namespace Ltl
         }
 
         // ---------------- a click made inside the app ----------------
+        // A button, tick or choice pressed as a person's click presses it.
+        public static void Press(Button b) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
         public static string Click(FrameworkElement root, Point at)
         {
             if (root.InputHitTest(at) is not Visual hit) return null;
             if (hit.FindAncestorOfType<Button>(true) is { } b)
             {
-                typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
+                Press(b);
                 return "pressed " + (b.Name ?? b.GetType().Name);
             }
             var on = hit.FindAncestorOfType<UIElement>(true); var top = TopLevel.GetTopLevel(on); var where = root.TranslatePoint(at, top) ?? at;
@@ -105,11 +107,24 @@ namespace Ltl
             return "clicked " + hit.GetType().Name;
         }
         // What an element is in: drawn things and the pieces of a text alike.
-        public static DependencyObject Above(DependencyObject d) => d is Visual v ? v.GetVisualParent() ?? (d as StyledElement)?.Parent : (d as StyledElement)?.Parent;
+        // (a window, and a menu's or drop-down's own window, is drawn in a frame that has that window above it: from there only what it belongs to, or it goes round for ever)
+        public static DependencyObject Above(DependencyObject d) => d is TopLevel t ? t.Parent : d is Visual v ? v.GetVisualParent() ?? (d as StyledElement)?.Parent : (d as StyledElement)?.Parent;
 
         // The self-checks of this system's own parts.
         public static void Regression(Action<string, Action> step) => LinuxChecks.Run(step);
-        public static void Checks(Action<string, Action> step, List<string> log) { LinuxChecks.Run(step); WholePixels.Check(step); }
+        public static void Checks(Action<string, Action> step, List<string> log) { LinuxChecks.Run(step); WholePixels.Check(step); CheckAbove(step); }
+        static void CheckAbove(Action<string, Action> step) => step("linux: up from a part of a window, a menu or a drop-down there is an end", () =>
+        {
+            var spot = new Border { Width = 60, Height = 20 }; var w = new Window { Width = 200, Height = 100, Content = spot, ShowInTaskbar = false }; var item = new MenuItem { Header = "a" }; var menu = new ContextMenu { PlacementTarget = spot }; menu.Items.Add(item);
+            void Ends(DependencyObject from, string what) { int n = 0; for (var d = from; d != null; d = Above(d)) if (++n > 200) throw new Exception("from " + what + " it goes round for ever, at " + d.GetType().Name); }
+            w.Show();
+            try
+            {
+                w.UpdateLayout(); Ends(spot, "a window"); OpenMenu(menu); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (TopLevel.GetTopLevel(item) is null or Window) throw new Exception("the menu did not open in a window of its own"); Ends(item, "a menu");
+            }
+            finally { menu.Close(); w.Close(); }
+        });
     }
 
     static class FolderPick { public static string Ask(Window owner, string title, string from = null) => Shell.PickFolder(owner, title, from); }

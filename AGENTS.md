@@ -200,7 +200,7 @@ format: "md"|"json"}` returns one category or all. Data files per run, all plain
 every frame), `pc-activity.csv` (once a second: CPU, each logical CPU, clock, the game's CPU/threads/handles/memory,
 GPU engines and video memory, disk, context switches, DPC/interrupt time, page faults, pages read from disk and written
 to the page file, page file use, standby cache, threads waiting for a CPU, the game's own page faults),
-`memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at five times a second: running,
+`memory.csv` (whole run, every 5 s), `thread-waits.csv` (each game thread looked at about ten times a second: running,
 ready, or waiting and for what: UserRequest = lock/signal/sleep, PageIn/FreePage/VirtualMemory = memory, Executive =
 inside Windows), `game-threads.csv` and `game-threads-by-second.csv`, `gpu.csv` (the card's readings with nvidia-smi's column names, any maker, plus `power.kind`: board, chip or share; `nvidia.csv` in older runs), `frame-parts.csv` (ms per frame
 by the build's log), `log-metrics.csv` (every repeated log line with the median of each number, and of the first and
@@ -295,14 +295,14 @@ of a build), unless it is a letter or two away from a Test Lab key or a known pr
 `Results\Internal\queue-refused\` (kept, not deleted), its status is `not run: queue file refused: <why>`
 (so `wait_for_runs` returns; a run going on, or an earlier run of that name, keeps its own status), and the events
 get `refused: <run> (queue file <file>, now in queue-refused): <why>`.
-Refused: line 1 missing or a `KEY=value` line; a line that is not `KEY=value`; a key in small letters (`home=user`
+Refused: line 1 missing or a `KEY=value` line; a run's name with anything but letters A-Z, digits, dots, `-` and `_`, or over 114 of them; a line that is not `KEY=value`; a key in small letters (`home=user`
 is not read); a key not in the table below (`VICTORY_` and the packs' prefixes are settings: any name); the same key
 twice with different values; no `REPO=`; a value with `(from its launcher)` in it (copied from a settings file; `WHY` may);
 `LAUNCHER` not `1`/`capture`/`0`, `HOME` not `user`/`lab`, `EXTERNAL` not `deck` or seconds, `MAXSECONDS`/`TIMED`/
 `ENTERFROM`/`PRELOAD_MINUTES` not a whole number; `--console` twice in `ARGS`, or with no value; the name of a finished
 run (its results would be written over; a redo or retry may; looked at again when the runner takes the file). Only
 noted, in the events: a value with a note after it (`VICTORY_X=1  # note` gives the game `1  # note`).
-`queue_test`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
+`queue_test`, `queue_benchmark`, `requeue_run` and `queue_ab` make the same check and answer `refused` with the problems instead of
 queueing; `queue_test` and `requeue_run` also refuse a name that was used before or is already queued, paused or held
 (`requeue_run` drops the runner's own `RETRY=`/`REDO=` marks). A file written by hand straight into `queue\` is taken 2 s after its last change (a file time in the future
 counts as old). **Writing queue files from outside** (a mounted folder, a script): write `<name>.tmp` in `queue\`, then
@@ -349,7 +349,7 @@ The keys:
 | `SCREEN=<name>` | Linux: the test fills this screen (its connector, as COSMIC and xrandr name it: `DVI-I-1`), for builds whose pack has `exact_screen`. The picture is still drawn at the size set and fitted with black bars |
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `HOOK=0` | do not ask a Lab-ready build for anything (the Lab hook, `hook/SPEC.md`); for measuring what the hook costs. `HOOK=2`: ask it for its timings by pass and job too (detail; costs a few percent of fps, so not for fps comparisons). Default: frames and shader state only |
-| `TIMER=0` | leave out the Lab's card timer (`timer/cardtimer.cpp`), which is in every run by default and costs no measurable fps. It reads, in any build: the card's time by pass, the render and output size, ray tracing, video memory by kind, shaders built, waits, stutters and what happened in them, and the card's crash (Windows' DRED breadcrumbs; on Linux the Lab's own, `timer/linux/SPEC.md`; into `<run>-gpu-crash.txt`). Community board runs leave it out. `DRED=0`: the timer without crash breadcrumbs. `GPUCRASHTEST=<seconds>`: the timer removes the card from the game at that time, as a card crash does (harmless to the PC), to test the crash report. |
+| `TIMER=0` | leave out the Lab's card timer (`timer/cardtimer.cpp`), which is in every run by default and costs about 5% of the fps (VODKA 0.9.1, 9 runs of 44 s, 23 Dec 2026: 36.8 fps without, 34.9 with). So compare a run with it only with runs with it. It reads, in any build: the card's time by pass, the render and output size, ray tracing, video memory by kind, shaders built, waits, stutters and what happened in them, and the card's crash (Windows' DRED breadcrumbs; on Linux the Lab's own, `timer/linux/SPEC.md`; into `<run>-gpu-crash.txt`). Community board runs leave it out. `DRED=0`: the timer without crash breadcrumbs. `GPUCRASHTEST=<seconds>`: the timer removes the card from the game at that time, as a card crash does (harmless to the PC), to test the crash report. |
 | `CAP=keep` | keep this test's own frame cap, V-sync and pacing lines. Without it every timed run is uncapped (20 Dec 2026): the build's no-cap lines (frame rate unlimited, or 1000 where the build takes no "unlimited"; V-sync off; frame pacing off where the build has it) go over the launcher's and the test's, and other cap keys are left out; `<run>-uncapped.txt` lists what was put in. Warm-ups (`<setup>-warm`) keep their caps. `queue_benchmark` and `explore_setting` add it when a cap setting is asked for |
 | `COMMUNITY=1` | a Community test (Run a test > Community test writes it): shared on its own when Share my benchmark results is on. Other runs go only with `community_share` |
 | `BOARD_WHY=<SETTING>: <reason>; ...` | why a setting was changed from the build's defaults, shown in the board's * list (the list itself is worked out: settings beyond the standard benchmark ones that differ from the build's launcher, or from `launcher-defaults.txt` beside its program) |
@@ -499,57 +499,57 @@ Where a decision lives:
 
 | File | Lines | Its job |
 |---|---|---|
-| `src/Ltl.Core/AbSummary.cs` | 309 | An A/B set read at once (the agent tool ab_summary): each run's numbers in one table, the means of the test runs and of the references and their di... |
-| `src/Ltl.Core/Agent.cs` | 727 | The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout) "Leonida Test Lab.exe" agent <tool> [json]   (one tool,... |
-| `src/Ltl.Core/AgentAb.cs` | 115 | The A/B tools: queue_ab (a test and its reference in alternating pairs, in one call) and ab_summary (the whole set in one table, with the sanity ch... |
-| `src/Ltl.Core/Analysis.cs` | 587 | Advanced analysis of one run, from the files the run already left in its results folder (nothing is measured again): analysis.md with every breakdo... |
-| `src/Ltl.Core/CompareExport.cs` | 163 | Two tests side by side: Results\Comparisons\<A> vs <B>\Compare.md (every number of both, the difference, which is better; how their frame times spr... |
-| `src/Ltl.Core/Data.cs` | 297 | What the window and the agent read about runs: their settings, pictures, PresentMon numbers, frames, and the builds tested before |
-| `src/Ltl.Core/deck.cs` | 59 | Leonida Test Lab: is this picture the benchmark's spot (the close view on the deck after loading, before the camera pulls back)? It is compared wit... |
-| `src/Ltl.Core/Engine.cs` | 172 | The programs that run GTA VI on a PC ("engines") |
-| `src/Ltl.Core/Frames.cs` | 329 | A run's frames (PresentMon's file), its statistics, the PC's activity, and the frame breakdown (frames.md, frametimes.png, pc-activity.png) |
-| `src/Ltl.Core/GameWatch.cs` | 194 | What the game is doing right now, told only from signals that every build gives off: is its process there, does its window answer, how busy are the... |
-| `src/Ltl.Platform.Windows/Gpu.cs` | 459 | The graphics cards of this PC, the one a game draws on (by its video memory), and its readings for every maker: nvidia-smi's columns, AMD's display library, Windows' graphics kernel |
-| `src/Ltl.Platform.Windows/Helper.cs` | 213 | The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator rights |
+| `src/Ltl.Core/AbSummary.cs` | 338 | An A/B set read at once (the agent tool ab_summary): each run's numbers in one table, the means of the test runs and of the references and their di... |
+| `src/Ltl.Core/Agent.cs` | 1328 | The AI-agent interface: "Leonida Test Lab.exe" agent mcp   (an MCP server on stdin/stdout) "Leonida Test Lab.exe" agent <tool> [json]   (one tool,... |
+| `src/Ltl.Core/AgentAb.cs` | 120 | The A/B tools: queue_ab (a test and its reference in alternating pairs, in one call) and ab_summary (the whole set in one table, with the sanity ch... |
+| `src/Ltl.Core/Analysis.cs` | 967 | Advanced analysis of one run, from the files the run already left in its results folder (nothing is measured again): analysis.md with every breakdo... |
+| `src/Ltl.Core/CompareExport.cs` | 181 | Two tests side by side: Results\Comparisons\<A> vs <B>\Compare.md (every number of both, the difference, which is better; how their frame times spr... |
+| `src/Ltl.Core/Data.cs` | 445 | What the window and the agent read about runs: their settings, pictures, PresentMon numbers, frames, and the builds tested before |
+| `src/Ltl.Core/deck.cs` | 47 | Leonida Test Lab: is this picture the benchmark's spot (the close view on the deck after loading, before the camera pulls back)? It is compared wit... |
+| `src/Ltl.Core/Engine.cs` | 276 | The programs that run GTA VI on a PC ("engines") |
+| `src/Ltl.Core/Frames.cs` | 409 | A run's frames (PresentMon's file), its statistics, the PC's activity, and the frame breakdown (frames.md, frametimes.png, pc-activity.png) |
+| `src/Ltl.Core/GameWatch.cs` | 229 | What the game is doing right now, told only from signals that every build gives off: is its process there, does its window answer, how busy are the... |
+| `src/Ltl.Platform.Windows/Gpu.cs` | 572 | The graphics cards of this PC, the one a game draws on (by its video memory), and its readings for every maker: nvidia-smi's columns, AMD's display library, Windows' graphics kernel |
+| `src/Ltl.Platform.Windows/Helper.cs` | 369 | The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator rights |
 | `src/Ltl.Core/Json.cs` | 109 | JSON in and out (no outside library) |
-| `src/Ltl.Core/Lab.cs` | 116 | The Test Lab's folders, read from Settings.txt next to the program |
-| `src/Ltl.Platform.Windows/Native.cs` | 23 |  |
-| `src/Ltl.Core/Packs.cs` | 128 | Build packs: one small text file per kind of build that is not a VIctory fork, kept in the Test Lab's GitHub repo (packs\<name>.txt, listed in pack... |
-| `src/Ltl.Platform.Windows/PcCounters.cs` | 256 | What the PC does while a run is timed, once a second, from Windows' own performance counters (any CPU, any graphics card; nothing loaded into the g... |
-| `src/Ltl.App.Wpf/Program.cs` | 32 | Leonida Test Lab: one program |
-| `src/Ltl.Core/QueueCheck.cs` | 93 | Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner cannot run as meant is refused with a... |
-| `src/Ltl.Core/Report.cs` | 375 | Results that people and AI tools can read (made again from the runs' own files after every run): Results\Report.md   this PC, how runs are measured... |
-| `src/Ltl.Core/Runner.cs` | 310 | The test runner: a background worker inside the window |
-| `src/Ltl.Core/Rgp.cs` | 101 | AMD Radeon GPU Profiler (RGP=1): AMD's panel CLI waits before the game starts and takes one frame after the timed seconds |
-| `src/Ltl.Core/RunnerSteps.cs` | 1415 | The steps of one test (see Runner.cs) |
-| `src/Ltl.Core/RunTools.cs` | 145 | Tools in runs: which tools a run uses, and the leaderboard each run goes on |
-| `src/Ltl.Core/Toolchain.cs` | 253 | What a build from source needs, the first time it is needed, all in Tools\ (nothing installed): Rust (Tools\Rust) and, without Visual Studio's C++... |
-| `src/Ltl.Core/Tools.cs` | 208 | The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC |
-| `src/Ltl.Core/Util.cs` | 197 | Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes |
-| `src/Win32.cs` | 279 | Windows calls the runner needs: starting programs with no window and their output in files, reading a process's settings (its environment), picture... |
-| `src/Ltl.App.Wpf/Ui/AnalysisSummary.cs` | 248 | The Analysis window's header and its Summary page: one screen with what a benchmarker needs to judge a run (its numbers, what limited it, the frame... |
-| `src/Ltl.App.Wpf/Ui/AnalysisWindow.cs` | 186 | The Analysis window (advanced mode): every chart and breakdown of one run, from Analysis.Write, in the Test Lab's own window style, grouped by cate... |
-| `src/Ltl.App.Wpf/Ui/Bench.cs` | 725 | Benchmark mode: one sortable table (a row per build, its runs on a chevron), a fair badge per setup, head-to-head for A and B (with C on a ctrl-cli... |
-| `src/Ltl.App.Wpf/Ui/ChartView.cs` | 146 | The Analysis window's own charts: drawn from the numbers (Analysis.ChartSpec), so they answer the mouse |
-| `src/Ltl.App.Wpf/Ui/Cleanup.cs` | 107 | The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk that can be made again, to delete after a se... |
-| `src/Ltl.App.Wpf/Ui/Compare.cs` | 438 | Compare: A and B, picked on the leaderboards (a click: A, then B; again: out; or drag a row onto a slot), with two charts (zoom with the wheel, dra... |
-| `src/Ltl.App.Wpf/Ui/Crop.cs` | 71 | Pictures are shown as the game alone: the game window's title bar and any black bars round the picture are cut off when a picture is shown |
-| `src/Ltl.App.Wpf/Ui/Dash.cs` | 441 | Benchmark: memory (RAM, VRAM), what holds a build back (CPU or GPU), the test's conditions, and the tools under the leaderboard: frame times, bottl... |
-| `src/Ltl.Core/Deep.cs` | 215 | Benchmark: what a run's own records say beyond fps, read from what is already recorded (PresentMon's every column, nvidia-smi once a second, the PC... |
-| `src/Ltl.App.Wpf/Ui/DeepUi.cs` | 125 | Benchmark: showing what Deep.cs reads from a run (the test's page, Test conditions, head to head, the charts) |
-| `src/Ltl.App.Wpf/Ui/Dialogs.cs` | 134 | The + (add a build) and Benchmark dialogs, in the window's own look |
+| `src/Ltl.Core/Lab.cs` | 198 | The Test Lab's folders, read from Settings.txt next to the program |
+| `src/Ltl.Platform.Windows/Native.cs` | 62 |  |
+| `src/Ltl.Core/Packs.cs` | 222 | Build packs: one small text file per kind of build that is not a VIctory fork, kept in the Test Lab's GitHub repo (packs\<name>.txt, listed in pack... |
+| `src/Ltl.Platform.Windows/PcCounters.cs` | 264 | What the PC does while a run is timed, once a second, from Windows' own performance counters (any CPU, any graphics card; nothing loaded into the g... |
+| `src/Ltl.App.Wpf/Program.cs` | 43 | Leonida Test Lab: one program |
+| `src/Ltl.Core/QueueCheck.cs` | 139 | Queue files are checked when they enter the queue (and again when the runner takes one), so a file the runner cannot run as meant is refused with a... |
+| `src/Ltl.Core/Report.cs` | 423 | Results that people and AI tools can read (made again from the runs' own files after every run): Results\Report.md   this PC, how runs are measured... |
+| `src/Ltl.Core/Runner.cs` | 536 | The test runner: a background worker inside the window |
+| `src/Ltl.Core/Rgp.cs` | 102 | AMD Radeon GPU Profiler (RGP=1): AMD's panel CLI waits before the game starts and takes one frame after the timed seconds |
+| `src/Ltl.Core/RunnerSteps.cs` | 1410 | The steps of one test (see Runner.cs) |
+| `src/Ltl.Core/RunTools.cs` | 224 | Tools in runs: which tools a run uses, and the leaderboard each run goes on |
+| `src/Ltl.Core/Toolchain.cs` | 281 | What a build from source needs, the first time it is needed, all in Tools\ (nothing installed): Rust (Tools\Rust) and, without Visual Studio's C++... |
+| `src/Ltl.Core/Tools.cs` | 186 | The tools the Test Lab uses or works beside, where each comes from, and whether it is on this PC |
+| `src/Ltl.Core/Util.cs` | 281 | Small helpers shared by the window, the runner and the agent: files, CSV, numbers, processes |
+| `src/Ltl.Platform.Windows/Win32.cs` | 409 | Windows calls the runner needs: starting programs with no window and their output in files, reading a process's settings (its environment), picture... |
+| `src/Ltl.App.Wpf/Ui/AnalysisSummary.cs` | 311 | The Analysis window's header and its Summary page: one screen with what a benchmarker needs to judge a run (its numbers, what limited it, the frame... |
+| `src/Ltl.App.Wpf/Ui/AnalysisWindow.cs` | 177 | The Analysis window (advanced mode): every chart and breakdown of one run, from Analysis.Write, in the Test Lab's own window style, grouped by cate... |
+| `src/Ltl.App.Wpf/Ui/Bench.cs` | 935 | Benchmark mode: one sortable table (a row per build, its runs on a chevron), a fair badge per setup, head-to-head for A and B (with C on a ctrl-cli... |
+| `src/Ltl.App.Wpf/Ui/ChartView.cs` | 147 | The Analysis window's own charts: drawn from the numbers (Analysis.ChartSpec), so they answer the mouse |
+| `src/Ltl.App.Wpf/Ui/Cleanup.cs` | 185 | The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk that can be made again, to delete after a se... |
+| `src/Ltl.App.Wpf/Ui/Compare.cs` | 439 | Compare: A and B, picked on the leaderboards (a click: A, then B; again: out; or drag a row onto a slot), with two charts (zoom with the wheel, dra... |
+| `src/Ltl.App.Wpf/Ui/Crop.cs` | 64 | Pictures are shown as the game alone: the game window's title bar and any black bars round the picture are cut off when a picture is shown |
+| `src/Ltl.App.Wpf/Ui/Dash.cs` | 443 | Benchmark: memory (RAM, VRAM), what holds a build back (CPU or GPU), the test's conditions, and the tools under the leaderboard: frame times, bottl... |
+| `src/Ltl.Core/Deep.cs` | 231 | Benchmark: what a run's own records say beyond fps, read from what is already recorded (PresentMon's every column, nvidia-smi once a second, the PC... |
+| `src/Ltl.App.Wpf/Ui/DeepUi.cs` | 127 | Benchmark: showing what Deep.cs reads from a run (the test's page, Test conditions, head to head, the charts) |
+| `src/Ltl.App.Wpf/Ui/Dialogs.cs` | 294 | The + (add a build) and Benchmark dialogs, in the window's own look |
 | `src/Ltl.App.Wpf/Ui/FolderPick.cs` | 70 | Picking a folder with Windows' own current folder window (the one with the address bar and search), not the old small tree |
-| `src/Ltl.App.Wpf/Ui/Home.cs` | 371 | The home line and buttons, builds as cards, the live graph of a run going on, and the settings check |
-| `src/Ltl.App.Wpf/Ui/LabWindows.cs` | 334 | The Lab menu's own windows: Events (the runner's log as one card per run) and This PC (the hardware, Windows settings and folders a benchmark depen... |
-| `src/Ltl.App.Wpf/Ui/MainWindow.cs` | 914 | The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results, Compare, events, this PC; Play, Benchmark, add... |
-| `src/Ltl.App.Wpf/Ui/More.cs` | 577 | What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns), "Benchmark again", the check for busy background pr... |
-| `src/Ltl.App.Wpf/Ui/Pad.cs` | 222 | A controller in Play: the D-pad or left stick moves between the library cards (the card under the ring is picked), Cross / A plays it, Options / St... |
-| `src/Ltl.App.Wpf/Ui/PlayMore.cs` | 428 | Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list) |
-| `src/Ltl.App.Wpf/Ui/PlaySettings.cs` | 569 | Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt (KEY=value lines, on top of the... |
-| `src/Ltl.App.Wpf/Ui/Polish.cs` | 237 | Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows turns animations off) |
-| `src/Ltl.App.Wpf/Ui/Rows.cs` | 98 |  |
-| `src/Ltl.Core/SettingsInfo.cs` | 202 | What a setting is, for Play mode's Advanced list: a plain name, a one-line hint, a group, the kind of value and the values it takes |
-| `src/Ltl.App.Wpf/Ui/Share.cs` | 215 | Share: a picture of a result (one setup, or A against B) to post anywhere: the fps and lows, where the frame time goes, this PC's parts, and the se... |
+| `src/Ltl.App.Wpf/Ui/Home.cs` | 620 | The home line and buttons, builds as cards, the live graph of a run going on, and the settings check |
+| `src/Ltl.App.Wpf/Ui/LabWindows.cs` | 395 | The Lab menu's own windows: Events (the runner's log as one card per run) and This PC (the hardware, Windows settings and folders a benchmark depen... |
+| `src/Ltl.App.Wpf/Ui/MainWindow.cs` | 1232 | The Test Lab window: what is running, what is next, leaderboards for Series S and X, recent results, Compare, events, this PC; Play, Benchmark, add... |
+| `src/Ltl.App.Wpf/Ui/More.cs` | 459 | What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns), "Benchmark again", the check for busy background pr... |
+| `src/Ltl.App.Wpf/Ui/Pad.cs` | 169 | A controller in Play: the D-pad or left stick moves between the library cards (the card under the ring is picked), Cross / A plays it, Options / St... |
+| `src/Ltl.App.Wpf/Ui/PlayMore.cs` | 741 | Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list) |
+| `src/Ltl.App.Wpf/Ui/PlaySettings.cs` | 707 | Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt (KEY=value lines, on top of the... |
+| `src/Ltl.App.Wpf/Ui/Polish.cs` | 258 | Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows turns animations off) |
+| `src/Ltl.App.Wpf/Ui/Rows.cs` | 85 |  |
+| `src/Ltl.Core/SettingsInfo.cs` | 222 | What a setting is, for Play mode's Advanced list: a plain name, a one-line hint, a group, the kind of value and the values it takes |
+| `src/Ltl.App.Wpf/Ui/Share.cs` | 227 | Share: a picture of a result (one setup, or A against B) to post anywhere: the fps and lows, where the frame time goes, this PC's parts, and the se... |
 | `src/Ltl.App.Wpf/Ui/Slider.cs` | 84 | Compare pictures: A and B's deck screenshots on top of each other, with a divider to drag: left of it is A, right of it is B |
 
 ## When a game crashes

@@ -112,9 +112,16 @@ namespace Ltl
             public void LineTo(Point p, bool stroked, bool smooth) => g.LineTo(p, stroked);
         }
         extension(Matrix m) { public Point Transform(Point p) => m.Transform(p); }
+        // (WPF clears the other choices of a group before it says Checked; Avalonia after, so a handler that asks which one is picked saw two)
+        static void AloneInGroup(ToggleButton picked)
+        {
+            if (picked is not RadioButton r) return;
+            var others = string.IsNullOrEmpty(r.GroupName) ? (r.Parent as Panel)?.Children.OfType<RadioButton>().Where(x => string.IsNullOrEmpty(x.GroupName)) : TopLevel.GetTopLevel(r)?.GetVisualDescendants().OfType<RadioButton>().Where(x => x.GroupName == r.GroupName);
+            foreach (var x in (others ?? Enumerable.Empty<RadioButton>()).ToList()) if (x != r && x.IsChecked == true) x.IsChecked = false;
+        }
         extension(ToggleButton b)
         {
-            public Hook<RoutedEventHandler> Checked { get => new(h => b.IsCheckedChanged += (s, e) => { if (b.IsChecked == true) h(s, e); }); set { } }
+            public Hook<RoutedEventHandler> Checked { get => new(h => b.IsCheckedChanged += (s, e) => { if (b.IsChecked == true) { AloneInGroup(b); h(s, e); } }); set { } }
             public Hook<RoutedEventHandler> Unchecked { get => new(h => b.IsCheckedChanged += (s, e) => { if (b.IsChecked == false) h(s, e); }); set { } }
         }
         extension(MenuItem m)

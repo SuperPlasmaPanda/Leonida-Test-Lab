@@ -55,8 +55,11 @@ namespace Ltl
         {
             if (bench != null) return;
             var set = MainUi.OverlayMode; var next = OverlayModes.Next(OverlayModes.InGame(set, pressed, pressedOver));
-            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.Shown() + ")");
+            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
         }
+
+        // While the screen is photographed (MainUi.WithoutOverlay): seen by no one, whatever the tick does meanwhile.
+        public volatile bool Aside;
 
         // Over the game's top left corner while it is in front and the mode is on; hidden otherwise.
         void Place()
@@ -82,7 +85,7 @@ namespace Ltl
             Left = (at.X + spot.Left) / scale; Top = (at.Y + spot.Top) / scale;
             // Never past the picture's foot: with every section on, the panel is shrunk to the room left below the bars.
             over.Fit(spot.Room / scale);
-            Opacity = 1;
+            Opacity = Aside ? 0 : 1;
             if (!IsVisible) Show();
             shownHwnd = over.Handle;
             if (bench != null) over.Raise();   // (above the game, which the runner keeps on top)
@@ -278,22 +281,25 @@ namespace Ltl
         static double Avg(IEnumerable<double> xs) { double sum = 0; int n = 0; foreach (var x in xs) if (!double.IsNaN(x)) { sum += x; n++; } return n > 0 ? sum / n : double.NaN; }
         void Read()
         {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;   // (the lines are read back: with a comma in "0,5" the benchmark's bar never moved)
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
             string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
             var live = new LiveFrames(Lab.R("live-presentmon.csv"));
-            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>();
+            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
+            try { timerZero = game.StartTime.ToUniversalTime(); } catch { }
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
-            int stutterTotal = 0, stutterSeen = 0;
+            DateTime framesAt = DateTime.UtcNow; int stutterTotal = 0, stutterSeen = 0, ownTries = 0; DateTime ownTry = DateTime.MinValue;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
             var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
-            var o = new OverlayLines(); var cardTimes = new CardSplit(); var memoryKinds = new SteadyOrder(); string was = "off"; bool ready = false;
+            var o = new OverlayLines(); var cardTimes = new CardSplit(); var memoryKinds = new SteadyOrder(); string was = "off", failed = null; bool ready = false;
             void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
             try { card = Os.Cards.GameCard(pid) ?? Os.Cards.Main(); cardMb = card?.VramMb ?? 0; if (card != null) cardNow = Os.Cards.Reader(card); } catch { }
             try
             {
                 while (!closing)
+                try
                 {
                     wake.WaitOne(250); var mode = Mode; bool detailed = mode == "detailed";   // (at once when the key is pressed)
                     if (mode == "off") { text = new string[0]; was = mode; ready = false; continue; }
@@ -301,6 +307,12 @@ namespace Ltl
                     if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); }
                     if (!liveAsked && !onBench) { liveAsked = true; var a = Os.Helper.Ensure() ? Os.Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(1); }
+                    // (the Lab's card timer is there before a build's own hook: that one is looked for a while longer)
+                    if (hook != null && hook.Outside && !hook.Passive && DateTime.UtcNow > ownTry && ownTries < 90)
+                    {
+                        ownTry = DateTime.UtcNow.AddSeconds(2); ownTries++; var own = HookReader.Open(pid, hook.Level);
+                        if (own != null && !own.Outside) { hook.Dispose(); hook = own; snap = null; } else own?.Dispose();
+                    }
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = detailed ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
@@ -339,14 +351,22 @@ namespace Ltl
                         }
                     }
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
+                    if (added.Count > 0 || was == "off") framesAt = DateTime.UtcNow; bool still = (DateTime.UtcNow - framesAt).TotalSeconds > 5;   // (a frozen game: its last fps is not its fps now)
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
-                    if (tsnap != null)   // (the card timer says what happened in each stutter: its word, not a guess)
-                        foreach (var m in tsnap.Messages.Where(m => m.Value.StartsWith("stutter: ") && timerSeen.Add(m.Key)))
+                    if (tnew != null)   // (the card timer says what happened in each stutter: its word, not a guess)
+                    {
+                        // (it keeps its last 64, each with its milliseconds since it was loaded: in the first reading they may be old. One
+                        //  that comes while it is being read is new, and tells when it was loaded, closer than the game's start does)
+                        var read = DateTime.UtcNow; bool following = (read - timerRead).TotalSeconds < 2; timerRead = read;
+                        foreach (var m in tnew.Messages.Where(m => m.Value.StartsWith("stutter: ") && timerSeen.Add(m.Key)))
                         {
                             var why = m.Value.Substring(m.Value.IndexOf("): ") + 3); var ms = System.Text.RegularExpressions.Regex.Match(m.Value, @"stutter: (\d+) ms");
-                            stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
+                            if (following) timerZero = read.AddMilliseconds(-(double)m.Key);
+                            var when = following || timerZero == DateTime.MinValue ? read : timerZero.AddMilliseconds(m.Key);
+                            stutters.Add(new KeyValuePair<DateTime, string>(when < read ? when : read, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
                         }
+                    }
                     foreach (var f in added.Where(f => tsnap == null && f.T >= added[added.Count - 1].T - 1000 && all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
                     {
                         bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
@@ -359,7 +379,8 @@ namespace Ltl
                     var outE = tsnap?.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == "output size");
                     if (outE != null && outE.A > 0 && outE.B > 0) outAspect = outE.A / outE.B;
                     var w30 = live.Last(30000).Select(f => f.Ms).ToList();
-                    if (sec.Count > 0)
+                    if (still && sec.Count > 0) t.Add("T|No new frames|");
+                    else if (sec.Count > 0)
                     {
                         // Now (the last second), then the average and lows of the same last 30 s: a low is never set
                         // against a different stretch of time than its average.
@@ -368,7 +389,7 @@ namespace Ltl
                         t.Add($"T|{fps:0}|{avg:0}|" + (lows ? $"{low:0}|" : OverlayLines.None + "|") + (double.IsNaN(low01) ? OverlayLines.None : $"{low01:0}"));
                     }
                     else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0}|{OverlayLines.None}|{OverlayLines.None}|{OverlayLines.None}");
-                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : bench != null ? "Starting frame timing\u2026" : "Starting frame timing\u2026") + "|");
+                    else t.Add("T|" + (have ? "Waiting for frames\u2026" : liveAsked && !liveOk && bench == null ? "No frame times" : "Starting frame timing\u2026") + "|");
                     // A benchmark's timing: how far it is, and this run so far against the best earlier run of the same test.
                     if (bench != null && onBench)
                     {
@@ -506,8 +527,8 @@ namespace Ltl
                     bool first = !ready || was != mode; ready = true; was = mode;
                     text = t.ToArray(); if (first && !closing) Dispatcher.BeginInvoke(new Action(Place));
                 }
+                catch (Exception ex) { text = new string[0]; ready = false; if (ex.Message != failed) Runner.Event("overlay: a reading failed: " + (failed = ex.Message)); }   // (hidden until the next good one: never old numbers)
             }
-            catch (Exception ex) { Runner.Event("overlay: stopped reading: " + ex.Message); }
             finally { hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch { } }
         }
     }

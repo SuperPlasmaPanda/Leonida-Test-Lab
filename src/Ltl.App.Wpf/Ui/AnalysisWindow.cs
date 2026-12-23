@@ -24,8 +24,8 @@ namespace Ltl
         {
             r = (r ?? "").Trim();
             // An older run whose folder was written while it still ran holds a progress line; its end is in the results list.
-            if (System.Text.RegularExpressions.Regex.IsMatch(r, @"\(\d+%, \d\d:\d\d\)$") && label != null) { var line = U.Lines(Lab.R("summary.csv")).LastOrDefault(l => l.StartsWith(label + ",")); if (line != null) { var c = line.Split(','); if (c.Length >= 12) r = string.Join(",", c.Skip(11)).Trim(); } }
-            var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d\d:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value;
+            if (Data.Going(r) && label != null) { var line = U.Lines(Lab.R("summary.csv")).LastOrDefault(l => l.StartsWith(label + ",")); if (line != null) { var c = line.Split(','); if (c.Length >= 12) r = string.Join(",", c.Skip(11)).Trim(); } }
+            var m = System.Text.RegularExpressions.Regex.Match(r, @"^done \((.*), (\d+:\d\d) in all\)$"); if (m.Success) r = m.Groups[1].Value;
             var timer = SystemWords.Of(label).Timer; r = r.Replace("external: ", "").Replace($"timed by {timer} for", "timed for").Replace(" s from", $" s by {timer}, from"); if (m.Success) r += " · " + m.Groups[2].Value + " in all";
             return r.Length > 0 && char.IsLower(r[0]) ? char.ToUpper(r[0]) + r.Substring(1) : r;
         }
@@ -62,7 +62,7 @@ namespace Ltl
             Action show = () =>
             {
                 bodyP.Children.Clear(); var dir = dirNow();
-                object run = null; try { run = Json.Parse(U.Read(Path.Combine(dir, "run.json"))); } catch { }
+                object run = RunValid.Read(dir);   // (as the boards judge it: one they refuse is not "Valid" here)
                 bodyP.Children.Add(RunHeader(run, dir));
                 if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle); return; }
                 var catStrip = CategoryStrip(dir, cat); if (catStrip != null) bodyP.Children.Add(catStrip);
