@@ -107,6 +107,17 @@ namespace Ltl
         }
         string DefaultText(PlaySet r) => (r.Dflt != null ? ValueText(r, r.Dflt) : "Game decides") + " (Default)";
 
+        // What a Larp or Popstar build's own launcher keeps in the options.ini beside it. Play passes these too (StartPlay), below
+        // the build's saved settings and the player's own: shown and counted as the build's own.
+        static string OptionsIni(KnownBuild k) => (Engine.OfExe(k.Exe) ?? Engine.Victory).Env != "LARP_" ? null : new[] { Path.Combine(k.Dir, "options.ini"), Path.Combine(Path.GetDirectoryName(k.Exe) ?? k.Dir, "..", "options.ini") }.FirstOrDefault(File.Exists);
+        internal static List<string> LauncherOptions(KnownBuild k)
+        {
+            var known = new[] { "frame_rate", "upscaler", "resolution", "rr_model", "stream_budget", "upscaler_scale" }; var file = OptionsIni(k);
+            return (file == null ? new string[0] : U.Lines(file)).Select(l => l.Split(';')[0].Split('#')[0].Split(new[] { '=' }, 2))
+                .Where(p => p.Length == 2 && known.Contains(p[0].Trim().ToLowerInvariant()) && p[1].Trim() != "" && !p[1].Trim().Equals("default", StringComparison.OrdinalIgnoreCase))
+                .Select(p => "LARP_" + p[0].Trim().ToUpperInvariant() + "=" + p[1].Trim()).Reverse().ToList();   // (written twice: the first counts, as in StartPlay)
+        }
+
         // The picked build's play settings: its launcher's, the ones its tests used, and the player's own changes.
         void FillPlaySettings(string build, KnownBuild k, BoardRow best)
         {
@@ -119,7 +130,7 @@ namespace Ltl
             var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
             srcInfo = src ?? new Dictionary<string, SetInfo>();
             var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
-            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0);
+            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0) + "|" + (k != null && OptionsIni(k) is string oi ? File.GetLastWriteTimeUtc(oi).Ticks : 0);
             if (sig == setsFor) return; typed?.Invoke(); setsFor = sig;
             if (k == null) { ui["PlayFriendlyNote"].Visibility = Visibility.Collapsed; E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
             ui["PlayAddBtn"].IsEnabled = true;
@@ -130,7 +141,7 @@ namespace Ltl
                 foreach (var l0 in ls) { var l = Regex.Replace(l0.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", ""); var p = l.Split(new[] { '=' }, 2); if (p.Length == 2 && Regex.IsMatch(p[0], @"^[A-Z0-9_]+$") && (p[0].StartsWith("VICTORY_") || p[0].StartsWith(env)) && !notForPlay.IsMatch(p[0]) && !Regex.IsMatch(p[1], @"^[A-Za-z]:\\")) d[p[0]] = p[1].Trim(); }
                 return d;
             };
-            var own = kv(k.Settings); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
+            var own = kv(LauncherOptions(k).Concat(k.Settings)); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
             var testLog = TestLog(best);
             // the last Play: the settings it passed ("Settings: A=1 B=2" line) and the game's log after it
             Dictionary<string, string> passed = null; var log = new List<string>();

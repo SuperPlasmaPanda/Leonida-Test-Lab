@@ -446,7 +446,7 @@ namespace Ltl
                     // settings, then its Play settings (empty: not passed), the game folder, its cache, its own names, its defaults.
                     var eng = Engine.OfExe(k.Exe) ?? Engine.Victory; bool ours(string key) => key.StartsWith("VICTORY_") || (!string.IsNullOrEmpty(eng.Env) && key.StartsWith(eng.Env));
                     var env = new Dictionary<string, string>();
-                    foreach (var l in k.Settings) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
+                    foreach (var l in LauncherOptions(k).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && ours(kv[0])) env[kv[0]] = kv[1]; }
                     foreach (var kv in PlayOverrides(k.Name)) { if (!ours(kv.Key)) continue; if (kv.Value == "") env.Remove(kv.Key); else env[kv.Key] = kv.Value; }
                     env["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) env[eng.Env + "GAME_DIR"] = Lab.GameDir;
                     if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) { Directory.CreateDirectory(dir); env["LOCALAPPDATA"] = dir; }
