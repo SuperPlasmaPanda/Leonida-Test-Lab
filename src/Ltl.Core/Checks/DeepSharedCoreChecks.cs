@@ -188,6 +188,10 @@ namespace Ltl
                 string why(params string[] asked) => SettingsCheck.Run(asked, new[] { "present: frame_generation=off" }).Why;
                 Must(why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x").Contains("Not checked: VICTORY_HAZE."), why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x")); Must(why("LARP_FRAME_GENERATION=off").StartsWith("Every setting"), why("LARP_FRAME_GENERATION=off"));
             });
+            step("a build's setting left in the PC's environment does not reach a test", () =>
+            {
+                foreach (var k in new[] { "VICTORY_SELFTEST", "XCL_SELFTEST", "KYTY_SELFTEST" }) { Environment.SetEnvironmentVariable(k, "1"); try { Must(!EnvBlock.With(new Dictionary<string, string>()).Contains(k), k + " went in"); Must(EnvBlock.With(new Dictionary<string, string> { [k] = "2" }).Contains(k + "=2"), k + " asked for, but left out"); } finally { Environment.SetEnvironmentVariable(k, null); } }
+            });
         }
     }
 }
