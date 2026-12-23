@@ -44,16 +44,21 @@ namespace Ltl
         public static string[] Tail(string path, int n) { var l = Lines(path); return l.Skip(Math.Max(0, l.Length - n)).ToArray(); }
         public static string First(string path) { var l = Lines(path); return l.Length > 0 ? l[0].Trim('﻿').Trim() : ""; }
         // Written beside the file, then put in its place: a write that fails half-way (a full disk, the PC going off) leaves the
-        // old file as it was, not an empty one.
+        // old file as it was, not an empty one, and whoever reads it meanwhile gets the old or the new one, never half of it.
         public static void Write(string path, string text)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)); var enc = new UTF8Encoding(false);
-            if (!File.Exists(path)) { File.WriteAllText(path, text, enc); return; }
+            // (a link is written through, not replaced by a file; a file made read-only, hidden or the system's is written, or refused, as ever)
+            var was = new FileInfo(path); bool there = was.Exists;
+            if (there && (was.Attributes & (FileAttributes.ReparsePoint | FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0) { File.WriteAllText(path, text, enc); return; }
             var beside = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             try
             {
-                File.WriteAllText(beside, text, enc);
-                try { File.Move(beside, path, true); return; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                // (a folder that takes no new file, or a name with no room for more: into the file itself, as ever)
+                try { File.WriteAllText(beside, text, enc); } catch (Exception e) when (e is UnauthorizedAccessException || e is PathTooLongException) { File.WriteAllText(path, text, enc); return; }
+                if (there && !OperatingSystem.IsWindows()) try { File.SetUnixFileMode(beside, was.UnixFileMode); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                // (most readers are done in a moment)
+                for (int i = 0; i < 5; i++) { try { File.Move(beside, path, true); return; } catch (IOException) { } catch (UnauthorizedAccessException) { } System.Threading.Thread.Sleep(20); }
                 File.WriteAllText(path, text, enc);   // (Windows puts no file in the place of one that another program has open, but may let it be written)
             }
             finally { try { File.Delete(beside); } catch { } }
@@ -210,14 +215,19 @@ namespace Ltl
                 if (dir != null) psi.WorkingDirectory = dir;
                 using (var p = Process.Start(psi))
                 {
-                    var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
+                    StringBuilder so = new StringBuilder(), se = new StringBuilder(); var read = new[] { Drain(p.StandardOutput, so), Drain(p.StandardError, se) };
                     // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
                     if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
-                    System.Threading.Tasks.Task.WaitAll(new[] { so, se }, 5000);
-                    return (so.IsCompleted ? so.Result : "") + (se.IsCompleted ? se.Result : "");
+                    System.Threading.Tasks.Task.WaitAll(read, 5000);
+                    lock (so) lock (se) return so.ToString() + se;   // (what was said until then, also when one left running still holds the output)
                 }
             }
             catch (Exception e) { return "error: " + e.Message; }
+        }
+        static async System.Threading.Tasks.Task Drain(StreamReader from, StringBuilder to)
+        {
+            var b = new char[4096]; int n;
+            while ((n = await from.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0) lock (to) to.Append(b, 0, n);
         }
         public static void Open(string target, string args = null)
         {

@@ -146,6 +146,57 @@ namespace Ltl
             {
                 var t = System.Diagnostics.Stopwatch.StartNew(); U.Run("/bin/sh", "-c \"sleep 30 & sleep 30\"", null, 300); Must(t.ElapsedMilliseconds < 8000, $"waited {t.ElapsedMilliseconds} ms");
             });
+            step("a download cut off or not as published leaves the file that was there", () =>
+            {
+                var from = Lab.R("selftest-from.bin"); var to = Lab.R("selftest-to.bin"); U.Write(from, "new"); U.Write(to, "old");
+                try
+                {
+                    try { Net.Download(new Uri(from).AbsoluteUri, to, new string('0', 64)); throw new Exception("taken with a wrong checksum"); } catch (Exception e) when (e.Message.Contains("did not match")) { }
+                    Same(U.Read(to), "old"); Must(!File.Exists(to + ".part"), "its part was left");
+                    Net.Download(new Uri(from).AbsoluteUri, to, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(from)))); Same(U.Read(to), "new"); Must(!File.Exists(to + ".part"), "its part was left");
+                }
+                finally { File.Delete(from); File.Delete(to); }
+            });
+            if (!OperatingSystem.IsWindows()) step("a file written through a link stays a link, and keeps who may read it", () =>
+            {
+                var f = Lab.R("selftest-real.txt"); var link = Lab.R("selftest-link.txt"); U.Write(f, "a"); File.CreateSymbolicLink(link, f);
+                try
+                {
+                    U.Write(link, "b"); Must(new FileInfo(link).LinkTarget != null, "the link was replaced"); Same(U.Read(f), "b");
+                    if (OperatingSystem.IsWindows()) return;
+                    File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite); U.Write(f, "c"); Must(File.GetUnixFileMode(f) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "others may read it now");
+                }
+                finally { File.Delete(link); File.Delete(f); }
+            });
+            if (!OperatingSystem.IsWindows()) step("what a program said is kept when it leaves another one running", () => Must((U.Run("/bin/sh", "-c \"echo said; sleep 30 &\"", null, 20000) ?? "").Contains("said"), "lost"));
+            step("a run's name the Windows helper would refuse is refused in the queue", () =>
+            {
+                foreach (var ok in new[] { "vodka-0.9.1-r1", "a_b.c", new string('a', 114) }) Must(QueueCheck.NameProblem(ok) == null, QueueCheck.NameProblem(ok));
+                foreach (var no in new[] { "my test-r1", "caf\u00e9-r1", "a,b", "a+b", "a'b", "a/b", "", "con-r1", "nul.x-r1", "a.-r1", new string('a', 115) }) Must(QueueCheck.Problems(new[] { no, "REPO=x" }, out _).Count > 0, no + " was let in");
+            });
+            step("a run over an hour long still reads as going on", () =>
+            {
+                Must(Data.Going("Timing (85%, 125:00)") && Data.Going("Timing (85%, 05:00)") && !Data.Going("external: timed"), "read wrong"); Must(!Data.Over("Timing (85%, 125:00)"), "read as over");
+            });
+            step("reports: a comma and a space in a folder's name, and brackets at the end of a file's name", () =>
+            {
+                foreach (var (from, to) in new[] { (@"C:\Games\Smith, John\save gone", "<path> gone"), (@"C:\My games\Old Smith, John Paul\save\a.txt x", @"<path>\a.txt x"), (@"C:\a\plan(Some Name).txt x", "<path> x"),
+                    (@"C:\a\b.dll, Bin\c failed", @"<path>\b.dll, Bin\c failed"), (@"C:\a\b, then more", "<path>, then more"), (@"C:\a\b, C:\c\d", "<path>, <path>") }) Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
+            });
+            step("a settings check names the settings it did not look at", () =>
+            {
+                string why(params string[] asked) => SettingsCheck.Run(asked, new[] { "present: frame_generation=off" }).Why;
+                Must(why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x").Contains("Not checked: VICTORY_HAZE."), why("LARP_FRAME_GENERATION=off", "VICTORY_HAZE=1", "REPO=x")); Must(why("LARP_FRAME_GENERATION=off").StartsWith("Every setting"), why("LARP_FRAME_GENERATION=off"));
+            });
+            step("a build's setting left in the PC's environment does not reach a test", () =>
+            {
+                foreach (var k in new[] { "VICTORY_SELFTEST", "XCL_SELFTEST", "KYTY_SELFTEST" }) { Environment.SetEnvironmentVariable(k, "1"); try { Must(!EnvBlock.With(new Dictionary<string, string>()).Contains(k), k + " went in"); Must(EnvBlock.With(new Dictionary<string, string> { [k] = "2" }).Contains(k + "=2"), k + " asked for, but left out"); } finally { Environment.SetEnvironmentVariable(k, null); } }
+            });
+            step("a game closed from outside is not called crashed", () =>
+            {
+                foreach (var code in new[] { unchecked((int)0xC000013A), -1 }) { var said = Crash.Cause("exit code: 0x" + code.ToString("x8") + " (" + code + ")"); Must(said.Contains("from outside") && !said.Contains("crashed"), said); Must(PlayRecord.NormalEnd(code, "Windows"), code + " is a crash"); }
+                Must(Crash.Cause("exit code: 0xc0000005 (-1073741819)").Contains("memory it must not"), "an access violation");
+            });
         }
     }
 }

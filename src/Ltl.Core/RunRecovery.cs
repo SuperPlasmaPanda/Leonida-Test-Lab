@@ -130,6 +130,7 @@ namespace Ltl
             return File.Exists(Pending(label)) || File.ReadLines(sum).Any(l => l.StartsWith(label + ",", StringComparison.OrdinalIgnoreCase));
         }
 
+        static readonly System.Collections.Generic.HashSet<string> told = new System.Collections.Generic.HashSet<string>();   // (each one's error is said once)
         internal static void Retry()
         {
             foreach (var path in Directory.GetFiles(Lab.Results, "*-pending-export.json"))
@@ -137,10 +138,10 @@ namespace Ltl
                 try
                 {
                     var facts = Read(path);
-                    Publish(facts);
+                    Publish(facts); told.Remove(path);
                     Runner.Event("Recovered report for " + facts.Label);
                 }
-                catch (Exception ex) { Diagnostics.Log("recover " + Path.GetFileName(path), ex); }
+                catch (Exception ex) { if (told.Add(path)) Diagnostics.Log("recover " + Path.GetFileName(path), ex); }
             }
         }
     }

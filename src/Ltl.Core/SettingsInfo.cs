@@ -135,8 +135,8 @@ namespace Ltl
                         var chm = Regex.Match(body, @"choices:\s*(&\[(.*?)\]|(\w+))\s*,", RegexOptions.Singleline);
                         var list = chm.Success ? (chm.Groups[2].Success && chm.Groups[2].Value != "" ? chm.Groups[2].Value : consts.TryGetValue(chm.Groups[3].Value, out var cv) ? cv : "") : "";
                         foreach (Match c in Regex.Matches(list, @"c\(\s*""([^""]*)""\s*,\s*([^)]*)\)")) si.Choices.Add(new KeyValuePair<string, string>(c.Groups[1].Value, c.Groups[1].Value));
-                        if (si.Choices.Count == 2 && si.Choices.All(c => Regex.IsMatch(c.Key, "^(on|off)$"))) { si.Kind = "bool"; si.Choices.Clear(); }
-                        else if (si.Choices.Count > 0) si.Kind = "choice";
+                        if (si.Choices.Count == 2 && si.Choices.All(c => Regex.IsMatch(c.Key, "^(0|1)$"))) { si.Kind = "bool"; si.Choices.Clear(); }
+                        else if (si.Choices.Count > 0) si.Kind = "choice";   // (on and off too: a switch would write 1 or 0, which a build that asks for the word does not know)
                         si.Group = pm.Success && pm.Groups[1].Value == "Picture" ? "Graphics" : GroupOf(key, si.Hint);
                         d[key] = si;
                     }
@@ -168,7 +168,12 @@ namespace Ltl
                                 foreach (Match q in Regex.Matches(vm.Groups[1].Value, @"""([^""]{1,20})""")) if (!ch.Contains(q.Groups[1].Value)) ch.Add(q.Groups[1].Value);
                             }
                             var near = string.Join("\n", lines.Skip(i).Take(7));
-                            if (ch.Count >= 2 && ch.All(x => Regex.IsMatch(x, "^(0|1|on|off|true|false|yes|no)$"))) si.Kind = "bool";
+                            if (ch.Count >= 2 && ch.All(x => Regex.IsMatch(x, "^(0|1|on|off|true|false|yes|no)$")))
+                            {
+                                // (a switch writes 1 and 0: a build that knows only the words gets its own words)
+                                if (ch.Any(x => x == "0" || x == "1")) si.Kind = "bool";
+                                else { si.Kind = "choice"; si.Choices = new[] { ch.FirstOrDefault(x => !No(x)) ?? "on", ch.FirstOrDefault(No) ?? "off" }.Select(x => new KeyValuePair<string, string>(x, x)).ToList(); }
+                            }
                             else if (ch.Count >= 2 && ch.Count <= 12) { si.Kind = "choice"; si.Choices = ch.Select(x => new KeyValuePair<string, string>(x, x)).ToList(); }
                             else if (Regex.IsMatch(near, @"parse::<f(32|64)>")) si.Kind = "float";
                             else if (Regex.IsMatch(near, @"parse::<(u|i)(8|16|32|64|size)>")) si.Kind = "int";
@@ -182,6 +187,8 @@ namespace Ltl
             return d;
         }
 
+        static bool No(string word) => word == "off" || word == "false" || word == "no";
+
         // A setting's description: the small table first, then the source, then its name made readable.
         public static SetInfo Of(string key, Dictionary<string, SetInfo> src)
         {
@@ -190,7 +197,8 @@ namespace Ltl
             var r = new SetInfo { Key = key, FromSource = s != null, Where = s?.Where };
             r.Label = kn.label ?? s?.Label ?? Readable(key);
             r.Hint = kn.hint == "-" ? "" : !string.IsNullOrEmpty(kn.hint) ? kn.hint : s?.Hint ?? "";
-            if (kn.rx != null && kn.kind != "text") { r.Kind = kn.kind; if (kn.choices != null) r.Choices = kn.choices.Split('|').Select(x => x.Split('=')).Select(p => new KeyValuePair<string, string>(p[0], p[1])).ToList(); }
+            bool itsWords = kn.kind == "bool" && s?.Kind == "choice" && s.Choices.Count == 2 && s.Choices.All(c => Regex.IsMatch(c.Key, "^(on|off|true|false|yes|no)$"));   // (a switch by the table, whose build asks for the words)
+            if (kn.rx != null && kn.kind != "text" && !itsWords) { r.Kind = kn.kind; if (kn.choices != null) r.Choices = kn.choices.Split('|').Select(x => x.Split('=')).Select(p => new KeyValuePair<string, string>(p[0], p[1])).ToList(); }
             else if (s != null) { r.Kind = s.Kind; r.Choices = s.Choices.Select(c => new KeyValuePair<string, string>(c.Key, Readable1(c.Value))).ToList(); }
             else if (kn.rx != null) r.Kind = kn.kind;
             r.Default = kn.dflt ?? s?.Default;

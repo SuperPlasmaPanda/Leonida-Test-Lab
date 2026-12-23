@@ -284,10 +284,12 @@ namespace Ltl
             r.Upscaler = Upscale.Read(log); r.Started = StartedWith.Read(log);
             var given = asked.GroupBy(l => l.Trim('\uFEFF').Trim().Split('=')[0]).ToDictionary(g => g.Key, g => g.Last()); bool labs(string l) => given.TryGetValue(l.Split('=')[0], out var g) && g.EndsWith(LabsOwn);
             var unsure = r.Items.Where(x => x.Ok == null && x.Asked.Any(l => !labs(l))).Select(x => x.Name).ToList();
+            // (settings of this test no rule reads: said, or "every setting shows" is told of ones nobody looked at)
+            var unread = a0.Where(l => !labs(l) && QueueCheck.GameSetting(l) && !CheckRule.All.Any(c => Regex.IsMatch(l.Split('=')[0], c.KeyRx))).Select(l => l.Split('=')[0]).ToList();
             r.Ok = bad.Count > 0 ? false : unsure.Count > 0 || checkedN == 0 ? (bool?)null : true;
             r.Why = bad.Count > 0 ? "The game's log" + (r.Items.Any(x => x.Ok == false && x.Said.StartsWith("measured: ")) ? " or its measured frames show " : " shows ") + string.Join(", ", bad) + " didn't apply." + (unsure.Count > 0 ? " Can't confirm: " + string.Join(", ", unsure) + "." : "")
                 : unsure.Count > 0 ? "Can't confirm " + string.Join(", ", unsure) + ": this build's log doesn't report " + (unsure.Count == 1 ? "it" : "them") + ", so " + (unsure.Count == 1 ? "it is" : "they are") + " not confirmed." + (checkedN > 0 ? " The rest show in the log." : "")
-                : checkedN > 0 ? "Every setting it asked for shows in the game's log" + (frames != null && r.Items.Any(x => x.Said.StartsWith("measured: ")) ? " or in its measured frames." : ".") : "Not checked: the game's log doesn't mention any setting this test asked for.";
+                : checkedN > 0 ? (unread.Count == 0 ? "Every setting it asked for shows" : "The settings the Lab can check show") + " in the game's log" + (frames != null && r.Items.Any(x => x.Said.StartsWith("measured: ")) ? " or in its measured frames." : ".") + (unread.Count > 0 ? " Not checked: " + string.Join(", ", unread.Take(6)) + (unread.Count > 6 ? $" and {unread.Count - 6} more" : "") + "." : "") : "Not checked: the game's log doesn't mention any setting this test asked for.";
             return r;
         }
         public static Dictionary<string, object> ToJson(Result r) => new Dictionary<string, object>

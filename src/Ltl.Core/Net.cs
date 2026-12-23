@@ -15,13 +15,26 @@ namespace Ltl
     public static class Net
     {
         static Net() { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
-        // sha256: the checksum the maker publishes; a download that does not match it, or that has none, is deleted and refused.
+        // sha256: the checksum the maker publishes; a download that does not match it, or that has none, is refused and not kept.
         public static void Download(string url, string file, string sha256)
         {
             if (string.IsNullOrWhiteSpace(sha256)) throw new Exception($"{Path.GetFileName(file)} has no published checksum to check it against, so it was not downloaded");
-            using (var w = new WebClient()) { w.Headers[HttpRequestHeader.UserAgent] = "Leonida-Test-Lab"; w.DownloadFile(url, file); }
-            string got; using (var s = File.OpenRead(file)) using (var h = SHA256.Create()) got = BitConverter.ToString(h.ComputeHash(s)).Replace("-", "");
-            if (!string.Equals(got, sha256.Trim(), StringComparison.OrdinalIgnoreCase)) { try { File.Delete(file); } catch { } throw new Exception($"{Path.GetFileName(file)} did not match the checksum its maker publishes: not kept"); }
+            Whole(url, file, part =>
+            {
+                string got; using (var s = File.OpenRead(part)) using (var h = SHA256.Create()) got = BitConverter.ToString(h.ComputeHash(s)).Replace("-", "");
+                if (!string.Equals(got, sha256.Trim(), StringComparison.OrdinalIgnoreCase)) throw new Exception($"{Path.GetFileName(file)} did not match the checksum its maker publishes: not kept");
+            });
+        }
+        // Into <file>.part, and in its place once it is all there and good: a download cut off half-way was taken for the whole file later.
+        static void Whole(string url, string file, Action<string> good = null)
+        {
+            var part = file + ".part";
+            try
+            {
+                using (var w = new WebClient()) { w.Headers[HttpRequestHeader.UserAgent] = "Leonida-Test-Lab"; w.DownloadFile(url, part); }
+                good?.Invoke(part); File.Move(part, file, true);
+            }
+            finally { try { File.Delete(part); } catch { } }
         }
         // A file of a GitHub release (https://github.com/<owner>/<repo>/releases/download/<tag>/<name>), checked against the
         // checksum GitHub publishes for it.
@@ -37,7 +50,7 @@ namespace Ltl
         // the person's choice. Never for a tool the Test Lab runs itself (those go through Download, checked).
         public static void DownloadBuild(string url, string file)
         {
-            using (var w = new WebClient()) { w.Headers[HttpRequestHeader.UserAgent] = "Leonida-Test-Lab"; w.DownloadFile(url, file); }
+            Whole(url, file);
         }
         public static string Get(string url)
         {

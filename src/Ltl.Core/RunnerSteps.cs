@@ -20,6 +20,7 @@ namespace Ltl
         internal sealed class RouteProgress
         {
             internal string Status, Finished;
+            internal int Tries;   // (how often the first zone has begun: again after its picture went black)
             internal bool Started, Flying;   // (Flying: between a zone's start and its end, the part the result is made of)
             // InWorld: the world is shown and the flight is about to start (PresentMon starts then); About: the route's own
             // "about N s once in the world"
@@ -77,7 +78,7 @@ namespace Ltl
                         if (zl.Success) { zoneName = "zone " + zl.Groups[1].Value + " " + zl.Groups[2].Value.Trim(); zoneSecs = zl.Groups[3].Value; }
                         if (zoneSecs != null && Regex.IsMatch(line, @"zone \d+ .* start$"))
                             try { U.Write(Lab.R(label + "-route-now.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={zoneSecs}\r\nzone={zoneName}\r\n"); } catch { }
-                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) Flying = true;
+                        if (Regex.IsMatch(line, @"zone \d+ .* start$")) { Flying = true; if (Regex.IsMatch(line, @"zone 1 ")) Tries++; }
                         if (Regex.IsMatch(line, @"zone \d+ .* end:") || Finished != null) Flying = false;
                         if (Finished != null) try { File.Delete(Lab.R(label + "-route-now.txt")); } catch { }
                         if (line.Contains("zone ") || Finished != null) Event($"{label}: {line}");
@@ -258,6 +259,7 @@ namespace Ltl
             if (Directory.Exists(bench)) U.CopyDir(bench, data);
             var saveCheck = SaveEntry(data);
             if (!File.Exists(saveCheck) && !Directory.Exists(saveCheck)) { r.Done("not run: the benchmark save is missing (Benchmark save folder)"); return null; }
+            string save = null; try { save = Community.SaveFingerprint(data); } catch (Exception ex) { Err($"{r.Label}: the save's fingerprint could not be made: {ex.Message}"); }   // (now: the game writes into this copy)
             // INI=key = value; key = value: options for builds that read them only from their settings file (settings.ini beside
             // the title's saves, e.g. CNF 1.0.9 dropped its LARP_ switches). Written into this run's own save copy, never the benchmark save.
             if (!string.IsNullOrWhiteSpace(r.Key("INI"))) Ini.Set(Path.Combine(data, "7952987A", "settings.ini"), r.Key("INI"), Event);
@@ -361,7 +363,7 @@ namespace Ltl
                     Event($"{r.Label}: warm-up: {inWorld}={n} (shaders made in the world on up to {n} of {Environment.ProcessorCount} threads, as many as the build's own {all} allows for this PC's memory; the timed runs keep the build's own)");
                 }
             }
-            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
+            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Save = save, Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Os.Helper.PresentMon() == null) GetPresentMon(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
@@ -638,17 +640,18 @@ namespace Ltl
                 try { U.Write(Lab.R(r.Label + "-timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={timedSecs}\r\nfrom_s={timedFrom}\r\n{(Os.Windows.Locked() ? "pc_locked=1\r\n" : "")}"); } catch (Exception ex) { Err($"{r.Label}: could not save timed.txt: {ex.Message}"); }
                 cpuA = CpuTimes();
                 tele = Os.Counters.Record(pid, timedSecs, Lab.R(r.Label + "-telemetry.csv"), () => stop || Volatile.Read(ref cardStop), () => cacheWatch.ShaderBytes);
-                waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));
+                if (!routeMode) waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop));   // (a flight's: from its own start, WatchFlight)
                 // A build with the Lab hook (HookReader) tells its own timings: <run>-hook.csv and .json.
                 hookT = HookRecord.Start(pid, timedSecs, r.Label, r.Has("HOOK=2") || r.Has("CARDTIMES=1") || (LabScreen.Now.BenchOverlayMode == "detailed" && LabScreen.Now.Open && !r.Has("HOOK=1")) ? HookReader.Detail : HookReader.Frames, () => stop || Volatile.Read(ref cardStop), Event);   // (cardStop: the timing is over, also when a flight ends before its capture's length)   // (the Detailed overlay shows the card's heaviest work: in detail; HOOK=1 keeps it light)
                 // The card the game draws on (where its video memory is), and its readings once a second: nvidia-smi for an
                 // NVIDIA card (told which card), the Test Lab's own reader for any other (Gpu.cs), into one file of nvidia-smi's columns.
-                var card = Os.Cards.GameCard(pid); cardStop = false;
-                var meant = Os.Cards.Main(); if (card != null && meant != null && card.BusId != meant.BusId) Event($"{r.Label}: the game draws on {card.Name}, not on {meant.Name}: its result is that card's");
-                try { U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card?.Name}\r\nmaker={card?.Vendor}\r\ndriver={card?.DriverShown}\r\ndriver_windows={card?.Driver}\r\nluid={card?.Luid}\r\npci_bus={card?.Bus}\r\nvram_mb={Math.Round(card?.VramMb ?? 0)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
+                // (a driver that does not tell what a game uses, such as nouveau: on a PC with one card it is that one)
+                var meant = Os.Cards.Main(); var card = Os.Cards.GameCard(pid) ?? (Os.Cards.All().Count == 1 ? meant : null); cardStop = false;
+                if (card != null && meant != null && card.BusId != meant.BusId) Event($"{r.Label}: the game draws on {card.Name}, not on {meant.Name}: its result is that card's");
+                try { if (card == null) File.Delete(Lab.R(r.Label + "-gpu-card.txt")); else U.Write(Lab.R(r.Label + "-gpu-card.txt"), $"name={card.Name}\r\nmaker={card.Vendor}\r\ndriver={card.DriverShown}\r\ndriver_windows={card.Driver}\r\nluid={card.Luid}\r\npci_bus={card.Bus}\r\nvram_mb={Math.Round(card.VramMb)}\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save gpu-card.txt: {ex.Message}"); }
                 var smi = Os.Cards.NvidiaSmi;
                 bool readCard = plan.Smi || r.Has("DEEP=1");
-                if (readCard && card != null && card.Vendor != "nvidia")
+                if (readCard && card != null && (card.Vendor != "nvidia" || smi == null))   // (an NVIDIA card with the free driver, nouveau, has no nvidia-smi)
                 {
                     cardRec = Os.Cards.Record(card, timedSecs + 5, r.Has("DEEP=1") ? 100 : 1000, Lab.R(r.Label + "-gpu.csv"), () => stop || Volatile.Read(ref cardStop));
                     Event($"{r.Label}: the game draws on {card.Name}: its readings from {(Os.Name != "Windows" ? "its driver" : card.Vendor == "amd" ? "AMD's display library and Windows" : card.Vendor == "intel" ? "Intel's graphics library and Windows" : "Windows")}");
@@ -665,6 +668,16 @@ namespace Ltl
                     catch { }
                 }
                 return true;
+            }
+
+            // What the game's threads wait for is one sum, not one row a second, so a flight's cannot be cut to it afterwards as the other
+            // readings are: it begins when the camera flies, not with the loading before it, and again when the flight does.
+            int waitsFor = 0;
+            void WatchFlight()
+            {
+                int now = flight.Tries; if (timedFrom < 0 || now == waitsFor) return;
+                Volatile.Write(ref waitsFor, now); waitsT?.Join(3000);
+                waitsT = Os.Counters.RecordWaits(pid, timedSecs, Lab.R(r.Label + "-thread-waits.csv"), () => stop || Volatile.Read(ref cardStop) || Volatile.Read(ref waitsFor) != now);
             }
 
             void ReadTiming()
@@ -829,6 +842,7 @@ namespace Ltl
                         // (the route says when its world is shown: the watch is told, so its states and "how it went" are the
                         //  world's; a camera that flies a fixed path never shows the signs the watch looks for itself)
                         if (flight.InWorld && watch.WorldAt == null) { watch.WorldAt = secs; watch.WorldWhy = "the route benchmark showed its world"; worldSeen = secs; }
+                        WatchFlight();
                         // (the flight's own seconds, for the compile check when it ends)
                         if (flight.Flying) { if (flyFrom < 0) flyFrom = secs; flyTo = secs; }
                         var routeFinishedLine = flight.Finished;
@@ -1386,8 +1400,10 @@ namespace Ltl
         static string EnsureNvProfile(string exe)
         {
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
-            lock (NvProfileDone) { if (!NvProfileDone.Add(exe)) return null; }
-            return Os.Helper.Request("nvprofile", new[] { exe }, 20000);
+            lock (NvProfileDone) if (NvProfileDone.Contains(exe)) return null;
+            var said = Os.Helper.Request("nvprofile", new[] { exe }, 20000);
+            if (!said.StartsWith("error", StringComparison.OrdinalIgnoreCase) || said.Contains("not a known game")) lock (NvProfileDone) NvProfileDone.Add(exe);   // (one that failed is tried again before the next test)
+            return said;
         }
 
     }

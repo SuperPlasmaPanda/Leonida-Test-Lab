@@ -356,7 +356,7 @@ namespace Ltl
             public void Progress(string phase, double pct)
             {
                 int p = (int)Math.Max(0, Math.Min(100, pct));
-                try { U.Write(Status, $"{phase} ({p}%, {Took:mm\\:ss})"); } catch { }
+                try { U.Write(Status, $"{phase} ({p}%, {Minutes(Took)})"); } catch { }
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
@@ -397,11 +397,21 @@ namespace Ltl
             {
                 Diagnostics.Log("publish report", e, facts.Label);
                 status((kept ? "Report pending after an error: " : "not saved: its result could not be written: ") + e.Message);
-                Event($"done: {facts.Label} (failed: " + (kept ? "its report is written at the next start: " : "its result could not be written: ") + e.Message + ")");
+                Event($"done: {facts.Label} (failed: " + (kept ? "its report is tried again every 5 minutes: " : "its result could not be written: ") + e.Message + ")");
                 BugReport.FromLabError(e.ToString());
             }
             BugReport.FromRun(facts);
             if (!gone && !DropCur(cur)) throw new IOException("Cannot release completed run " + facts.Label);
+        }
+
+        // A finished run whose report could not be written (its folder open in another program, a full disk) is tried again between
+        // tests, not only when the Lab starts: whoever waits for the run waited for that. Never while a game is played or room is made.
+        static double retryAt;
+        static void RetryReports()
+        {
+            if (Clock < retryAt) return; retryAt = Clock + 300;
+            if (!Directory.EnumerateFiles(Lab.Results, "*-pending-export.json").Any() || GameHold() != null) return;
+            lock (admitLock) if (!Cleaning) RunRecovery.Retry();
         }
 
         static void Loop()
@@ -420,7 +430,7 @@ namespace Ltl
                 if ((label != null && label == over || RunRecovery.Completed(label, sum) || RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
             }
             RemoveInputStubs();
-            RunRecovery.Retry();
+            RunRecovery.Retry(); retryAt = Clock + 300;
             try { var cut = U.First(cur); int n = RunRecovery.HoldWarmUp(cur, Lab.Queue, Lab.Paused); if (n > 0) Event($"{cut}: this shader warm-up was cut off when the Test Lab closed. It does not start by itself: {RunRecovery.Resume}. {n} waiting."); } catch (Exception e) { Diagnostics.Log("hold a warm-up", e); throw; }
             // A run cut off (the window closed in the middle) goes back in the queue.
             held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
@@ -439,7 +449,7 @@ namespace Ltl
                 catch (Exception e) { Diagnostics.Log("recover interrupted run", e); throw; }
             while (true)
             {
-                Check();
+                Check(); RetryReports();
                 var item = NeedsAdmin ? null : Lab.QueueFiles(Lab.Queue).Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
                 if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Hold(null, true); Sleep(1000); continue; }
                 // (the person is playing: nothing starts, nothing of theirs is closed)

@@ -40,7 +40,10 @@ namespace Ltl
         // What a folder's name may hold, on both systems: an apostrophe or a comma inside a word, and a pair of brackets ("Games (old)", "[mods]")
         // when more of the path follows it: without a \ or / after it, "(x)" is the sentence's own.
         const string Brackets = @"[(\[][^\s""'<>|,;:()\[\]\\/]*(?:[ ][^\s""'<>|,;:()\[\]\\/]+)*[)\]]";
-        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s""'<>|,;:]*[\\/])|" + Brackets + @"(?=[^""'<>|,;:\r\n]*[\\/]))", InPathWord = @"(?:[^\s""'<>|,;()\[\]\\/:=]|'(?=\w)|" + Brackets + ")";
+        // A comma and a space inside a folder's name ("Smith, John\save"): only before one or two words with a capital and more of the path, and never
+        // after a file's name. A file's name may end in brackets too ("plan(Some Name).txt").
+        const string Comma = @"(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*(?:[ ][A-ZÀ-Þ][^\s""'<>|,;:=()\[\]\\/]*)?[\\/])", NameEnd = @"\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)";
+        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s""'<>|,;:]*[\\/])|" + Brackets + @"(?=[^""'<>|,;:\r\n]*[\\/]|" + NameEnd + ")|" + Comma + ")", InPathWord = @"(?:[^\s""'<>|,;()\[\]\\/:=]|'(?=\w)|" + Brackets + "|" + Comma + ")";
         // (a drive's letter may follow a line break written as \n, as in a .json file)
         static readonly Regex winPath = new Regex(@"(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s""']+)[\\/]" + InPath + "*(?:(?:[ ]" + InPathWord + @"+)+[\\/]" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
         static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);

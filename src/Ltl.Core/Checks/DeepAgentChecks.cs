@@ -73,6 +73,11 @@ namespace Ltl
                     }
                     finally { File.Delete(mine); File.Delete(other); }
                 });
+                step("agent: the Lab's own work folders are no builds", () =>
+                {
+                    var own = Path.Combine(Lab.Builds, "_" + id); Directory.CreateDirectory(own);
+                    try { Is(!Text(Agent.Ask("list_builds", "{}")).Contains("_" + id), "listed as a build"); } finally { Directory.Delete(own); }
+                });
                 step("agent: preflight knows what the Lab does by itself", () =>
                 {
                     var dir = Path.Combine(build, "queue"); U.Write(Path.Combine(build, "victory"), "VICTORY_FRAME_GENERATION");

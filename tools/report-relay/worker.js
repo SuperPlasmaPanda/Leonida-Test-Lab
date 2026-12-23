@@ -20,10 +20,13 @@ export const limitOf = kind => USER.includes(kind) ? "user" : "auto";
 // ---------------- pure parts (tested by test.mjs) ----------------
 // The Lab's own rules, the same words in the same order (src/Ltl.Core/BugReport.cs Scrub): change both together.
 // TAIL: a file name with spaces at the end of a path. PAIR: a pair of brackets in a folder's name. IN, WORD: what a path goes on with.
+// COMMA: a comma and a space inside a folder's name, before one or two words with a capital and more of the path. END: a file name's end after brackets.
 const TAIL = String.raw`(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?`;
 const PAIR = String.raw`[(\[][^\s"'<>|,;:()\[\]\\/]*(?:[ ][^\s"'<>|,;:()\[\]\\/]+)*[)\]]`;
-const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]))`;
-const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR})`;
+const COMMA = String.raw`(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s"'<>|,;:=()\[\]\\/]*(?:[ ][A-ZÀ-Þ][^\s"'<>|,;:=()\[\]\\/]*)?[\\/])`;
+const END = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)`;
+const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]|${END})|${COMMA})`;
+const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR}|${COMMA})`;
 const RULES = [
   [new RegExp(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
   [new RegExp(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
@@ -32,7 +35,7 @@ const RULES = [
   [new RegExp(String.raw`(?<=://)[^\s/@"'<>]+@`, "g"), "<user>@"],
   [new RegExp(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`, "g"), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
   [new RegExp(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`, "g"), "<path>"],
-  [new RegExp(String.raw`/(?:Users|home)/[^\s"'/]+(?:[^\s"',;]|'(?=\w))*(?:(?:[ ]${WORD}+)+/(?:[^\s"',;]|'(?=\w))*)*${TAIL}`, "g"), "<path>"],
+  [new RegExp(String.raw`/(?:Users|home)/[^\s"'/]+(?:[^\s"',;]|'(?=\w)|${COMMA})*(?:(?:[ ]${WORD}+)+/(?:[^\s"',;]|'(?=\w)|${COMMA})*)*${TAIL}`, "g"), "<path>"],
 ];
 export function scrub(s) {
   if (typeof s !== "string") return s;

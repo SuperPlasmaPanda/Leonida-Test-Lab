@@ -315,7 +315,7 @@ namespace Ltl
             Add("list_builds", "Every build in the Builds folder: its path (edit its source there), source code or a ready victory.exe, where it came from, and its results so far.", null, null, a =>
             {
                 var runs = RunsTable(); var l = new List<object>();
-                if (Directory.Exists(Lab.Builds)) foreach (var d in Directory.GetDirectories(Lab.Builds).OrderBy(x => x))
+                if (Directory.Exists(Lab.Builds)) foreach (var d in Directory.GetDirectories(Lab.Builds).Where(x => !Path.GetFileName(x).StartsWith("_")).OrderBy(x => x))   // (_download-...: one that is still coming)
                 {
                     bool src = File.Exists(Path.Combine(d, "Cargo.toml")); var name = Path.GetFileName(d); var o = Origin(d);
                     var mine = runs.Where(r => r.Build == name && !r.Warm && !r.Profiled).ToList();
