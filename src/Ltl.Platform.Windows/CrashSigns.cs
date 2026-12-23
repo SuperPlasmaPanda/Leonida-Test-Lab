@@ -10,9 +10,19 @@ namespace Ltl
     public sealed class WindowsCrashSigns : ICrashSigns
     {
         public string DriverHurt(DateTime since) => null;   // (a fault of NVIDIA's Linux driver only)
-        public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree) =>
-            new[] { System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps"), tree, System.IO.Path.GetDirectoryName(program ?? "") }.Where(d => !string.IsNullOrEmpty(d) && System.IO.Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase)
-                .SelectMany(dir => new System.IO.DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since).OrderByDescending(f => f.LastWriteTime).Take(1));
+        // (Windows' own folder has every program's dumps, "<program>.exe.<process>.dmp": only the build's programs count)
+        static bool OfBuild(System.IO.FileInfo dump, string own, string program, string tree)
+        {
+            if (!string.Equals(dump.DirectoryName, own, StringComparison.OrdinalIgnoreCase)) return true;
+            var m = Regex.Match(dump.Name, @"^(.+?)(\(\d+\))?\.\d+\.dmp$", RegexOptions.IgnoreCase); if (!m.Success) return false; var exe = m.Groups[1].Value;
+            return string.Equals(exe, System.IO.Path.GetFileName(program ?? ""), StringComparison.OrdinalIgnoreCase) || (!string.IsNullOrEmpty(tree) && System.IO.File.Exists(System.IO.Path.Combine(tree, exe)));
+        }
+        public IEnumerable<System.IO.FileInfo> Dumps(DateTime since, string program, string tree)
+        {
+            var own = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps");
+            return new[] { own, tree, System.IO.Path.GetDirectoryName(program ?? "") }.Where(d => !string.IsNullOrEmpty(d) && System.IO.Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase)
+                .SelectMany(dir => new System.IO.DirectoryInfo(dir).GetFiles("*.dmp").Where(f => f.LastWriteTime >= since && OfBuild(f, own, program, tree)).OrderByDescending(f => f.LastWriteTime).Take(1));
+        }
         public List<string> Since(DateTime since, string name, string tree)
         {
             var o = new List<string>();
