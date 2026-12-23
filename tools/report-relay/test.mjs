@@ -58,7 +58,10 @@ assert(!v.proof[0].includes("Games"), "proof not scrubbed");
 assert.equal(validate({ ...ok, kind: "x" }), "unknown kind");
 assert.equal(validate({ ...ok, fingerprint: "zz" }), "bad fingerprint");
 assert.equal(validate({ ...ok, proof: Array(6).fill("a") }), "bad proof");
-assert.equal(validate({ ...ok, note: "x".repeat(2000) }), "bad note");
+// (too long is cut, never refused: a refused report stays in the Lab's outbox and stops those behind it)
+assert.equal(validate({ ...ok, note: "x".repeat(2000) }).note.length, 1000);
+assert.equal(validate({ ...ok, check: "lab error: " + "x".repeat(300) }).check.length, 200);
+assert.equal(validate({ ...ok, note: 5 }), "bad note");
 assert.equal(title(v), "[auto] bandaid-0.0.4: DLSS mode");
 assert(body(v).includes("fingerprint: 0123456789abcdef"));
 // the person's own bug or request
@@ -74,7 +77,13 @@ assert.equal(ub.split("```").length - 1, 2, "a fence in the message was not defu
 assert.equal(validate({ ...u, title: "" }), "no title");
 assert.equal(validate({ ...u, message: " " }), "no message");
 assert.equal(validate({ ...u, logs: Array(9).fill({ name: "a", text: "b" }) }), "bad logs");
-assert.equal(validate({ ...u, message: "x".repeat(4001) }), "bad message");
+assert.equal(validate({ ...u, message: "x".repeat(4001) }).message.length, 4000);
+// what is scrubbed out is seen on GitHub, which takes <path> for a tag and shows nothing
+assert(ub.includes("nothing in &lt;path>"), ub);
+assert(body(validate({ ...ok, log_says: "no C:\\a\\b.dll" })).includes("| The log says | no &lt;path> |"));
+// GitHub takes 65536 letters: longer logs keep their newest part, and the fingerprint is always there
+{ const long = body(validate({ ...u, message: "a\n".repeat(2000), logs: Array(8).fill({ name: "log", text: "old " + "x".repeat(7000) + " new" }) }));
+  assert(long.length <= 65000 && long.length > 60000, "length " + long.length); assert.equal(long.split(" new\n```").length - 1, 8, "a log lost its end"); assert(long.endsWith("fingerprint: 0123456789abcdef")); }
 // limits: automatic and the person's own counted apart; the person's own more generous
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");

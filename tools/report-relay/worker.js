@@ -9,7 +9,7 @@
 import { validateResult, pcRows, vet, forClient, RESULTS_PER_DAY } from "./results.js";
 import { validateStats, STATS_PER_DAY } from "./stats.js";
 
-const MAX_BYTES = 64 * 1024;
+const MAX_BYTES = 64 * 1024, MAX_REPORT = 256 * 1024;   // (a report: 8 logs of 6000 letters, each up to 3 bytes or written as two)
 const AUTO = ["settings", "crash", "lab-error"], USER = ["user-bug", "user-request"];
 const KINDS = [...AUTO, ...USER];
 // reports a day from one address, counted apart: automatic ones (the Lab itself sends at most 5) and the person's own
@@ -59,24 +59,25 @@ export function validate(r) {
   if (!/^[0-9a-f]{16}$/.test(r.fingerprint || "")) return "bad fingerprint";
   if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
   if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
-  const str = (k, max) => (r[k] == null ? "" : typeof r[k] === "string" && r[k].length <= max ? r[k] : null);
+  // (a text that is too long is cut, never refused: the Lab tries a refused report again and again, and those behind it wait)
+  const str = (k, max) => (r[k] == null ? "" : typeof r[k] === "string" ? scrub(r[k].trim()).slice(0, max) : null);
   const out = { schema: 1, kind: r.kind, fingerprint: r.fingerprint, lab_id: r.lab_id, lab_version: r.lab_version };
   for (const [k, max] of [["created", 40], ["build", 120], ["build_name", 120], ["build_version", 60], ["build_fingerprint", 16], ["check", 200], ["asked", 1000], ["log_says", 1000], ["gpu", 200], ["driver", 60], ["windows", 200], ["self_test", 500], ["note", 1000]]) {
-    const v = str(k, max); if (v === null) return "bad " + k; out[k] = scrub(v);
+    const v = str(k, max); if (v === null) return "bad " + k; out[k] = v;
   }
   if (!out.check) return "no check";
   if (USER.includes(r.kind)) {
     const t = str("title", 120), m = str("message", 4000);
     if (t === null) return "bad title"; if (m === null) return "bad message";
-    if (!t.trim()) return "no title"; if (!m.trim()) return "no message";
-    out.title = scrub(t.trim()); out.message = scrub(m);
+    if (!t) return "no title"; if (!m) return "no message";
+    out.title = t; out.message = m;
     const logs = r.logs == null ? [] : r.logs;
-    if (!Array.isArray(logs) || logs.length > 8 || logs.some(l => !l || typeof l.name !== "string" || l.name.length > 80 || typeof l.text !== "string" || l.text.length > 7000)) return "bad logs";
-    out.logs = logs.map(l => ({ name: scrub(l.name), text: scrub(l.text) }));
+    if (!Array.isArray(logs) || logs.length > 8 || logs.some(l => !l || typeof l.name !== "string" || typeof l.text !== "string")) return "bad logs";
+    out.logs = logs.map(l => ({ name: scrub(l.name).slice(0, 80), text: scrub(l.text).slice(-7000) }));
   }
   const proof = r.proof == null ? [] : r.proof;
-  if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string" || p.length > 400)) return "bad proof";
-  out.proof = proof.map(scrub);
+  if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string")) return "bad proof";
+  out.proof = proof.map(p => scrub(p).slice(0, 400));
   return out;
 }
 
@@ -88,18 +89,27 @@ export function title(r) {
 
 // (text from a PC: no @name that would notify someone on GitHub, no fence that would end the code block)
 const quiet = s => String(s || "").replace(/@(?=[\w-])/g, "@\u200b").replace(/`{3,}/g, "``");
-const cell = s => quiet(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
-export function body(r) {
-  if (USER.includes(r.kind)) return [
-    `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
-    ...quiet(r.message).split(/\r?\n/).map(l => "> " + l), "",
-    "| | |", "|---|---|",
-    ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`] : []),
-    `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
-    `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`, "",
-    ...(r.logs || []).flatMap(l => [`<details><summary>${cell(l.name).replace(/</g, "&lt;")}</summary>`, "", "```", quiet(l.text), "```", "</details>", ""]),
-    `fingerprint: ${r.fingerprint}`,
+// (outside a code block GitHub takes <path> for a tag and shows nothing)
+const plain = s => quiet(s).replace(/</g, "&lt;");
+const cell = s => plain(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
+const BODY_MAX = 65000;   // (GitHub takes 65536 letters)
+const lastOf = (s, n) => n > 0 ? s.slice(-n) : "";
+const userBody = (r, keep) => [
+  `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
+  ...plain(r.message).split(/\r?\n/).map(l => "> " + l), "",
+  "| | |", "|---|---|",
+  ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`] : []),
+  `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
+  `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`, "",
+  ...(r.logs || []).flatMap(l => [`<details><summary>${cell(l.name)}</summary>`, "", "```", lastOf(quiet(l.text), keep), "```", "</details>", ""]),
+  `fingerprint: ${r.fingerprint}`,
   ].join("\n");
+
+export function body(r) {
+  if (USER.includes(r.kind)) {
+    const whole = userBody(r, 7000);   // (too long: each log keeps its newest part)
+    return whole.length <= BODY_MAX ? whole : userBody(r, Math.floor((BODY_MAX - userBody(r, 0).length) / r.logs.length));
+  }
   return [
     `Automatic ${r.kind} report from the Leonida Test Lab.`, "",
     "| | |", "|---|---|",
@@ -207,9 +217,9 @@ export default {
     if (path === "/results") return req.method === "POST" ? postResult(req, env) : json({ ok: false, error: "POST a result" }, 405);
     if (req.method !== "POST") return json({ ok: false, error: "POST a report" }, 405);
     const len = Number(req.headers.get("Content-Length") || 0);
-    if (len > MAX_BYTES) return json({ ok: false, error: "too big" }, 413);
+    if (len > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
     const text = await req.text();
-    if (text.length > MAX_BYTES) return json({ ok: false, error: "too big" }, 413);
+    if (text.length > MAX_REPORT) return json({ ok: false, error: "too big" }, 413);
     let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
     const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
 
