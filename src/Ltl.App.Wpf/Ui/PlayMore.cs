@@ -623,7 +623,10 @@ namespace Ltl
         static string Family(string exe) => ExeWords.Has(exe, "DARNER_ASPECT") ? "darner" : ExeWords.Has(exe, "LARP_") ? "larp" : ExeWords.Has(exe, "VICTORY_") ? "victory" : "";
         void BuildHelpers(KnownBuild k)
         {
-            var exe = k.Exe; var fam = Family(exe); var ov = PlayOverrides(k.Name);
+            var exe = k.Exe; var fam = Family(exe);
+            // (what the game gets: the player's pick, else the build's own launcher's; a pick that is the build's own is not kept)
+            string own(string key) => U.Key(k.Settings, key); string now(string key) => PlayOverrides(k.Name).TryGetValue(key, out var v) ? v : own(key) ?? "";
+            void pick(string key, string value, string none) => SetOverride(k.Name, key, value == (own(key) ?? none) ? null : value);
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
             // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
             bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
@@ -640,17 +643,17 @@ namespace Ltl
                     m.Items.Add(new Separator());
                 }
                 string dred = fam == "darner" ? "DARNER_D3D12_DRED" : "LARP_D3D12_DRED";
-                if (ExeWords.Has(exe, dred)) { var on = PlayOverrides(k.Name).TryGetValue(dred, out var dv) && dv == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => SetOverride(k.Name, dred, on ? null : "1"); m.Items.Add(i); }
-                if (ExeWords.Has(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = PlayOverrides(k.Name).TryGetValue("LARP_KEEP_GRAPHICS_PIPELINES", out var kv) && kv == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_KEEP_GRAPHICS_PIPELINES", on ? null : "1"); m.Items.Add(i); }
+                if (ExeWords.Has(exe, dred)) { var on = now(dred) == "1"; var i = new MenuItem { Header = "Crash breadcrumbs (DRED)", IsCheckable = true, IsChecked = on, ToolTip = "When the card crashes, the log says what it was drawing. A little slower: for chasing a crash, then turn it off" }; i.Click += (s2, e2) => pick(dred, on ? "0" : "1", "0"); m.Items.Add(i); }
+                if (ExeWords.Has(exe, "LARP_KEEP_GRAPHICS_PIPELINES")) { var on = now("LARP_KEEP_GRAPHICS_PIPELINES") == "1"; var i = new MenuItem { Header = "Keep graphics pipelines", IsCheckable = true, IsChecked = on, ToolTip = "LARP_KEEP_GRAPHICS_PIPELINES=1: pipelines stay made for the whole session (fewer repeat stutters, more memory)" }; i.Click += (s2, e2) => pick("LARP_KEEP_GRAPHICS_PIPELINES", on ? "0" : "1", "0"); m.Items.Add(i); }
                 if (ExeWords.Has(exe, "zip-logs")) add("Logs for a bug report (zip)", () => ZipLogs(k), Runner.Current == null, "The build's own zip-logs: its logs in one zip, for its makers");
                 // what is made before the game starts (larp family: LARP_WARM), a choice of three
                 if (ExeWords.Has(exe, "LARP_WARM"))
                 {
                     if (m.Items.Count > 0) m.Items.Add(new Separator());
-                    var cur = PlayOverrides(k.Name).TryGetValue("LARP_WARM", out var w0) && !string.IsNullOrEmpty(w0) ? w0 : "off";
+                    var cur = now("LARP_WARM") is { Length: > 0 } w0 ? w0 : "off";
                     m.Items.Add(new MenuItem { Header = new TextBlock { Text = "BEFORE THE GAME STARTS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(Txt3C) }, IsHitTestVisible = false, Cursor = Cursors.Arrow });
                     foreach (var o in new[] { Tuple.Create("off", "Make nothing (default)", "The game makes pipelines as it needs them"), Tuple.Create("used", "Make the pipelines used before", "A short wait at start, fewer stutters"), Tuple.Create("all", "Make every pipeline", "The longest wait, the fewest stutters") })
-                    { var v = o.Item1; var i = new MenuItem { Header = o.Item2, ToolTip = o.Item3 + " (LARP_WARM=" + v + ")", IsCheckable = true, IsChecked = v == cur }; i.Click += (s2, e2) => SetOverride(k.Name, "LARP_WARM", v == "off" ? null : v); m.Items.Add(i); }
+                    { var v = o.Item1; var i = new MenuItem { Header = o.Item2, ToolTip = o.Item3 + " (LARP_WARM=" + v + ")", IsCheckable = true, IsChecked = v == cur }; i.Click += (s2, e2) => pick("LARP_WARM", v, "off"); m.Items.Add(i); }
                 }
                 // the keys in game: a quiet list, not greyed-out menu items
                 if (keys != "")
