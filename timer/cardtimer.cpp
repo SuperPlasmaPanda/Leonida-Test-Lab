@@ -578,11 +578,12 @@ void InlineHook(uint8_t* target, void* hook, const char* name, void** was)
     // the relay: a jump to the hook (anywhere)
     uint8_t* relay = back + 14; relay[0] = 0xFF; relay[1] = 0x25; *(int32_t*)(relay + 2) = 0; *(void**)(relay + 6) = hook;
     FlushInstructionCache(GetCurrentProcess(), stub, len + 28);
-    DWORD had; if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &had)) return;
+    DWORD had; if (!VirtualProtect(target, 16, PAGE_EXECUTE_READWRITE, &had)) return;
     *was = stub; std::atomic_thread_fence(std::memory_order_seq_cst);
-    uint8_t patch[16]; memset(patch, 0x90, sizeof patch); patch[0] = 0xE9; *(int32_t*)(patch + 1) = (int32_t)(relay - (target + 5));
-    memcpy(target, patch, len);
-    VirtualProtect(target, len, had, &had); FlushInstructionCache(GetCurrentProcess(), target, len);
+    // (the jump, and the three bytes after it as they are, in one write: a thread that calls the function now sees the old start or the new one, never half of each)
+    LONG64 start; memcpy(&start, target, 8); auto* patch = (uint8_t*)&start; patch[0] = 0xE9; int32_t to = (int32_t)(relay - (target + 5)); memcpy(patch + 1, &to, 4);
+    InterlockedExchange64((LONG64*)target, start);
+    VirtualProtect(target, 16, had, &had); FlushInstructionCache(GetCurrentProcess(), target, len);
     Log("%s hooked in the function (%d bytes moved)", name, len);
 }
 #define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name, &tr_##name); } } while (0)
