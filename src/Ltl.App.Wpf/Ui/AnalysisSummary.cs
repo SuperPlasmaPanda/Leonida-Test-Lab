@@ -55,11 +55,18 @@ namespace Ltl
 
         // One row of the settings check: what was asked, what the game's log shows, ok / bad / warn / info.
         class Took { public string Name, Asked, Got, State, Tip; }
+        // Whether the run's log can tell what happened in the timed seconds: it is there and has the time on its lines. (cleaned
+        // up, or a build that prints no times: "no shader work" would be a guess)
+        static bool LogTells(string label)
+        {
+            var dir = Report.RunDir(label); var f = dir == null ? null : Path.Combine(dir, "game-log.txt");
+            try { return f != null && File.Exists(f) && !string.IsNullOrEmpty(U.Key(U.Lines(Lab.R(label + "-timed.txt")), "start_utc")) && File.ReadLines(f).Take(2000).Any(l => l.Length > 20 && l[4] == '-' && l[10] == 'T'); } catch { return false; }
+        }
         // The settings the test asked for, against what the game's log says took effect; and from the same pass over the
-        // log, the hitches and shader builds inside the timed seconds.
+        // log, the hitches and shader builds inside the timed seconds (-1: the log can not tell).
         static List<Took> SettingsTook(string dir, string label, out int hitches, out int shaders)
         {
-            hitches = 0; shaders = 0; var rows = new List<Took>();
+            hitches = 0; shaders = 0; bool clock = false; var rows = new List<Took>();
             var ask = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             // (what the game was given, as the settings check takes it: its launcher's lines, the test's over them, the Lab's own no-cap lines over both,
             //  then the build pack's test settings for the names still left out)
@@ -76,7 +83,7 @@ namespace Ltl
             if (File.Exists(f))
                 foreach (var l in File.ReadLines(f))
                 {
-                    if (t0 != null && l.Length > 20 && l[4] == '-' && l[10] == 'T') { var c = l.Substring(0, 19); if (string.CompareOrdinal(c, t0) >= 0 && string.CompareOrdinal(c, t1) <= 0) { if (l.Contains("hitch:")) hitches++; if (shaderRx.IsMatch(l)) shaders++; } }
+                    if (t0 != null && l.Length > 20 && l[4] == '-' && l[10] == 'T') { clock = true; var c = l.Substring(0, 19); if (string.CompareOrdinal(c, t0) >= 0 && string.CompareOrdinal(c, t1) <= 0) { if (l.Contains("hitch:")) hitches++; if (shaderRx.IsMatch(l)) shaders++; } }
                     if (want.IsMatch(l)) keep.Add(l);
                     if (nl++ < 5000 || l.Length < 1000 && Regex.IsMatch(l, Upscale.AtWork)) ups.Add(l);   // (what the settings check reads of the upscaler)
                 }
@@ -84,6 +91,7 @@ namespace Ltl
             var ux = Upscale.Read(ups) ?? new Upscale.Seen(); if (ux.Line != null && Regex.IsMatch(ux.Line, @"\bpresent\w*\s*[=:]")) { ux.Ratio = 0; ux.OutW = 0; }
             // red only for what the log shows to be otherwise: a log that names no value says nothing against the one asked
             Func<bool?[], string> judge = x => x.Contains(false) ? "bad" : x.Contains(true) ? "ok" : "info";
+            if (!clock) hitches = shaders = -1;   // (no log, or none with the time on its lines: what happened while timed is not known)
             Func<string, Match> F = rx => keep.Select(l => Regex.Match(l, rx)).FirstOrDefault(x => x.Success) ?? Match.Empty;
             Func<string, string> X = s => (s ?? "").Replace("x", "×");
             // resolution
@@ -128,7 +136,7 @@ namespace Ltl
             rows.Add(new Took { Name = "Motion blur", Asked = aMb, Got = gotMb == "" ? "Not in the log" : char.ToUpper(gotMb[0]) + gotMb.Substring(1), State = aMb == null || gotMb == "" ? "info" : Regex.IsMatch(aMb, "^(on|1)$", RegexOptions.IgnoreCase) == (gotMb == "on") ? "ok" : "bad" });
             // controller: a benchmark runs with none
             var pad = F(@"host pads: connected: (.+?) slot=");
-            rows.Add(new Took { Name = "Controller", Asked = A("DUALSENSE") == "0" ? "DualSense off" : null, Got = pad.Success ? pad.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : "None", State = pad.Success ? "warn" : "ok", Tip = "A controller reaching the game can move the view during the timing" });
+            rows.Add(new Took { Name = "Controller", Asked = A("DUALSENSE") == "0" ? "DualSense off" : null, Got = pad.Success ? pad.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : File.Exists(f) ? "None" : "Not in the log", State = pad.Success ? "warn" : File.Exists(f) ? "ok" : "info", Tip = "A controller reaching the game can move the view during the timing" });
             // every setting the test gave, seen by the build at its start
             var start = keep.FirstOrDefault(l => l.Contains(" start: ") && l.Contains("switches="));
             if (start != null)
@@ -258,8 +266,8 @@ namespace Ltl
                 var commit = Regex.Match(Json.S(run, "memory") ?? "", @"(?:Windows|Linux) ([\d.]+) of ([\d.]+) GB committed at most \((\d+)%\)"); var sys = SystemWords.Of(label); if (commit.Success) add(sys.Name + " memory, peak", $"{commit.Groups[1].Value} of {commit.Groups[2].Value} GB ({commit.Groups[3].Value}%)", U.D(commit.Groups[3].Value) >= 90 ? "bad" : "ok", $"Committed memory against {sys.Its} limit (RAM plus {sys.PageFile})", null);
                 if (util.Count > 0) { var su = util.OrderBy(x => x).ToList(); add("Graphics card busy", $"{su[su.Count / 2]:0}% median", "info", "The card's own readings, once a second while timed", null); }
                 var bt = col2(pa, "game_busiest_thread_pct"); if (bt.Count > 0) add("Busiest game thread", $"{bt.Average():0}% of a core, {bt.Max():0}% at most", bt.Average() >= 90 ? "warn" : "info", "Near 100%: one thread holds the frame back, more cores will not help", null);
-                add("Shader builds while timed", shaders == 0 ? "None" : shaders + " log reports", shaders == 0 ? "ok" : "bad", "Pipelines made during the timed seconds cause stutters; warm the build up and run it again", null);
-                add("Hitches while timed", hitches == 0 ? "None" : hitches.ToString(), hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);
+                add("Shader builds while timed", shaders < 0 ? "Not in the log" : shaders == 0 ? "None" : shaders + " log reports", shaders < 0 ? "info" : shaders == 0 ? "ok" : "bad", "Pipelines made during the timed seconds cause stutters; warm the build up and run it again", null);
+                add("Hitches while timed", hitches < 0 ? "Not in the log" : hitches == 0 ? "None" : hitches.ToString(), hitches < 0 ? "info" : hitches == 0 ? "ok" : "warn", "Frames the build itself reported as hitches during the timed seconds", null);
                 int warns = U.Lines(Path.Combine(dir, "game-warnings.txt")).Select(l => Regex.Match(l, @"^\s*(\d+)x\s")).Where(m => m.Success).Sum(m => int.Parse(m.Groups[1].Value));
                 add("Warnings and errors", warns + " in the log", warns == 0 ? "ok" : "info", "Open the list (Problems)", warns > 0 ? toProblems : null);
                 var bg = Regex.Matches(Json.S(run, "background") ?? "", @"- ([^:\r\n]+): ([\d.]+)% of the CPU").Cast<Match>().Skip(1).FirstOrDefault();

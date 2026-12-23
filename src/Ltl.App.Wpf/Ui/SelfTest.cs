@@ -138,8 +138,15 @@ namespace Ltl
                             took = SettingsTook(dir, label, out _, out _); got = string.Join(" ", new[] { "Resolution", "Upscaler", "Ray Reconstruction" }.Select(n => took.First(t => t.Name == n)).Select(t => t.Got + "|" + t.State));
                             if (got != want2) throw new Exception($"{pre}, {ask} asked: {got} (expected {want2})");
                         }
+                        // (hitches and shader work in the timed seconds: counted by the times on the lines; with none, not known)
+                        File.WriteAllLines(Lab.R(label + "-timed.txt"), new[] { "start_utc=2026-12-22T17:00:00.0000000Z", "seconds=30" });
+                        foreach (var (at, h, sh) in new[] { ("2026-12-22T17:00:10.000000Z", 1, 0), ("2026-12-22T17:05:00.000000Z", 0, 0), ("+10.0", -1, -1) })
+                        {
+                            File.WriteAllLines(Path.Combine(dir, "game-log.txt"), new[] { at + "  INFO frame: hitch: 80 ms" }); SettingsTook(dir, label, out var h1, out var sh1);
+                            if (h1 != h || sh1 != sh) throw new Exception($"{pre}, log times {at}: {h1} hitches, {sh1} shader builds (expected {h}, {sh})");
+                        }
                     }
-                    finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
+                    finally { foreach (var f in new[] { "-switches.txt", "-uncapped.txt", "-pack-settings.txt", "-timed.txt" }) File.Delete(Lab.R(label + f)); Directory.Delete(dir, true); }
                 }
             });
             step("a finished test of a queue is not told as failed while the next one runs", () =>
