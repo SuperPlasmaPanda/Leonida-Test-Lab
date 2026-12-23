@@ -69,7 +69,7 @@ namespace Ltl
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
             var disk = DiskOf(Lab.GameDir); var names = new Dictionary<int, string>(); var perThread = new Dictionary<int, List<double>>();
             long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
-            using (var smi = card?.Vendor == "nvidia" ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
+            using (var smi = LinuxCards.ByNvidia(card) ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
             {
                 var counted = ring?.Counted() ?? default;
                 for (int i = 1; i <= seconds && !stop(); i++)
@@ -87,6 +87,7 @@ namespace Ltl
                     }
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
                     double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
+                    else if (card == null) { gpu = vram = vramAll = null; }
                     else { var d = LinuxCards.Drm(pid, card); gpu = LinuxCards.Busy(drm0, d, s); drm0 = d; vram = d.Mb; shared = d.Shared; vramAll = LinuxCards.Reading(card).MemUsedMb; }
                     // (from inside the game, by the Lab's own layer: each kind of engine's time, as Windows' counters tell it, and what NVIDIA's driver tells only there)
                     var told = ring?.Counted() ?? default; var engines = FrameRing.Shares(counted, told); counted = told; if (engines != null) gpu = engines[0]; if (shared == null && told.MemoryAt > 0 && FrameRing.Now() - told.MemoryAt < 3000000000L) shared = told.InRam / 1048576.0;
@@ -164,7 +165,8 @@ namespace Ltl
         public double? CardUsedMb { get { lock (one) { var now = each.Values.Where(x => (DateTime.Now - x.Item2).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Item1) : (double?)null; } } }
         public NvidiaByProgram(int pid)
         {
-            var psi = new ProcessStartInfo(Sys.Program("nvidia-smi"), "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi); string[] names = null;
+            var tool = Sys.Program("nvidia-smi"); if (tool == null) return;   // (a package of its own on some systems: its readings stay empty)
+            var psi = new ProcessStartInfo(tool, "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi); string[] names = null;
             p.OutputDataReceived += (s, e) =>
             {
                 if (e.Data == null) return; var f = e.Data.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
@@ -176,7 +178,7 @@ namespace Ltl
             p.BeginOutputReadLine();
         }
         public void Now(out double? busyPct, out double? vramMb) { lock (one) { bool fresh = (DateTime.Now - at).TotalSeconds < 5; busyPct = fresh ? busy : null; vramMb = fresh ? mb : null; } }
-        public void Dispose() { try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); }
+        public void Dispose() { if (p == null) return; try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); }
     }
 
     sealed class LinuxGameMeter : IGameMeter
@@ -197,10 +199,10 @@ namespace Ltl
         void Smi(int pid, out double? busy, out double? mb) { if (smi == null || smiPid != pid) { smi?.Dispose(); smi = new NvidiaByProgram(pid); smiPid = pid; } smi.Now(out busy, out mb); }
         public double GpuBusy(int pid)
         {
-            var c = cards.Main(); if (c == null) return 0; if (c.Vendor == "nvidia") { Smi(pid, out var b, out _); return b ?? 0; }
+            var c = cards.Main(); if (c == null) return 0; if (LinuxCards.ByNvidia(c)) { Smi(pid, out var b, out _); return b ?? 0; }
             var now = LinuxCards.Drm(pid, c); double s = (DateTime.Now - drmAt).TotalSeconds, pct = drmAt == default(DateTime) || drm == null ? 0 : LinuxCards.Busy(drm, now, s); drm = now; drmAt = DateTime.Now; return pct;
         }
-        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (c.Vendor != "nvidia") return LinuxCards.Drm(pid, c).Mb ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
+        public double VramMb(int pid) { var c = cards.Main(); if (c == null) return 0; if (!LinuxCards.ByNvidia(c)) return LinuxCards.Drm(pid, c).Mb ?? 0; Smi(pid, out _, out var mb); return mb ?? 0; }
         Dictionary<string, (double busy, double all)> cpusBefore;
         public double[] CpuLoads()
         {

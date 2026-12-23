@@ -10,6 +10,12 @@ namespace Ltl
     public static class LinuxChecks
     {
         static void Must(bool so, string what) { if (!so) throw new Exception(what); }
+        // (a PC with this card alone)
+        sealed class OneCard(Card c) : ICards
+        {
+            public List<Card> All() => new List<Card> { c }; public string NvidiaSmi => null; public Card Main() => c; public Card GameCard(int pid) => c; public System.Threading.Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop) => throw new NotSupportedException();
+            public string[] DriverCacheDirs(Card c) => new string[0]; public long DriverCacheBytes(Card c) => 0; public List<Dictionary<string, object>> Describe() => new List<Dictionary<string, object>>(); public string Detour() => null; public ICardReader Reader(Card c) => throw new NotSupportedException(); public bool PreferFast(string exe) => false;
+        }
         // `ltl windowcheck <program> <arguments> <folder for the pictures>`: every job with a game's window, on a real program (tests/linux-game).
         public static int Windows(string exe, string args, string pictures)
         {
@@ -304,6 +310,18 @@ namespace Ltl
                     var psi = new ProcessStartInfo("/bin/echo", "here") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }; Sys.EndsWithItsReader(psi); using var p = Process.Start(psi); var said = p.StandardOutput.ReadToEnd(); Must(said.Trim() == "here", "the tool did not start: " + said + p.StandardError.ReadToEnd());
                 }
                 finally { Environment.SetEnvironmentVariable("PATH", path); Directory.Delete(dir, true); }
+            });
+            step("linux: an NVIDIA card with the free driver, or without nvidia-smi", () =>
+            {
+                var free = new Dictionary<string, string>(); GameSettings.OnCard(free, new Card { Vendor = "nvidia", Driver = "nouveau", VendorId = 0x10de, DeviceId = 0x2684 }); Must(free["VK_LOADER_DRIVERS_SELECT"] == "nouveau*" && !free.ContainsKey("__GLX_VENDOR_LIBRARY_NAME"), "a game is told to use NVIDIA's own driver, which is not there: " + free["VK_LOADER_DRIVERS_SELECT"]);
+                var own = new Dictionary<string, string>(); GameSettings.OnCard(own, new Card { Vendor = "nvidia", Driver = "620.73.04", VendorId = 0x10de, DeviceId = 0x2684 }); Must(own["VK_LOADER_DRIVERS_SELECT"] == "nvidia*" && own["__GLX_VENDOR_LIBRARY_NAME"] == "nvidia", "NVIDIA's own driver");
+                string path = Environment.GetEnvironmentVariable("PATH"), o = Lab.R("selftest-telemetry.csv"); if (Os.Cards.NvidiaSmi != null) return;   // (this PC has it: nothing to see)
+                try
+                {
+                    var c = new LinuxGameCounters(new OneCard(new Card { Vendor = "nvidia", Driver = "nvidia", Name = "x" })); using (var m = c.Meter()) Must(m.GpuBusy(Environment.ProcessId) == 0 && m.VramMb(Environment.ProcessId) == 0, "readings from nowhere");
+                    c.Record(Environment.ProcessId, 1, o, () => false, null).Join(15000); Must(File.Exists(o) && File.ReadAllLines(o).Length == 2, "nothing was written of what the PC did");
+                }
+                finally { foreach (var f in Directory.GetFiles(Path.GetDirectoryName(o), "selftest-telemetry*").Concat(Directory.GetFiles(Path.GetDirectoryName(o), "selftest-thread*"))) File.Delete(f); }
             });
             step("linux: a build's own timings read over shared memory", () =>
             {

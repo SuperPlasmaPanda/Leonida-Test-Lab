@@ -22,6 +22,8 @@ namespace Ltl
         // (one that did not answer comes first: its driver is NVIDIA's own, which no card of the processor's has)
         internal static List<Card> InOrder(List<Card> all) => all.OrderByDescending(c => Unanswered(new List<Card> { c })).ThenByDescending(c => c.VramMb).ToList();
         static string Device(Card c) => c.Pnp;   // (its folder in /sys)
+        // Read by NVIDIA's own driver and nvidia-smi: not a card of theirs that the kernel's free driver runs.
+        internal static bool ByNvidia(Card c) => c?.Vendor == "nvidia" && !Regex.IsMatch(c.Driver ?? "", "(?i)^(nouveau|nova)");
 
         List<Card> Read()
         {
@@ -39,7 +41,7 @@ namespace Ltl
                 else
                 {
                     c.Name = PciName(at.Value) ?? $"{CardFacts.MakerName(c)} card {c.DeviceId:x4}"; c.VramMb = (Sys.Whole(Path.Combine(dev, "mem_info_vram_total")) ?? 0) / 1048576.0;
-                    c.Driver = Path.GetFileName(Sys.Link(Path.Combine(dev, "driver")) ?? ""); c.DriverShown = $"Mesa {MesaVersion() ?? "(version not told)"} ({c.Driver})";
+                    c.Driver = Path.GetFileName(Sys.Link(Path.Combine(dev, "driver")) ?? ""); c.DriverShown = c.Driver == "nvidia" ? Sys.Text("/sys/module/nvidia/version") ?? "NVIDIA (version not told)" : $"Mesa {MesaVersion() ?? "(version not told)"} ({c.Driver})";
                 }
                 found.Add(c);
             }
@@ -73,7 +75,7 @@ namespace Ltl
         // What one program uses of a card. NVIDIA: nvidia-smi's process list. Others: the driver's counters in the program's own files.
         internal static double? VramMb(Card c, int pid)
         {
-            if (c.Vendor != "nvidia") return Drm(pid, c).Mb;
+            if (!ByNvidia(c)) return Drm(pid, c).Mb;
             var row = PmonRows(Sys.Ask("nvidia-smi", "pmon -c 1 -s m")).LastOrDefault(r => r[1] == pid.ToString()); return row != null && U.TryD(row[3], out var mb) ? mb : (double?)null;
         }
         internal static IEnumerable<string[]> PmonRows(string text) => (text ?? "").Split('\n').Where(l => !l.TrimStart().StartsWith("#")).Select(l => l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Where(r => r.Length > 4);
@@ -130,7 +132,7 @@ namespace Ltl
             t.Start(); return t;
         }
         // NVIDIA's driver tells through its own library, the others in /sys.
-        public ICardReader Reader(Card c) => c.Vendor == "nvidia" ? new NvidiaNow(c.BusId) : new FromSys(c);
+        public ICardReader Reader(Card c) => ByNvidia(c) ? new NvidiaNow(c.BusId) : new FromSys(c);
         sealed class FromSys : ICardReader { readonly Card card; public FromSys(Card c) { card = c; } public CardReading Now() => Reading(card); public void Dispose() { } }
         internal static CardReading Reading(Card c)
         {
@@ -175,7 +177,7 @@ namespace Ltl
         public List<Dictionary<string, object>> Describe() => All().Select(c =>
         {
             var d = new Dictionary<string, object> { ["name"] = c.Name, ["maker"] = c.Vendor, ["vram_mb"] = Math.Round(c.VramMb), ["driver"] = c.DriverShown, ["pci"] = c.BusId, ["games_start_on_it"] = c == Main() };
-            if (c.Vendor != "nvidia") { var r = Reading(c); d["temperature_c"] = r.Temp; d["power_w"] = r.PowerW; d["core_mhz"] = r.CoreMhz; d["busy_pct"] = r.Busy; return d; }
+            if (!ByNvidia(c)) { var r = Reading(c); d["temperature_c"] = r.Temp; d["power_w"] = r.PowerW; d["core_mhz"] = r.CoreMhz; d["busy_pct"] = r.Busy; return d; }
             var v = (Sys.Ask("nvidia-smi", $"--id={c.BusId} --query-gpu=temperature.gpu,power.draw,clocks.gr,utilization.gpu --format=csv,noheader,nounits") ?? "").Split(',').Select(x => U.TryD(x.Trim(), out var y) ? y : (double?)null).ToArray();
             if (v.Length == 4) { d["temperature_c"] = v[0]; d["power_w"] = v[1]; d["core_mhz"] = v[2]; d["busy_pct"] = v[3]; }
             return d;

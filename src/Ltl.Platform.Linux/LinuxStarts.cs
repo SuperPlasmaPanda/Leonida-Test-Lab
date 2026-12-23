@@ -111,7 +111,7 @@ namespace Ltl
             var card = Os.Cards.Main(); OnCard(env, card); FrameLayer.Add(env, cardTimer: load != null);
             // NVIDIA's driver opens no Wayland window on a desktop that another card draws (its Vulkan then says "out of date" to
             // every picture asked for): the game is given X11 alone, which works there.
-            if (card?.Vendor == "nvidia" && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }
+            if (LinuxCards.ByNvidia(card) && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }
             // (the build's cache folder of this run, as the runner names it for every system)
             var cache = env.TryGetValue("LOCALAPPDATA", out var c) && c.StartsWith("/") ? c : Path.Combine(Lab.Cache, Engine.CacheName(Path.GetDirectoryName(exe)));
             env.Remove("LOCALAPPDATA"); Shaders(env, cache);
@@ -128,9 +128,9 @@ namespace Ltl
         internal static void OnCard(IDictionary<string, string> env, Card c)
         {
             if (c == null) return;
-            var driver = c.Vendor == "nvidia" ? "nvidia*" : c.Vendor == "amd" ? "radeon*" : c.Vendor == "intel" ? "intel*" : null; if (driver != null) env["VK_LOADER_DRIVERS_SELECT"] = driver;
+            bool nvidias = LinuxCards.ByNvidia(c); var driver = nvidias ? "nvidia*" : c.Vendor == "nvidia" ? "nouveau*" : c.Vendor == "amd" ? "radeon*" : c.Vendor == "intel" ? "intel*" : null; if (driver != null) env["VK_LOADER_DRIVERS_SELECT"] = driver;
             env["MESA_VK_DEVICE_SELECT"] = $"{c.VendorId:x4}:{c.DeviceId:x4}!";
-            if (c.Vendor == "nvidia") { env["__NV_PRIME_RENDER_OFFLOAD"] = "1"; env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"; }   // (the same for OpenGL)
+            if (nvidias) { env["__NV_PRIME_RENDER_OFFLOAD"] = "1"; env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"; }   // (the same for OpenGL)
         }
         // Everything that keeps compiled shaders keeps this build's in the build's own folder: its own cache (Linux programs
         // ask for it by XDG_CACHE_HOME), and the graphics driver's.
