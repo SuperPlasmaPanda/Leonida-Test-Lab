@@ -201,11 +201,13 @@ namespace Ltl
                     string text; using (var rd = new StreamReader(asm.GetManifestResourceStream(name))) text = rd.ReadToEnd();
                     var c = Json.Parse(text); n++;
                     var r = SettingsCheck.Run((Json.S(c, "asked") ?? "").Split(',').Select(x => x.Trim()), Json.L(c, "proof").Select(x => x as string).ToList());
-                    if (Json.At(c, "expect") is Dictionary<string, object> want)
+                    if (!(Json.At(c, "expect") is Dictionary<string, object> want) || want.Count == 0) bad.Add($"{name}: it does not say what the check should find (\"expect\")");
+                    else
                         foreach (var kv in want)
                         {
-                            var item = r.Items.FirstOrDefault(i => i.Name == kv.Key); bool? got = item?.Ok, exp = kv.Value as bool?;
-                            if (got != exp) bad.Add($"{name}: {kv.Key} should say {(exp == null ? "can't tell" : exp.Value ? "took effect" : "not in effect")}, the check says {(got == null ? "can't tell" : got.Value ? "took effect" : "not in effect")} ({item?.Said})");
+                            var item = r.Items.FirstOrDefault(i => i.Name == kv.Key); if (item == null) { bad.Add($"{name}: no check is called \"{kv.Key}\""); continue; }
+                            bool? got = item.Ok, exp = kv.Value as bool?;
+                            if (got != exp) bad.Add($"{name}: {kv.Key} should say {(exp == null ? "can't tell" : exp.Value ? "took effect" : "not in effect")}, the check says {(got == null ? "can't tell" : got.Value ? "took effect" : "not in effect")} ({item.Said})");
                         }
                     var said = Json.S(c, "expect_said"); if (said != null && !r.Items.Any(i => (i.Said ?? "").Contains(said))) bad.Add($"{name}: no reading says \"{said}\"");
                 }
@@ -444,7 +446,7 @@ namespace Ltl
             step("static deck input", () =>
             {
                 var script = Runner.MenuInputScript();
-                if (!Runner.UsesMenuInput("deck", false) || !Runner.UsesMenuInput(null, false) ||
+                if (!script.Contains("4s press a") || !Runner.UsesMenuInput("deck", false) || !Runner.UsesMenuInput(null, false) ||
                     Runner.UsesMenuInput("world:30", false) ||
                     script.Split('\n').Where(l => !l.StartsWith("#") && !string.IsNullOrWhiteSpace(l))
                         .Any(l => !Regex.IsMatch(l.Trim(), @"^\d+s press a$")))
@@ -849,10 +851,10 @@ namespace Ltl
                     File.WriteAllLines(game, Enumerable.Repeat("example INFO host: preparing 4 ms", 10));
                     Func<string> anatomy = () => { Analysis.Write(dir); return Json.Write(Json.At(Json.Parse(U.Read(output)), "frame_anatomy")); };
                     var first = anatomy();
-                    if (!first.Contains("host: preparing") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
+                    if (!first.Contains("host: preparing") || !first.Contains("CPU:") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
                     File.WriteAllText(game, "");
                     if (anatomy().Contains("host: preparing")) throw new Exception("Stale log timings");
-                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents" }.Concat(Enumerable.Repeat("0,0", 40)));
+                    File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy" }.Concat(Enumerable.Repeat("0,0,14,12", 40)));
                     if (anatomy().Contains("CPU:")) throw new Exception("Invalid frame times counted");
                 }
                 finally { Directory.Delete(dir, true); }
