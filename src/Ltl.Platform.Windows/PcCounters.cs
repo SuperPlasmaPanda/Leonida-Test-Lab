@@ -106,7 +106,7 @@ namespace Ltl
                 var now = ran.Elapsed.TotalSeconds; var cpuNow = gameCpuS();
                 double? gameCpu = cpuNow != null && lastCpu != null ? 100 * (cpuNow - lastCpu) / Math.Max(0.001, now - lastT) : null; lastCpu = cpuNow; lastT = now;
                 Func<string, double> eng = ty => Math.Min(100, gpuEng.Where(k => EngineIs(k.Key, ty) && mine(k.Key)).Sum(k => V(k.Value) ?? 0));
-                double ded = 0, sh = 0; foreach (var k in gpuMem.Values) { ded += V(k[0]) ?? 0; sh += V(k[1]) ?? 0; }
+                double ded = 0, sh = 0; foreach (var k in gpuMem.Where(k => mine(k.Key))) { ded += V(k.Value[0]) ?? 0; sh += V(k.Value[1]) ?? 0; }
                 var perf = V(cpuPerf); var freq = V(cpuFreq);
                 double? busiest = null; var each = new List<string>(); foreach (var c in perCpu) { var v = V(c); if (v != null && (busiest == null || v > busiest)) busiest = v; each.Add(v == null ? "" : Math.Round(Math.Min(100, v.Value)).ToString(U.Inv)); }
                 double? vram = null; foreach (var c in adMem) { var v = V(c); if (v != null && (vram == null || v > vram)) vram = v; }
