@@ -1185,6 +1185,26 @@ namespace Ltl
                 }
                 finally { File.Delete(sw); Directory.Delete(tree, true); }
             });
+            // (1000 frames: 985 of 10 ms, 10 of 25 ms and 5 of 50 ms; every other check only used even runs, where any wrong low passes)
+            step("1% low, 0.1% low and stutters are counted from the slow frames", () =>
+            {
+                var csv = Path.Combine(Lab.Root, "lows.csv"); var t = 0.0;
+                File.WriteAllLines(csv, new[] { "Application,TimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 1000).Select(i => { var ms = i % 200 == 199 ? 50 : i % 100 == 50 ? 25 : 10; t += ms; return $"game.exe,{t.ToString(U.Inv)},{ms}"; })));
+                var st = Frames.Stats(csv); var got = string.Join(" ", new[] { "frames", "fps_median", "fps_1pct_low", "fps_01pct_low", "stutters" }.Select(k => Convert.ToString(st[k], U.Inv)));
+                if (got != "1000 100 40 20 15") throw new Exception("1000 frames with 15 slow ones read as " + got);
+            });
+            step("quotes, backslashes and line breaks come back from json as written", () =>
+            {
+                var said = "a \"quoted\" C:\\new\\tab\nline two\t\u0001 \u00e9"; var back = Json.S(Json.Parse(Json.Write(new Dictionary<string, object> { { "said", said } })), "said");
+                if (back != said) throw new Exception("came back as " + back);
+            });
+            step("a run file that says a setting twice, two ways, is refused", () =>
+            {
+                List<string> bad(params string[] more) => QueueCheck.Problems(new[] { "twice-r1", "REPO=C:\\build" }.Concat(more).ToArray());
+                if (bad("RGP=0", "RGP=0").Count > 0) throw new Exception("the same line twice was refused: " + bad("RGP=0", "RGP=0")[0]);
+                if (!bad("RGP=0", "RGP=1").Any(x => x.StartsWith("RGP is there twice"))) throw new Exception("RGP=0 and RGP=1 in one file went through");
+                if (!bad("ARGS=--console=series-x --console=series-s").Any(x => x.Contains("--console twice"))) throw new Exception("--console twice went through (the game stops at once)");
+            });
             step("recorded runs", () =>
             {
                 // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start
