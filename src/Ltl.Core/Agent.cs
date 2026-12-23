@@ -30,11 +30,20 @@ namespace Ltl
             {
                 if (kv.Value == null) continue; string type = Convert.ToString(((D)t.Props[kv.Key])["type"]); var v = kv.Value;
                 bool ok = type == "array" ? v is List<object> : type == "object" ? v is D : type == "boolean" ? v is bool : type == "integer" || type == "number" ? v is double || v is int || v is long || (v is string sn && U.TryD(sn, out _)) : !(v is List<object>) && !(v is D);
+                if (ok && (kv.Key == "label" || kv.Key == "run" || kv.Key == "preset") && Convert.ToString(v, U.Inv) is string n && (n.IndexOfAny(new[] { '/', '\\' }) >= 0 || n == "." || n == "..")) return $"{t.Name}: '{kv.Key}' is a name, not a path: {n}";
+                if (ok && (kv.Key == "build" || kv.Key == "builds")) foreach (var b in v is List<object> l ? l.Select(x => Convert.ToString(x, U.Inv)) : new[] { Convert.ToString(v, U.Inv) }) if (Path.IsPathRooted(b) || b.Split('/', '\\').Any(x => x == "." || x == "..")) return $"{t.Name}: '{kv.Key}' is a build's name (see list_builds), not a path: {b}";
                 if (!ok) return $"{t.Name}: '{kv.Key}' must be {(type == "array" ? "a list of texts, like [\"a\", \"b\"]" : type == "object" ? "an object of names and values, like {\"NAME\": \"value\"}" : type == "boolean" ? "true or false" : type == "string" ? "one text" : "a number")}. {Usage(t)}";
             }
             return null;
         }
         static string Usage(Tool t) => t.Props.Count == 0 ? "It takes no arguments." : "Its arguments: " + string.Join("; ", t.Props.Select(p => $"{p.Key} ({((D)p.Value)["type"]}{(t.Required.Contains(p.Key) ? ", required" : "")}): {((D)p.Value)["description"]}"));
+        // What a caller sent, checked to be whole JSON first: Json.Parse reads what it can, and a call cut off in the middle ran with
+        // the arguments that were left. (System.Text.Json also stops at 64 levels, where Json.Parse would end the program.)
+        static object Sent(string s)
+        {
+            using (System.Text.Json.JsonDocument.Parse(s, new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true })) { }
+            return Json.Parse(s);
+        }
         static string NoTool(string name) { var near = Tools.Select(t => t.Name).Where(n => n.Contains(name ?? "\0") || Dist(n, name ?? "") <= 3).Take(4).ToList(); return $"No tool '{name}'." + (near.Count > 0 ? " Nearest: " + string.Join(", ", near) + "." : "") + " 'agent tools' lists every tool with its arguments; lab_guide explains how the Test Lab works."; }
         static string Nearest(string k, IEnumerable<string> names) => names.Select(n => new { n, d = Dist(n, k) }).Where(x => x.d <= Math.Max(2, k.Length / 3) || x.n.Contains(k) || k.Contains(x.n)).OrderBy(x => x.d).Select(x => x.n).FirstOrDefault();
         static int Dist(string a, string b)   // (edit distance, for "did you mean")
@@ -653,7 +662,7 @@ namespace Ltl
                     list.Add(new D { ["function"] = fn, ["pct_of_game_cpu"] = Json.N(row, "pct_of_game_cpu"), ["unclaimed"] = changed.Count == 0, ["changed_in"] = changed, ["same_in"] = same, ["not_in"] = not });
                     page.Add($"| {fn} | {Json.N(row, "pct_of_game_cpu"):0.0}% | {(changed.Count == 0 ? "nobody (unclaimed)" : string.Join(", ", changed))} | {same.Count} | {not.Count} |");
                 }
-                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "hot-spots-" + b + ".md"); File.WriteAllLines(pf, page);
+                var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var pf = Path.Combine(dir, "hot-spots-" + Safe(b) + ".md"); File.WriteAllLines(pf, page);
                 return new D { ["build"] = b, ["run"] = used, ["page"] = pf, ["other_sources"] = others.Select(o => (object)o.Key).ToList(), ["functions"] = list };
             });
             Add("ram_breakdown", "Where each build's memory is, side by side (newest version of each build, its newest plain timed run, setups hidden from the leaderboard left out): the game's memory in RAM, the part it has reserved that is not in RAM (in the page file, or never touched), its memory on the graphics card, and the card's data kept in the PC's RAM (shared). From what every run records (memory.csv at the end of the run; the timed seconds of pc-activity.csv). A page ram-breakdown.md in Results\\Comparisons.",
@@ -1228,7 +1237,7 @@ namespace Ltl
             if (args[0] != "mcp")
             {
                 var tool = Tools.FirstOrDefault(t => t.Name == args[0]); if (tool == null) { stdout.WriteLine(NoTool(args[0])); return 1; }
-                object given; try { given = args.Length > 1 ? Json.Parse(string.Join(" ", args.Skip(1))) : new D(); } catch { stdout.WriteLine($"The arguments are not valid JSON. Send one object in double quotes, like {{\"label\": \"my-run\"}}. {Usage(tool)}"); return 1; }
+                object given; try { given = args.Length > 1 ? Sent(string.Join(" ", args.Skip(1))) : new D(); } catch { stdout.WriteLine($"The arguments are not valid JSON. Send one object in double quotes, like {{\"label\": \"my-run\"}}. {Usage(tool)}"); return 1; }
                 var badCall = BadCall(tool, given); if (badCall != null) { stdout.WriteLine(badCall); return 1; }
                 try
                 {
@@ -1242,7 +1251,7 @@ namespace Ltl
             while ((line = stdin.ReadLine()) != null)
             {
                 if (line.Trim() == "") continue;
-                object msg; try { msg = Json.Parse(line); } catch { stdout.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"); continue; }   // (answered: a client waits for every request)
+                object msg; try { msg = Sent(line); } catch { stdout.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"); continue; }   // (answered: a client waits for every request)
                 var id = Json.At(msg, "id"); var method = Json.S(msg, "method"); var prm = Json.At(msg, "params");
                 if (id == null) continue;   // notifications need no answer
                 object result = null; D error = null;
