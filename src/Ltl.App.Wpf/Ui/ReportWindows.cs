@@ -80,7 +80,7 @@ namespace Ltl
         {
             if (bugForm != null) { bugForm.Activate(); return; }
             var w = LabFrame("Report a bug or request", 560, 0, false); bugForm = w; w.Closed += (s, e) => bugForm = null;
-            var (build, exe, played) = BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
+            var (build, exe, _) = BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
             var sp = new StackPanel { Margin = new Thickness(24) };
 
             // Bug | Request
@@ -101,7 +101,7 @@ namespace Ltl
             var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
             var logsMark = Glyph("\uE73E", 14, GoodC);
             var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var logsWhat = Gap(Meta("The Lab's recent events and errors" + (pretty != null && played ? $", your last Play of {pretty[0]}" : "") + ", this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
+            var logsWhat = Gap(Meta("Logs: the Lab's recent events and errors, the last buttons pressed in it, and the end of the game's log from the last Play" + (pretty != null ? $" of {pretty[0]}" : "") + " and the last benchmark. In every report: the build, this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
             var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
             logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
             sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));
@@ -127,15 +127,27 @@ namespace Ltl
             kind(); ready();
 
             bool withLogs() => isBug.IsChecked == true || logsOn.IsChecked == true;
-            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? BugReport.RecentLogs(build, Trail()) : null);
-            peek.Click += (s, e) => ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { make() });
+            // (what was shown is what is sent: the same report while nothing in the window is changed, the same logs after that)
+            List<KeyValuePair<string, string>> shownLogs = null; Dictionary<string, object> shownReport = null; string shownFor = null;
+            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? shownLogs ?? BugReport.RecentLogs(build, Trail()) : null);
+            string words() => $"{isBug.IsChecked}|{withLogs()}|{title.Text.Length}|{title.Text}|{msg.Text}";
+            peek.Click += (s, e) =>
+            {
+                shownLogs = withLogs() ? BugReport.RecentLogs(build, Trail()) : null; shownReport = make(); shownFor = words();
+                ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { shownReport });
+            };
             cancel.Click += (s, e) => w.Close();
             send.Click += (s, e) =>
             {
                 send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
-                var r = make(); string why = ""; int issue = 0;
-                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); if (f != null) issue = BugReport.SendNow(f, out why); else why = "it could not be saved"; })
-                    .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() => SetFrameContent(w, BugSent(w, issue, why)))));
+                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true;
+                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) issue = BugReport.SendNow(f, out why); })
+                    .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (saved) { SetFrameContent(w, BugSent(w, issue, why)); return; }
+                        pubText.Text = "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
+                        send.Content = "Send"; cancel.IsEnabled = true; ready();
+                    })));
             };
             SetFrame(w, sp); w.Show(); title.Focus();
         }
@@ -284,7 +296,7 @@ namespace Ltl
             var write = Act("Report a bug or request…"); write.Click += (s, e) => { w.Close(); BugForm(); };
             var foot = (FrameworkElement)Footer(null, write, close); foot.Margin = new Thickness(24, 16, 24, 24); DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
 
-            List<string> files(string d) => Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(File.GetLastWriteTime).Take(30).ToList() : new List<string>();
+            List<string> files(string d) => Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(File.GetLastWriteTime).ToList() : new List<string>();
             var waiting = files(BugReport.Outbox); var sent = files(BugReport.Sent);
             var chips = new WrapPanel { Margin = new Thickness(24, 20, 24, 16) };
             void chip(string text, string color) { var b = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 8, 0), Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush(color) } }; chips.Children.Add(b); }
@@ -295,9 +307,10 @@ namespace Ltl
             DockPanel.SetDock(chips, Dock.Top); dock.Children.Add(chips);
 
             var list = new StackPanel { Margin = new Thickness(24, 0, 24, 0) };
-            foreach (var (f, isSent) in waiting.Select(f => (f, false)).Concat(sent.Select(f => (f, true))))
+            foreach (var (f, isSent) in waiting.Take(30).Select(f => (f, false)).Concat(sent.Take(30).Select(f => (f, true))))
             {
-                if (!(Json.Parse(U.Read(f)) is Dictionary<string, object> r)) continue;
+                object read = null; try { read = Json.Parse(U.Read(f)); } catch { }   // (cut off by a power cut)
+                if (!(read is Dictionary<string, object> r)) continue;
                 var name = Json.S(r, "title") ?? Json.S(r, "check") ?? Path.GetFileName(f); var b = Json.S(r, "build");
                 var inner = new StackPanel(); foreach (var s in Sections(r, true).Skip(0)) { s.Background = Brush("#1A1623"); inner.Children.Add(s); }
                 list.Children.Add(Section(name + (string.IsNullOrEmpty(b) ? "" : "  ·  " + b), isSent ? "sent " + File.GetLastWriteTime(f).ToString("d MMM HH:mm") : "waiting", isSent ? Txt3C : WarnC, inner, false));

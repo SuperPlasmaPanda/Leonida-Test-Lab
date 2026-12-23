@@ -23,6 +23,13 @@ jobs:
       - name: Build the window capture tool (tools/ltl-capture)
         shell: pwsh
         run: ./tools/ltl-capture/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+      - name: Note which source the two were built from (tools/pack-windows asks for it)
+        shell: pwsh
+        run: |
+          "tools/ltl-route-bench", "tools/ltl-capture" | ForEach-Object {
+            $id = git rev-parse "HEAD:$_"; if ($LASTEXITCODE -ne 0) { throw "git does not know $_" }
+            "$_ $id"
+          } | Set-Content -Encoding ascii "$env:RUNNER_TEMP/App/built-from.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: leonida-test-lab
@@ -30,6 +37,7 @@ jobs:
             src/bin/Lab/Leonida Test Lab.exe
             ${{ runner.temp }}/App/RouteBench
             ${{ runner.temp }}/App/Capture
+            ${{ runner.temp }}/App/built-from.txt
   linux:
     runs-on: ubuntu-latest
     steps:

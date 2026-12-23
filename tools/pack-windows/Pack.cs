@@ -6,7 +6,8 @@
 //
 // The first gives src/bin/Leonida-Test-Lab-<version>.zip. From the zip before come the parts that are not in the repository
 // (the benchmark save, PresentMon). The folder is what the two stage.ps1 (tools/ltl-route-bench, tools/ltl-capture) write with
-// -Into, on Windows. All else is built or copied from here.
+// -Into, on Windows, with a built-from.txt beside the two: which source they were built from (.github/workflows/build.yml writes
+// it: download the "leonida-test-lab" files of the GitHub build of this commit). All else is built or copied from here.
 //
 // There is no Settings.txt in it: the Lab writes its own, and an empty one replaced the person's when they unzipped a new
 // version over the old folder.
@@ -46,6 +47,22 @@ static class Pack
         string R(params string[] p) => Path.Combine(new[] { root }.Concat(p).ToArray());
         var version = Regex.Match(File.ReadAllText(R("src", "Directory.Build.props")), "<Version>(.*?)</Version>").Groups[1].Value;
         if (!File.ReadAllText(R("src", "Ltl.Core", "Report.cs")).Contains($"Version = \"{version}\"")) throw new Exception($"Report.Version is not {version}, as src/Directory.Build.props says");
+
+        // The parts built elsewhere, from the source that is here: an older one ships old faults, or numbers that do not compare.
+        string Git(params string[] a)
+        {
+            var i = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true }; foreach (var x in a) i.ArgumentList.Add(x);
+            using var p = Process.Start(i); var said = p.StandardOutput.ReadToEnd().Trim(); p.WaitForExit(); return p.ExitCode == 0 ? said : throw new Exception("git " + string.Join(" ", a) + " failed");
+        }
+        var note = Path.Combine(parts, "built-from.txt"); if (!File.Exists(note)) throw new Exception("not there: " + note + ". Take the folder from the GitHub build of this commit, which writes it");
+        foreach (var from in new[] { "tools/ltl-route-bench", "tools/ltl-capture" })
+        {
+            if (Git("status", "--porcelain", "--", from) != "") throw new Exception(from + " has changes that are not committed: the parts were not built from it");
+            if (!File.ReadAllLines(note).Contains(from + " " + Git("rev-parse", "HEAD:" + from))) throw new Exception($"{parts} was built from another version of {from} than the one here. Take it from the GitHub build of this commit");
+        }
+        const string timer = "app/ltl-cardtimer.dll", timerFrom = "timer/cardtimer.cpp";
+        if (Git("status", "--porcelain", "--", timer) == "" && (Git("status", "--porcelain", "--", timerFrom) != "" || Git("log", "--format=%H", Git("log", "-1", "--format=%H", "--", timer) + "..HEAD", "--", timerFrom) != ""))
+            throw new Exception($"{timer} is older than its source, {timerFrom}: build it again with timer/build.cmd");
 
         // (never a test copy, whatever was built here last)
         foreach (var d in new[] { "obj", "bin" }) if (Directory.Exists(R("src", "Ltl.App.Wpf", d))) Directory.Delete(R("src", "Ltl.App.Wpf", d), true);

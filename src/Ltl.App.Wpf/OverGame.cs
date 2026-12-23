@@ -62,7 +62,7 @@ namespace Ltl
         {
             if (on == keyOn) return;
             if (keyOn) { UnregisterHotKey(Handle, HotId); keyOn = false; }
-            else if (OverlayKey.Parse(Lab.Get("OverlayKey", "~"), out var mods, out var vk)) keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk);
+            else if (OverlayKey.Parse(OverlayKey.InUse(), out var mods, out var vk)) keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk);
         }
         // The overlay's panel, and how high it may be: a higher one is shrunk.
         public UIElement Body(FrameworkElement panel) => body = panel;

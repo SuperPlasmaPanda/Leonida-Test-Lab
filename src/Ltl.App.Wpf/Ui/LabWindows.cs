@@ -70,11 +70,12 @@ namespace Ltl
             var byLabel = new Dictionary<string, EvRun>(); var order = new List<EvRun>();
             foreach (var l in lines)
             {
-                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8) if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
+                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8)
+                if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
                 string t = m.Groups[1].Value, x = m.Groups[2].Value;
                 var s = Regex.Match(x, @"^started: (\S+)$");
                 if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }
-                var d = Regex.Match(x, @"^done: (\S+) \((.*)\)$");
+                var d = Regex.Match(x, @"^done: (\S+)(?: \((.*)\))?$");   // (no brackets: a build added, or only built)
                 if (d.Success && byLabel.TryGetValue(d.Groups[1].Value, out var rd) && rd.Result == null)
                 {
                     // (events written from 2.x until 22 Dec 2026 hold the result whole: "done: label (done (how, mm:ss in all))")
@@ -106,10 +107,17 @@ namespace Ltl
                 r.Status = "No end"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = "No result was written: the Test Lab closed or restarted during this run."; return;
             }
             Func<string, string> cap = s => s.Length > 0 ? char.ToUpper(s[0]) + s.Substring(1) : s;
-            if (res.StartsWith("skipped")) { r.Status = "Skipped"; r.Color = Txt2C; r.Icon = "\uE893"; }
+            if (res.StartsWith("skipped") || res.StartsWith("not run: skipped")) { r.Status = "Skipped"; r.Color = Txt2C; r.Icon = "\uE893"; }
             else if (res.StartsWith("not counted")) { r.Status = "Rejected"; r.Color = WarnC; r.Icon = "\uE7BA"; r.Reason = cap(res.Substring(res.IndexOf(':') + 1).Trim()); }
-            else if (res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (timed on the deck, an older untimed run, a camera flight flown to its end)
+            else if (res == "" || res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (nothing to tell: a build added or only built; timed on the deck, an older untimed run, a camera flight flown to its end)
             else { r.Status = "Failed"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = cap(Regex.Replace(res, @",? \d+:\d\d in all$", "")); }
+        }
+        // (from WindowsChecks)
+        internal static void CheckEvents()
+        {
+            var lab = new List<string>(); var lines = new[] { "[2026-12-22 11:00:00] started: add-a", "[2026-12-22 11:00:09] done: add-a", "[2026-12-22 11:01:00] started: b-r1", "[2026-12-22 11:01:09] done: b-r1 (not run: skipped before its game started)", "[2026-12-22 11:01:09] done: b-r1 (skipped)", "", "a line with no time" };
+            var got = string.Join(" ", EventRuns(lines, lab).Select(r => { Classify(r, false); return r.Label + "=" + r.Status; })); if (got != "b-r1=Skipped add-a=Done") throw new Exception(got);
+            if (lab.Count != 2 || lab[1] != "a line with no time") throw new Exception("the Lab's own lines: " + string.Join(" | ", lab));
         }
         // Build name, version and the run's numbers (results folder, then the results list).
         static void Fill(EvRun r, Dictionary<string, string> fps)
@@ -310,7 +318,7 @@ namespace Ltl
             };
             var head = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
             var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(text.ToString()); } catch { } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
-            var ht = Tx(H("cpu") + ", " + (gpus.Count > 0 ? gpus[0].Item1 : H("gpu")) + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
+            var ht = Tx(H("cpu") + ", " + (H("gpu") != "" ? H("gpu") : gpus.Count > 0 ? gpus[0].Item1 : "") + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
             // What this system sets that can change a game's speed: its page file, or swap, and its own card.
             List<string[]> PagingRows() => Os.Name == "Linux"
                 ? new List<string[]> { new[] { "Swap space", W("swap_gb") + " GB", U.D(W("swap_gb")) == 0 ? WarnC : TxtC, "Where Linux puts memory when the RAM is full. None: a program is closed when it runs out" }, new[] { "Swap now", W("swap_used_gb") + " GB used" } }
@@ -332,8 +340,8 @@ namespace Ltl
             }
             var grid = new UniformGrid { Columns = w.Width >= 1100 ? 3 : 2 }; list.Children.Add(grid);
             grid.Children.Add(card("Processor", "\uE950", new List<string[]> { new[] { H("cpu") }, new[] { "Cores, threads", $"{H("cpu_cores")} cores, {H("cpu_threads")} threads" }, new[] { "Base clock", H("cpu_max_mhz") + " MHz" }, new[] { "Motherboard", H("motherboard") } }));
-            var gr = new List<string[]>();
-            for (int i = 0; i < gpus.Count; i++) { gr.Add(new[] { gpus[i].Item1 }); if (gpus[i].Item2 > 0) gr.Add(new[] { "Video memory", gpus[i].Item2.ToString("0", U.Inv) + " GB" }); gr.Add(new[] { "Driver", gpus[i].Item3 }); gr.Add(i == 0 ? new[] { "Used by the game", "Yes", GoodC, "The game runs on the card with the most video memory" } : new[] { "Used by the game", "No", Txt2C, "A second card: not used by the game, but it can take a PCIe lane or the display" }); }
+            var gr = new List<string[]>(); int gameCard = Math.Max(0, gpus.FindIndex(x => x.Item1 == H("gpu")));
+            for (int i = 0; i < gpus.Count; i++) { gr.Add(new[] { gpus[i].Item1 }); if (gpus[i].Item2 > 0) gr.Add(new[] { "Video memory", gpus[i].Item2.ToString("0", U.Inv) + " GB" }); gr.Add(new[] { "Driver", gpus[i].Item3 }); gr.Add(i == gameCard ? new[] { "Used by the game", "Yes", GoodC, "The card the last game ran on, or the one with the most video memory" } : new[] { "Used by the game", "No", Txt2C, "A second card: not used by the game, but it can take a PCIe lane or the display" }); }
             if (gpus.Count == 0) gr.Add(new[] { H("gpu") });
             grid.Children.Add(card("Graphics", "\uE7F4", gr));
             double ram = U.D(H("ram_gb")), free = U.D(W("ram_free_now_gb"));
