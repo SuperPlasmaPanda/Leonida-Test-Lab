@@ -794,6 +794,7 @@ namespace Ltl
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
             FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)
+            Report47Checks.Run(step);   // (GitHub issue #47: Warm up calls a build's shader command by its help)
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });
