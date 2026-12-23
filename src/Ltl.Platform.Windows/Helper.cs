@@ -155,7 +155,7 @@ namespace Ltl
                             try
                             {
                                 int code = k.Item1.ExitCode;
-                                if (k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase)) Utf8Csv(k.Item2.Substring(0, k.Item2.Length - 5) + ".csv");
+                                if (k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase) && !IsLive(k.Item2)) Utf8Csv(k.Item2.Substring(0, k.Item2.Length - 5) + ".csv");
                                 RunExport.WriteIndex(k.Item2, code == 0 ? "done" : "Capture process exited with code " + code);
                             }
                             catch (Exception e) { Diagnostics.Log("finish " + k.Item2, e); }
