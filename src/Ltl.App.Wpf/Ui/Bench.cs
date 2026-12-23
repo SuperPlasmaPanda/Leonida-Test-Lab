@@ -406,12 +406,7 @@ namespace Ltl
             }
             catch (Exception e) { Msg("Could not delete it: " + e.Message, "Delete build"); }
         }
-        // The folder that is a build: its own under Builds, whole (its program may lie deep in it, in bin or target); elsewhere the folder it was added from.
-        static string BuildFolder(KnownBuild k)
-        {
-            if (string.IsNullOrEmpty(k?.Dir)) return null;
-            var dir = Paths.In(k.Dir, Lab.Builds) ? SettingsInfo.TopDir(k.Dir) : k.Dir; return Directory.Exists(dir ?? "") ? dir : null;
-        }
+        string BuildFolder(KnownBuild k) { var dir = KnownBuild.FolderOf(k, allBuilds ?? new List<KnownBuild>()); return Directory.Exists(dir ?? "") ? dir : null; }
         // Why a build's folder may not be deleted: it holds more than that build (a program picked straight from Downloads has that whole
         // folder as its own). Null: it may.
         string NotOnlyThisBuild(KnownBuild k, string dir)
@@ -422,7 +417,7 @@ namespace Ltl
             if (holds(Lab.GameDir) || holds(Lab.Ps5Dir)) return "its folder also holds the game's files";
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (Path.GetDirectoryName(dir) == null || new[] { home, Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) }.Any(holds)) return "its folder also holds other files of yours";
-            var other = (allBuilds ?? new List<KnownBuild>()).FirstOrDefault(b => b.Name != k.Name && U.BuildName(b.Dir) != U.BuildName(k.Dir) && holds(b.Dir));
+            var other = KnownBuild.AlsoIn(dir, k, allBuilds ?? new List<KnownBuild>());
             return other == null ? null : $"its folder also holds {U.PrettyFull(other.Name)}";
         }
         // (gio is part of GLib, which every desktop has; it says itself why it could not)

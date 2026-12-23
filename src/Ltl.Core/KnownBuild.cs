@@ -19,6 +19,17 @@ namespace Ltl
                 for (int i = 0; i < Math.Max(x.Length, y.Length); i++) { int c = (i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0); if (c != 0) return c; }
                 return 0;
             })).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        // Another build whose program lies in dir, too (a preset has no program of its own).
+        public static KnownBuild AlsoIn(string dir, KnownBuild k, IEnumerable<KnownBuild> all) => all.FirstOrDefault(b =>
+            !(b.Info ?? "").StartsWith("preset of ") && !string.Equals(b.Exe, k.Exe, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(b.Exe) && Paths.In(b.Exe, dir));
+        // The folder that is this build: its own under Builds, whole (its program may lie deep in it, in bin or target), unless another
+        // build is in that one as well (Builds/Darner/0.9 and Builds/Darner/1.0); elsewhere the folder it was added from.
+        public static string FolderOf(KnownBuild k, IEnumerable<KnownBuild> all)
+        {
+            if (string.IsNullOrEmpty(k?.Dir)) return null;
+            if (!Paths.In(k.Dir, Lab.Builds)) return k.Dir;
+            var top = SettingsInfo.TopDir(k.Dir); return top == null || AlsoIn(top, k, all) != null ? k.Dir : top;
+        }
         public double Dim => Source ? 0.55 : 1;
         public bool New { get; set; } public string Tip => Name + (string.IsNullOrEmpty(Info) ? "" : "\n" + Info);
         public override string ToString() => Name;
