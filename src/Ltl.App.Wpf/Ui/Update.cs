@@ -195,7 +195,7 @@ namespace Ltl
                     // download, with MB and percent
                     Directory.CreateDirectory(dir); var zip = Path.Combine(dir, "update" + (Os.Name == "Linux" ? ".tar.gz" : ".zip"));
                     step(1, "starting");
-                    var req = (HttpWebRequest)WebRequest.Create(url); req.UserAgent = "Leonida-Test-Lab";
+                    var req = (HttpWebRequest)WebRequest.Create(url); req.UserAgent = "Leonida-Test-Lab"; req.ReadWriteTimeout = 30000;   // (5 minutes else)
                     using (var resp = req.GetResponse())
                     using (var src = resp.GetResponseStream())
                     using (var dst = File.Create(zip))
@@ -238,6 +238,7 @@ namespace Ltl
                     // (refused while a game or a test runs: then nothing is copied, so the running program and its Data\App stay matched)
                     w.Dispatcher.Invoke(() =>
                     {
+                        if (cancel) { end("Stopped. Nothing was changed.", false); return; }
                         if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end("The new version is ready. A game is running: close it, then press Update again.", false); return; }
                         if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return; }
                         if (Runner.Warming != null) { end("The new version is ready. Shaders are being warmed up: press Update again when that is done (or Stop it).", false); return; }
@@ -263,7 +264,7 @@ namespace Ltl
                         updateWith = null; restarting = true; Directory.CreateDirectory(Lab.R("agent-requests"));   // (the window restarts on its next tick, already as the new program)
                     });
                 }
-                catch (Exception ex) { end("Could not update: " + ex.Message, false); }
+                catch (Exception ex) { end(cancel ? "Stopped. Nothing was changed." : "Could not update: " + ex.Message, false); }
             });
         }
         // The files beside the program that an update replaces (as CopyParts), copied to "kept" and, when it fails, back again:
