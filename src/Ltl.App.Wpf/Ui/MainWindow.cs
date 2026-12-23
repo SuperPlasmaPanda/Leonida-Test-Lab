@@ -80,7 +80,7 @@ namespace Ltl
             }));
             if (!File.Exists(Lab.CfgFile) || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) AskGameFolder();
             Build();
-            Data.Defer = ReadLater; ExeWords.Known = () => { playMoreSig = null; cardsSig = null; setsFor = null; ShowBest(); };
+            Data.Defer = ReadLater; Data.Forgotten = ForgetRun; ExeWords.Known = () => { playMoreSig = null; cardsSig = null; setsFor = null; ShowBest(); };
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (s, e) => Tick();
             // (the first refresh before the window is first drawn: it opens with its builds, never empty)

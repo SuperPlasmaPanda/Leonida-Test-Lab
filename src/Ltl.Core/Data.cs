@@ -40,7 +40,28 @@ namespace Ltl
             return Lab.R(label + "-gpu.csv");
         }
         public static string CardCsvIn(string dir) { var g = Path.Combine(dir, "gpu.csv"); return File.Exists(g) ? g : Path.Combine(dir, "nvidia.csv"); }
-        public static bool Done(string label) => Regex.IsMatch(U.Read(Lab.R(label + "-status.txt")), "done|stopped|not run");
+        // A run is over when its last status is its result: not a phase of a run going on ("Flight done: PresentMon finishing
+        // (96%, 04:10)"), not one that waits, nor one whose report is still to be written.
+        public static bool Done(string label) => label != Runner.Current && Over(U.Read(Lab.R(label + "-status.txt")));
+        internal static bool Over(string status)
+        {
+            var s = (status ?? "").Trim();
+            return s != "" && !s.StartsWith("waiting") && !s.StartsWith("Report pending") && !Regex.IsMatch(s, @"\(\d+%, \d\d:\d\d\)$");
+        }
+
+        // What was read of a run is kept until the Lab closes. A run done again under its name has new files: when a try starts
+        // (the earlier one's files are deleted) and when it ends, all that was kept of it is dropped, here and in the window.
+        public static Action<string> Forgotten;
+        internal static void Forget(string label)
+        {
+            lock (infoCache) infoCache.Remove(label);
+            lock (frameCache) frameCache.Remove(label);
+            lock (picCache) { picCache.Remove(label); picSoft.Remove(label); }
+            lock (pmGate) pmCache?.Remove(label);
+            lock (DeepView.deepCache) DeepView.deepCache.Remove(label);
+            RunTools.Forget(label); SavedResult.Forget(label);
+            Forgotten?.Invoke(label);
+        }
 
         // Pictures by run name (rebuilt on every refresh).
         static Dictionary<string, List<FileInfo>> imgIndex;
@@ -133,16 +154,20 @@ namespace Ltl
         }
 
         // PresentMon's median fps and 1% low for a run (cached in pm-cache.csv once it is over).
-        static Dictionary<string, double[]> pmCache;
+        static Dictionary<string, double[]> pmCache; static readonly object pmGate = new object();   // (the window, its workers and the runner all ask)
         public static double[] PmStats(string label)
         {
             var cf = Lab.R("pm-cache.csv");
-            if (pmCache == null)
+            lock (pmGate)
             {
-                pmCache = new Dictionary<string, double[]>();
-                foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) pmCache[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+                if (pmCache == null)
+                {
+                    var kept = new Dictionary<string, double[]>();
+                    foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) kept[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+                    pmCache = kept;
+                }
+                if (pmCache.TryGetValue(label, out var c)) return c;
             }
-            if (pmCache.TryGetValue(label, out var c)) return c;
             double[] r = null; var f = Lab.R(label + "-presentmon.csv");
             if (File.Exists(f))
             {
@@ -160,7 +185,7 @@ namespace Ltl
             }
             if (Done(label))
             {
-                pmCache[label] = r;
+                lock (pmGate) pmCache[label] = r;
                 U.Append(cf, label + "," + (r != null ? U.F(r[0], "0.00") : "") + "," + (r != null ? U.F(r[1], "0.00") : ""));
             }
             return r;

@@ -370,6 +370,7 @@ namespace Ltl
             // (and everything else an earlier try of this name left: never read or exported as this try's)
             foreach (var old in new[] { "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-deck.jpg" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch { }
+            Data.Forget(r.Label);
             var prevFront = Os.Windows.Front();
             if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
             var gameArgs = eng.Args(r.Key("RUN"), extraArgs);

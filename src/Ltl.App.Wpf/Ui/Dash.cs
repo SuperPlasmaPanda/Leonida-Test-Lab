@@ -56,7 +56,7 @@ namespace Ltl
                 }
             }
             catch { m = null; }
-            lock (memCache) memCache[label] = m;
+            if (m != null || Data.Done(label)) lock (memCache) memCache[label] = m;   // (nothing found is an answer only once the run is over)
             return m;
         }
         // nvidia-smi's csv: "timestamp, power.draw [W], ..." (spaces after the commas)

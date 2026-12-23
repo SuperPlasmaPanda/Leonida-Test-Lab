@@ -43,6 +43,14 @@ namespace Ltl
                 }
                 if (on("nvidia", null, out var nv) as string != "dlss" || nv != null) throw new Exception("NVIDIA changed: " + nv);
             });
+            step("community: a PC with two cards sends the memory and driver of the card the game drew on", () =>
+            {
+                object[] of(params object[] card) { var r = RunOf(30.5); r["gpu_card"] = D(card); var m = Community.Make(r, Check(kind: "fsr"), "0123456789abcdef", "save"); return new[] { m["gpu"], m["gpu_vram_gb"], m["driver"] }; }
+                var two = string.Join(" | ", of("name", "AMD Radeon RX 6800 XT", "maker", "amd", "driver", "25.9.1", "driver_windows", "32.0.21013.1000", "vram_mb", "12272"));
+                if (two != "AMD Radeon RX 6800 XT | 12 | 32.0.21013.1000") throw new Exception("sent: " + two);
+                var one = string.Join(" | ", of("name", "NVIDIA GeForce RTX 5070 Ti", "maker", "nvidia", "driver", "617.14", "driver_windows", "32.0.16.1714", "vram_mb", "16303"));
+                if (one != "NVIDIA GeForce RTX 5070 Ti | 16 | 617.14") throw new Exception("one card changed: " + one);
+            });
             step("throttling: a card that tells no reason is not said to be free of it", () =>
             {
                 Analysis.HeldBack(new[] { "[N/A]", "[N/A]" }, out var say); if (say != "") throw new Exception("claimed:" + say);

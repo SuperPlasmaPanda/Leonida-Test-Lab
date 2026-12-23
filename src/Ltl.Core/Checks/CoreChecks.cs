@@ -1060,6 +1060,52 @@ namespace Ltl
         // What the runner decides a game is doing, and whether it is making shaders: in both the regression checks and the self test.
         static void WatchChecks(Action<string, Action> step, List<string> log)
         {
+            step("a run is over only when its last status says so, never while a camera flight's capture is finishing", () =>
+            {
+                foreach (var (st, over) in new[] { ("done (external: timed by PresentMon from 117 s, 02:22 in all)", true), ("external: timed by PresentMon for 30 s", true), ("not run: no game", true), ("build failed", true), ("not done: no game was built", true),
+                    ("Flight done: PresentMon finishing (96%, 04:10)", false), ("Writing the results (99%, 04:20)", false), ("waiting: fps timing needs Windows' permission (press Start tests)", false), ("Report pending after an error: the disk is full, not done", false), ("", false) })
+                    if (Data.Over(st) != over) throw new Exception($"\"{st}\" is read as {(over ? "still going" : "over")}");
+            });
+            step("a run done again under its name is read again, never shown with its earlier try's frames", () =>
+            {
+                // (each run's answers were kept until the Lab closed, also when the run was repeated and its files were new)
+                var label = "selftest-again-" + Guid.NewGuid().ToString("N"); var pm = Lab.R(label + "-presentmon.csv"); var sum = Lab.R("summary.csv"); bool made = !File.Exists(sum);
+                void Try(double ms)
+                {
+                    File.WriteAllLines(pm, new[] { "CPUStartTimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 100).Select(i => U.F(i * ms, "0.0") + "," + U.F(ms, "0.0"))));
+                    RunRecovery.Publish(new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done (external: timed)" });
+                }
+                try
+                {
+                    if (made) U.Write(sum, "label,when\r\n");
+                    foreach (var ms in new[] { 20.0, 40.0 })
+                    {
+                        Try(ms); var f = Data.FramesOf(label); var p = Data.PmStats(label);
+                        if (f == null || f.Ms[0] != ms) throw new Exception($"frames of {ms} ms are shown as {(f == null ? "none" : U.F(f.Ms[0], "0.0"))}");
+                        if (p == null || Math.Abs(p[0] - 1000 / ms) > 0.01) throw new Exception($"{1000 / ms} fps is shown as {(p == null ? "none" : U.F(p[0], "0.0"))}");
+                    }
+                }
+                finally
+                {
+                    foreach (var f in Directory.GetFiles(Lab.Results, label + "*")) File.Delete(f); if (made) File.Delete(sum);
+                    var kept = Lab.R("pm-cache.csv"); if (File.Exists(kept)) File.WriteAllLines(kept, File.ReadAllLines(kept).Where(l => !l.StartsWith(label + ",")));
+                    var dir = Path.Combine(Lab.Export, Report.BuildName(label)); if (dir.Contains("selftest-again-") && Directory.Exists(dir)) Directory.Delete(dir, true);
+                }
+            });
+            step("benchmark again: a repeated run's own marks are not copied to the new test", () =>
+            {
+                // (REDO=2 or RETRY=1 copied along: the new test is never run again after a touched mouse, and one crash sets the build aside)
+                var key = "selftest-marks-" + Guid.NewGuid().ToString("N"); var sw = Lab.R(key + "-r1-switches.txt"); var tree = Path.Combine(Path.GetTempPath(), key); Directory.CreateDirectory(tree);
+                try
+                {
+                    File.WriteAllLines(sw, new[] { "REPO=" + tree, "ARGS=--console series-x", "VODKA_VSYNC=0", "LAUNCHER=capture", "FROM=x", "RETRY=1", "REDO=2" });
+                    var lines = Setups.AgainLines(new Setup { Key = key, Mode = "X", Labels = key + "-r1" }, 2, "again", out var problem);
+                    if (lines == null) throw new Exception(problem);
+                    if (lines.FirstOrDefault(l => Regex.IsMatch(l, "^(REDO|RETRY|FROM)=")) is string mark) throw new Exception(mark + " was copied");
+                    if (!lines.Contains("LAUNCHER=1") || !lines.Contains("VODKA_VSYNC=0")) throw new Exception("settings lost: " + string.Join(" ", lines));
+                }
+                finally { File.Delete(sw); Directory.Delete(tree, true); }
+            });
             step("recorded runs", () =>
             {
                 // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start

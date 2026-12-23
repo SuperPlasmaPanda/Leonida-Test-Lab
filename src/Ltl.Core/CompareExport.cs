@@ -101,7 +101,7 @@ namespace Ltl
             var dir = Path.Combine(Lab.Export, "Comparisons", Regex.Replace($"{a.Name} ({a.Console}) vs {b.Name} ({b.Console})", "[^A-Za-z0-9._() -]", "-"));
             Directory.CreateDirectory(dir);
             var md = new List<string> { $"# {a.Name} vs {b.Name}", "",
-                $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Leonida Test Lab. A = {a.Name} ({a.Console}, {a.Runs.Count} measured runs), B = {b.Name} ({b.Console}, {b.Runs.Count} measured runs). Numbers are the median of each test's runs; the difference is B against A.", "" };
+                $"Made {DateTime.Now:yyyy-MM-dd HH:mm} by Leonida Test Lab. A = {a.Name} ({a.Console}, {a.Runs.Count} measured runs), B = {b.Name} ({b.Console}, {b.Runs.Count} measured runs). Numbers are the average of each test's runs; the difference is B against A.", "" };
             foreach (var s in new[] { a, b }) md.Add($"- {(s == a ? "A" : "B")} {s.Name}: {(s.Source != "" ? U.NoUserFolder(s.Source) : "source not recorded")}{(s.Commit != "" ? ", commit " + s.Commit : "")}");
             if (a.Runs.Count == 0 || b.Runs.Count == 0) { md.Add(""); md.Add("Note: a test without PresentMon frame files has no detailed numbers here."); }
             if (mismatch != null) { md.Add(""); md.Add($"Not like for like: {mismatch}. The numbers are shown, but none of them says which is better."); }
@@ -121,8 +121,8 @@ namespace Ltl
             string[] names = { "under 16.7 ms (over 60 fps)", "16.7-25 ms (40-60 fps)", "25-33.4 ms (30-40 fps)", "33.4-40 ms (25-30 fps)", "40-50 ms (20-25 fps)", "50-66.7 ms (15-20 fps)", "66.7-100 ms (10-15 fps)", "100-200 ms (5-10 fps)", "over 200 ms (under 5 fps)" };
             for (int i = 0; i < names.Length; i++)
             {
-                Func<Side, string> pc = s => s.AllFt.Count > 0 ? Frames.F1(100.0 * s.AllFt.Count(v => v >= edges[i] && v < edges[i + 1]) / s.AllFt.Count) : "";
-                md.Add($"| {names[i]} | {pc(a)}% | {pc(b)}% |");
+                Func<Side, string> pc = s => s.AllFt.Count > 0 ? Frames.F1(100.0 * s.AllFt.Count(v => v >= edges[i] && v < edges[i + 1]) / s.AllFt.Count) + "%" : "";
+                md.Add($"| {names[i]} | {pc(a)} | {pc(b)} |");
             }
             md.AddRange(new[] { "", "## Settings that differ", "" });
             var diffs = a.Settings.Keys.Concat(b.Settings.Keys).Distinct().OrderBy(k => k).Where(k => (a.Settings.TryGetValue(k, out var x) ? x : null) != (b.Settings.TryGetValue(k, out var y) ? y : null)).ToList();

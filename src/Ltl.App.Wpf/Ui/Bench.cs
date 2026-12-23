@@ -111,6 +111,12 @@ namespace Ltl
         // again when every run asked for is in. Data.Defer is this; asked on another thread, the reads happen as before.
         readonly HashSet<string> readAsked = new HashSet<string>(); int readPending;
         string Pending() => readPending > 0 ? "…" : "–";   // (still being read, or read and not there: older runs have no PresentMon file)
+        // A run that starts again or has just ended: what was read of it before is not its answer any more (Data.Forget).
+        void ForgetRun(string label)
+        {
+            lock (memCache) memCache.Remove(label); lock (condCache) condCache.Remove(label); lock (startCache) startCache.Remove(label);
+            lock (fairs) fairs.Remove(label); lock (readAsked) readAsked.Remove(label);
+        }
         bool ReadLater(string label)
         {
             if (string.IsNullOrEmpty(label) || !win.Dispatcher.CheckAccess()) return false;
@@ -121,7 +127,7 @@ namespace Ltl
             {
                 try
                 {
-                    if (Runner.Current != null) return;
+                    if (Runner.Current != null) { lock (readAsked) readAsked.Remove(label); return; }   // (a test started first: asked again when it is over, never left empty)
                     try { Data.FramesOf(label); } catch (Exception ex) { Diagnostics.Log("read frames", ex, label); }
                     try { DeepView.DeepOf(label); } catch { }
                     try { MemOf(label); } catch { }

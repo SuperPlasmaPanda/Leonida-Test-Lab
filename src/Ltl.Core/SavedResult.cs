@@ -26,6 +26,7 @@ namespace Ltl
         // The system a run ran on, "linux" or "windows", from the PC facts kept with it (a run from before 3.0, or one with no report: Windows).
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> systems = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public static string SystemOfRun(string label) => string.IsNullOrEmpty(label) ? "windows" : systems.GetOrAdd(label, l => SystemOfPc(Json.At(ReadReport(l), "pc")));
+        internal static void Forget(string label) => systems.TryRemove(label, out _);
         public static string SystemOfPc(object pc)
         {
             if (pc == null) return "windows";
