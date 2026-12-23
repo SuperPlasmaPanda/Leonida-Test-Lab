@@ -63,10 +63,11 @@ namespace Ltl
                 if (t.StartsWith("REPO="))
                 {
                     // (a build measured in another folder before: the one of the same name in Builds)
-                    repo = t.Substring(5); var here = Path.Combine(Lab.Builds, U.Leaf(repo));
+                    repo = Moved(t.Substring(5)); var here = Path.Combine(Lab.Builds, U.Leaf(repo));
                     if (!Directory.Exists(repo) && Directory.Exists(here)) repo = here;
                     t = "REPO=" + repo;
                 }
+                else if (t.StartsWith("EXE=")) t = "EXE=" + Moved(t.Substring(4).Trim('"'));
                 lines.Add(t);
             }
             if (repo == null || !Directory.Exists(repo)) { problem = $"The build of {r.Key} is not on this PC any more ({repo ?? "no folder kept"})."; return null; }
@@ -77,6 +78,12 @@ namespace Ltl
             // (the runner refuses a name a finished run has: said here, not queued to be refused)
             if (Data.LabelTaken(lines[0])) { problem = $"The run name {lines[0]} was used by a finished run already: nothing was queued."; return null; }
             return lines;
+        }
+        // A path in the Builds folder of a Lab that was moved since: the same place in this one's, when it is there.
+        static string Moved(string path)
+        {
+            int i = path.Replace('/', '\\').IndexOf(@"\Data\Builds\", StringComparison.OrdinalIgnoreCase); if (i < 0 || Directory.Exists(path) || File.Exists(path)) return path;
+            var here = Path.Combine(Lab.Builds, Paths.Local(path.Substring(i + @"\Data\Builds\".Length))); return Directory.Exists(here) || File.Exists(here) ? here : path;
         }
         public static int NextRun(Setup r)
         {

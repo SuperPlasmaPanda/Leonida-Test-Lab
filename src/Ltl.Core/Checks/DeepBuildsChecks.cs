@@ -95,6 +95,17 @@ namespace Ltl
                 }
                 finally { File.Delete(script); File.Delete(file); if (kept != null) Directory.Delete(Path.GetDirectoryName(kept), true); }
             });
+            step("a setup tested again after the Lab's folder was moved: its build is found, in a bin folder too", () =>
+            {
+                var name = "selftest-moved-" + Guid.NewGuid().ToString("N").Substring(0, 8); var bin = Path.Combine(Lab.Builds, name, "bin"); var kept = Lab.R(name + "-r1-switches.txt"); Directory.CreateDirectory(bin);
+                try
+                {
+                    var exe = Path.Combine(bin, "game.exe"); File.WriteAllText(exe, ""); File.WriteAllLines(kept, new[] { @"REPO=Z:\Old\Data\Builds\" + name + @"\bin", @"EXE=Z:\Old\Data\Builds\" + name + @"\bin\game.exe", "TIMED=30" });
+                    var lines = Setups.AgainLines(new Setup { Key = name, Labels = name + "-r1" }, 2, "x", out var problem);
+                    Must(lines != null && lines.Contains("REPO=" + bin) && lines.Contains("EXE=" + exe), problem ?? string.Join("; ", lines));
+                }
+                finally { File.Delete(kept); Directory.Delete(Path.Combine(Lab.Builds, name), true); }
+            });
         }
     }
 }
