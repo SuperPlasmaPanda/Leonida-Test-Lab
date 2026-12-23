@@ -314,7 +314,7 @@ namespace Ltl
             if (m != null)
             {
                 var busiest = m.CpuBusiest; var cpu = m.CpuAll;
-                if (busiest != null || cpu != null) { var c = Tx($"CPU {G(cpu)}% in all · busiest thread {G(busiest)}%", 11, Txt3C); c.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(c); }
+                if (busiest != null || cpu != null) { var c = Tx($"CPU {G(cpu)}% in all · busiest core {G(busiest)}%", 11, Txt3C); c.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(c); }
             }
             return sp;
         }
