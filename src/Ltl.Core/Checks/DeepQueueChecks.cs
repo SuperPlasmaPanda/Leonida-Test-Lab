@@ -53,7 +53,7 @@ namespace Ltl
                         var plan = Runner.PlanOf(again); var parts = set.Split(new[] { " + " }, StringSplitOptions.None);
                         Must((plan.Wpr != "") == parts.Contains(RunTools.Recorder), $"the recording after a run with {RunTools.Shown(set)}: \"{plan.Wpr}\""); Must(again.Contains("RGP=1") == parts.Contains("RGP"), "RGP after " + set);
                         Must(again.Contains("DEEP=1") == parts.Contains("Deep"), "DEEP after " + set); Must(!plan.Smi || again.Contains("DEEP=1"), "the card's readings were off");
-                        var lost = QueueCheck.TestOptions.Where(k => !RunTools.ToolKey.IsMatch(k + "=") && !again.Contains(kept.First(l => l.StartsWith(k + "=")))).ToList(); Must(lost.Count == 0, "lost: " + string.Join(", ", lost));
+                        var lost = QueueCheck.TestOptions.Concat(new[] { "AUTO", "PREBUILT", "LAUNCHER", "ARGS" }).Where(k => !RunTools.ToolKey.IsMatch(k + "=") && !again.Contains(kept.First(l => l.StartsWith(k + "=")))).ToList(); Must(lost.Count == 0, "lost: " + string.Join(", ", lost));
                     }
                 }
                 finally { File.Delete(sw); File.Delete(tools); RunTools.Forget(label); Directory.Delete(build, true); }
