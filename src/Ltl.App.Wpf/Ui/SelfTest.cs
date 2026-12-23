@@ -178,7 +178,10 @@ namespace Ltl
             step("settings window", () => { var keep = U.Read(Lab.CfgFile); ui.shareQuiet = true; ui.SettingsDialog(); if (U.Read(Lab.CfgFile) == "") throw new Exception("Settings.txt emptied"); log.Add($"      rounds {Lab.GetInt("AbRounds", 3, 2, 5)}, runs {Lab.GetInt("DefaultRuns", 1, 1, 5)}, warm-up {Lab.Get("WarmUp", "1")}, busy check {Lab.Get("BusyCheck", "1")}"); });
             step("the first-start question and the stats question: no button has the focus or answers Enter", () =>
             {
-                foreach (var ask in new Action[] { ui.AskReports, ui.AskStats })
+                // (Windows takes only a window that was shown as a question's owner, and the self-test never shows the main one: a small stand-in off the screen is it)
+                var main = ui.win; var owner = new Window { Resources = main.Resources, Width = 80, Height = 40, Left = -4000, Top = -4000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false };
+                owner.Show(); ui.win = owner;
+                try { foreach (var ask in new Action[] { ui.AskReports, ui.AskStats })
                 {
                     ask(); var w = ui.reportsAsk;
                     try
@@ -190,7 +193,8 @@ namespace Ltl
                         if (buttons.Any(b => !b.Focusable || !b.IsTabStop)) throw new Exception($"{w.Title}: a button Tab does not reach");
                     }
                     finally { w.Close(); }
-                }
+                } }
+                finally { ui.win = main; owner.Close(); }
             });
             step("agent files", () => { WriteAgentFiles(); if (Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))) == null) throw new Exception(".mcp.json not readable"); log.Add("      " + U.Read(Path.Combine(Lab.Root, ".mcp.json")).Replace("\n", " ").Replace("  ", " ")); log.Add("      AGENTS.md has this PC's path: " + U.Read(Path.Combine(Lab.Root, "AGENTS.md")).Contains(Words.LabProgram)); });
             step("frame detail", () =>
