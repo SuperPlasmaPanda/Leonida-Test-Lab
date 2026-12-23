@@ -36,6 +36,13 @@ namespace Ltl
                 Must(run("nothing more").Ok == true, "a silent log: " + run("nothing more").Why);
                 Must(run("frame generation by DLSS: 1 generated to each frame of the title (2x)").Ok == false, "generated frames were missed");
             });
+            step("settings check: a setting is judged by its own rule only", () =>
+            {
+                bool? of(string asked, string rule, string log) => SettingsCheck.Run(new[] { asked }, new[] { log }).Items.First(i => i.Name == rule) is var i && i.Asked.Count > 0 ? i.Ok : true;
+                Must(of("NEW_CAPTURE=1", "Frame cap", "frame_rate = 60") == true, "a capture setting was judged as a frame cap");
+                Must(of("NEW_XESS_FG=off", "Upscaler / RR", "upscaler: dlss") == true, "a frame generation setting was judged as an upscaler");
+                Must(of("NEW_FPSCAP=30", "Frame cap", "frame_rate = 60") == false && of("NEW_FRAME_CAP=30", "Frame cap", "frame_rate = 60") == false, "a frame cap is not judged any more");
+            });
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
                 int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();

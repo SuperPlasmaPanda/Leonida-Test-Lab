@@ -22,7 +22,7 @@ namespace Ltl
         const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b|\bdispatched its first generated frame\b";   // (a build's line of frame generation at work)
         public static readonly CheckRule[] All =
         {
-            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
+            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET|_FG(_[A-Z]+)*)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
                 // (asked for XeSS or FSR: whether the log says it is missing, else the line where it made the picture; else
                 // DLSS: another upscaler made the picture, Ray Reconstruction in use, or DLSS missing; else the first line that names it)
                 Read = (log, asked) =>
@@ -38,7 +38,7 @@ namespace Ltl
                     : v.Contains("xess") ? (lo.StartsWith("xess in use") || Regex.IsMatch(lo, @"\bxess\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
                     : v.Contains("fsr") ? (lo.StartsWith("fsr in use") || Regex.IsMatch(lo, @"\bfsr\b") && !Regex.IsMatch(lo, @"not (there|available)") ? true : (bool?)null)
                     : v.Contains("rr") ? Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*true|ray reconstruction") && !Regex.IsMatch(lo, @"ray_?reconstruction\s*=\s*false") : v.Contains("dlss") ? Regex.IsMatch(lo, @"dlss|perf_quality\s*=|ray_?reconstruction\s*=\s*true|preset\s*=") : (bool?)null },
-            new CheckRule { Name = "Frame cap", KeyRx = @"CAP|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
+            new CheckRule { Name = "Frame cap", KeyRx = @"CAP(_|$)|FPS_?LIMIT|MAX_?FPS|FRAME_?RATE|FRAME_?PACING", LogRx = @"frames a second|frame ?cap|fps cap|fps limit|frame limit|frame_?rate", Not = @"skipped for the frame cap|idle cap|buffer ahead", Prefer = @"frame_?rate\s*[= ]\s*\d+|made \d+",
                 // (true: the log names this cap; false: it names another; null: it says nothing about the cap's value)
                 Judge = (v, lo) =>
                 {
