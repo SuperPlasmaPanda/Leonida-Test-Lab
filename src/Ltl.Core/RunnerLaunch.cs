@@ -14,13 +14,15 @@ namespace Ltl
     public static partial class Runner
     {
         // ---------------- the tools of a run ----------------
-        class ToolPlan { public bool Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
+        internal class ToolPlan { public bool Smi, Rgp; public string Wpr = ""; public Dictionary<string, string> Why = new Dictionary<string, string>(); }
         // A Radeon GPU Profiler capture of one frame: room kept for it (instruction tracing off; AMD's default trace buffers).
         const long RgpMb = 1024;
         // Each usable tool on or off for this run, and why: the queue file's own key wins; without one, Settings (ToolOn.<id>),
         // unless the file has TOOLS=0 (then the defaults: nvidia-smi on, every capture off).
         // (PIX captures were taken out on 21 Dec 2026. A PIX= line in an old queue file is refused by QueueCheck.)
         // (NVIDIA Nsight Systems was tried for 1.2 and left out: on the test PC its report never finished saving.)
+        // What a queue file's lines choose, read as a run reads them (for the checks).
+        internal static ToolPlan PlanOf(IEnumerable<string> lines) { var l = lines.ToList(); return PlanTools(new Run { Label = l[0], Lines = l }, report: false); }
         static ToolPlan PlanTools(Run r, bool report = true)
         {
             var p = new ToolPlan(); bool settings = !r.Has("TOOLS=0");

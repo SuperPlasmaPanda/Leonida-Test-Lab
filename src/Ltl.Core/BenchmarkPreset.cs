@@ -44,6 +44,10 @@ namespace Ltl
         internal static List<string> WithDefaults(IEnumerable<string> settings, bool freezeTools)
         {
             var result = settings.ToList();
+            // (a preset keeps the Lab's own script of its test: the menu's for a flight, the camera's for the deck. Another test picked over it, the runner takes that test's own)
+            if (U.Key(result, "INPUT_SCRIPT") is string kept && Paths.In(kept, Path.Combine(Root, "files")) &&
+                U.Leaf(kept) == (Runner.UsesMenuInput(U.Key(result, "EXTERNAL") ?? Runner.TurningStart, !string.IsNullOrWhiteSpace(U.Key(result, "ROUTE"))) ? "world-spin.txt" : "menu-input.txt"))
+                result.RemoveAll(l => QueueCheck.Key(l) == "INPUT_SCRIPT");
             void AddDefault(string key, string value)
             {
                 if (U.Key(result, key) == null) result.Add(key + "=" + value);
