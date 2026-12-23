@@ -31,6 +31,18 @@ namespace Ltl
 
         public event EventHandler ContentRendered, StateChanged;
         public new Avalonia.Controls.Window Owner { get; set; }
+        // A window given another one's resources looks things up in them. (WPF lets windows share a dictionary; here it belongs to one.)
+        public new Avalonia.Controls.IResourceDictionary Resources
+        {
+            get => base.Resources;
+            set { if (value.Owner == null || value.Owner == this) base.Resources = value; else base.Resources.MergedDictionaries.Add(new Lent(value)); }
+        }
+        sealed class Lent : Avalonia.Controls.ResourceProvider
+        {
+            readonly Avalonia.Controls.IResourceDictionary from; public Lent(Avalonia.Controls.IResourceDictionary d) => from = d;
+            public override bool HasResources => from.HasResources;
+            public override bool TryGetResource(object key, Avalonia.Styling.ThemeVariant theme, out object value) => from.TryGetResource(key, theme, out value);
+        }
         public ResizeMode ResizeMode { get => resize; set { resize = value; CanResize = value == ResizeMode.CanResize; CanMaximize = CanResize; CanMinimize = value != ResizeMode.NoResize; } }
         public WindowStyle WindowStyle { get => style; set { style = value; WindowDecorations = value == WindowStyle.None ? WindowDecorations.None : WindowDecorations.Full; } }
         public bool AllowsTransparency { set { if (value) TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent }; } }
