@@ -546,8 +546,9 @@ namespace Ltl
                 if (nv.Count > 2)
                 {
                     Func<string, double?[]> nc = key => { var k = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith(key)); return k == null ? new double?[0] : nv.Select(r => U.TryD((r.Get(k) ?? "").Replace("MiB", "").Replace("W", "").Replace("%", "").Replace("MHz", "").Trim(), out var d) ? d : (double?)null).ToArray(); };
-                    var nx = Enumerable.Range(0, nv.Count).Select(i => (double)i).ToArray();
-                    LineChart(F("analysis-nvidia.png"), "Graphics card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nc("power.draw")), Tuple.Create("Temperature °C", nc("temperature.gpu")), Tuple.Create("Use %", nc("utilization.gpu")), Tuple.Create("Memory controller %", nc("utilization.memory")), Tuple.Create("Fan %", nc("fan.speed")) }, "");
+                    // (by each reading's own time: ten a second with DEEP=1)
+                    var nt = CardSeconds.RowTimes(nv); var known = Enumerable.Range(0, nv.Count).Where(i => nt[i] >= 0).ToArray(); var nx = known.Select(i => nt[i]).ToArray(); Func<string, double?[]> nk = key => { var v = nc(key); return v.Length == 0 ? v : known.Select(i => v[i]).ToArray(); };
+                    LineChart(F("analysis-nvidia.png"), "Graphics card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nk("power.draw")), Tuple.Create("Temperature °C", nk("temperature.gpu")), Tuple.Create("Use %", nk("utilization.gpu")), Tuple.Create("Memory controller %", nk("utilization.memory")), Tuple.Create("Fan %", nk("fan.speed")) }, "");
                     Func<string, string> na = key => { var v = nc(key).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : $"{v.Average():0} ({v.Max():0})"; };
                     // Why the card held its clock back, from its driver's reason flags (NVIDIA's own, or AMD's and Intel's written as NVIDIA's: CardReading.Throttle).
                     var rk = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_event_reasons")) ?? nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_throttle_reasons")); string held = "";

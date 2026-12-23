@@ -61,6 +61,14 @@ namespace Ltl
                 string said(string use) { string o = null; Analysed(new Dictionary<string, string[]> { ["pc-activity.csv"] = new[] { "time_s,gpu_3d_pct,game_vram_mb" }.Concat(Enumerable.Range(1, 5).Select(s => $"{s},{use},4096")).ToArray() }, (parts, json) => o = Text(parts, "Graphics card")); return o; }
                 if (said("").Contains("The CPU limits") || said("").Contains("has room") || !said("50").Contains("has room")) throw new Exception(said("") + " / " + said("50"));
             });
+            step("results: ten card readings a second are drawn over their own seconds", () =>
+            {
+                var at = new DateTime(2026, 12, 20, 12, 0, 0); var card = new[] { "timestamp, power.draw [W]" }.Concat(Enumerable.Range(0, 100).Select(i => at.AddMilliseconds(100 * i).ToString("yyyy/MM/dd HH:mm:ss.fff", U.Inv) + ", 200"));
+                Analysed(new Dictionary<string, string[]> { ["gpu.csv"] = card.ToArray(), ["pc-activity.csv"] = new[] { "time_s,gpu_3d_pct", "1,99", "2,99", "3,99" } }, (parts, json) =>
+                {
+                    var spec = parts.First(p => p.Chart == "analysis-nvidia.png").Spec; if (Math.Abs(spec.Xs.Last() - 9.9) > 0.001) throw new Exception($"100 readings in 10 s end at {spec.Xs.Last()} s");
+                });
+            });
         }
     }
 }
