@@ -38,6 +38,11 @@ namespace Ltl
         public static bool Missing(string exe)
         {
             if (ScriptOf(exe) == null) return false;
+            lock (running) if (running.ContainsKey(exe)) return true;   // (still being downloaded: Ensure waits for it)
+            return Lacks(exe);
+        }
+        static bool Lacks(string exe)
+        {
             try
             {
                 var d = Path.GetDirectoryName(exe);
@@ -49,6 +54,16 @@ namespace Ltl
         }
 
         static readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (the builds whose download was run since the Lab opened)
+
+        static readonly Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>> running = new Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>>(StringComparer.OrdinalIgnoreCase);
+        // One download of a build at a time: whoever asks while it runs waits for it and gets its answer.
+        internal static string Once(string exe, Func<string> download)
+        {
+            System.Threading.Tasks.TaskCompletionSource<string> other, mine = new System.Threading.Tasks.TaskCompletionSource<string>();
+            lock (running) if (!running.TryGetValue(exe, out other)) running[exe] = mine;
+            if (other != null) return other.Task.Result;
+            string said = "the runtime download did not end"; try { return said = download(); } finally { lock (running) running.Remove(exe); mine.SetResult(said); }
+        }
 
         // The folder and the file of each part, and the name the script knows it by.
         static readonly (string Name, string Folder, string File, string Part, string Vendor)[] parts =
@@ -102,8 +117,10 @@ namespace Ltl
         public static string Ensure(string exe, string logPath = null, Action<string> onStatus = null, bool force = false)
         {
             var script = ScriptOf(exe);
-            if (script == null) return null;
-            if (!force && !Missing(exe)) return null;
+            return script == null ? null : Once(exe, () => !force && !Lacks(exe) ? null : Download(exe, script, logPath, onStatus));
+        }
+        static string Download(string exe, string script, string logPath, Action<string> onStatus)
+        {
             lock (asked) asked.Add(exe);
             var root = Path.GetDirectoryName(Path.GetDirectoryName(script));
             var comps = ComponentsFor(Os.Cards.Main());
@@ -120,7 +137,7 @@ namespace Ltl
                 {
                     var tOut = p.StandardOutput.ReadToEndAsync();
                     var tErr = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(300000)) { try { p.Kill(); } catch { } return "runtime download timed out after 5 min"; }
+                    if (!p.WaitForExit(300000)) { try { p.Kill(true); } catch { } return "runtime download timed out after 5 min"; }
                     var o = tOut.Wait(5000) ? tOut.Result : "";
                     var e = tErr.Wait(5000) ? tErr.Result : "";
                     sb.AppendLine(o); if (e != "") { sb.AppendLine("--- stderr ---"); sb.AppendLine(e); }

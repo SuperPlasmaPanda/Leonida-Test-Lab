@@ -30,6 +30,15 @@ namespace Ltl
                 foreach (var l in new[] { "INI=hdr = off; frame_generation = 2x", "INI=frame_generation=3x", "ARGS=--console series-x --frame-generation 2x" }) Must(put(l) == "", "overruled: " + l);
                 foreach (var l in new[] { "INI=frame_generation = off", "INI=frame_generator = fsr", "INI=hdr = off", "ARGS=--console series-x", "ARGS=--frame-generation off" }) Must(put(l) == "NEW_FRAME_GENERATION=off", "not kept off: " + l);
             });
+            step("runtimes: a second Play waits for the download the first one started", () =>
+            {
+                int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();
+                Func<string> get = () => { System.Threading.Interlocked.Increment(ref times); on.Set(); go.Wait(5000); return "said"; };
+                var a = System.Threading.Tasks.Task.Run(() => Runtimes.Once("game.exe", get)); on.Wait(5000);
+                var b = System.Threading.Tasks.Task.Run(() => Runtimes.Once("GAME.exe", get)); System.Threading.Thread.Sleep(100); Must(!b.IsCompleted, "the second did not wait"); go.Set();
+                Must(a.Result == "said" && b.Result == "said" && times == 1, $"downloaded {times} times");
+                Must(Runtimes.Once("game.exe", () => null) == null, "a later download was not run");
+            });
         }
     }
 }
