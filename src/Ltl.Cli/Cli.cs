@@ -18,6 +18,7 @@ namespace Ltl
     {
         static int Main(string[] args)
         {
+            U.OneLanguage();
             if (!OperatingSystem.IsLinux()) { Console.Error.WriteLine("ltl is the Linux program. On Windows, use \"Leonida Test Lab.exe\" agent."); return 1; }
             Os.Use(new LinuxPlatform()); NotOnThisSystem.Told = Diagnostics.Missing;
             string folder = null;

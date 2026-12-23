@@ -63,6 +63,12 @@ namespace Ltl
                 var p = s.Phases.Single(); if (Math.Abs(p.A - 9.1f) > 1e-4 || HookSnapshot.Plain(p.Name) != "ray-traced directional shadows") throw new Exception("phase read wrong: " + p.Name + " " + p.A);
                 if (s.Plot("pipelines being made") != 12) throw new Exception("plot read wrong");
             });
+            step("numbers, dates and searches are the same in every language", () =>
+            {
+                // (on a PC in Swedish a crash's exit code was written with a sign the Lab does not read back: no cause, and a game closed by hand was a crash)
+                string said = null; var other = new System.Threading.Thread(() => said = $"{-1} {1.5:0.0} {new DateTime(2026, 12, 23):yyyy-MM-dd}"); other.Start(); other.Join();
+                if (said != "-1 1.5 2026-12-23" || System.Globalization.CultureInfo.DefaultThreadCurrentCulture != U.Inv || System.Globalization.CultureInfo.CurrentCulture != U.Inv) throw new Exception("written as " + said + ", " + System.Globalization.CultureInfo.CurrentCulture.Name);
+            });
             step("hook: torn read", () => { if (HookReader.Parse(HookReader.Fake(3, 0)) != null) throw new Exception("a block being written was read"); });
             step("test: seconds the screen showed nothing", () =>
             {

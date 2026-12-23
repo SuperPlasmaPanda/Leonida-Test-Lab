@@ -13,6 +13,9 @@ namespace Ltl
     public static class U
     {
         public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        // The first line of every program of the Lab: numbers, dates and searches in text are the same whatever language the PC speaks. What the Lab
+        // writes it also reads back: Swedish writes -1 with another sign, German 3.0 as 3,0, Thai counts the years from Buddha and skips signs in a search.
+        public static void OneLanguage() => CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = Inv;
         // When the PC was started. (.NET's tick count stands still on Linux while the PC sleeps; the kernel's uptime does not)
         public static DateTime PcStarted()
         {
