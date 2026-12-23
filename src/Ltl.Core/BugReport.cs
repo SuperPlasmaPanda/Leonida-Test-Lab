@@ -36,15 +36,25 @@ namespace Ltl
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
         // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
         const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
-        static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
+        // What a folder's name may hold, on both systems: an apostrophe or a comma inside a word, and a pair of brackets ("Games (old)", "[mods]")
+        // when more of the path follows it: without a \ or / after it, "(x)" is the sentence's own.
+        const string Brackets = @"[(\[][^\s""'<>|,;:()\[\]\\/]*(?:[ ][^\s""'<>|,;:()\[\]\\/]+)*[)\]]";
+        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s""'<>|,;:]*[\\/])|" + Brackets + @"(?=[^""'<>|,;:\r\n]*[\\/]))", InPathWord = @"(?:[^\s""'<>|,;()\[\]\\/:=]|'(?=\w)|" + Brackets + ")";
+        // (a drive's letter may follow a line break written as \n, as in a .json file)
+        static readonly Regex winPath = new Regex(@"(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s""']+)[\\/]" + InPath + "*(?:(?:[ ]" + InPathWord + @"+)+[\\/]" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
         static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
-        const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
         static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
         static readonly Regex linuxDump = new Regex(@"\bcore\._[^\s""'/]+", RegexOptions.Compiled);   // (a dump kept by apport is named after its program's whole path)
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
+        // Names, ids and secrets: a gamertag or user name by the word before it, Steam's and Xbox's account numbers, passwords, tokens and signed links.
+        static readonly Regex named = new Regex(@"((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?[""']?\s*[:=]\s*\\?[""']?)[^\s\\""',;}\]][^\r\n\\""',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\""',;}\]]|$))", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex account = new Regex(@"\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b", RegexOptions.Compiled);
+        static readonly Regex secret = new Regex(@"((?:authorization|cookie)\\?[""']?\s*[:=]\s*\\?[""']?)[^\r\n""\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?[""']?\s*[:=]\s*\\?[""']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s""'\\,;&]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex bareToken = new Regex(@"\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)", RegexOptions.Compiled);
+        static readonly Regex linkUser = new Regex(@"(?<=://)[^\s/@""'<>]+@", RegexOptions.Compiled);   // (https://name:password@site)
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
         // IPv6, the relay's rules in the relay's order (tools/report-relay/worker.js scrub): one with an IPv4 tail (::ffff:192.168.1.20),
         // a whole one, one with :: inside, one starting with :: (::1), one ending in ::. A time, a ratio and a C++ name are none.
@@ -62,12 +72,14 @@ namespace Ltl
         public static string Scrub(string s, string user = null, string pc = null)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
-            user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            // (the folder of a person's own files can have another name than the account: "maxpo" for "Max Power")
+            string home = user == null ? U.Leaf(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) : null; user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            s = linkUser.Replace(s, "<user>@"); s = named.Replace(s, "$1<name>"); s = secret.Replace(s, "$1$2<secret>"); s = bareToken.Replace(s, "<secret>"); s = account.Replace(s, "<id>");
             s = longPath.Replace(s, "");   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
             s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = linuxDump.Replace(s, "<path>"); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); foreach (var r in ipv6) s = r.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
-            foreach (var w in new[] { user, pc }.Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
-                s = Regex.Replace(s, Regex.Escape(w), w == user ? "<user>" : "<pc>", RegexOptions.IgnoreCase);
+            foreach (var w in new[] { user, home, pc }.Distinct().Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))
+                s = Regex.Replace(s, Regex.Escape(w), w == pc && w != user ? "<pc>" : "<user>", RegexOptions.IgnoreCase);
             return s;
         }
         static object ScrubAll(object o) => o is string s ? Scrub(s) : o is Dictionary<string, object> d ? d.ToDictionary(k => k.Key, k => ScrubAll(k.Value)) : o is IEnumerable<object> l ? (object)l.Select(ScrubAll).ToList() : o;
