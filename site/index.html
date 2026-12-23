@@ -47,7 +47,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .btn:hover { filter: brightness(1.08); }
 
   main { padding: 40px 0 80px; min-height: 70vh; }
-  h1 { font-size: 32px; line-height: 1.2; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
+  h1 { overflow-wrap: anywhere; font-size: 32px; line-height: 1.2; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
   h2 { font-size: 20px; font-weight: 600; margin: 48px 0 6px; }
   h3 { font-size: 15px; font-weight: 600; margin: 24px 0 6px; }
   p { max-width: 72ch; }
@@ -157,6 +157,8 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
     table.board td.b { position: relative; }
     table.board details.chg { position: static; }
     table.board details.chg > div { max-width: none; width: calc(100vw - 32px); }
+    .answer { position: relative; } .answer details.chg { position: static; }
+    .answer details.chg > div { left: 0; right: 0; top: auto; max-width: none; }
     .finder .ask { font-size: 20px; } .finder select { font-size: 18px; }
     .answer { grid-template-columns: 1fr; }
     /* (the name above its bar: long build names have no room beside it) */
@@ -516,9 +518,10 @@ function builds(view) {
       return [[sysMark(rows[0]), toBuild(rows[0], rows[0].build_name)], newest, plural(vers.length, "version"), plural(new Set(rows.map(r => r.pc)).size, "PC"), lim.n ? pill(lim.most) : ""];
     }), ["Build", "Newest version", "Versions", "PCs", "Newest version mostly held back by"]));
 }
-function boardLike(rows, heads) {
+// named: from which column on a phone, where the headings are not shown, says its heading beside its value
+function boardLike(rows, heads, named = heads.length) {
   return h("table", { class: "board" }, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))),
-    h("tbody", {}, rows.map(r => h("tr", {}, r.map((c, i) => h("td", { class: i === 0 ? "b" : "" }, c))))));
+    h("tbody", {}, rows.map(r => h("tr", {}, r.map((c, i) => h("td", { class: i === 0 ? "b" : "", "data-l": i >= named ? heads[i] : null }, c))))));
 }
 
 // Did a version get faster? Only on PCs that ran both, with the same picture setting: the middle change across those PCs.
@@ -594,7 +597,7 @@ function compare(view, _, query) {
         return h("div", { class: "big" }, b, " is ", word, " ", base);
       }), h("div", { class: "t2 small" }, `Middle change across ${plural(new Set(both.map(m => m[base].pc)).size, "PC")} that ran ${sel.length === 2 ? "both" : "all three"} with the same picture setting. Under 2%, or one PC, is called the same: that's within run-to-run noise.`)));
       kids.push(boardLike(both.map(m => { const f = m[base]; return [f.gpu, f.cpu, picOf(f), ...sel.map(b => h("span", {}, f1(m[b].fps_median), " ", pill(limitedBy(m[b].cpu_busy_ms, m[b].gpu_busy_ms))))]; }),
-        ["Graphics card", "Processor", "Picture", ...sel.map(b => b + " fps")]));
+        ["Graphics card", "Processor", "Picture", ...sel.map(b => b + " fps")], 3));
     }
     out.replaceChildren(...kids);
   };
