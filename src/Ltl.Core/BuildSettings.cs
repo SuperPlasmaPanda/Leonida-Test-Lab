@@ -88,7 +88,7 @@ namespace Ltl
         // Reads one build now, keeps it, and answers what it says about frame generation.
         public static string Read(string build, string tree, string exe)
         {
-            var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
+            tree = SettingsStudy.Own(tree, exe); var prefix = (Engine.OfExe(exe) ?? Engine.Victory).Env; var stamp = Stamp(tree, exe); var rows = SettingsStudy.Of(tree, exe, prefix); var says = SettingsStudy.FrameGeneration(rows[0]);
             U.Write(FileOf(build), Json.Write(new Dictionary<string, object> { ["build"] = build, ["folder"] = tree, ["read_from"] = stamp, ["read_at"] = DateTime.Now.ToString("s"), ["prefix"] = prefix, ["frame_generation"] = says, ["ships_with_frame_generation"] = SettingsStudy.On(rows[0]).Count > 0, ["settings"] = SettingsStudy.ToJson(rows) }));
             return says;
         }
@@ -185,13 +185,25 @@ namespace Ltl
 
         static readonly Regex Readable = new Regex(@"\.(ini|toml|json|cfg|conf|cmd|bat|ps1|sh)$", RegexOptions.IgnoreCase);
         static readonly HashSet<string> NotWalked = new HashSet<string>(new[] { "target", ".git", ".github", ".cargo", "node_modules", "third-party", "locales", "crates", "cache" }, StringComparer.OrdinalIgnoreCase);
+        // Folders where a person keeps everything, and no build's own: Downloads, the desktop, a whole drive. A build picked
+        // straight from one had all that is in it read, and other programs' settings files taken for its own.
+        internal static readonly HashSet<string> Everyones = new HashSet<string>(new[] { Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
+            .Select(Environment.GetFolderPath).Concat(new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") }).Where(f => f != "").Select(Paths.Bare), StringComparer.OrdinalIgnoreCase);
+        static bool IsEveryones(string folder) => Everyones.Contains(Paths.Bare(folder)) || Path.GetPathRoot(folder) == folder;
+        // The build's own folder in the one that was picked: that one, or the folder inside it on the way to the program.
+        internal static string Own(string tree, string exe)
+        {
+            while (IsEveryones(tree) && BuildSettings.Inside(Path.GetDirectoryName(exe) ?? "", tree) && exe.Substring(Paths.Folder(tree).Length).Split('\\', '/') is { Length: > 1 } way) tree = Path.Combine(tree, way[0]);
+            return tree;
+        }
         static IEnumerable<string> Files(string tree)
         {
+            bool all = !IsEveryones(tree);   // (a program lying loose in Downloads: only what is right beside it)
             var todo = new Stack<string>(); todo.Push(tree);
             while (todo.Count > 0)
             {
-                var d = todo.Pop(); string[] files, dirs; try { files = Directory.GetFiles(d); dirs = Directory.GetDirectories(d); } catch { continue; }
-                foreach (var s in dirs) if (!NotWalked.Contains(Path.GetFileName(s))) todo.Push(s);
+                var d = todo.Pop(); string[] files, dirs; try { files = Directory.GetFiles(d); dirs = Directory.GetDirectories(d).Where(x => new DirectoryInfo(x).LinkTarget == null).ToArray(); } catch { continue; }   // (a link can lead back to a folder above)
+                if (all) foreach (var s in dirs) if (!NotWalked.Contains(Path.GetFileName(s))) todo.Push(s);
                 foreach (var f in files) if (Readable.IsMatch(f)) yield return f;
             }
         }

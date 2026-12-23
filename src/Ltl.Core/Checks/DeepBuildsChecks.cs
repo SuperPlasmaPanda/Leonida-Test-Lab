@@ -35,6 +35,22 @@ namespace Ltl
                 string value(string l) => string.Join("|", SettingsStudy.Pairs("x", new[] { l }).Select(p => p.Value));
                 foreach (var (l, want) in new[] { ("frame_generation = off  # 2x, 3x or off", "off"), ("frame_generation = \"off\" # 2x", "off"), ("  \"fg\": false, // not yet", "false"), ("FrameGen=FSR 2x", "FSR 2x"), ("set \"NEW_FG=2\"", "2"), ("x = 'a b' ; c", "a b") }) Must(value(l) == want, l + " gave " + value(l));
             });
+            step("settings study: a build picked straight from Downloads reads only its own files", () =>
+            {
+                var all = Path.Combine(Path.GetTempPath(), "ltl-downloads-" + Guid.NewGuid().ToString("N")); var bin = Path.Combine(all, "Game", "bin"); Directory.CreateDirectory(bin); Directory.CreateDirectory(Path.Combine(all, "Other"));
+                try
+                {
+                    var exe = Path.Combine(bin, "game.exe"); File.WriteAllText(exe, ""); File.WriteAllText(Path.Combine(all, "loose.exe"), "");
+                    File.WriteAllText(Path.Combine(all, "Game", "game.ini"), "frame_generation = off"); File.WriteAllText(Path.Combine(all, "Other", "other.ini"), "frame_generation = 2x");
+                    SettingsStudy.Everyones.Add(all);
+                    Must(SettingsStudy.Own(all, exe) == Path.Combine(all, "Game") && SettingsStudy.Own(Path.Combine(all, "Game"), exe) == Path.Combine(all, "Game") && SettingsStudy.Own(all, Path.Combine(all, "loose.exe")) == all, "the build's own folder: " + SettingsStudy.Own(all, exe));
+                    Must(SettingsStudy.Of(all, Path.Combine(all, "loose.exe"), "NEW_")[0].Shipped.Count == 0, "another program's settings were taken for this build's");
+                    var name = "check-" + Path.GetFileName(all);
+                    try { Must(!BuildSettings.Read(name, all, exe).Contains("ships with frame generation on") && BuildSettings.TreeOf(name, bin) == Path.Combine(all, "Game"), "what was kept: " + Json.S(BuildSettings.Kept(name), "frame_generation")); }
+                    finally { File.Delete(BuildSettings.FileOf(name)); }
+                }
+                finally { SettingsStudy.Everyones.Remove(all); Directory.Delete(all, true); }
+            });
             step("settings check: the Lab's own line leaves no doubt about what the test asked", () =>
             {
                 SettingsCheck.Result run(string log, string pack = "") => SettingsCheck.Run(SettingsCheck.AsGiven(new[] { "NEW_UPSCALER=dlss" + pack }, new[] { "NEW_XESS_FG=", "NEW_FRAME_GENERATION=off" }, null), new[] { "dlss: upscaler: made render=1485x835 output=2560x1440", log });
