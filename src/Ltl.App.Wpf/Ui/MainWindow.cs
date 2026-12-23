@@ -835,9 +835,11 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))
             {
-                Directory.CreateDirectory(mySave);
-                var bench = Lab.BenchSave;
-                if (Directory.Exists(bench)) U.CopyDir(bench, mySave);
+                // (copied beside it and then given its name: a copy cut off, by a full disk or a closed Lab, is never taken for a save)
+                var bench = Lab.BenchSave; var part = mySave + ".part";
+                if (Directory.Exists(part)) Directory.Delete(part, true);
+                Directory.CreateDirectory(part); if (Directory.Exists(bench)) U.CopyDir(bench, part);
+                Directory.Move(part, mySave);
             }
             var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
             if (!eng.GameOk) { Box("This build is " + eng.Shown + ": " + eng.Missing + ".", "Play"); return; }
