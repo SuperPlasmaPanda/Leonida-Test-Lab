@@ -355,6 +355,13 @@ namespace Ltl
                 var link = Path.Combine(Path.GetTempPath(), "ltl-luks-" + Environment.ProcessId); File.CreateSymbolicLink(link, "/dev/null");
                 try { foreach (var (from, to) in new[] { ("/dev/nvme0n1p3[/@home]\n", "nvme0n1p3"), ("/dev/sda1", "sda1"), (link, "null"), (link + "[/home]", "null"), ("tmpfs", "tmpfs"), ("", "") }) Must(LinuxPcFacts.Block(from) == to, $"{from}: {LinuxPcFacts.Block(from)}"); } finally { File.Delete(link); }
             });
+            step("linux: a crash in a thread with a name of its own", () =>
+            {
+                List<string> signs(string say, params string[] threads) => LinuxCrashSigns.Read(new[] { "2026-12-21T07:12:09-0500 pc kernel: " + say }, "nativ64-gta", threads);
+                var thread = LinuxCrashSigns.ThreadIn("stopped at: libnvidia-glcore.so+0x5a00, thread \"vk-queue 1\" of 43, most likely called from nativ64-gta+0x10"); Must(thread == "vk-queue 1", "the thread's name: " + thread);
+                var lib = "vk-queue 1[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libnvidia-glcore.so.620[5a00,7f1200000000+1c0000]"; Must(signs(lib, thread).Count == 1 && signs(lib).Count == 0, "a crash on the game's own thread, in a library");
+                Must(signs("worker[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in nativ64-gta[5a00,7f1200000000+1c0000]").Count == 1, "a crash in the game's own code");
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
