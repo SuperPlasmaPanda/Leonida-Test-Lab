@@ -576,10 +576,15 @@ namespace Ltl
                 if (vals.Count < 2 || vals.Count > 6) return "Give 2 to 6 different values.";
                 if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
                 string bas = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}")); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
-                foreach (var v in vals)
+                Func<string, string> named = v => $"{bas}-{Safe(v.StartsWith("-") ? "minus" + v.Substring(1) : v)}";
+                // (looked at before the first is queued: a value refused later left half an exploration in the queue)
+                var same = vals.GroupBy(named, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1); if (same != null) return $"Nothing queued: {string.Join(" and ", same)} would have the same name ({same.Key}).";
+                var used = vals.Select(named).FirstOrDefault(Data.NameUsed); if (used != null) return $"Nothing queued: the name '{used}' was used before. Pick another name.";
+                // (a value another one starts with goes first: with "on-high" queued, "on" would count as a name in use)
+                foreach (var v in vals.OrderBy(v => vals.Count(o => o != v && named(v).StartsWith(named(o) + "-", StringComparison.OrdinalIgnoreCase))))
                 {
                     var set = new D(); if (Json.At(a, "settings") is D more) foreach (var kv in more) set[kv.Key] = kv.Value; set[key] = v;
-                    var res = qb.Run(new D { ["build"] = S(a, "build"), ["name"] = $"{bas}-{Safe(v.StartsWith("-") ? "minus" + v.Substring(1) : v)}", ["runs"] = (double)I(a, "runs", 2), ["settings"] = set, ["why"] = $"Settings explorer: {key}={v}" });
+                    var res = qb.Run(new D { ["build"] = S(a, "build"), ["name"] = named(v), ["runs"] = (double)I(a, "runs", 2), ["settings"] = set, ["why"] = $"Settings explorer: {key}={v}" });
                     if (res is string err) return new D { ["refused"] = $"{key}={v}", ["problem"] = err, ["queued_before_it"] = queued };
                     queued.Add(res);
                 }
@@ -1242,6 +1247,13 @@ namespace Ltl
                 }
             }
             catch { return null; }
+        }
+
+        // One tool asked as a program would (the self-checks).
+        internal static object Ask(string name, string json)
+        {
+            if (Tools.Count == 0) Define();
+            var tool = Tools.First(t => t.Name == name); var given = Sent(json); return BadCall(tool, given) ?? tool.Run(given);
         }
 
         public static int Main(string[] args)
