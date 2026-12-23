@@ -187,7 +187,8 @@ namespace Ltl
             var community = d.Get<CheckBox>("CommunityRun");
             List<string> NoCap() { var env = Engine.OfExe(k.Exe)?.Env ?? "VICTORY_"; return Community.CommunityLines(env, w => ExeWords.Has(k.Exe, w)); }
             void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); community.IsChecked = NoCap().All(lines.Contains); }
-            community.Click += (s, e) => { foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], community.IsChecked == true ? kv[1] : null); } };
+            // (on is read once, before the first line is written: each line written changes the text, and SyncCommunity unticks the box until every line is there)
+            community.Click += (s, e) => { bool on = community.IsChecked == true; foreach (var l in NoCap()) { var kv = l.Split(new[] { '=' }, 2); SetWprOption(kv[0], on ? kv[1] : null); } };
             editor.TextChanged += (s, e) => SyncCommunity();
             SyncWprOptions(); SyncTest();
             if (IsFlightBoard(BoardSet) && routeBox.Items.Count > 0) testFlight.IsChecked = true;   // (opened from the camera flight leaderboard)
