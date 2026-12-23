@@ -49,13 +49,13 @@ namespace Ltl
         static readonly Regex linuxPath = new Regex(@"(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)" + InPathWord + "+/" + InPath + "*(?:(?:[ ]" + InPathWord + "+)+/" + InPath + "*)*" + NameTail, RegexOptions.Compiled);
         static readonly Regex linuxDump = new Regex(@"\bcore\._[^\s""'/]+", RegexOptions.Compiled);   // (a dump kept by apport is named after its program's whole path)
         static readonly Regex unixHome = new Regex(@"/(?:Users|home)/[^\s""'/]+[^\s""']*", RegexOptions.Compiled);
-        static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         // Names, ids and secrets: a gamertag or user name by the word before it, Steam's and Xbox's account numbers, passwords, tokens and signed links.
         static readonly Regex named = new Regex(@"((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?[""']?\s*[:=]\s*\\?[""']?)[^\s\\""',;}\]][^\r\n\\""',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\""',;}\]]|$))", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex account = new Regex(@"\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b", RegexOptions.Compiled);
         static readonly Regex secret = new Regex(@"((?:authorization|cookie)\\?[""']?\s*[:=]\s*\\?[""']?)[^\r\n""\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?[""']?\s*[:=]\s*\\?[""']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s""'\\,;&]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex bareToken = new Regex(@"\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)", RegexOptions.Compiled);
         static readonly Regex linkUser = new Regex(@"(?<=://)[^\s/@""'<>]+@", RegexOptions.Compiled);   // (https://name:password@site)
+        static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
         static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
         // IPv6, the relay's rules in the relay's order (tools/report-relay/worker.js scrub): one with an IPv4 tail (::ffff:192.168.1.20),
         // a whole one, one with :: inside, one starting with :: (::1), one ending in ::. A time, a ratio and a C++ name are none.
@@ -366,7 +366,7 @@ namespace Ltl
             var o = new List<Issue>();
             try
             {
-                var mine = Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Select(f => Path.GetFileName(f).Split('-')[0]).Distinct().ToList() : new List<string>();
+                var mine = Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Select(f => Path.GetFileName(f).Split('-')[IsUser(f) ? 1 : 0]).Distinct().ToList() : new List<string>();
                 var told = Lab.Get("FixedTold", "").Split(',').ToList();
                 foreach (var i in Issues().Where(x => x.State == "closed" && !told.Contains(x.Number.ToString())))
                     if (mine.Any(fp => i.Body.Contains(fp))) o.Add(i);
