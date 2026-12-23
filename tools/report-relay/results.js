@@ -15,15 +15,15 @@ export const RESULTS_PER_DAY = 60;
 // board: Windows measures with PresentMon, Linux with the Lab's own Vulkan layer, so they are setups of their own.
 export const SYSTEMS = ["windows", "linux"];
 
-// text from a PC: no control characters, no markup, trimmed and cut to max
-const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+// text from a PC: no control characters, none that is invisible or turns the text around, no markup, trimmed and cut to max
+const clean = (s, max) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 
 export function validateResult(r, scrub = s => s) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return "not a JSON object";
   if (r.schema !== 1) return "unknown schema";
   if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
-  if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(r.lab_version || "")) return "bad lab_version";
   if (!TESTS.includes(r.test)) return "unknown test";
   if (!MODES.includes(r.dlss_mode)) return "unknown dlss_mode";
   if (typeof r.rr !== "boolean") return "bad rr";
@@ -131,7 +131,8 @@ const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([cha
 // One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
 // "0.7.0 · hotfix2") would split into rows of their own. Names that match once case, spaces and punctuation are ignored
 // take the newest spelling (rows come newest first).
-export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// (letters of every alphabet: two names in Chinese or Cyrillic are not one name)
+export const nameKey = s => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // ("v0.9.1" is "0.9.1": some builds name themselves with the v; the same rule as the website's. What was sent stays stored.)
 export const plainVersion = s => String(s ?? "").trim().replace(/^v\.?\s*(?=\d)/i, "");
 export function sameNames(rows) {
