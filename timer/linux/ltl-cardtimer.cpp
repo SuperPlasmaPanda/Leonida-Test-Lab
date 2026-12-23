@@ -203,7 +203,8 @@ struct Cmd
     int targets = 0; uint32_t w = 0, h = 0; bool depth = false, inside = false, quiet = false; uint32_t targetsKey = NONE;   // what it draws into now. quiet: nothing may be written here now (several views at once, or a pass made of other lists)
     VkRenderPass pass = VK_NULL_HANDLE; uint32_t subpass = 0;
     Trail* trail = nullptr; uint32_t slot = 0, step = 0, stepKey = NONE;
-    std::vector<uint32_t> labels;   // the game's own names for the work now (its debug labels), the innermost last
+    std::vector<uint32_t> labels;   // the game's own names for the work now (its debug labels), the innermost last; NONE: one whose name was not taken
+    uint32_t Label() const { for (size_t i = labels.size(); i-- > 0;) if (labels[i] != NONE) return labels[i]; return NONE; }
 };
 std::shared_mutex g_cmdsLock; auto& g_cmds = *new std::unordered_map<VkCommandBuffer, std::unique_ptr<Cmd>>; std::atomic<uint64_t> g_cmdsGen{1};
 Cmd* CmdOf(VkCommandBuffer c)
@@ -236,7 +237,7 @@ void Step(Cmd* m, uint32_t key)
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb) + 4, m->step - 1);
     d->CmdWriteBufferMarkerAMD(m->it, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d->crumbBuffer, m->slot * sizeof(Crumb), m->step);
 }
-inline void Mark(Cmd* m, uint32_t key) { if (!m->labels.empty()) key = m->labels.back(); if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }   // (inside a label of the game's: the work is the label's)
+inline void Mark(Cmd* m, uint32_t key) { if (uint32_t l = m->Label(); l != NONE) key = l; if (m->trail) Step(m, key); if (m->rec) Stamp(m, key); }   // (inside a label of the game's: the work is the label's)
 
 uint32_t TargetsKey(Cmd* m)
 {
@@ -480,13 +481,13 @@ uint32_t LabelKey(const char* name)
 }
 CALL(void, CmdBeginDebugUtilsLabelEXT, VkCommandBuffer c, const VkDebugUtilsLabelEXT* i)
 {
-    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdBeginDebugUtilsLabelEXT(c, i); if (!m || g_level.load(std::memory_order_relaxed) != 2) return;
-    uint32_t k = LabelKey(i ? i->pLabelName : nullptr); if (k == NONE) return; m->labels.push_back(k); if (m->rec || m->trail) Mark(m, k);
+    Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdBeginDebugUtilsLabelEXT(c, i); if (!m) return;
+    uint32_t k = g_level.load(std::memory_order_relaxed) == 2 ? LabelKey(i ? i->pLabelName : nullptr) : NONE; m->labels.push_back(k); if (k != NONE && (m->rec || m->trail)) Mark(m, k);   // (one not taken is kept too: its end must not end the label around it)
 }
 CALL(void, CmdEndDebugUtilsLabelEXT, VkCommandBuffer c)
 {
     Cmd* m = CmdOf(c); (m ? m->d : DevOf(c))->CmdEndDebugUtilsLabelEXT(c); if (!m || m->labels.empty()) return;
-    m->labels.pop_back(); if (!m->labels.empty() && (m->rec || m->trail)) Mark(m, m->labels.back());
+    uint32_t ended = m->labels.back(); m->labels.pop_back(); if (uint32_t k = m->Label(); ended != NONE && k != NONE && (m->rec || m->trail)) Mark(m, k);
 }
 CALL(void, GetDeviceQueue, VkDevice it, uint32_t f, uint32_t i, VkQueue* q) { DevOf(it)->GetDeviceQueue(it, f, i, q); }
 CALL(void, GetDeviceQueue2, VkDevice it, const VkDeviceQueueInfo2* i, VkQueue* q) { DevOf(it)->GetDeviceQueue2(it, i, q); }
