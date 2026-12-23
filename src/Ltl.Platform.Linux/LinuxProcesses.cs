@@ -112,7 +112,15 @@ namespace Ltl
         {
             var a = Args(p.Id); if (a == null || a.Length == 0) throw new InvalidOperationException($"the program of process {p.Id} cannot be read");
             var win = OfWine(a[0]); if (win != null) return win;
-            return new FileInfo($"/proc/{p.Id}/exe").LinkTarget ?? throw new InvalidOperationException($"the program of process {p.Id} cannot be read");
+            var file = new FileInfo($"/proc/{p.Id}/exe").LinkTarget ?? throw new InvalidOperationException($"the program of process {p.Id} cannot be read");
+            return AsNamed(file, Lab.Builds, Lab.Ps5Dir);
+        }
+        // /proc tells where a program really is. A folder of the Lab's that is a link, or is reached through one, has another name for the same
+        // place: the Lab's own name for it, which the shared code compares with.
+        internal static string AsNamed(string file, params string[] folders)
+        {
+            foreach (var f in folders.Where(f => !string.IsNullOrEmpty(f)).Select(f => f.TrimEnd('/'))) if (Sys.Link(f) is string real && real != f && file.StartsWith(real + "/")) return f + file.Substring(real.Length);
+            return file;
         }
         // A path as Wine gives it, as this PC has it: its drive Z: is the whole file system. null: not a path of drive Z:.
         public static string OfWine(string path) => path.Length > 2 && (path[0] == 'Z' || path[0] == 'z') && path[1] == ':' && (path[2] == '\\' || path[2] == '/') ? path.Substring(2).Replace('\\', '/') : null;

@@ -26,7 +26,7 @@ namespace Ltl
         public static string Signal => Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } r ? r : Path.GetTempPath(), "leonida-test-lab-overlay-key");
         const string Mark = "leonida-test-lab-overlay-key";
         static readonly Regex Ours = new Regex(@"[ \t]*\(\s*modifiers:\s*\[[^\]]*\],\s*key:\s*""[^""]*"",?\s*\)\s*:\s*Spawn\(""[^""]*" + Mark + @"[^""]*""\),?[ \t]*\r?\n?");
-        static readonly Regex Entry = new Regex(@"\(\s*modifiers:\s*\[([^\]]*)\],\s*key:\s*""([^""]*)"",?\s*\)\s*:");
+        static readonly Regex Entry = new Regex(@"\(\s*modifiers:\s*\[([^\]]*)\],\s*(?:keycode:[^,)]*,\s*)?key:\s*""([^""]*)""(?:\s*,\s*(?:keycode:[^,)]*|description:\s*(?:None|Some\(""(?:[^""\\]|\\.)*""\))))*\s*,?\s*\)\s*:");   // (COSMIC's settings give a person's own ones a description)
 
         // COSMIC's names: modifiers Super, Ctrl, Alt, Shift; the key by its xkb name ("grave", "F8", "o").
         // mods, vk: Windows' numbers for them (OverlayKey): 1 Alt, 2 Ctrl, 4 Shift, 8 the Windows key.
@@ -48,6 +48,7 @@ namespace Ltl
             var entry = "    (" + nl + "        modifiers: [" + (mods.Length == 0 ? "" : nl + string.Concat(mods.Select(x => "            " + x + "," + nl)) + "        ") + "]," + nl
                 + "        key: \"" + key + "\"," + nl + "    ): Spawn(\"touch " + signal + "\")," + nl;
             var before = text.Substring(0, end).TrimEnd(' ', '\t'); if (!before.EndsWith("\n")) before += nl;
+            var last = before.TrimEnd(); if (last.EndsWith(")") || last.EndsWith("\"") || Regex.IsMatch(last, @"\w$")) before = last + "," + before.Substring(last.Length);   // (written by hand, without the last comma: COSMIC could not read the whole file)
             return before + entry + text.Substring(end);
         }
         internal static string Without(string text) => Ours.Replace(text, "");

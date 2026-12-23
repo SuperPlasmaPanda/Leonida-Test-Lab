@@ -10,6 +10,12 @@ namespace Ltl
     public static class LinuxChecks
     {
         static void Must(bool so, string what) { if (!so) throw new Exception(what); }
+        // (a PC with this card alone)
+        sealed class OneCard(Card c) : ICards
+        {
+            public List<Card> All() => new List<Card> { c }; public string NvidiaSmi => null; public Card Main() => c; public Card GameCard(int pid) => c; public System.Threading.Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop) => throw new NotSupportedException();
+            public string[] DriverCacheDirs(Card c) => new string[0]; public long DriverCacheBytes(Card c) => 0; public List<Dictionary<string, object>> Describe() => new List<Dictionary<string, object>>(); public string Detour() => null; public ICardReader Reader(Card c) => throw new NotSupportedException(); public bool PreferFast(string exe) => false;
+        }
         // `ltl windowcheck <program> <arguments> <folder for the pictures>`: every job with a game's window, on a real program (tests/linux-game).
         public static int Windows(string exe, string args, string pictures)
         {
@@ -145,8 +151,8 @@ namespace Ltl
                 if (amd == null || amd.Item1 != "26" || amd.Item2 != 2989499456900 || Math.Abs((amd.Item3 ?? 0) - 136616 / 1024.0) > 0.01 || Math.Abs((amd.Item4 ?? 0) - 303036 / 1024.0) > 0.01) throw new Exception($"amdgpu read wrong: {amd}");
                 if (intel == null || intel.Item2 != 9288864723 || intel.Item3 != 2 || Math.Abs((intel.Item4 ?? 0) - 3104 / 1024.0) > 0.01) throw new Exception($"i915 read wrong: {intel}");
                 // (xe, as the kernel's documentation shows it: the engine's work in cycles, out of the cycles that went by)
-                var xe = LinuxCards.DrmOf("drm-driver: xe\ndrm-client-id: 10\ndrm-pdev: 0000:03:00.0\ndrm-total-vram0: 23992 KiB\ndrm-resident-vram0: 23992 KiB\ndrm-cycles-rcs: 28257900\ndrm-total-cycles-rcs: 7655183225\n");
-                if (xe == null || xe.Item5 != 28257900 || xe.Item6 != 7655183225) throw new Exception($"xe read wrong: {xe}");
+                var xe = LinuxCards.DrmOf("drm-driver: xe\ndrm-client-id: 10\ndrm-pdev: 0000:03:00.0\ndrm-total-vram0: 23992 KiB\ndrm-resident-vram0: 23992 KiB\ndrm-cycles-rcs: 28257900\ndrm-total-cycles-rcs: 7655183225\ndrm-resident-gtt: 192 KiB\n");
+                if (xe == null || xe.Item5 != 28257900 || xe.Item6 != 7655183225 || Math.Abs((xe.Item3 ?? 0) - 23992 / 1024.0) > 0.01 || Math.Abs((xe.Item4 ?? 0) - 192 / 1024.0) > 0.01) throw new Exception($"xe read wrong: {xe}");
                 var u0 = new LinuxCards.Use { Cycles = 1000, Total = 100000 }; var u1 = new LinuxCards.Use { Cycles = 31000, Total = 200000 };
                 if (Math.Abs(LinuxCards.Busy(u0, u1, 1) - 30) > 0.01) throw new Exception("xe's share of cycles worked wrong.");
                 if (Math.Abs(LinuxCards.Busy(new LinuxCards.Use { Ns = 0 }, new LinuxCards.Use { Ns = 5e8 }, 1) - 50) > 0.01) throw new Exception("busy from nanoseconds wrong.");
@@ -270,6 +276,112 @@ namespace Ltl
                 Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");
                 Must(!LinuxDesktop.Motion("Call failed: Requested setting not found", "v b false") && LinuxDesktop.Motion("Call failed: Requested setting not found", "v b true") && LinuxDesktop.Motion("", ""), "the older switch is not followed");
                 LinuxDesktop.Motion();
+            });
+            step("linux: a program that left a helper running is still said to have ended", () =>
+            {
+                // (the helper keeps the program's output open: a crash reporter, or a game its start script left)
+                string o = Lab.R("selftest-left.txt"), e = Lab.R("selftest-left-err.txt"); using var p = Os.Processes.StartTracked("/bin/sh", "-c \"echo last words; sleep 30 & exit 3\"", "/", o, e, own: true);
+                try
+                {
+                    var t = Stopwatch.StartNew(); int code = -1; var ask = new System.Threading.Thread(() => { while (!p.HasExited) System.Threading.Thread.Sleep(10); code = p.ExitCode; }) { IsBackground = true }; ask.Start();
+                    Must(ask.Join(8000) && code == 3, $"its exit code after {t.Elapsed.TotalSeconds:0} s: {code}"); Must(File.ReadAllText(o).Trim() == "last words", "its last words were lost");
+                }
+                finally { p.Kill(); p.Dispose(); File.Delete(o); File.Delete(e); }
+            });
+            step("linux: a game whose start script is gone is still the Lab's own, and one that is played is not", () =>
+            {
+                string dir = Lab.R("selftest-start"), script = Path.Combine(dir, "play.sh"), pidFile = Path.Combine(dir, "pid"); Directory.CreateDirectory(dir); File.WriteAllText(script, $"#!/bin/sh\nsleep 30 &\necho $! > \"{pidFile}\"\n"); int game = 0;
+                try
+                {
+                    int lid = Os.Processes.StartScript(script, dir, Path.Combine(dir, "o"), Path.Combine(dir, "e"), null); for (int i = 0; i < 300 && (Os.Processes.Alive(lid) || !File.Exists(pidFile)); i++) System.Threading.Thread.Sleep(10);
+                    game = int.Parse(File.ReadAllText(pidFile)); Must(!Os.Processes.Alive(lid) && Os.Processes.Alive(game), "the stand-in did not start"); Must(Os.OwnGames.Is(game) && Os.OwnGames.Pids().Contains(game), "the game its script left is not among the Lab's own: it would play on beside the next test");
+                    U.KillGame(); for (int i = 0; i < 200 && Os.Processes.Alive(game); i++) System.Threading.Thread.Sleep(10); Must(!Os.Processes.Alive(game), "it was not closed");
+                    using var played = Os.Processes.StartPlay(new ProcessStartInfo("/bin/sleep", "30") { UseShellExecute = false });
+                    try { Must(!Os.OwnGames.Is(played.Id) && !Os.OwnGames.Pids().Contains(played.Id), "a game the person plays counts as a test's"); } finally { played.Kill(); }
+                }
+                finally { if (game != 0) try { using var p = Process.GetProcessById(game); p.Kill(); } catch (ArgumentException) { } Directory.Delete(dir, true); }
+            });
+            step("linux: tools start where env does not know --default-signal (Ubuntu 25.10 and later)", () =>
+            {
+                string dir = Lab.R("selftest-env"), path = Environment.GetEnvironmentVariable("PATH"), env = Path.Combine(dir, "env"); Directory.CreateDirectory(dir); File.WriteAllText(env, "#!/bin/sh\ncase \"$1\" in --default-signal*) echo \"error: unexpected argument '$1' found\" >&2; exit 125;; esac\nexec /usr/bin/env \"$@\"\n");
+                try
+                {
+                    if (OperatingSystem.IsLinux()) File.SetUnixFileMode(env, (UnixFileMode)0b111_101_101); Environment.SetEnvironmentVariable("PATH", dir + ":" + path);
+                    var psi = new ProcessStartInfo("/bin/echo", "here") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }; Sys.EndsWithItsReader(psi); using var p = Process.Start(psi); var said = p.StandardOutput.ReadToEnd(); Must(said.Trim() == "here", "the tool did not start: " + said + p.StandardError.ReadToEnd());
+                }
+                finally { Environment.SetEnvironmentVariable("PATH", path); Directory.Delete(dir, true); }
+            });
+            step("linux: an NVIDIA card with the free driver, or without nvidia-smi", () =>
+            {
+                var free = new Dictionary<string, string>(); GameSettings.OnCard(free, new Card { Vendor = "nvidia", Driver = "nouveau", VendorId = 0x10de, DeviceId = 0x2684 }); Must(free["VK_LOADER_DRIVERS_SELECT"] == "nouveau*" && !free.ContainsKey("__GLX_VENDOR_LIBRARY_NAME"), "a game is told to use NVIDIA's own driver, which is not there: " + free["VK_LOADER_DRIVERS_SELECT"]);
+                var own = new Dictionary<string, string>(); GameSettings.OnCard(own, new Card { Vendor = "nvidia", Driver = "620.73.04", VendorId = 0x10de, DeviceId = 0x2684 }); Must(own["VK_LOADER_DRIVERS_SELECT"] == "nvidia*" && own["__GLX_VENDOR_LIBRARY_NAME"] == "nvidia", "NVIDIA's own driver");
+                string path = Environment.GetEnvironmentVariable("PATH"), o = Lab.R("selftest-telemetry.csv"); if (Os.Cards.NvidiaSmi != null) return;   // (this PC has it: nothing to see)
+                try
+                {
+                    var c = new LinuxGameCounters(new OneCard(new Card { Vendor = "nvidia", Driver = "nvidia", Name = "x" })); using (var m = c.Meter()) Must(m.GpuBusy(Environment.ProcessId) == 0 && m.VramMb(Environment.ProcessId) == 0, "readings from nowhere");
+                    c.Record(Environment.ProcessId, 1, o, () => false, null).Join(15000); Must(File.Exists(o) && File.ReadAllLines(o).Length == 2, "nothing was written of what the PC did");
+                }
+                finally { foreach (var f in Directory.GetFiles(Path.GetDirectoryName(o), "selftest-telemetry*").Concat(Directory.GetFiles(Path.GetDirectoryName(o), "selftest-thread*"))) File.Delete(f); }
+            });
+            step("linux: an Intel card's readings, by the names its driver gives them", () =>
+            {
+                var dir = Lab.R("selftest-card"); var hw = Path.Combine(dir, "hwmon", "hwmon3"); Directory.CreateDirectory(hw);
+                try
+                {
+                    foreach (var (f, v) in new[] { ("temp2_label", "pkg"), ("temp2_input", "61000"), ("temp3_label", "vram"), ("temp3_input", "70000"), ("power1_max", "190000000"), ("power1_cap", "250000000"), ("in1_input", "980") }) File.WriteAllText(Path.Combine(hw, f), v + "\n");
+                    var r = LinuxCards.Reading(new Card { Vendor = "intel", Pnp = dir }); Must(r.Temp == 61 && r.MemTemp == 70 && r.PowerLimitW == 190 && r.Volts == 0.98, $"{r.Temp} {r.MemTemp} {r.PowerLimitW} {r.Volts}");
+                    File.WriteAllText(Path.Combine(hw, "power1_max"), "0\n"); Must(LinuxCards.Reading(new Card { Vendor = "intel", Pnp = dir }).PowerLimitW == 250, "a limit that is off was read as one");
+                    Must(LinuxCards.IntelMb("/dev/null", "xe") == 0 && LinuxCards.IntelMb(Path.Combine(dir, "none"), "i915") == 0, "memory of a card that is not there");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+            step("linux: a Wayland desktop that lets no program press keys, and one asked by many at once", () =>
+            {
+                using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", 1)))
+                {
+                    var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(!d.WakeAfter(0), "a key was pressed that this desktop does not take");   // (KDE's: a test stopped here when nobody used the PC)
+                }
+                using (var desk = new WaylandStandIn())
+                {
+                    var wire = new WaylandWire(desk.File); string bad = null; var all = Enumerable.Range(0, 8).Select(_ => new System.Threading.Thread(() => { try { for (int i = 0; i < 2000; i++) wire.Sync(); } catch (Exception e) { bad = e.Message; } })).ToList(); all.ForEach(t => t.Start()); all.ForEach(t => t.Join());
+                    Must(bad == null && desk.Wrong == null, $"the desktop ended the connection: {desk.Wrong ?? bad}");
+                    int files() => Directory.GetFileSystemEntries("/proc/self/fd").Count(f => { try { return (new FileInfo(f).LinkTarget ?? "").StartsWith("socket:"); } catch (IOException) { return false; } });
+                    wire.Dispose(); for (int i = 0; i < 300 && desk.Open > 0; i++) System.Threading.Thread.Sleep(10); int before = files(); for (int i = 0; i < 20; i++) { var one = new WaylandWire(desk.File); one.Sync(); one.Dispose(); }
+                    for (int i = 0; i < 300 && files() > before; i++) System.Threading.Thread.Sleep(10); Must(files() <= before, $"{files() - before} of 20 closed connections still hold their file");
+                }
+            });
+            step("linux: the drive of a btrfs folder and of an encrypted one", () =>
+            {
+                var link = Path.Combine(Path.GetTempPath(), "ltl-luks-" + Environment.ProcessId); File.CreateSymbolicLink(link, "/dev/null");
+                try { foreach (var (from, to) in new[] { ("/dev/nvme0n1p3[/@home]\n", "nvme0n1p3"), ("/dev/sda1", "sda1"), (link, "null"), (link + "[/home]", "null"), ("tmpfs", "tmpfs"), ("", "") }) Must(LinuxPcFacts.Block(from) == to, $"{from}: {LinuxPcFacts.Block(from)}"); } finally { File.Delete(link); }
+            });
+            step("linux: a crash in a thread with a name of its own", () =>
+            {
+                List<string> signs(string say, params string[] threads) => LinuxCrashSigns.Read(new[] { "2026-12-21T07:12:09-0500 pc kernel: " + say }, "nativ64-gta", threads);
+                var thread = LinuxCrashSigns.ThreadIn("stopped at: libnvidia-glcore.so+0x5a00, thread \"vk-queue 1\" of 43, most likely called from nativ64-gta+0x10"); Must(thread == "vk-queue 1", "the thread's name: " + thread);
+                var lib = "vk-queue 1[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libnvidia-glcore.so.620[5a00,7f1200000000+1c0000]"; Must(signs(lib, thread).Count == 1 && signs(lib).Count == 0, "a crash on the game's own thread, in a library");
+                Must(signs("worker[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in nativ64-gta[5a00,7f1200000000+1c0000]").Count == 1, "a crash in the game's own code");
+            });
+            step("linux: the overlay's key beside COSMIC shortcuts with a description, or written by hand", () =>
+            {
+                var described = "{\n    (\n        modifiers: [\n            Ctrl,\n        ],\n        key: \"F8\",\n        description: Some(\"My (own) key\"),\n    ): Spawn(\"x\"),\n}\n"; Must(CosmicShortcut.With(described, new[] { "Ctrl" }, "F8", "/x/leonida-test-lab-overlay-key", out var why) == null && why.Contains("Ctrl+F8"), "a key the person uses was taken");
+                var with = CosmicShortcut.With("{(modifiers: [Super], key: \"e\"): System(HomeFolder)}", new string[0], "grave", "/x/leonida-test-lab-overlay-key", out _); Must(with.Replace("\n", "").Replace(" ", "").Contains("System(HomeFolder),(modifiers"), "no comma between two shortcuts: " + with);
+            });
+            step("linux: a game in a Builds folder that is reached through a link", () =>
+            {
+                string dir = Lab.R("selftest-link"), real = Path.Combine(dir, "real"), link = Path.Combine(dir, "builds"), was = Lab.Builds; Directory.CreateDirectory(real); Directory.CreateSymbolicLink(link, real); File.Copy("/bin/sleep", Path.Combine(real, "game")); Process p = null;
+                try { Lab.Builds = link; p = Process.Start(new ProcessStartInfo(Path.Combine(link, "game"), "30") { UseShellExecute = false }); System.Threading.Thread.Sleep(200); Must(U.GameProc(p), "it is not known as a game: " + Os.Processes.ProgramOf(p)); }
+                finally { Lab.Builds = was; if (p != null) { p.Kill(); p.WaitForExit(); p.Dispose(); } Directory.Delete(link); Directory.Delete(dir, true); }
+            });
+            step("linux: a game's use of one of two NVIDIA cards", () =>
+            {
+                using var n = new NvidiaByProgram(); foreach (var l in new[] { "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa     fb   ccpm    command", "# Idx           #    C/G      %      %      %      %      %      %     MB     MB    name", "    0       4121   C+G     93     40      -      -      -      -   9120      0    game", "    0       1500     G      2      1      -      -      -      -    400      0    desktop", "    1       4121     G      -      -      -      -      -      -     12      0    game", "    1       1600     C     50      1      -      -      -      -   3000      0    other" }) n.Line(l, "4121");
+                n.Now(out var busy, out var mb); Must(busy == 93 && mb == 9120 && n.CardUsedMb == 9520, $"{busy}% busy, {mb} MB, the card's {n.CardUsedMb} MB");
+            });
+            step("linux: the day of both of NVIDIA's drivers", () =>
+            {
+                foreach (var (said, day) in new[] { ("NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.183.01  Sun May 12 19:39:15 UTC 2024\nGCC version:  gcc version 13.2.0 (Ubuntu 13.2.0-23ubuntu4)", "2024-05-12"), ("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.73.04  Release Build  (builder@host)  Thu Dec  3 01:02:03 UTC 2026\nGCC version:", "2026-12-03") })
+                    Must(LinuxPcFacts.DriverDate("nvidia", said) == day, $"{LinuxPcFacts.DriverDate("nvidia", said)}, not {day}");
             });
             step("linux: a build's own timings read over shared memory", () =>
             {

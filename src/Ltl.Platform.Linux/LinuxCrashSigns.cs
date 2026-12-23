@@ -13,11 +13,14 @@ namespace Ltl
     {
         public List<string> Since(DateTime since, string program, string tree)
         {
-            var o = Read(Journal("-k", since), program ?? "");
+            // (a game mostly crashes in a thread with a name of its own, and the kernel writes that name: the Lab's own dump knows it)
+            var small = Small(since).Select(f => System.IO.Path.ChangeExtension(f.FullName, ".txt")).Where(System.IO.File.Exists).Select(f => System.IO.File.ReadAllText(f).Trim()).ToList();
+            var o = Read(Journal("-k", since), program ?? "", small.Select(ThreadIn).Where(t => t != "").ToArray());
             o.AddRange(Journal("-u systemd-oomd", since).Where(l => l.Contains("Killed ")).Select(l => $"out of resources (systemd-oomd): {Short(l)}"));
-            o.AddRange(Small(since).Select(f => System.IO.Path.ChangeExtension(f.FullName, ".txt")).Where(System.IO.File.Exists).Select(f => System.IO.File.ReadAllText(f).Trim()));
+            o.AddRange(small);
             return o;
         }
+        internal static string ThreadIn(string said) => Regex.Match(said, "thread \"(.*)\" of \\d+").Groups[1].Value;   // (SmallDump.Stopped)
         // NVIDIA's 620 drivers lose track of a piece of memory when a mapping of it fails, mostly with the card's memory nearly full, and can
         // then freeze the whole desktop when that program closes. The line comes first. (github.com/NVIDIA/open-gpu-kernel-modules/pull/1542)
         const string LostMapping = "Failed to insert new mapping node";
@@ -44,15 +47,16 @@ namespace Ltl
         }
 
         // The kernel's lines ("2026-12-21T07:12:09-0500 pc kernel: text") as signs. No side effects: tested by the self test.
-        internal static List<string> Read(IEnumerable<string> lines, string program)
+        internal static List<string> Read(IEnumerable<string> lines, string program, params string[] threads)
         {
             var o = new List<string>(); var xids = new Dictionary<string, int>(); string shortName = program.Length > 15 ? program.Substring(0, 15) : program;   // (the kernel keeps 15 letters of a name)
             foreach (var line in lines)
             {
                 var m = Regex.Match(line, @"^\S+T(\d\d:\d\d:\d\d)\S* \S+ kernel: (.*)$"); if (!m.Success) continue; string at = m.Groups[1].Value, say = m.Groups[2].Value;
-                bool ours = shortName != "" && Regex.IsMatch(say, @"(^|\W)" + Regex.Escape(shortName) + @"\[\d+\]");
+                bool ours = threads.Append(shortName).Any(n => n != "" && Regex.IsMatch(say, @"(^|\W)" + Regex.Escape(n) + @"\[\d+\]"));
                 var fault = Regex.Match(say, @"\]:? (segfault|general protection|trap invalid opcode|trap divide error|trap int3).*?(?: in ([^\s\[]+)\[|$)");
-                if (fault.Success && ours) o.Add($"exception: {(fault.Groups[1].Value == "trap invalid opcode" ? "SIGILL" : fault.Groups[1].Value == "trap divide error" ? "SIGFPE" : fault.Groups[1].Value == "trap int3" ? "SIGTRAP" : "SIGSEGV")} in {(fault.Groups[2].Success ? fault.Groups[2].Value : "an unknown library")} ({at})");
+                if (fault.Success && (ours || program != "" && fault.Groups[2].Value == program))   // (or it crashed in the game's own code)
+                    o.Add($"exception: {(fault.Groups[1].Value == "trap invalid opcode" ? "SIGILL" : fault.Groups[1].Value == "trap divide error" ? "SIGFPE" : fault.Groups[1].Value == "trap int3" ? "SIGTRAP" : "SIGSEGV")} in {(fault.Groups[2].Success ? fault.Groups[2].Value : "an unknown library")} ({at})");
                 else if (Regex.IsMatch(say, @"NVRM: .*Xid"))
                 {
                     var x = Regex.Match(say, @"Xid[^:]*:[^:]*:[^:]*: (\d+)|: (\d+), "); string no = x.Groups[1].Success ? x.Groups[1].Value : x.Groups[2].Value;

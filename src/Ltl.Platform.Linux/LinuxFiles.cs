@@ -48,9 +48,12 @@ namespace Ltl
         // was closed in the middle of a test. env gives the program the signal back (it becomes the program: the same process id).
         public static void EndsWithItsReader(System.Diagnostics.ProcessStartInfo psi)
         {
-            var env = Program("env"); if (env == null || !System.IO.File.Exists(psi.FileName)) return;   // (a program that is not there fails as before, by its own name)
+            var env = Program("env"); if (env == null || !System.IO.File.Exists(psi.FileName) || !GivesSignal(env)) return;   // (a program that is not there fails as before, by its own name)
             psi.Arguments = $"--default-signal=PIPE {U.Quote(psi.FileName)} {psi.Arguments}"; psi.FileName = env;
         }
+        // (not every env can: the one of Ubuntu 25.10 ends with an error, and nothing would start. Asked once)
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> gives = new();
+        static bool GivesSignal(string env) => gives.GetOrAdd(env, e => U.Run(e, "--default-signal=PIPE true", null, 8000) == "");
         public static string Ask(string name, string args, int timeoutMs = 8000) { var p = Program(name); if (p == null) return null; var o = U.Run(p, args, null, timeoutMs); return o.StartsWith("error: ") ? null : o; }
     }
 }

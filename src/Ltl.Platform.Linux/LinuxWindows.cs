@@ -92,15 +92,16 @@ namespace Ltl
 
         // The system is asked not to sleep or blank the screen for the next minutes, and asked again while a test goes on.
         // (StayOn is what the desktops follow; a key press wakes a COSMIC screen that is off before a test)
-        Process awake; DateTime awakeAt;
+        Process awake; long awakeUntil;
         public void KeepAwake(bool wake = true)
         {
-            if ((DateTime.Now - awakeAt).TotalSeconds < 60) return; awakeAt = DateTime.Now; StayOn.Ask(); WaylandWindows.NoteScreens = true; try { _ = Desktop; } catch { } if (wake && Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500);   // (until its screens are on)
-            var tool = Sys.Program("systemd-inhibit"); if (tool == null) throw LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)");
+            if (Environment.TickCount64 < awakeUntil) return; awakeUntil = Environment.TickCount64 + 60000; StayOn.Ask(); WaylandWindows.NoteScreens = true; 
+            try { if (wake && Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500); else _ = Desktop; } catch (Exception e) when (e is IOException || e is TimeoutException) { }   // (until its screens are on)
+            var tool = Sys.Program("systemd-inhibit") ?? Sys.Program("elogind-inhibit"); if (tool == null) { _ = LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)"); return; }   // (said once; no reason to give up a test)
             var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });   // (its own output: it would keep the Lab's open for 90 s)
             before?.Dispose();   // (the earlier one ends by itself)
         }
-        public void LetSleep() { StayOn.LetGo(); WaylandWindows.NoteScreens = false; awakeAt = default; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch { } a.Dispose(); } }
+        public void LetSleep() { StayOn.LetGo(); WaylandWindows.NoteScreens = false; awakeUntil = 0; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch { } a.Dispose(); } }
         // COSMIC opens every window on the screen in use, and does not read the place it asks for: the Lab's goes back to the
         // screen where the person last had it. A place on a screen that is gone is left to the desktop. Never another window's.
         public void BackTo(IntPtr w, int x, int y)

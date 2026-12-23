@@ -34,9 +34,17 @@ namespace Ltl
             l.soft = Math.Min(enough, l.hard); prlimit(pid, files, ref l, IntPtr.Zero);
         }
         static readonly List<LinuxStart> all = new List<LinuxStart>();
-        readonly Process p; readonly StreamWriter to, errTo; int? exit;
+        readonly Process p; readonly StreamWriter to, errTo; int? exit; readonly CountdownEvent read;   // (read: its output and its errors, each to their end)
         public string Id16 { get; } = Guid.NewGuid().ToString("N");
         public int Id { get; }
+
+        // Started for a test, or to start its game: not a tool, and not a game the person plays.
+        public bool Own { get; }
+        // Every program such starts brought up that still runs: a launcher may be gone long before the game it started.
+        public static List<int> Owned()
+        {
+            HashSet<string> marks; lock (all) marks = all.Where(x => x.Own).Select(x => Mark + "=" + x.Id16).ToHashSet(); return marks.Count == 0 ? new List<int>() : Running(env => env.Any(marks.Contains));
+        }
 
         // The start a program belongs to: by its own id, or by the mark (a game its launcher script started).
         public static LinuxStart Of(int pid)
@@ -52,9 +60,9 @@ namespace Ltl
             // (a tool ends by itself when nobody reads it any more; a game plays on when the Lab is closed)
             if (!game) Sys.EndsWithItsReader(psi);
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
+            Own = game; psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
-            p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
+            read = new CountdownEvent(2); p.OutputDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(to, e.Data); }; p.ErrorDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(errTo, e.Data); };
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
             Id = p.Id; if (game) { KeepDump(Id); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
@@ -70,17 +78,19 @@ namespace Ltl
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
-        static void Line(StreamWriter w, string line) { if (line != null) lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
+        static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
 
         public List<int> Programs() => Marked();
-        List<int> Marked()
+        List<int> Marked() => Running(env => env.Contains(Mark + "=" + Id16));
+        static List<int> Running(Func<string[], bool> so)
         {
-            var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && env.Contains(Mark + "=" + Id16) && Os.Processes.Alive(pid)) l.Add(pid); }
+            var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && so(env) && Os.Processes.Alive(pid)) l.Add(pid); }
             return l;
         }
         public bool HasExited => exit != null || p.HasExited;
-        // (a program ended by a signal: 128 and the signal, 139 for a crash)
-        public int ExitCode { get { if (exit == null) { p.WaitForExit(); exit = p.ExitCode; } return exit.Value; } }
+        // (a program ended by a signal: 128 and the signal, 139 for a crash. Its last lines are waited for, but not for long: a helper
+        //  it left running, such as a crash reporter, holds its output open for as long as it lives, and .NET's own wait lasts that long)
+        public int ExitCode { get { if (exit == null) { while (!p.WaitForExit(int.MaxValue)) { } read?.Wait(2000); exit = p.ExitCode; } return exit.Value; } }
         public int? ExitCodeWithin(int ms) { if (exit == null && !(p.HasExited || (ms > 0 && p.WaitForExit(ms)))) return null; return ExitCode; }
         public void Kill() => End();
         public string End()
@@ -101,7 +111,7 @@ namespace Ltl
             var card = Os.Cards.Main(); OnCard(env, card); FrameLayer.Add(env, cardTimer: load != null);
             // NVIDIA's driver opens no Wayland window on a desktop that another card draws (its Vulkan then says "out of date" to
             // every picture asked for): the game is given X11 alone, which works there.
-            if (card?.Vendor == "nvidia" && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }
+            if (LinuxCards.ByNvidia(card) && X11Windows.Here && DesktopCard() is string vendor && vendor != "0x10de") { env.Remove("WAYLAND_DISPLAY"); env["XDG_SESSION_TYPE"] = "x11"; }
             // (the build's cache folder of this run, as the runner names it for every system)
             var cache = env.TryGetValue("LOCALAPPDATA", out var c) && c.StartsWith("/") ? c : Path.Combine(Lab.Cache, Engine.CacheName(Path.GetDirectoryName(exe)));
             env.Remove("LOCALAPPDATA"); Shaders(env, cache);
@@ -118,9 +128,9 @@ namespace Ltl
         internal static void OnCard(IDictionary<string, string> env, Card c)
         {
             if (c == null) return;
-            var driver = c.Vendor == "nvidia" ? "nvidia*" : c.Vendor == "amd" ? "radeon*" : c.Vendor == "intel" ? "intel*" : null; if (driver != null) env["VK_LOADER_DRIVERS_SELECT"] = driver;
+            bool nvidias = LinuxCards.ByNvidia(c); var driver = nvidias ? "nvidia*" : c.Vendor == "nvidia" ? "nouveau*" : c.Vendor == "amd" ? "radeon*" : c.Vendor == "intel" ? "intel*" : null; if (driver != null) env["VK_LOADER_DRIVERS_SELECT"] = driver;
             env["MESA_VK_DEVICE_SELECT"] = $"{c.VendorId:x4}:{c.DeviceId:x4}!";
-            if (c.Vendor == "nvidia") { env["__NV_PRIME_RENDER_OFFLOAD"] = "1"; env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"; }   // (the same for OpenGL)
+            if (nvidias) { env["__NV_PRIME_RENDER_OFFLOAD"] = "1"; env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"; }   // (the same for OpenGL)
         }
         // Everything that keeps compiled shaders keeps this build's in the build's own folder: its own cache (Linux programs
         // ask for it by XDG_CACHE_HOME), and the graphics driver's.
@@ -131,7 +141,7 @@ namespace Ltl
             var size = new DirectoryInfo(driver).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
             if (size >= 3.8 * (1L << 30)) Runner.Event($"the driver's shader cache of this build holds {size / (double)(1L << 30):0.0} GB: NVIDIA's driver may store no new shaders past 4 GB. If its shaders are built again at every start, delete {driver} and warm the build up once"); env["XDG_CACHE_HOME"] = cache;
             env["__GL_SHADER_DISK_CACHE"] = "1"; env["__GL_SHADER_DISK_CACHE_PATH"] = driver; env["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"] = "1";   // NVIDIA's (never thinned out: it would compile again in a timed run)
-            env["MESA_SHADER_CACHE_DIR"] = driver;                                                                                                // AMD's and Intel's
+            env["MESA_SHADER_CACHE_DIR"] = driver; env["MESA_SHADER_CACHE_MAX_SIZE"] = "100G";                                                     // AMD's and Intel's (it keeps 1 GB otherwise and throws older ones away)
         }
     }
 
@@ -140,8 +150,8 @@ namespace Ltl
     {
         readonly Dictionary<int, long> games = new Dictionary<int, long>(); string file;
         public void Add(int pid) { lock (games) { var t = Os.Processes.StartTicks(pid); if (t == 0) return; games[pid] = t; Save(); } }
-        public bool Is(int pid) { lock (games) return games.TryGetValue(pid, out var t) ? Os.Processes.StartTicks(pid) == t : LinuxStart.Of(pid) != null; }
-        public List<int> Pids() { lock (games) return games.Keys.Where(Is).ToList(); }
+        public bool Is(int pid) { lock (games) return games.TryGetValue(pid, out var t) ? Os.Processes.StartTicks(pid) == t : LinuxStart.Of(pid) is { Own: true }; }
+        public List<int> Pids() { lock (games) return games.Keys.Where(Is).Concat(LinuxStart.Owned()).Distinct().ToList(); }
         public string Ticket(int pid) { lock (games) return pid + " " + games.GetValueOrDefault(pid); }
         public void Keep(string file)
         {
