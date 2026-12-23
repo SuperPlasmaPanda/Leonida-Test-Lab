@@ -159,6 +159,17 @@ namespace Ltl
                 foreach (var f in Lab.QueueFiles(dir)) { string l; try { l = U.First(f).Trim('\uFEFF').Trim(); } catch { continue; } if (l == label) return $"A test named '{label}' is already in {Path.GetFileName(dir)} ({Path.GetFileName(f)}): pick another name."; }
             return null;
         }
+        // The start of a queue file's name that puts it before all others now. The queue runs in ordinal name order: the window's
+        // drag names files "0-01-...", so it is "0-00" and a number that gets lower with time (the newest ask goes first); the
+        // window's own drag takes the whole of it off again.
+        static string Front() => "0-00" + (long.MaxValue - DateTime.UtcNow.Ticks).ToString("D19") + "-";
+        static string QueueName(object a, string rest) => (B(a, "first") ? Front() : "t") + rest;
+        // The queued tests a name stands for: that run, or that setup's runs; else (a set, an exploration) every one that starts with it.
+        static string[] QueuedAs(IEnumerable<string> files, string name)
+        {
+            var all = files.Select(f => new { f, l = U.First(f) }).ToList(); var own = all.Where(x => x.l == name || Regex.Replace(x.l, @"(-r\d+|-round\d+|-warm\d*)$", "") == name).ToList();
+            return (own.Count > 0 ? own : all.Where(x => x.l.StartsWith(name + "-", StringComparison.Ordinal)).ToList()).Select(x => x.f).ToArray();
+        }
         static string AskWindow(string action, D data)
         {
             var rq = Lab.R("agent-requests"); Directory.CreateDirectory(rq);
@@ -477,7 +488,7 @@ namespace Ltl
                 }
                 // (checked as the runner will, before any is queued: a file it refuses was answered as queued)
                 foreach (var f in files) { var p = QueueCheck.Problems(f); if (p.Count > 0) return $"Not queued: {string.Join("; ", p)}"; }
-                var labels = files.Select(f => f[0]).ToList(); for (int k = 0; k < files.Count; k++) Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{k + 1:D2}.txt", files[k]);
+                var labels = files.Select(f => f[0]).ToList(); var front = QueueName(a, ""); for (int k = 0; k < files.Count; k++) Data.Enqueue($"{front}{stamp}-{k + 1:D2}.txt", files[k]);
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
                     ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). " + (Os.Name == "Linux" ? "Tests run while `ltl run` runs or the Test Lab window is open." : "Tests run only while the Test Lab window is open.") + " Follow with wait_for_runs, then get_run / compare / get_analysis.", ["waits"] = WaitNote() };
             });
@@ -515,7 +526,7 @@ namespace Ltl
                 if (!preflight.Ready) return new D { ["refused"] = label, ["problems"] = preflight.Errors, ["notes"] = preflight.Warnings };
                 notes.AddRange(preflight.Warnings);
                 // (milliseconds in the file's name: two tests queued in the same second are two files, in order)
-                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
+                Data.Enqueue(QueueName(a, $"{DateTime.Now:yyyyMMddHHmmssfff}.txt"), all);
                 return new D { ["queued"] = label, ["lines"] = all, ["notes"] = notes, ["waits"] = WaitNote() };
             });
 
@@ -998,14 +1009,15 @@ namespace Ltl
                 var used = NameInUse(nw); if (used != null) return new D { ["refused"] = nw, ["problems"] = new List<string> { used } };
                 var all = new[] { nw, "WHY=Repeat of " + S(a, "label") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all); if (problems.Count > 0) return new D { ["refused"] = nw, ["problems"] = problems, ["lines"] = all };
-                Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{DateTime.Now:yyyyMMddHHmmssfff}.txt", all);
+                Data.Enqueue(QueueName(a, $"{DateTime.Now:yyyyMMddHHmmssfff}.txt"), all);
                 return new D { ["queued"] = nw, ["lines"] = all, ["waits"] = WaitNote() };
             });
             Add("prioritize", "Moves queued tests to the front of the queue (by run name or setup name).", new[] { "label:string:A run name, or a setup name (all its runs, in their order)" }, new[] { "label" }, a =>
             {
                 var moved = new List<string>(); int i = 0; var lb = S(a, "label");
-                var front = "0-" + (long.MaxValue - DateTime.UtcNow.Ticks).ToString("D19");   // (lower than any earlier move to the front: the newest ask goes first)
-                foreach (var f in QueueFiles()) { var l = U.First(f); if (l == lb || l.StartsWith(lb + "-")) { i++; try { File.Move(f, Path.Combine(Lab.Queue, $"{front}-{i:D2}-{Path.GetFileName(f)}")); moved.Add(l); } catch { } } }
+                var front = Front();
+                // (an earlier move's own mark is taken off, or the name grows with each one)
+                foreach (var f in QueuedAs(QueueFiles(), lb)) { var l = U.First(f); i++; try { File.Move(f, Path.Combine(Lab.Queue, $"{front}{i:D3}-{Regex.Replace(Path.GetFileName(f), @"^0-00\d{19}-(\d{3}-)?", "")}")); moved.Add(l); } catch { } }
                 return new D { ["moved_to_front"] = moved, ["queue"] = QueueFiles().Select(U.First).ToList() };
             });
             Add("what_differs", "Everything that is not the same between two setups, as the window's WHAT DIFFERS tab shows it: the verdict (is the fps gap real or inside the noise), then sections with a line on what each means: the builds and how they were tested, the settings that differ, every result that differs by 2% or more, how the frame times spread, and the game warnings only one of them shows.", new[] { "a:string:First setup or run (as on the leaderboard)", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>

@@ -90,7 +90,7 @@ namespace Ltl
                 var notes = new List<string>();
                 foreach (var f in files) { var p = QueueCheck.Problems(f, out var nt); if (p.Count > 0) return new D { ["refused"] = f[0], ["problems"] = p, ["lines"] = f }; notes.AddRange(nt); }
                 var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var names = new List<string>(); int k2 = 0;
-                foreach (var f in files) names.Add($"{(B(a, "first") ? "0-" : "t")}{stamp}-{stem}-{++k2:D2}.txt");
+                var front = QueueName(a, ""); foreach (var f in files) names.Add($"{front}{stamp}-{stem}-{++k2:D2}.txt");
                 var labels = files.Select(f => f[0]).ToList();
                 var res = new D { ["queued"] = B(a, "dry_run") ? null : labels, ["order"] = labels, ["files"] = names, ["test_lines"] = files[0], ["reference_lines"] = files[1], ["notes"] = notes.Distinct().ToList() };
                 if (B(a, "dry_run")) { res["dry_run"] = true; return res; }
