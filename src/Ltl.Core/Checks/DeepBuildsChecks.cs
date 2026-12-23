@@ -24,6 +24,8 @@ namespace Ltl
                     Must(said.Count == 1 && said[0].Exe == own.Exe && said[0].Env == own.Env && said[0].Run == own.Run && said[0].Detect.SequenceEqual(own.Detect), own.Name + " is not in the list as its own file has it");
                 }
             });
+            step("a release's files: never the one for another kind of processor", () =>
+                Must(BuildFile.Pick(new[] { "game-windows-arm64.zip", "game-windows-x64.zip", "game-linux-aarch64.tar.gz", "game-linux-x64.tar.gz" }, "nvidia") == (Os.Name == "Linux" ? "game-linux-x64.tar.gz" : "game-windows-x64.zip"), "the wrong file was picked"));
             step("a build's source: what the compiler made is left out, on both systems", () =>
             {
                 var tree = Path.Combine(Path.GetTempPath(), "ltl-source-" + Guid.NewGuid().ToString("N")); var made = Path.Combine(tree, "target", "release"); Directory.CreateDirectory(made); Directory.CreateDirectory(Path.Combine(tree, "crates", "a"));
