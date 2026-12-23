@@ -392,7 +392,7 @@ namespace Ltl
             head.Children.Add(Tx("Queue", 13, TxtC, FontWeights.SemiBold));
             if (files.Count > 0) { var n = Tx($"  {files.Count} · ~ {Math.Round(files.Count * 3.0)} min" + (isPaused ? " · paused" : ""), 13, isPaused ? WarnC : Txt3C); head.Children.Add(n); }
             sp.Children.Add(head);
-            if (files.Count == 0) { var e0 = Tx("Nothing queued. Run a test and it waits here.", 11, Txt3C); e0.TextWrapping = TextWrapping.Wrap; e0.TextTrimming = TextTrimming.None; sp.Children.Add(e0); return sp; }
+            if (files.Count == 0) { sp.Children.Add(Tx("Nothing queued.", 11, Txt3C)); return sp; }
             var list = new StackPanel(); sp.Children.Add(list); Border dragging = null;
             int i = 0;
             foreach (var f in files.Take(20))

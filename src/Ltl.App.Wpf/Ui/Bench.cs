@@ -173,11 +173,11 @@ namespace Ltl
         static TextBlock Tx(string text, double size = 13, string color = TxtC, FontWeight? w = null) => new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         static TextBlock Caps(string text) { var t = Tx(text.ToUpperInvariant(), 11, Txt3C, FontWeights.SemiBold); return t; }
         static TextBlock Num(string text, double size = 13, string color = TxtC, FontWeight? w = null) { var t = Tx(text, size, color, w); t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular); return t; }
-        // An empty state: one short line and one clear action.
-        UIElement Empty(string line, string action, Action click)
+        // An empty state: one short line, and an action where the page has no button for it already.
+        UIElement Empty(string line, string action = null, Action click = null)
         {
             var sp = new StackPanel { Margin = new Thickness(4, 28, 4, 0), HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(Tx(line, 13, Txt2C)); var b = Flat(action, null, click, null, true); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 12, 0, 0); sp.Children.Add(b);
+            sp.Children.Add(Tx(line, 13, Txt2C)); if (action == null) return sp; var b = Flat(action, null, click, null, true); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 12, 0, 0); sp.Children.Add(b);
             return sp;
         }
         static TextBlock NoTrim(TextBlock t) { t.TextTrimming = TextTrimming.None; return t; }
@@ -315,7 +315,7 @@ namespace Ltl
             foreach (var ln in lines) { list.Children.Add(BuildRowView(ln, top)); if (benchOpen.Contains(ln.Build)) list.Children.Add(RunsView(ln)); }
             if (lines.Count == 0) list.Children.Add(filters[Series] != ""
                 ? Empty("No build matches \"" + filters[Series] + "\".", "Clear the search", () => { var hs = E<TextBox>("HeadSearch"); if (hs != null) hs.Text = ""; filters[Series] = ""; SafeRefresh(); })
-                : Empty(IsFlightBoard(BoardSet) ? "No camera flights on Series " + Series + " yet." : board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet.", "Run a test", BenchmarkDialog));
+                : Empty(IsFlightBoard(BoardSet) ? "No camera flights on Series " + Series + " yet." : board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet."));
             dock.Children.Add(list); return dock;
         }
         UIElement BuildRowView(BuildLine ln, double top)
@@ -506,7 +506,7 @@ namespace Ltl
             var recent = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>) ?? new List<RecentRow>();
             var shown = recent.Take(railCount).ToList(); string day = null;
             bool manyDays = shown.Select(r => Day(FileTime((r.Labels ?? "").Split('|').Last()))).Distinct().Count() > 1;
-            if (recent.Count == 0) sp.Children.Add(Empty("No tests yet.", "Run a test", BenchmarkDialog));
+            if (recent.Count == 0) sp.Children.Add(Tx("No tests yet.", 11, Txt3C));
             bool firstRow = true;
             foreach (var r in shown)
             {
