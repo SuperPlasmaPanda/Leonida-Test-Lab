@@ -1307,7 +1307,7 @@ namespace Ltl
                 using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
                 {
                     if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
-                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); for (int i = 0; i < 40 && cw.QuietSeconds == null; i++) System.Threading.Thread.Sleep(50);
+                    File.WriteAllText(Path.Combine(dir, "sub", "p.bin"), "x"); Soon(() => cw.QuietSeconds != null);
                     if (cw.QuietSeconds == null || cw.QuietSeconds.Value > 5) throw new Exception("a cache write was not seen");
                 }
                 Directory.Delete(dir, true);
@@ -1333,11 +1333,11 @@ namespace Ltl
                     if (cw.ShaderBytes != 0) throw new Exception("shader bytes at the start: " + cw.ShaderBytes);
                     File.WriteAllBytes(Path.Combine(dir3, "dstorage", "zlib-0000000000000038.dat"), new byte[8 << 20]); System.Threading.Thread.Sleep(400);
                     if (cw.ShaderBytes != 0) throw new Exception("a data cache was counted as shaders: " + cw.ShaderBytes);
-                    var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); System.Threading.Thread.Sleep(200); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
-                    using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } System.Threading.Thread.Sleep(300); var first = cw.ShaderBytes;
+                    var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); Soon(() => cw.ShaderBytes >= 1000); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
+                    using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } Soon(() => cw.ShaderBytes >= 1010); var first = cw.ShaderBytes;
                     using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); System.Threading.Thread.Sleep(400);
                     // a pack kept open and written to: grows without Windows telling
-                    using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); System.Threading.Thread.Sleep(100); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
+                    using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); Soon(() => cw.ShaderBytes >= 8510); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
                     if (mid != 1000 || first != 1010) throw new Exception($"shader bytes: {mid}, {first}, expected 1000, 1010");
                 }
                 Directory.Delete(dir3, true);
