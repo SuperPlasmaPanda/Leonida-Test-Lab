@@ -115,7 +115,13 @@ namespace Ltl
             return s;
         }
 
-        static string Safe(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9._-]", "-").Trim('-');
+        // A name for a run or a build. (no '.' at its ends either: the folder "v1.0." cannot be made on Windows, and Report.ExportRun
+        //  refuses it, so the finished run's result was never written)
+        static string Safe(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9._-]", "-").Trim('-', '.');
+        // A text that goes on one line of a queue file: a line break in it would make a line of its own there.
+        static string OneLine(string s) => s == null ? null : Regex.Replace(s, @"\s*[\r\n]+\s*", " ").Trim();
+        // The queue lines an agent gave, one line each (a text with line breaks in it is several lines), so what is checked is what is written.
+        static List<string> QueueLines(object a, string k) => Json.L(a, k).SelectMany(x => Convert.ToString(x, U.Inv).Split('\r', '\n')).Select(x => x.Trim()).Where(x => x != "").ToList();
         static string Status(string label) { var f = Lab.R(label + "-status.txt"); return File.Exists(f) ? U.Read(f).Trim() : null; }
         static string ExportDir(string label) => Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
         static bool WindowOpen() { var hb = Lab.R("window-heartbeat.txt"); return File.Exists(hb) && (DateTime.Now - File.GetLastWriteTime(hb)).TotalSeconds < 30; }
@@ -448,26 +454,30 @@ namespace Ltl
                         break;
                 }
                 var name = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{bas}-{DateTime.Now:MMddHHmm}"));
+                if (name == "") return "The name needs letters or digits (A-Z, 0-9): " + S(a, "name");
                 if (Data.NameUsed(name)) return $"The name '{name}' was used before: pick another (runs are kept by name).";
                 var mode = S(a, "console") == "series-s" ? "series-s" : "series-x"; int n = Math.Max(1, Math.Min(10, I(a, "runs", 1)));
                 var set = new List<string>();
-                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(kv.Key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={Convert.ToString(kv.Value, U.Inv)}"); }
+                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(kv.Key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={OneLine(Convert.ToString(kv.Value, U.Inv))}"); }
                 var runs = new List<string>(); if (B(a, "warmup", true)) runs.Add("warm"); for (int k = 1; k <= n; k++) runs.Add("r" + k);
-                var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0; var labels = new List<string>();
+                var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0; var files = new List<List<string>>();
                 foreach (var r in runs)
                 {
                     i++;
-                    var lines = new List<string> { $"{name}-{r}", $"WHY={(S(a, "why") ?? "Agent test of " + bas)} ({RunPart(r, n)})", "REPO=" + repo };
+                    var lines = new List<string> { $"{name}-{r}", $"WHY={(OneLine(S(a, "why")) ?? "Agent test of " + bas)} ({RunPart(r, n)})", "REPO=" + repo };
                     if (kinds[0] == "link" && i == 1) lines.Add("FETCH=" + v);
                     lines.AddRange(extra);
                     if (B(a, "launcher", true)) lines.Add(i == 1 ? "LAUNCHER=capture" : "LAUNCHER=1");
                     lines.Add("ARGS=--console " + mode); lines.Add("MAXSECONDS=" + (r == "warm" ? 420 : 300)); if (Lab.GetInt("TimedSeconds", 20, 10, 180) != 30) lines.Add("TIMED=" + Lab.GetInt("TimedSeconds", 20, 10, 180));
-                    if (S(a, "features") != null) lines.Add("FEATURES=" + S(a, "features"));
+                    if (S(a, "features") != null) lines.Add("FEATURES=" + OneLine(S(a, "features")));
                     // (a frame cap, V-sync or pacing asked for here is meant, as in the settings explorer: kept, where other runs are uncapped)
                     if (set.Any(l => Runner.CapKey(l.Split('=')[0]))) lines.Add("CAP=keep");
                     lines.AddRange(set); if (!set.Any(l => l.StartsWith("EXTERNAL="))) lines.Add("EXTERNAL=" + Runner.TurningStart); lines.Add("FROM=agent"); if (!B(a, "settings_tools", true)) lines.Add("TOOLS=0"); if (B(a, "compile")) lines.Add("COMPILE=1");
-                    Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{i:D2}.txt", lines); labels.Add($"{name}-{r}");
+                    files.Add(lines);
                 }
+                // (checked as the runner will, before any is queued: a file it refuses was answered as queued)
+                foreach (var f in files) { var p = QueueCheck.Problems(f); if (p.Count > 0) return $"Not queued: {string.Join("; ", p)}"; }
+                var labels = files.Select(f => f[0]).ToList(); for (int k = 0; k < files.Count; k++) Data.Enqueue($"{(B(a, "first") ? "0-" : "t")}{stamp}-{k + 1:D2}.txt", files[k]);
                 return new D { ["queued"] = labels, ["setup"] = name, ["build_folder"] = repo, ["queue_position"] = QueueFiles().Length, ["window_open"] = WindowOpen(),
                     ["note"] = "About 2-3 minutes a run once built (compiling a build for the first time takes a few minutes). " + (Os.Name == "Linux" ? "Tests run while `ltl run` runs or the Test Lab window is open." : "Tests run only while the Test Lab window is open.") + " Follow with wait_for_runs, then get_run / compare / get_analysis.", ["waits"] = WaitNote() };
             });
@@ -476,7 +486,7 @@ namespace Ltl
                 new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once)" }, null, a =>
             {
                 var kinds = new[] { "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of link, folder or exe.";
-                var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v));
+                var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v)); if (name == "") return "The name needs letters or digits (A-Z, 0-9): " + S(a, "name");
                 var lines = new List<string> { $"add-{name}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {name} (asked by an agent)" };
                 if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
@@ -488,7 +498,7 @@ namespace Ltl
 
             Add("benchmark_preflight", "Check a proposed benchmark without queueing it.", new[] { "lines:strings:Run name followed by KEY=value lines" }, new[] { "lines" }, a =>
             {
-                var p = Runner.CheckBenchmark(Json.L(a, "lines").Select(x => Convert.ToString(x, U.Inv)));
+                var p = Runner.CheckBenchmark(QueueLines(a, "lines"));
                 return new D { ["ready"] = p.Ready, ["errors"] = p.Errors, ["warnings"] = p.Warnings };
             });
             Add("baseline_watch", "Check a measured setup against the saved watch baseline, or pass a baseline setup for this check.", new[] { "candidate:string:Setup name", "baseline:string:Optional reference setup" }, new[] { "candidate" },
@@ -497,9 +507,9 @@ namespace Ltl
             {
                 var label = Safe(S(a, "label")); if (label == "") return "Give a label.";
                 var used = NameInUse(label); if (used != null) return new D { ["refused"] = label, ["problems"] = new List<string> { used } };
-                var lines = Json.L(a, "lines").Select(x => Convert.ToString(x, U.Inv)).ToList();
+                var lines = QueueLines(a, "lines");
                 var bad = lines.Where(l => !Regex.IsMatch(l, "^[A-Z][A-Z0-9_]*=") || Regex.IsMatch(l, "^(ENGINE|CMD|WHY|FROM)=")).ToList(); if (bad.Count > 0) return "Not allowed or not KEY=value: " + string.Join("; ", bad);
-                var all = new[] { label, "WHY=" + (S(a, "why") ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
+                var all = new[] { label, "WHY=" + (OneLine(S(a, "why")) ?? "Agent test") }.Concat(lines).Concat(new[] { "FROM=agent" }).ToList();
                 var problems = QueueCheck.Problems(all, out var notes); if (problems.Count > 0) return new D { ["refused"] = label, ["problems"] = problems, ["lines"] = all };
                 var preflight = Runner.CheckBenchmark(all);
                 if (!preflight.Ready) return new D { ["refused"] = label, ["problems"] = preflight.Errors, ["notes"] = preflight.Warnings };

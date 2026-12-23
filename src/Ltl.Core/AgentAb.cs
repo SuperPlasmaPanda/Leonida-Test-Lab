@@ -13,7 +13,7 @@ namespace Ltl
 {
     public static partial class Agent
     {
-        static List<string> Strings(object a, string k) => Json.L(a, k).Select(Convert.ToString).Select(x => x.Trim()).Where(x => x != "").ToList();
+        static List<string> Strings(object a, string k) => QueueLines(a, k);
         // Lines on top of others: a key already there is replaced where it is. A key twice in the same list: an error.
         static string Merge(List<string> into, IEnumerable<string> lines, string what)
         {
@@ -78,7 +78,7 @@ namespace Ltl
                     var repo = U.Key(set, "REPO"); if (repo != null && U.Key(set, "FETCH") == null && !Directory.Exists(repo)) return $"No build folder {repo} (see list_builds).";
                 }
                 int n = Math.Max(1, Math.Min(8, I(a, "pairs", 2)));
-                var why = S(a, "why") ?? "A/B " + stem; var chg = string.Join(" ", change); if (chg.Length > 160) chg = chg.Substring(0, 160) + "...";
+                var why = OneLine(S(a, "why")) ?? "A/B " + stem; var chg = string.Join(" ", change); if (chg.Length > 160) chg = chg.Substring(0, 160) + "...";
                 var files = new List<List<string>>();
                 for (int i = 0; i < n; i++)
                 {
