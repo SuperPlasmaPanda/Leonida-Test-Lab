@@ -149,8 +149,8 @@ console.log("results: all good");
 // routes, with a stand-in database
 import worker from "./worker.js";
 const stored = [];
-const db = { prepare: sql => ({ bind: (...a) => ({ run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
-  all: async () => ({ results: stored }) }) };
+const db = { prepare: sql => ({ bind: (...a) => ({ first: async () => ({ n: 2 }), run: async () => { stored.unshift(Object.fromEntries(sql.match(/\(([^)]*)\)/)[1].split(",").map((k, i) => [k, a[i]]))); } }),
+  all: async () => ({ results: stored }) }) };   // (first: how much the address sent today)
 const post = (path, o, env) => worker.fetch(new Request("https://relay.test" + path, { method: "POST", body: JSON.stringify(o) }), env);
 assert.equal((await post("/results", res, {})).status, 503, "no database: 503");
 assert.equal((await post("/results", { ...res, fps_median: 0 }, { RESULTS_DB: db })).status, 400);
@@ -289,7 +289,39 @@ assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { "a/b": 1 } }] 
 assert.equal(validateStats({ schema: 1, events: [{ ...st, data: { x: { y: 1 } } }] }, scrub), "bad x");
 assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1 to 50 events");
 // (the row that is stored says the system too: without it the database files a Linux Lab's stats under Windows)
-{ let sql = "", put; const sdb = { prepare: q => { sql = q; return { bind: (...v) => (put = v) }; }, batch: async () => {} };
+{ let sql = "", put; const sdb = { prepare: q => { if (!q.includes("INTO sent")) sql = q; return { bind: (...v) => q.includes("INTO sent") ? { first: async () => ({ n: 2 }) } : (put = v) }; }, batch: async () => {} };
   assert.equal((await post("/stats", { schema: 1, events: [{ ...st, system: "linux" }] }, { RESULTS_DB: sdb })).status, 200);
   assert.equal(put[sql.match(/\(([^)]*)\)/)[1].split(",").indexOf("system")], "linux", "the system of a stats event was not stored"); }
 console.log("stats ok");
+
+// ---------- the routes against a real database (Node's own SQLite, from Node 22.5: left out on an older one) ----------
+import { network } from "./worker.js";
+assert.equal(network("203.0.113.9"), "203.0.113.9");
+assert.equal(network("2001:0db8:1:2:aaaa::1"), network("2001:db8:1:2:bbbb:1:2:3")); assert.notEqual(network("2001:db8:1:2::1"), network("2001:db8:1:3::1")); assert.equal(network("2001:db8::1"), "2001:db8:0:0");
+const sqlite = await import("node:sqlite").catch(() => null);
+if (!sqlite) console.log("database: left out (this Node has no SQLite)");
+else {
+  const { readFileSync } = await import("node:fs"), d1 = new sqlite.DatabaseSync(":memory:"); d1.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  let reads = 0;
+  const DB = { prepare: q => { const s = d1.prepare(q), on = (...a) => ({ run: async () => s.run(...a), first: async () => s.get(...a) ?? null, all: async () => { reads++; return { results: s.all(...a) }; } }); return { ...on(), bind: on }; }, batch: async l => { for (const x of l) await x.run(); } };
+  const env = { RESULTS_DB: DB, REPORTS_KV: KV, SALT: "s" }, count = t => d1.prepare("SELECT COUNT(*) n FROM " + t).get().n;
+  const send = (path, o, ip = "203.0.113.9") => worker.fetch(new Request("https://relay.test" + path, { method: "POST", headers: { "CF-Connecting-IP": ip }, body: JSON.stringify(o) }), env);
+  d1.exec("INSERT INTO sent VALUES ('2020-01-01', 'x', 'results', 9)");
+  assert.equal((await send("/results", res)).status, 200); assert.equal((await send("/results", res)).status, 200); assert.equal(count("results"), 1, "a run sent twice was kept twice");
+  assert.equal(count("sent"), 1, "yesterday's counts stay");
+  assert.equal((await send("/results", { ...res, fps_average: 40.9 })).status, 200); assert.equal((await send("/results", { ...res, changes: [{ setting: "A_B", value: "1" }] })).status, 200); assert.equal(count("results"), 3, "another run was taken for the same one");
+  // many at once, and from many addresses of one IPv6 connection: the limit holds
+  const flood = await Promise.all([...Array(100)].map((_, i) => send("/results", { ...res, stutters: 100 + i }, "2001:db8:1:2::" + i.toString(16))));
+  assert.equal(flood.filter(r => r.status === 200).length, 60, "a flood got through"); assert.equal(flood.filter(r => r.status === 429).length, 40);
+  assert.equal((await send("/results", { ...res, stutters: 999 }, "2001:db8:1:3::1")).status, 200, "a neighbour was held too");
+  for (const n of [...Array(8).fill(50), 50, 1]) await send("/stats", { schema: 1, events: Array(n).fill(st) }); assert.equal(count("stats"), 400);
+  // the board is read from the database once, whatever is added to its address
+  const kept = new Map(); globalThis.caches = { default: { match: async k => kept.get(k)?.clone(), put: async (k, r) => { kept.set(k, r); } } };
+  const read = q => worker.fetch(new Request("https://relay.test/board" + q), env, { waitUntil() {} }); reads = 0;
+  for (const q of ["", "?x=1", "?x=2", "?systems=all", "?systems=all&x=3"]) assert.equal((await read(q)).status, 200); assert.equal(reads, 2, "another spelling of the address read the whole table again"); delete globalThis.caches;
+  // a report's comment that failed is made the next time
+  const really = globalThis.fetch; let fail = true, comments = 0;
+  globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: 1, items: [{ number: 7 }] }) : fail ? new Response("no", { status: 502 }) : (comments++, Response.json({ number: 7 }));
+  await assert.rejects(send("/", ok)); fail = false; assert.equal((await (await send("/", ok)).json()).action, "seen-again"); assert.equal((await (await send("/", ok)).json()).action, "known"); assert.equal(comments, 1);
+  globalThis.fetch = really; console.log("database: all good");
+}

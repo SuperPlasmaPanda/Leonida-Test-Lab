@@ -38,8 +38,6 @@ export function scrub(s) {
   if (typeof s !== "string") return s;
   for (const [rule, to] of RULES) s = s.replace(rule, to);
   return s
-    .replace(/(?:\b[A-Za-z]:|\\\\[^\\\s"']+)[\\/][^\s"'<>|,;:()\[\]]*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+[\\/][^\s"'<>|,;:()\[\]]*)*(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?/g, "<path>")
-    .replace(/\/(?:Users|home)\/[^\s"'/]+(?:[^\s"',;]|'(?=\w))*(?:(?:[ ][^\s"'<>|,;()\[\]\\/:=]+)+\/(?:[^\s"',;]|'(?=\w))*)*(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?/g, "<path>")
     .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<email>")
     .replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, "<mac>")
     .replace(/(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g, "<ip>")
@@ -128,6 +126,25 @@ async function sha(s) {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 }
 
+// ---------------- how much one address may send a day ----------------
+// Counted in the database, one row per address, day and kind: KV hands out counts up to a minute old and takes one write a second
+// for a name, so many posts at once all passed, and a Lab sending a few saved results in a row got an error. Only a salted hash of
+// the address and the day is kept, until the next day. An IPv6 connection owns a whole /64, so that is its address here.
+export function network(ip) {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.toLowerCase().split("::").map(x => x ? x.split(":") : []);
+  const all = b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
+  return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":");
+}
+async function tooMany(req, env, what, add, max) {
+  if (!env.RESULTS_DB) return false;
+  const day = new Date().toISOString().slice(0, 10);
+  const who = await sha((env.SALT || "ltl") + "|" + network(req.headers.get("CF-Connecting-IP") || "") + "|" + day);
+  const row = await env.RESULTS_DB.prepare("INSERT INTO sent (day, who, what, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, who, what) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ? RETURNING n").bind(day, who, what, add, max).first();
+  if (row && row.n === add) await env.RESULTS_DB.prepare("DELETE FROM sent WHERE day < ?").bind(day).run();
+  return !row;
+}
+
 // ---------------- GitHub ----------------
 async function gh(env, path, init = {}) {
   const res = await fetch("https://api.github.com" + path, {
@@ -149,16 +166,12 @@ async function postResult(req, env) {
   if (text.length > 32 * 1024) return json({ ok: false, error: "too big" }, 413);
   let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
   const v = validateResult(r, scrub); if (typeof v === "string") return json({ ok: false, error: v }, 400);
-  const day = new Date().toISOString().slice(0, 10);
-  const who = await sha((env.SALT || "ltl") + "|" + (req.headers.get("CF-Connecting-IP") || "") + "|" + day);
-  if (env.REPORTS_KV) {
-    const key = "rate:results:" + who, n = Number(await env.REPORTS_KV.get(key) || 0);
-    if (n >= RESULTS_PER_DAY) return json({ ok: false, error: "too many results today" }, 429);
-    await env.REPORTS_KV.put(key, String(n + 1), { expirationTtl: 86400 });
-  }
+  if (await tooMany(req, env, "results", 1, RESULTS_PER_DAY)) return json({ ok: false, error: "too many results today" }, 429);
   const row = { received: new Date().toISOString(), pc: await sha("pc|" + (env.SALT || "ltl") + "|" + r.lab_id), ...v };
   const cols = Object.keys(row);
-  await env.RESULTS_DB.prepare(`INSERT INTO results (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).bind(...cols.map(k => row[k])).run();
+  // (the same run once more is kept once: a Lab that lost the answer on the way sends its result again)
+  const same = cols.filter(k => k !== "received");
+  await env.RESULTS_DB.prepare(`INSERT INTO results (${cols.join(",")}) SELECT ${cols.map(() => "?").join(",")} WHERE NOT EXISTS (SELECT 1 FROM results WHERE ${same.map(k => k + " IS ?").join(" AND ")})`).bind(...cols.map(k => row[k]), ...same.map(k => row[k])).run();
   return json({ ok: true });
 }
 
@@ -169,13 +182,7 @@ async function postStats(req, env) {
   if (text.length > MAX_BYTES) return json({ ok: false, error: "too big" }, 413);
   let b; try { b = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
   const v = validateStats(b, scrub); if (typeof v === "string") return json({ ok: false, error: v }, 400);
-  const day = new Date().toISOString().slice(0, 10);
-  const who = await sha((env.SALT || "ltl") + "|" + (req.headers.get("CF-Connecting-IP") || "") + "|" + day);
-  if (env.REPORTS_KV) {
-    const key = "rate:stats:" + who, n = Number(await env.REPORTS_KV.get(key) || 0);
-    if (n + v.length > STATS_PER_DAY) return json({ ok: false, error: "too many stats today" }, 429);
-    await env.REPORTS_KV.put(key, String(n + v.length), { expirationTtl: 86400 });
-  }
+  if (await tooMany(req, env, "stats", v.length, STATS_PER_DAY)) return json({ ok: false, error: "too many stats today" }, 429);
   const received = new Date().toISOString(), cols = ["received", "pc", "kind", "lab_version", "build_name", "build_version", "gpu", "gpu_maker", "vram_gb", "driver", "cpu", "cpu_threads", "ram_gb", "system", "data"];
   const stmt = env.RESULTS_DB.prepare(`INSERT INTO stats (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`);
   const rows = [];
@@ -188,11 +195,13 @@ async function postStats(req, env) {
 async function getBoard(req, env, ctx) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503, OPEN);
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  const hit = cache && await cache.match(req); if (hit) return hit;
+  // (kept under one of its two names, whatever else the address says: each other spelling read the whole table again)
+  const name = new URL(req.url).origin + "/board" + (new URL(req.url).searchParams.get("systems") === "all" ? "?systems=all" : "");
+  const hit = cache && await cache.match(name); if (hit) return hit;
   const { results } = await env.RESULTS_DB.prepare("SELECT * FROM results ORDER BY id DESC LIMIT 20000").all();
   const hidden = env.REPORTS_KV ? JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]") : [];
   const res = json({ ok: true, made: new Date().toISOString(), rows: forClient(vet(pcRows(results || []), hidden), req.url) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
-  if (cache && ctx) ctx.waitUntil(cache.put(req, res.clone()));
+  if (cache && ctx) ctx.waitUntil(cache.put(name, res.clone()));
   return res;
 }
 
@@ -223,15 +232,8 @@ export default {
     let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
     const v = validate(r); if (typeof v === "string") return json({ ok: false, error: v }, 400);
 
-    // rate limit: a salted hash of the address and the day; the address itself is never stored
-    const day = new Date().toISOString().slice(0, 10);
-    const who = await sha((env.SALT || "ltl") + "|" + (req.headers.get("CF-Connecting-IP") || "") + "|" + day);
-    if (env.REPORTS_KV) {
-      const lim = limitOf(v.kind), key = "rate:" + lim + ":" + who;
-      const n = Number(await env.REPORTS_KV.get(key) || 0);
-      if (n >= PER_DAY[lim]) return json({ ok: false, error: "too many reports today" }, 429);
-      await env.REPORTS_KV.put(key, String(n + 1), { expirationTtl: 86400 });
-    }
+    const lim = limitOf(v.kind);
+    if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
 
     const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
     if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
