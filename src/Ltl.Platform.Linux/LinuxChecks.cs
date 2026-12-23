@@ -295,6 +295,16 @@ namespace Ltl
                 }
                 finally { if (game != 0) try { using var p = Process.GetProcessById(game); p.Kill(); } catch (ArgumentException) { } Directory.Delete(dir, true); }
             });
+            step("linux: tools start where env does not know --default-signal (Ubuntu 25.10 and later)", () =>
+            {
+                string dir = Lab.R("selftest-env"), path = Environment.GetEnvironmentVariable("PATH"), env = Path.Combine(dir, "env"); Directory.CreateDirectory(dir); File.WriteAllText(env, "#!/bin/sh\ncase \"$1\" in --default-signal*) echo \"error: unexpected argument '$1' found\" >&2; exit 125;; esac\nexec /usr/bin/env \"$@\"\n");
+                try
+                {
+                    if (OperatingSystem.IsLinux()) File.SetUnixFileMode(env, (UnixFileMode)0b111_101_101); Environment.SetEnvironmentVariable("PATH", dir + ":" + path);
+                    var psi = new ProcessStartInfo("/bin/echo", "here") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }; Sys.EndsWithItsReader(psi); using var p = Process.Start(psi); var said = p.StandardOutput.ReadToEnd(); Must(said.Trim() == "here", "the tool did not start: " + said + p.StandardError.ReadToEnd());
+                }
+                finally { Environment.SetEnvironmentVariable("PATH", path); Directory.Delete(dir, true); }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
