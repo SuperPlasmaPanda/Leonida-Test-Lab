@@ -129,10 +129,9 @@ namespace Ltl
                 SafeRefresh();
             };
         }
-        // (up to the window, no further: on Linux what is above a window has the window above it again, and the search never ended)
         static T Up<T>(DependencyObject d, Func<T, bool> ok = null) where T : DependencyObject
         {
-            while (d != null && !(d is T t && (ok == null || ok(t)))) d = d is Window ? null : Shell.Above(d);
+            while (d != null && !(d is T t && (ok == null || ok(t)))) d = Shell.Above(d);
             return d as T;
         }
         List<BoardRow> BoardRows() => (E<ItemsControl>("Board" + Series).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
