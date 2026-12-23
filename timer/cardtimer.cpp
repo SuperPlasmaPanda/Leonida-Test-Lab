@@ -1088,7 +1088,8 @@ DWORD WINAPI Keep(void*)
     {
         Sleep(20);
         Land();
-        uint64_t now = GetTickCount64();
+        // (the Lab's time before this one: read after it, a time the Lab wrote in between was "later than now", which read as no reader)
+        uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire), now = GetTickCount64();
         {   // (a test of the crash report: GPUCRASHTEST=<seconds> in a run removes the card from the game, as a crash does, with no harm to the PC)
             static double removeAt = -1; if (removeAt < 0) { wchar_t v[16]; removeAt = GetEnvironmentVariableW(L"LTL_TEST_REMOVE_DEVICE", v, 16) ? _wtof(v) : 0; }
             static bool removed = false; ID3D12Device5* d5 = nullptr;
@@ -1096,7 +1097,6 @@ DWORD WINAPI Keep(void*)
             { removed = true; Log("test: removing the card from the game (GPUCRASHTEST)"); ID3D12Device5_RemoveDevice(d5); ID3D12Device5_Release(d5); Log("test: removed: reason 0x%08lX", (unsigned long)ID3D12Device_GetDeviceRemovedReason(g_dev)); }
         }
         { static uint64_t lostAt = 0; if (g_dev && now - lostAt >= 500) { lostAt = now; HRESULT r = ID3D12Device_GetDeviceRemovedReason(g_dev); if (r != S_OK) CardLost(r); } }
-        uint64_t reader = ((std::atomic<uint64_t>*)(g_block + READER_AT))->load(std::memory_order_acquire);
         uint32_t asked = ((std::atomic<uint32_t>*)(g_block + LEVEL_AT))->load(std::memory_order_relaxed);
         int is = reader && now - reader <= STALE_MS ? (int)(asked > 2 ? 2 : asked) : 0;
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
