@@ -1059,7 +1059,7 @@ namespace Ltl
                 var f = Lab.R(S(a, "label") + "-switches.txt"); if (!File.Exists(f)) return $"No settings kept for {S(a, "label")}.";
                 // (RETRY= and REDO= are the runner's own marks: kept, they would let the copy past the finished-name check
                 //  and write over that run's results, and a RETRY=1 copy gets no crash retry of its own)
-                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).ToList();   // (its launcher as read then, not read again)
+                var lines = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.EndsWith("(from its launcher)") && !Regex.IsMatch(l, "^(WHY|REDO|RETRY|FETCH|FROM|ENGINE)=")).Select(l => l == "LAUNCHER=capture" ? "LAUNCHER=1" : l).ToList();   // (its launcher as read then, not read again)
                 // (the same capture tools as that run really had, whatever Settings has on now: TOOLS=0 and its own keys)
                 RunTools.SameTools(lines, S(a, "label"), RunTools.Of(S(a, "label")));
                 // (seconds in the default name: two requeues of one run within a minute are two names)
