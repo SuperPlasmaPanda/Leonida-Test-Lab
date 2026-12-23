@@ -770,10 +770,10 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         void FillBuildBox()
         {
             var box = E<ComboBox>("BuildBox");
-            // (read again only when a build folder or the results changed, a build was just added, or every 5 min: reading
+            // (read again only when a build folder, what is known of a build or the results changed, another test started, or every 5 min: reading
             // every build takes about a second, and the window stood still that long every 3 s)
-            var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + resultsStamp; } catch { }
-            if (box.ItemsSource != null && selectWhenAdded == null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
+            var bst = ""; try { bst = Directory.GetLastWriteTimeUtc(Lab.Builds).Ticks + "|" + Directory.GetLastWriteTimeUtc(Lab.R("launchers")).Ticks + "|" + resultsStamp + "|" + testSeen; } catch { }
+            if (box.ItemsSource != null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
             // launcher); by name, the newest version of a build first (KnownBuild.ByName).
@@ -786,11 +786,12 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var b in builds) b.New = best(b) <= 0;
             builds = KnownBuild.ByName(builds); var fastest = builds.OrderByDescending(best).FirstOrDefault();   // (picked until the person picks one)
             var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
-            if (box.Tag is string ts && ts == sig) return;
-            var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
+            int added = selectWhenAdded == null ? -1 : builds.FindIndex(b => b.Name == selectWhenAdded); if (added >= 0) selectWhenAdded = null;
+            if (box.Tag is string ts && ts == sig) { if (added >= 0) box.SelectedIndex = added; return; }   // (added again: it was in the list already)
+            var had = box.SelectedItem as KnownBuild; var want = had != null ? had.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;
-            int i = builds.FindIndex(b => b.Dir == want);
-            if (selectWhenAdded != null) { int j = builds.FindIndex(b => b.Name == selectWhenAdded); if (j >= 0) { i = j; selectWhenAdded = null; } }
+            int i = added >= 0 ? added : had == null ? -1 : builds.FindIndex(b => b.Dir == want && b.Name == had.Name);   // (a preset has the folder of its build)
+            if (i < 0) i = builds.FindIndex(b => b.Dir == want);
             box.SelectedIndex = i >= 0 ? i : builds.IndexOf(fastest);
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
