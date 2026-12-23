@@ -7,6 +7,8 @@
 //            ones at most MaxPerDay a day (the person's own have no cap here); a sent report moves to reports\sent
 //   Issues   the public GitHub issues labelled auto-report (read without a token, cached, never on the window's thread):
 //            which of this PC's reports were fixed, and which builds have a confirmed build bug (label build-bug)
+//   CrashLogs  what a crash report carries besides: the whole crash record, the settings the game was started with and the end of its log
+//            (Full: only when the person said yes to that; a yes from before 3.0.3 was to a few log lines, and is asked again)
 //   MakeUser / QueueUser / SendNow  a bug or a request the person writes (the bug button in the title bar): sent even
 //            with automatic reports off (pressing Send is the consent), never merged with another, recent logs attached
 // The relay (tools\report-relay) files or merges the GitHub issue. Nothing here throws.
@@ -26,6 +28,8 @@ namespace Ltl
         public const int MaxPerDay = 5;   // automatic reports only: a build crashing in a loop must not flood the issues
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         public static bool On => Lab.Get("SendBugReports", "0") == "1";
+        // Did the person who turned reports on also say yes to the log's end, the settings, the processor and the memory?
+        public static bool Full => On && Lab.Get("ReportsFull", "0") == "1";
         public const string DefaultRelay = "https://ltl-report-relay.leonida-test-lab.workers.dev/";
         public static string Relay => Lab.Get("ReportRelay", DefaultRelay);   // (ReportRelay= in Settings.txt: another relay; empty: none)
         static string Dir => Lab.R("reports");
@@ -110,6 +114,7 @@ namespace Ltl
                 ["check"] = check, ["asked"] = Say(asked, 1000), ["log_says"] = Say(logSays, 1000), ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)Say(x, 300)).ToList(),
                 ["gpu"] = Say(hw("gpu"), 200), ["driver"] = Say(hw("gpu_driver"), 60), ["windows"] = Say(Words.SystemOf(h), 200), ["self_test"] = Say(StartupCheck.Last(), 500), ["note"] = Say(note ?? "", 1000),
             };
+            if (Full || kind.StartsWith("user-")) { r["cpu"] = Say(hw("cpu"), 200); r["ram"] = string.IsNullOrEmpty(hw("ram_gb")) ? null : hw("ram_gb") + " GB"; }
             r["fingerprint"] = Fingerprint(Report.Version, check, build);
             return r;
         }
@@ -148,12 +153,39 @@ namespace Ltl
         }
         // A crash record's likely cause; a record with none (or a blank one, from before 2.0.9) says it is not known.
         public static string CrashCause(string[] lines) { var c = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14); return string.IsNullOrWhiteSpace(c) ? Crash.NoSign : c.Trim(); }
-        public static void FromCrash(string crashFile, string build, string exe)
+        // The lines of a crash record that say most, first: how the game ended, and what the system or the game itself wrote about it.
+        internal static IEnumerable<string> Signs(string[] record) => record.Skip(2).TakeWhile(l => !l.StartsWith(Crash.LastLines)).OrderByDescending(l => Regex.IsMatch(l, @"exception: |^exit code: |^graphics card lost: |^the game's own crash report: |^hang:|out of resources|display driver"));
+        // asked: the settings the game was started with; log: its own output (what it printed, then its error stream).
+        internal static List<KeyValuePair<string, string>> CrashLogs(string[] record, IEnumerable<string> asked, params string[] log)
+        {
+            var o = new List<KeyValuePair<string, string>>(); var end = log.Where(File.Exists).SelectMany(f => U.Tail(f, 60 / log.Length)).ToList();
+            // (the record ends with the log's last lines too: they are not sent twice)
+            Add(o, "Crash record", end.Count == 0 ? record : record.TakeWhile(l => !l.StartsWith(Crash.LastLines)));
+            Add(o, "Settings the game was started with", asked.Select(Setting));
+            Add(o, "End of the game's log (60 lines)", end);
+            return o;
+        }
+        // One log of a report: scrubbed, and its newest part when it is long.
+        static void Add(List<KeyValuePair<string, string>> o, string name, IEnumerable<string> lines)
+        {
+            var t = string.Join("\n", (lines ?? new string[0]).Where(l => l != null)).Trim(); if (t == "") return;
+            t = Scrub(t); if (t.Length > LogMax) t = "…" + t.Substring(t.Length - LogMax + 1);
+            o.Add(new KeyValuePair<string, string>(name, t));
+        }
+        // (a setting whose name says it holds a person's name or account goes without its value, as on the results board)
+        static string Setting(string line) { int i = line.IndexOf('='); return i > 0 && Community.IsPrivate(line.Substring(0, i).Trim()) ? line.Substring(0, i + 1) + "(private)" : line; }
+        static List<object> AsSent(IEnumerable<KeyValuePair<string, string>> logs) => logs.Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = l.Value }).ToList();
+        // The settings a benchmark's game was started with, from the files its test left.
+        internal static List<string> AskedOf(string label) => SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), U.Lines(Lab.R(label + "-pack-settings.txt")));
+
+        public static void FromCrash(string crashFile, string build, string exe, IEnumerable<string> asked, params string[] log)
         {
             if (!On || !File.Exists(crashFile)) return;
             var lines = U.Lines(crashFile); var cause = CrashCause(lines);
             if (!Worth(lines)) return;
-            Queue(Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, lines.Skip(2).Take(5)));
+            var r = Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, Signs(lines));
+            if (Full) r["logs"] = AsSent(CrashLogs(lines, asked, log));
+            Queue(r);
         }
         public static void FromLabError(string what)
         {
@@ -245,29 +277,25 @@ namespace Ltl
         }
 
         // ---------------- a bug or request the person writes ----------------
-        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000, BytesMax = 60 * 1024;   // (the relay takes 64 KB in all)
+        public const int TitleMax = 120, MessageMax = 4000, LogMax = 6000, BytesMax = 60 * 1024, LogsMax = 12;   // (the relay takes 64 KB in all)
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: the Lab's events and window errors, the build's last Play session
         // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
         public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
         {
             var o = new List<KeyValuePair<string, string>>();
-            void add(string name, IEnumerable<string> lines)
-            {
-                var t = string.Join("\n", (lines ?? new string[0]).Where(l => l != null)).Trim(); if (t == "") return;
-                t = Scrub(t); if (t.Length > LogMax) t = "…" + t.Substring(t.Length - LogMax);
-                o.Add(new KeyValuePair<string, string>(name, t));
-            }
+            void add(string name, IEnumerable<string> lines) => Add(o, name, lines);
             try
             {
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
-                // (one entry: the relay takes 8 at most)
                 add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)));
                 add("Window errors (last 20 lines)", U.Tail(Lab.R("window-errors.txt"), 20));
                 var play = Lab.R("play");
                 var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
                 if (last != null)
                 {
+                    add("Last Play: crash record", U.Lines(Path.Combine(last, "crash.txt")));
+                    add("Last Play: settings the game was started with", U.Lines(Path.Combine(last, "settings.txt")).Select(Setting));
                     add("Last Play: settings check", U.Lines(Path.Combine(last, "settings-check.json")));
                     add("Last Play: end of the game's log (60 lines)", U.Tail(last + ".log", 60));
                 }
@@ -276,6 +304,8 @@ namespace Ltl
                 if (test != null)
                 {
                     var label = Path.GetFileNameWithoutExtension(test.Name); label = label.Substring(0, label.Length - "-ztrx".Length);
+                    add("Last benchmark: crash record", U.Lines(Lab.R(label + "-crash.txt")));
+                    add("Last benchmark: settings the game was started with", AskedOf(label).Select(Setting));
                     add("Last benchmark: end of the game's log (60 lines)", new[] { "Test: " + label }.Concat(U.Tail(Lab.R(label + "-ztrx.log"), 30)).Concat(U.Tail(Lab.R(label + "-ztrx.err"), 30)));
                 }
                 add("Start-up self-test and PC state", U.Lines(Lab.R("startup-check.txt")).Concat(U.Tail(Lab.R("pc-state.txt"), 1)));
@@ -310,7 +340,7 @@ namespace Ltl
         {
             var r = Make(bug ? "user-bug" : "user-request", Cut(title, TitleMax), build, exe, "", "", null);
             r["title"] = Say(Cut(title, TitleMax), TitleMax); r["message"] = Say(Cut(message, MessageMax), MessageMax);
-            var kept = (logs ?? new List<KeyValuePair<string, string>>()).Take(8).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList(); r["logs"] = kept;
+            var kept = (logs ?? new List<KeyValuePair<string, string>>()).Take(LogsMax).Select(l => (object)new Dictionary<string, object> { ["name"] = l.Key, ["text"] = Scrub(l.Value) }).ToList(); r["logs"] = kept;
             r["fingerprint"] = Hash(Guid.NewGuid().ToString());   // (each its own issue: never merged with another)
             // (letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its older half until the relay takes the report)
             while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && kept.Cast<Dictionary<string, object>>().OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
@@ -381,6 +411,16 @@ namespace Ltl
         // An open issue labelled build-bug about this build (its name in the title), or null.
         public static Issue BuildBug(string build, List<Issue> issues) => string.IsNullOrEmpty(build) ? null : issues.FirstOrDefault(i => i.State == "open" && i.Labels.Contains("build-bug") && Regex.IsMatch(i.Title, @"(^|[\s\[(])" + Regex.Escape(build) + @"($|[\s\]):,])", RegexOptions.IgnoreCase));
         // A sample, for the first time reports are turned on (what a report holds).
-        public static string Sample() => Json.Write(Make("settings", "Upscaler mode", "example-1.0.0", null, "VICTORY_UPSCALER_MODE=quality", "draws at ×0.580 of the shown size: mode balanced", new[] { "INFO dlss: made render=1485x835 output=2560x1440" }, "(your note, if you add one)"));
+        public static string Sample()
+        {
+            var r = Make("crash", "crash: the graphics card dropped the game", "example-1.0.0", null, "", "the graphics card dropped the game (device removed): the build sent the card something it refused, or the driver was reset", new[] { "exit code: 0x887a0005 (-2005270523)" }, "(your note, if you add one)");
+            string hw(string k) { try { return Os.Pc.Hardware().TryGetValue(k, out var v) ? Convert.ToString(v) : null; } catch (NotOnThisSystem) { return null; } }
+            r["cpu"] = Say(hw("cpu"), 200); r["ram"] = hw("ram_gb") + " GB";
+            var o = new List<KeyValuePair<string, string>>();
+            Add(o, "Crash record", new[] { "crash record of example-1.0.0", "likely cause: the graphics card dropped the game (device removed)", "exit code: 0x887a0005 (-2005270523)", "card at the end: 98% busy, the game held 11200 MB of video memory" });
+            Add(o, "Settings the game was started with", new[] { "VICTORY_UPSCALER_MODE=quality", "VICTORY_FRAME_GENERATION=off" });
+            Add(o, "End of the game's log (60 lines)", new[] { "INFO dlss: made render=1485x835 output=2560x1440", "ERROR gpu: DXGI_ERROR_DEVICE_REMOVED" });
+            r["logs"] = AsSent(o); return Json.Write(r);
+        }
     }
 }

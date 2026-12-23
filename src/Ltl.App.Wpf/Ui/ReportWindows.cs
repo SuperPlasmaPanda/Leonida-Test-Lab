@@ -3,6 +3,7 @@
 //   AddBugButton  the bug button in the title bar (both modes): opens BugForm
 //   BugForm       a bug or a request in the person's own words, recent logs attached (BugReport.MakeUser)
 //   AskReports    the first-start question: may the Lab send automatic reports? (asked by AskReportsLater, Trail.cs)
+//   AskFullReports  once, of a person whose yes was to short reports: may a crash report hold the log's end and the settings too?
 //   ReportView    one report, or several, as folding sections: a summary, the log lines, every log, the JSON as sent
 //   ReportsWindow every report on this PC: waiting and sent (Settings > See reports)
 using System;
@@ -179,8 +180,8 @@ namespace Ltl
             var w = LabFrame("Bug reports", 600, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
             var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             sp.Children.Add(Heading("Help fix bugs?"));
-            sp.Children.Add(Gap(Para("Send short, anonymous reports when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
-            var g = Lists(new[] { "The build and setting", "A few log lines", "Card, driver, " + Os.Name }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
+            sp.Children.Add(Gap(Para("Send anonymous reports to the Test Lab's public GitHub page when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
+            var g = Lists(new[] { "The build and setting", "The settings of a crashed game", "The end of the game's log", "Card, CPU, RAM, driver, " + Os.Name }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
             sp.Children.Add(Gap(Card(g, 12), 12));
             sp.Children.Add(Gap(Para(StatsWhy), 12));
             var example = LinkBtn("Example"); var statsEx = LinkBtn("Stats example"); var no = Act("No thanks"); var only = Act("Bug reports only"); var yes = Act("Reports and stats", true);
@@ -189,7 +190,7 @@ namespace Ltl
             no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0", ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
             void say(bool stats)
             {
-                Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["SendBugReports"] = "1", ["StatsAsked"] = "1", ["ShareStats"] = stats ? "1" : "0" }); w.Close();
+                Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["ReportsFull"] = "1", ["SendBugReports"] = "1", ["StatsAsked"] = "1", ["ShareStats"] = stats ? "1" : "0" }); w.Close();
                 System.Threading.Tasks.Task.Run(() => { BugReport.SendPending(); Stats.SendPending(); });
             }
             only.Click += (s, e) => say(false); yes.Click += (s, e) => say(true);
@@ -211,6 +212,22 @@ namespace Ltl
             var a = list("In it", "\uE73E", GoodC, inIt); var b = list("Never in it", "\uE711", BadC, never);
             Grid.SetColumn(b, 2); g.Children.Add(a); g.Children.Add(b);
             return g;
+        }
+
+        // Once, for a person who turned bug reports on when they held only a few log lines (before 3.0.3): may they hold more now?
+        void AskFullReports()
+        {
+            var w = LabFrame("Bug reports", 500, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+            sp.Children.Add(Heading("Send more about a crash?"));
+            sp.Children.Add(Gap(Para("Thanks for sending bug reports. They often didn't say enough to find out why a build crashed, so they can now hold more. They are public, on the Test Lab's GitHub page."), 6));
+            sp.Children.Add(Gap(Card(Lists(new[] { "The whole crash record", "The settings of the game", "The end of the game's log", "Your CPU and RAM" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" }), 12), 12));
+            var example = LinkBtn("Example"); var no = Act("Keep them short"); var yes = Act("Yes, send more", true);
+            example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });
+            void say(string full) { Lab.SetMany(new Dictionary<string, string> { ["ReportsFullAsked"] = "1", ["ReportsFull"] = full }); w.Close(); }
+            no.Click += (s, e) => say("0"); yes.Click += (s, e) => say("1");
+            sp.Children.Add(Footer(example, no, yes));
+            yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (as the first-start question: only a button that was picked answers)
         }
 
         // Once, for a person who said yes to bug reports before the stats were asked about: just the stats.
@@ -266,7 +283,7 @@ namespace Ltl
             o.Add(Section("Summary", KindName(S("kind")), null, Facts(new[] {
                 (user ? "Title" : "Check", user ? S("title") : S("check")), ("Asked", S("asked")), ("Log says", S("log_says")),
                 ("Build", build), ("Test Lab", $"{S("lab_version")}" + (string.IsNullOrEmpty(S("self_test")) ? "" : $"  ·  self-test {S("self_test")}")),
-                ("PC", string.Join(", ", new[] { S("gpu"), S("driver") == null ? null : "driver " + S("driver"), S("windows") ?? S("system") }.Where(x => !string.IsNullOrEmpty(x)))), ("Note", S("note")) }), openFirst));
+                ("PC", string.Join(", ", new[] { S("gpu"), S("driver") == null ? null : "driver " + S("driver"), S("windows") ?? S("system"), S("cpu"), S("ram") }.Where(x => !string.IsNullOrEmpty(x)))), ("Note", S("note")) }), openFirst));
             if (user) o.Add(Section("Your message", null, null, Para(S("message") ?? "", TxtC), true));
             var proof = Json.L(r, "proof").Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
             if (proof.Count > 0) o.Add(Section("Log lines", $"{proof.Count} line{(proof.Count == 1 ? "" : "s")}", null, Mono(string.Join("\n", proof)), true));

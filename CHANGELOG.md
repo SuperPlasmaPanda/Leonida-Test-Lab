@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 3.0.3
 
 A read of all the Test Lab's code from start to end, and the bugs it turned up. The ones you may have met:
 
@@ -23,6 +23,16 @@ Play and builds
 - Your save for Play is never half a copy
 - A build you unpack into the Builds folder shows up within seconds. It could take 5 minutes
 - The window no longer stops every 20 seconds on a PC with an NVIDIA card
+
+- "Warm up shaders" works for LMB, Nerr and other builds that keep their list in a cache folder. It stopped with "unexpected argument"
+- A build you add gets the name you type, also when its program lies in a deeper folder (Nerr 6.0 was added as "runtime")
+- The settings check no longer takes a memory setting with CAP in its name for a frame cap, and a missing upscaler that isn't DLSS is no longer called DLSS
+- NVIDIA: Tequila's shader memory setting is written with the value it asks for
+
+Bug reports
+- A crash report now holds the whole crash record, the settings the game was started with, the last 60 lines of the game's log, and your processor and memory, so a build's crash can be traced. Reports are public, so names and folders are taken out first
+- If you had bug reports on, you are asked once whether they may hold this. Until you say yes, they stay as short as before
+- The bug button sends the crash record and the settings of the last Play and the last benchmark too
 
 Your private details
 - Folder names, gamertags, Steam and Xbox account numbers and tokens no longer slip into public bug reports or onto the results board

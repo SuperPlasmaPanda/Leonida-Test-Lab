@@ -256,7 +256,7 @@ namespace Ltl
                 // (Windows takes only a window that was shown as a question's owner, and the self-test never shows the main one: a small stand-in off the screen is it)
                 var main = ui.win; var owner = new Window { Resources = main.Resources, Width = 80, Height = 40, Left = -4000, Top = -4000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false };
                 owner.Show(); ui.win = owner;
-                try { foreach (var ask in new Action[] { ui.AskReports, ui.AskStats })
+                try { foreach (var ask in new Action[] { ui.AskReports, ui.AskFullReports, ui.AskStats })
                 {
                     ask(); var w = ui.reportsAsk;
                     try

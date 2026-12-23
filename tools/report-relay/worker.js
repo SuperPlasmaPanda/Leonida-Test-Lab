@@ -79,7 +79,7 @@ export function validate(r) {
   // (a text that is too long is cut, never refused: the Lab tries a refused report again and again, and those behind it wait)
   const str = (k, max) => (r[k] == null ? "" : typeof r[k] === "string" ? scrub(r[k].trim()).slice(0, max) : null);
   const out = { schema: 1, kind: r.kind, fingerprint: r.fingerprint, lab_id: r.lab_id, lab_version: r.lab_version };
-  for (const [k, max] of [["created", 40], ["build", 120], ["build_name", 120], ["build_version", 60], ["build_fingerprint", 16], ["check", 200], ["asked", 1000], ["log_says", 1000], ["gpu", 200], ["driver", 60], ["windows", 200], ["self_test", 500], ["note", 1000]]) {
+  for (const [k, max] of [["created", 40], ["build", 120], ["build_name", 120], ["build_version", 60], ["build_fingerprint", 16], ["check", 200], ["asked", 1000], ["log_says", 1000], ["gpu", 200], ["driver", 60], ["windows", 200], ["cpu", 200], ["ram", 40], ["self_test", 500], ["note", 1000]]) {
     const v = str(k, max); if (v === null) return "bad " + k; out[k] = v;
   }
   if (!out.check) return "no check";
@@ -88,10 +88,10 @@ export function validate(r) {
     if (t === null) return "bad title"; if (m === null) return "bad message";
     if (!t) return "no title"; if (!m) return "no message";
     out.title = t; out.message = m;
-    const logs = r.logs == null ? [] : r.logs;
-    if (!Array.isArray(logs) || logs.length > 8 || logs.some(l => !l || typeof l.name !== "string" || typeof l.text !== "string")) return "bad logs";
-    out.logs = logs.map(l => ({ name: scrub(l.name).slice(0, 80), text: scrub(l.text).slice(-7000) }));
   }
+  const logs = r.logs == null ? [] : r.logs;
+  if (!Array.isArray(logs) || logs.length > 12 || logs.some(l => !l || typeof l.name !== "string" || typeof l.text !== "string")) return "bad logs";
+  out.logs = logs.map(l => ({ name: scrub(l.name).slice(0, 80), text: scrub(l.text).slice(-7000) }));
   const proof = r.proof == null ? [] : r.proof;
   if (!Array.isArray(proof) || proof.length > 5 || proof.some(p => typeof p !== "string")) return "bad proof";
   out.proof = proof.map(p => scrub(p).slice(0, 400));
@@ -111,33 +111,37 @@ const plain = s => quiet(s).replace(/</g, "&lt;");
 const cell = s => plain(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
 const BODY_MAX = 65000;   // (GitHub takes 65536 letters)
 const lastOf = (s, n) => n > 0 ? s.slice(-n) : "";
+const pcFacts = r => [
+  `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
+  ...(r.cpu || r.ram ? [`| Processor and memory | ${[r.cpu, r.ram].filter(Boolean).map(cell).join(", ")} |`] : []),
+];
+const folded = (r, keep) => (r.logs || []).flatMap(l => [`<details><summary>${cell(l.name)}</summary>`, "", "```", lastOf(quiet(l.text), keep), "```", "</details>", ""]);
 const userBody = (r, keep) => [
   `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
   ...plain(r.message).split(/\r?\n/).map(l => "> " + l), "",
   "| | |", "|---|---|",
   ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`] : []),
   `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
-  `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`, "",
-  ...(r.logs || []).flatMap(l => [`<details><summary>${cell(l.name)}</summary>`, "", "```", lastOf(quiet(l.text), keep), "```", "</details>", ""]),
+  ...pcFacts(r), "",
+  ...folded(r, keep),
+  `fingerprint: ${r.fingerprint}`,
+  ].join("\n");
+const autoBody = (r, keep) => [
+  `Automatic ${r.kind} report from the Leonida Test Lab.`, "",
+  "| | |", "|---|---|",
+  `| Check | ${cell(r.check)} |`, `| Asked | ${cell(r.asked)} |`, `| The log says | ${cell(r.log_says)} |`,
+  `| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`,
+  `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
+  ...pcFacts(r),
+  ...(r.note ? [`| Note | ${cell(r.note)} |`] : []), "",
+  "Log lines:", "```", ...r.proof.map(quiet), "```", "",
+  ...folded(r, keep),
   `fingerprint: ${r.fingerprint}`,
   ].join("\n");
 
 export function body(r) {
-  if (USER.includes(r.kind)) {
-    const whole = userBody(r, 7000);   // (too long: each log keeps its newest part)
-    return whole.length <= BODY_MAX ? whole : userBody(r, Math.floor((BODY_MAX - userBody(r, 0).length) / r.logs.length));
-  }
-  return [
-    `Automatic ${r.kind} report from the Leonida Test Lab.`, "",
-    "| | |", "|---|---|",
-    `| Check | ${cell(r.check)} |`, `| Asked | ${cell(r.asked)} |`, `| The log says | ${cell(r.log_says)} |`,
-    `| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`,
-    `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
-    `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
-    ...(r.note ? [`| Note | ${cell(r.note)} |`] : []), "",
-    "Log lines:", "```", ...r.proof.map(quiet), "```", "",
-    `fingerprint: ${r.fingerprint}`,
-  ].join("\n");
+  const make = USER.includes(r.kind) ? userBody : autoBody, whole = make(r, 7000);   // (too long: each log keeps its newest part)
+  return whole.length <= BODY_MAX ? whole : make(r, Math.floor((BODY_MAX - make(r, 0).length) / r.logs.length));
 }
 
 async function sha(s) {
@@ -279,7 +283,7 @@ async function answer(req, env, ctx) {
     if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
     if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
     pcs.push(pc);
-    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
+    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}${[v.cpu, v.ram].filter(Boolean).map(t => ", " + t).join("")}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
     if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
     return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
   }

@@ -239,6 +239,27 @@ namespace Ltl
                 }
                 finally { foreach (var f in Directory.GetFiles(BugReport.Sent, "*cap*.json")) File.Delete(f); }
             });
+            step("crash report: holds the whole record, the settings and the end of the game's log, with no name or folder in them", () =>
+            {
+                var log = Path.Combine(Path.GetTempPath(), "ltl-crash-log-" + Guid.NewGuid().ToString("N") + ".log");
+                try
+                {
+                    File.WriteAllLines(log, Enumerable.Range(1, 200).Select(i => "line " + i).Append(@"ERROR lost C:\Users\someone\Secret stuff\x.pak"));
+                    var record = new[] { "crash record of x", "likely cause: y", "game started: 1", "noticed: 2", "card at the end: 98% busy", "windows memory at the end: 40% of the commit limit", "Windows: a", "Windows: b", "exception: 0xc0000005 in larp.exe", Crash.LastLines, "  line 200" };
+                    if (!BugReport.Signs(record).Take(5).Any(l => l.StartsWith("exception: "))) throw new Exception("the exception is not among the first lines");
+                    var logs = BugReport.CrashLogs(record, new[] { "VICTORY_UPSCALER=dlss", "LARP_USER=Secret Name", @"LARP_DATA=C:\Games\Secret stuff\data" }, log); string text(string name) => logs.First(l => l.Key.StartsWith(name)).Value;
+                    if (logs.Count != 3 || !text("Crash record").Contains("exception: ") || text("Crash record").Contains("line 200")) throw new Exception("the record: " + text("Crash record"));
+                    if (!text("Settings").Contains("VICTORY_UPSCALER=dlss") || !text("End of").Contains("line 200") || !text("End of").Contains("ERROR lost") || text("End of").Contains("line 100\n")) throw new Exception("the settings or the log's end are wrong");
+                    if (logs.Any(l => l.Value.Contains("Secret") || l.Value.Contains("someone"))) throw new Exception("a name or a folder is in it: " + string.Join(" | ", logs.Select(l => l.Value)));
+                    // (a game that left no log: the record goes whole)
+                    if (!BugReport.CrashLogs(record, new string[0], log + ".none").Single().Value.Contains("line 200")) throw new Exception("the record lost its last lines");
+                    // (a yes from before 3.0.3 was to a few log lines)
+                    var was = (Lab.Get("SendBugReports", "0"), Lab.Get("ReportsFull", "0"));
+                    try { Lab.Set("SendBugReports", "1"); Lab.Set("ReportsFull", "0"); if (BugReport.Full || BugReport.Make("crash", "c", "b", null, "", "", null).ContainsKey("cpu")) throw new Exception("an old yes sends more than it was given for"); }
+                    finally { Lab.Set("SendBugReports", was.Item1); Lab.Set("ReportsFull", was.Item2); }
+                }
+                finally { File.Delete(log); }
+            });
             step("bug report scrubber: every short form of an IPv6 address goes, as on the relay; times, versions, ratios and C++ names stay", () =>
             {
                 foreach (var (from, to) in new[] {

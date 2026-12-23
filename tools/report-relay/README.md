@@ -8,7 +8,7 @@ PC holds a GitHub key.
 
 What it does with a report:
 
-1. Refuses anything that is not a report: wrong shape, unknown kind, over 256 KB, more than 5 log lines. A text that is only too long is cut.
+1. Refuses anything that is not a report: wrong shape, unknown kind, over 256 KB, more than 5 log lines or 12 logs. A text that is only too long is cut.
 2. Scrubs it again (paths, emails, network and MAC addresses, Windows account ids), whatever the Lab already did.
 3. Limits one address to 20 automatic reports and 30 written with the bug button a day, counted apart. Only a salted hash of the address and the day is kept, for a day.
 4. Looks for an open issue labelled `auto-report` whose body holds the report's fingerprint

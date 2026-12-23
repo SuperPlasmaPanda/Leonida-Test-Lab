@@ -63,7 +63,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "3.0.2";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
+        public const string Version = "3.0.3";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
         // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
         // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
         public static bool TestCopy;
@@ -236,7 +236,7 @@ namespace Ltl
                 run["counted"] = false; run["integrity_issue"] = invalid; U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
                 U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {invalid}"); Runner.Event($"{label}: not counted: {invalid}");
             }
-            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe);   // (only when the person turned bug reports on)
+            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe, BugReport.AskedOf(label), Path.Combine(dir, "game-log.txt"));   // (only when the person turned bug reports on)
             Stats.FromRun(dir, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
             if (rn != "warm") Community.FromRun(dir, label);   // (only when the person turned Share my benchmark results on, and only a fair, uncapped run)
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))

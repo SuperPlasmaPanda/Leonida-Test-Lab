@@ -65,15 +65,17 @@ namespace Ltl
         // (stats: asked once of a person who already said yes to bug reports; one who said no is not asked again)
         static bool NeedReportsAsk => Lab.Get("ReportsAsked", "0") != "1" && !BugReport.On;
         static bool NeedStatsAsk => BugReport.On && Lab.Get("StatsAsked", "0") != "1" && !Stats.On;
+        // (more in a crash report: asked once of a person whose yes was to a few log lines)
+        static bool NeedFullAsk => BugReport.On && !BugReport.Full && Lab.Get("ReportsFullAsked", "0") != "1";
         void AskReportsLater()
         {
-            if (!NeedReportsAsk && !NeedStatsAsk) return;
+            if (!NeedReportsAsk && !NeedStatsAsk && !NeedFullAsk) return;
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             t.Tick += (s, e) =>
             {
-                if (!NeedReportsAsk && !NeedStatsAsk) { t.Stop(); return; }
+                if (!NeedReportsAsk && !NeedStatsAsk && !NeedFullAsk) { t.Stop(); return; }
                 if (reportsAsk != null || Runner.Current != null || Runner.Warming != null || (playProc != null && !playProc.HasExited) || U.PlayingNow() || win.OwnedWindows.Count > 0 || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
-                t.Stop(); if (NeedReportsAsk) AskReports(); else AskStats();
+                t.Stop(); if (NeedReportsAsk) AskReports(); else if (NeedFullAsk) AskFullReports(); else AskStats();
             };
             t.Start();
         }

@@ -5,7 +5,7 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The Play page: one card per build"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.2"><b>Download 3.0.2</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.3"><b>Download 3.0.3</b></a> ·
   <a href="#new-in-30">New in 3.0</a> ·
   <a href="#first-benchmark">First benchmark</a> ·
   <a href="#play">Play</a> ·
@@ -74,17 +74,17 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Get the file for your system from the [3.0.2 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.2).
+Get the file for your system from the [3.0.3 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.0.3).
 
 **Windows 10 or 11**
 
-1. Download `Leonida-Test-Lab-3.0.2.zip`.
+1. Download `Leonida-Test-Lab-3.0.3.zip`.
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 
 **Linux (64-bit)**
 
-1. Download `leonida-test-lab-3.0.2-linux-x64.tar.gz`.
+1. Download `leonida-test-lab-3.0.3-linux-x64.tar.gz`.
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 
@@ -261,7 +261,8 @@ The map of every analysis feature is [FEATURES.md](FEATURES.md).
   are off until you turn them on: automatic bug reports, anonymous stats (which builds crash on which
   cards, how long warm-ups take), and your benchmark results for the community board. The first start
   asks once about the reports and the stats, with an example of each, and Settings changes all three
-  any time. None of them carries your name, your PC's name, folders, saves or pictures. Apart from
+  any time. Bug reports are public, on this page's Issues; one about a crash also holds the game's
+  settings and the last 60 lines of its log. None of them carries your name, your PC's name, folders, saves or pictures. Apart from
   that the Test Lab only goes online to add or update a build or a build pack, compile one, get a tool
   or check for its own update, and it says where from.
 - **One permission prompt (Windows).** The first benchmark of a session asks once, for a small helper
