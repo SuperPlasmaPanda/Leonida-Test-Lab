@@ -296,7 +296,7 @@ namespace Ltl
             var write = Act("Report a bug or request…"); write.Click += (s, e) => { w.Close(); BugForm(); };
             var foot = (FrameworkElement)Footer(null, write, close); foot.Margin = new Thickness(24, 16, 24, 24); DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
 
-            List<string> files(string d) => Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(File.GetLastWriteTime).Take(30).ToList() : new List<string>();
+            List<string> files(string d) => Directory.Exists(d) ? Directory.GetFiles(d, "*.json").OrderByDescending(File.GetLastWriteTime).ToList() : new List<string>();
             var waiting = files(BugReport.Outbox); var sent = files(BugReport.Sent);
             var chips = new WrapPanel { Margin = new Thickness(24, 20, 24, 16) };
             void chip(string text, string color) { var b = new Border { Background = Brush(RaisedC), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 8, 0), Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush(color) } }; chips.Children.Add(b); }
@@ -307,9 +307,10 @@ namespace Ltl
             DockPanel.SetDock(chips, Dock.Top); dock.Children.Add(chips);
 
             var list = new StackPanel { Margin = new Thickness(24, 0, 24, 0) };
-            foreach (var (f, isSent) in waiting.Select(f => (f, false)).Concat(sent.Select(f => (f, true))))
+            foreach (var (f, isSent) in waiting.Take(30).Select(f => (f, false)).Concat(sent.Take(30).Select(f => (f, true))))
             {
-                if (!(Json.Parse(U.Read(f)) is Dictionary<string, object> r)) continue;
+                object read = null; try { read = Json.Parse(U.Read(f)); } catch { }   // (cut off by a power cut)
+                if (!(read is Dictionary<string, object> r)) continue;
                 var name = Json.S(r, "title") ?? Json.S(r, "check") ?? Path.GetFileName(f); var b = Json.S(r, "build");
                 var inner = new StackPanel(); foreach (var s in Sections(r, true).Skip(0)) { s.Background = Brush("#1A1623"); inner.Children.Add(s); }
                 list.Children.Add(Section(name + (string.IsNullOrEmpty(b) ? "" : "  ·  " + b), isSent ? "sent " + File.GetLastWriteTime(f).ToString("d MMM HH:mm") : "waiting", isSent ? Txt3C : WarnC, inner, false));
