@@ -271,6 +271,71 @@ namespace Ltl
                 } }
                 finally { ui.win = main; owner.Close(); }
             });
+            step("Benchmark window: every tick, choice and list, in every combination of the ticks, queues what it shows", () =>
+            {
+                var home = Path.Combine(Lab.Data, "selftest-builds"); Directory.CreateDirectory(home); var saved = new List<string>(); var stores = Path.Combine(Lab.Data, "Benchmark presets", "files"); var had = Directory.Exists(stores) ? Directory.GetDirectories(stores) : new string[0];
+                // one build of every kind known here, and two forks no pack names: one that knows the frame settings' words and one that does not
+                var kinds = Engine.All.Select(e => (Dir: "of-" + e.Name, Exe: e.Exes.First(x => Os.Name == "Windows" || !x.EndsWith(".exe") || e == Engine.Victory), Words: "")).Concat(new[] { (Dir: "fork-a-1.0", Exe: Os.Name == "Windows" ? "forka.exe" : "forka", Words: " --execute FORKA_GAME_DIR FORKA_VSYNC FORKA_FRAME_PACING unlimited "), (Dir: "fork-b-1.0", Exe: Os.Name == "Windows" ? "forkb.exe" : "forkb", Words: " --execute FORKB_GAME_DIR ") }).ToList();
+                var main = ui.win; var pick = ui.ui["BuildBox"]; Window owner = null; int tried = 0;
+                try
+                {
+                    var builds = kinds.Select(x => { var dir = Path.Combine(home, x.Dir); Directory.CreateDirectory(dir); var f = Path.Combine(dir, x.Exe); var b = new byte[(1 << 20) + 256]; using (var s = File.OpenRead(Environment.ProcessPath)) s.ReadExactly(b, 0, 64); Encoding.ASCII.GetBytes(x.Words).CopyTo(b, 4096); File.WriteAllBytes(f, b); if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); return new KnownBuild { Name = x.Dir, Dir = dir, Exe = f, Args = "", Settings = new string[0] }; }).ToList();
+                    foreach (var b in builds) Community.CommunityLines(Engine.OfExe(b.Exe).Env, w => ExeWords.Has(b.Exe, w, true));   // (read now: the window reads a program behind the scenes)
+                    owner = new Window { Resources = main.Resources, Width = 80, Height = 40, Left = -4000, Top = -4000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false }; owner.Show();
+                    main.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); ui.win = owner;   // (what the refresh above left for later is about the main window)
+                    ui.ui["BuildBox"] = new ComboBox { ItemsSource = builds, SelectedIndex = 0 };
+                    ui.BenchmarkDialog(false, (d, asked) =>
+                    {
+                        d.W.WindowStartupLocation = WindowStartupLocation.Manual; d.W.Left = -4000; d.W.Top = -4000; d.W.ShowActivated = false; d.W.Show(); d.W.UpdateLayout();
+                        var all = new List<ButtonBase>(); Action<DependencyObject> walk = null; walk = o => { if (o is CheckBox || o is RadioButton) all.Add((ButtonBase)o); for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++) walk(VisualTreeHelper.GetChild(o, i)); }; walk(d.W);
+                        var ticks = all.OfType<CheckBox>().ToList(); var choices = all.OfType<RadioButton>().Where(x => x.GroupName != "test").ToList(); var build = d.Get<ComboBox>("Build"); var route = d.Get<ComboBox>("Route"); var box = d.Get<TextBox>("Settings"); var preset = d.Get<ComboBox>("Preset");
+                        if (ticks.Count < 4 || choices.Count < 7) throw new Exception($"{ticks.Count} ticks and {choices.Count} choices found in the window");
+                        bool On(string n) => ((ToggleButton)d.W.FindName(n)).IsChecked == true; string last = "";
+                        void Settle() => d.W.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background);   // (Avalonia tells of changed text a moment later)
+                        void Look()
+                        {
+                            Settle(); tried++; var a = asked(); string now = $"{last}: {string.Join(", ", all.Where(x => ((ToggleButton)x).IsChecked == true).Select(x => x.Content))}\n{box.Text}"; void Is(bool ok, string what) { if (!ok) throw new Exception(what + " after " + now); }
+                            Is(a.Problem == null, "refused (" + a.Problem + ")"); var files = BenchmarkFiles(a); var f = files.Last(); var plan = Runner.PlanOf(f); var b = builds[build.SelectedIndex];
+                            Is(files.Count == SegIndex(d.Get<Panel>("Runs")) + 1 + (On("Warm") ? 1 : 0) && Runner.IsWarmUp(files[0][0]) == On("Warm"), "another number of runs");
+                            Is(f.Contains("REPO=" + b.Dir) && f.Contains("ARGS=--console " + (On("ModeS") ? "series-s" : "series-x")), "another build or console");
+                            Is((plan.Wpr != "") == On("RecordWpr") && f.Contains("WPR_CSV=1") == On("ExportWprCsv"), "another recording: \"" + plan.Wpr + "\"");
+                            var its = Community.CommunityLines(Engine.OfExe(b.Exe).Env, w => ExeWords.Has(b.Exe, w)); Is(f.Contains("COMMUNITY=1") == On("CommunityRun") && (!On("CommunityRun") || its.All(f.Contains)), "another Community test (" + string.Join(" ", its) + ")");
+                            var flown = Path.GetFileNameWithoutExtension(U.Key(f, "ROUTE") ?? ""); Is((flown != "") == On("TestFlight") && (flown == "" || flown == (string)((ComboBoxItem)route.SelectedItem).Tag), "another route: " + flown);
+                            var keys = f.Skip(1).Select(QueueCheck.Key).ToList(); Is(keys.Distinct().Count() == keys.Count, "a line twice");
+                        }
+                        void Press(ButtonBase x) { if (!x.IsEnabled) return; last = "pressing " + x.Content; Shell.Press(x); Look(); }
+                        Look(); int turn = 0;
+                        for (int k = 0; k < builds.Count; k++)
+                            foreach (var fly in new[] { false, true })
+                            {
+                                last = "the build " + builds[k].Name; build.SelectedIndex = k; Look(); Press((ButtonBase)d.W.FindName(fly ? "TestFlight" : "TestDeck")); if (fly && !On("TestFlight")) continue;   // (no route on this PC)
+                                for (int i = 1; i <= 1 << ticks.Count; i++)
+                                {
+                                    Press(ticks[Math.Min(System.Numerics.BitOperations.TrailingZeroCount(i), ticks.Count - 1)]);   // (one tick a step, until every combination was there)
+                                    Press(choices[turn++ % choices.Count]); if (fly && route.Items.Count > 1) { last = "the next route"; route.SelectedIndex = turn % route.Items.Count; Look(); }
+                                }
+                            }
+                        // saved as a preset and picked again, every tick on or off: the same is queued; then the other test, or another build, picked over it
+                        foreach (var fly in new[] { false, true }) foreach (var on in new[] { true, false })
+                        {
+                            preset.SelectedIndex = 0; build.SelectedIndex = 0; Press((ButtonBase)d.W.FindName(fly ? "TestFlight" : "TestDeck")); if (fly && !On("TestFlight")) continue;
+                            foreach (var t in ticks) if ((t.IsChecked == true) != on) Press(t);
+                            var a = asked(); var n = "selftest-" + Guid.NewGuid().ToString("N").Substring(0, 12); saved.Add(n); BenchmarkPreset.Save(n, a.Mode, a.Settings, a.Tree);
+                            preset.ItemsSource = new[] { "Current settings", n }; last = "a saved preset"; preset.SelectedIndex = 1; Look(); if (!asked().Settings.Contains("BENCHMARK_PRESET=" + n)) throw new Exception("the preset picked is not the one queued");
+                            Press((ButtonBase)d.W.FindName(fly ? "TestDeck" : "TestFlight")); if (asked().Settings.Any(l => l.StartsWith("INPUT_SCRIPT="))) throw new Exception("another test picked over a preset keeps its script: " + box.Text);
+                            last = "another build over a preset"; build.SelectedIndex = builds.Count - 1; Look(); preset.SelectedIndex = 0;
+                        }
+                        // a preset of a Community test, picked for a build with other setting names: the box says what the run is
+                        preset.SelectedIndex = 0; box.Text = "OTHER_FRAME_RATE=unlimited\r\nTIMER=0\r\nCOMMUNITY=1"; Settle(); if (!On("CommunityRun")) throw new Exception("a Community test with the box unticked"); Shell.Press(d.Get<CheckBox>("CommunityRun")); last = "the Community tick out of a preset"; Look();
+                    });
+                    log.Add($"      {tried} states of the window, {builds.Count} kinds of build");
+                }
+                finally
+                {
+                    ui.win = main; ui.ui["BuildBox"] = pick; owner?.Close(); Directory.Delete(home, true);
+                    foreach (var n in saved) File.Delete(Path.Combine(Lab.Data, "Benchmark presets", n + ".json")); if (Directory.Exists(stores)) foreach (var x in Directory.GetDirectories(stores).Except(had)) Directory.Delete(x, true);
+                }
+            });
             step("agent files", () => { WriteAgentFiles(); if (Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))) == null) throw new Exception(".mcp.json not readable"); log.Add("      " + U.Read(Path.Combine(Lab.Root, ".mcp.json")).Replace("\n", " ").Replace("  ", " ")); log.Add("      AGENTS.md has this PC's path: " + U.Read(Path.Combine(Lab.Root, "AGENTS.md")).Contains(Words.LabProgram)); });
             step("frame detail", () =>
             {

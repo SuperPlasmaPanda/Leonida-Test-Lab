@@ -55,13 +55,15 @@ namespace Ltl
 
         // A left click at a point of a window's content, made inside the app so the person's mouse is never moved; what was
         // clicked, null: nothing there. (A button is pressed as a button: its own Click, the way a person's click ends.)
+        // (Press: a button, tick or choice pressed as a person's click presses it)
+        public static void Press(ButtonBase b) => typeof(ButtonBase).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
         public static string Click(FrameworkElement root, Point at)
         {
             var hit = root.InputHitTest(at); if (hit == null) return null;
             var up = hit as DependencyObject; while (up != null && !(up is ButtonBase)) up = Above(up);
             if (up is ButtonBase b)
             {
-                typeof(ButtonBase).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
+                Press(b);
                 return "pressed " + (b.Name ?? b.GetType().Name);
             }
             foreach (var ev in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent }) hit.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev });

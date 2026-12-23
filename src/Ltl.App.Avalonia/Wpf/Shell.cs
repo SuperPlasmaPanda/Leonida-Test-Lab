@@ -90,12 +90,14 @@ namespace Ltl
         }
 
         // ---------------- a click made inside the app ----------------
+        // A button, tick or choice pressed as a person's click presses it.
+        public static void Press(Button b) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
         public static string Click(FrameworkElement root, Point at)
         {
             if (root.InputHitTest(at) is not Visual hit) return null;
             if (hit.FindAncestorOfType<Button>(true) is { } b)
             {
-                typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
+                Press(b);
                 return "pressed " + (b.Name ?? b.GetType().Name);
             }
             var on = hit.FindAncestorOfType<UIElement>(true); var top = TopLevel.GetTopLevel(on); var where = root.TranslatePoint(at, top) ?? at;
