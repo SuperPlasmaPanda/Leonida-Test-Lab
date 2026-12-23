@@ -151,6 +151,8 @@ namespace Ltl
             return ratio > 0 ? "other" : null;
         }
 
+        // The Lab that measured the run, not the one that sends it: community_share also sends runs from earlier versions, which measured in other ways.
+        static string MeasuredBy(object run) => Json.S(run, "test_lab_version") is string v && Regex.IsMatch(v, @"^\d+\.\d+\.\d+$") ? v : Report.Version;
         public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
@@ -161,7 +163,7 @@ namespace Ltl
             double? r1(string k) => Json.N(fr, k) is double v ? Math.Round(v, 1) : (double?)null;
             var up = new Dictionary<string, object>
             {
-                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
+                ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = MeasuredBy(run), ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
                 ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
