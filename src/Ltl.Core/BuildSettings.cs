@@ -52,7 +52,7 @@ namespace Ltl
 
         // Whether a line of a test asks for generated frames itself: by the setting, in the build's settings file (INI=) or as an argument.
         static readonly Regex Elsewhere = new Regex(@"^INI=(?:.*;)?\s*(?:frame_?gen(?:eration)?|(?:dlss|fsr|xess)_fg)\s*=\s*(?<v>[^;]*)|^ARGS=(?:.*\s)?--frame-?gen(?:eration)?(?:[= ](?<v>[^-\s]\S*))?(?:\s|$)", RegexOptions.IgnoreCase);
-        static bool Asks(string line) => Key(line.Split('=')[0].Trim()) || Elsewhere.Match(line.Trim()) is { Success: true } m && !(m.Groups["v"].Success && Off(m.Groups["v"].Value));
+        static bool Asks(string line) => Key(line.Split('=')[0].Trim()) || Elsewhere.Match(line.Trim()) is { Success: true } m && !(m.Groups["v"].Success && Off(Regex.Replace(m.Groups["v"].Value, @"\s+(#|//).*$", "").Trim().Trim('"', '\'')));   // (a value may stand in quotes, or have a note after it)
 
         // Puts frame generation off into a test's environment and answers what it did (KEY=off, or KEY= for one taken out).
         // tests: the test's own lines. One that sets frame generation itself means it, and nothing is changed.

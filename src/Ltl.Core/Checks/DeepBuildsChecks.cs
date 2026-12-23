@@ -140,6 +140,41 @@ namespace Ltl
                 }
                 finally { Directory.Delete(tree, true); }
             });
+            step("deleting a build takes that build only, not its other versions", () =>
+            {
+                KnownBuild B(string dir, string info = "local build") => new KnownBuild { Name = dir, Info = info, Dir = Path.Combine(Lab.Builds, Paths.Local(dir)), Exe = Path.Combine(Lab.Builds, Paths.Local(dir), "game.exe") };
+                var v9 = B("Darner/0.9"); var v10 = B("Darner/1.0"); var alone = B("Beer/bin/x64"); var top = B("Vodka"); var under = B("Vodka/old");
+                var all = new List<KnownBuild> { v9, v10, alone, top, under, B("Beer/bin", "preset of Beer") };
+                Must(KnownBuild.FolderOf(v10, all) == v10.Dir && KnownBuild.AlsoIn(v10.Dir, v10, all) == null, "one of two versions: " + KnownBuild.FolderOf(v10, all));
+                Must(KnownBuild.FolderOf(alone, all) == Path.Combine(Lab.Builds, "Beer"), "a build alone in its folder: " + KnownBuild.FolderOf(alone, all));
+                Must(KnownBuild.AlsoIn(KnownBuild.FolderOf(top, all), top, all) == under, "a build with another one inside it could be deleted whole");
+            });
+            step("a build's parts and settings are read whatever the folders above it are called", () =>
+            {
+                var root = Path.Combine(Path.GetTempPath(), "ltl-above-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    foreach (var above in new[] { "tools", "linux", "vendor", "target", "targets-old" })
+                    {
+                        var tree = Path.Combine(root, above, "game"); Directory.CreateDirectory(Path.Combine(tree, "crates")); Directory.CreateDirectory(Path.Combine(tree, "target"));
+                        File.WriteAllText(Path.Combine(tree, "crates", "a.rs"), "var(\"ABOVE_ONE\")"); File.WriteAllText(Path.Combine(tree, "target", "b.rs"), "var(\"ABOVE_TWO\")");
+                        File.WriteAllText(Path.Combine(tree, "Cargo.toml"), "[profile.release]\nlto = true\n"); File.WriteAllText(Path.Combine(tree, "libpart.so.1.2.3"), "");
+                        var src = BuildMap.SourceFiles(tree); Must(src.Count == 2 && src.ContainsKey(Path.Combine("crates", "a.rs")), above + ": sources " + string.Join(", ", src.Keys));
+                        Must(BuildMap.Bundled(tree).Count == 1 && BuildMap.HowBuilt(tree, null).ContainsKey("lto"), above + ": parts or release settings not found");
+                        var read = new System.Threading.ManualResetEventSlim(); if (SettingsInfo.FromSource(tree, "ABOVE_", read.Set) == null) read.Wait(10000); var set = SettingsInfo.FromSource(tree, "ABOVE_", null);
+                        Must(set.ContainsKey("ABOVE_ONE") && !set.ContainsKey("ABOVE_TWO"), above + ": settings " + string.Join(", ", set.Keys));
+                    }
+                }
+                finally { Directory.Delete(root, true); }
+            });
+            step("frame generation written as off in quotes, or with a note, does not ask for it", () =>
+            {
+                foreach (var (line, asks) in new[] { ("INI=frame_generation = \"off\"", false), ("INI=frame_gen=off # 2x", false), ("ARGS=--frame-generation=\"off\"", false), ("INI=frame_generation = \"fsr\"", true), ("INI=frame_gen=2x # on", true) })
+                {
+                    var env = new Dictionary<string, string> { ["X_FRAME_GENERATION"] = "on" }; bool put = FrameGenOff.Put("X_", k => true, new[] { line }, env).Count > 0;
+                    Must(put == !asks, line);
+                }
+            });
         }
     }
 }
