@@ -17,7 +17,7 @@ namespace Ltl
     {
         public const int DefaultBudgetGb = 10, KeepFreeGb = 15;
         public static int BudgetGb => Lab.GetInt("CaptureBudgetGB", DefaultBudgetGb, 2, 500);
-        static readonly string[] Kinds = { "*.etl", "*.perf", "*.wpix", "*.rgp", "*.tracy", "*.dmp" };
+        static readonly string[] Kinds = { "*.etl", "*.perf", "*.wpix", "*.rgp", "*.tracy", "*.dmp", "*.core", "*.core.zst", "*.core.lz4", "*.perf.txt" };   // (.core: a crash dump on Linux; .perf.txt: a recording as text for the browser, made again when asked for)
 
         // The raw recordings in Results\Internal: path, bytes, when written. (A recording's symbol folder counts with it.)
         public static List<Tuple<string, long, DateTime>> Files()
