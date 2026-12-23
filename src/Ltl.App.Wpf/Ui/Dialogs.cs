@@ -62,7 +62,7 @@ namespace Ltl
                 if (!(isUrl || isExe || isDir)) { err.Text = $"Paste a link, or pick a folder or the build's {Words.Exe}."; return; }
                 if (n == "") { err.Text = "Give it a name."; return; }
                 string target = isUrl ? System.IO.Path.Combine(Lab.Builds, n) : null;
-                if (isUrl && Lab.QueueFiles(Lab.Queue).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
+                if (isUrl && Lab.QueueFiles(Lab.Queue).Concat(Lab.QueueFiles(Lab.Paused)).Concat(new[] { Lab.R("current-run.txt") }).Any(f => U.Lines(f).Any(l => l.Equals("REPO=" + target, StringComparison.OrdinalIgnoreCase)))) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
                 if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
