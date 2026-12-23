@@ -481,7 +481,8 @@ namespace Ltl
                 if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
                 else { if (!File.Exists(v)) return "No file " + v; lines.AddRange(new[] { "REPO=" + Path.GetDirectoryName(v), "PREBUILT=1", "EXE=" + v }); }
-                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
+                lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x", "FROM=agent" }); if (kinds[0] != "link" && !string.IsNullOrWhiteSpace(S(a, "name"))) lines.Add("SHOWN=" + Regex.Replace(S(a, "name"), @"\s+", " ").Trim());
+                if (kinds[0] != "exe") lines.Add(B(a, "compile") ? "COMPILE=1" : "COMPILE=0");
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
                 return new D { ["queued"] = lines[0], ["name"] = name, ["note"] = "Follow it with wait_for_runs (the label above); then it is in the window's BUILD menu" + (kinds[0] == "link" ? " and in list_builds." : " (list_builds shows only the Builds folder).") };
             });

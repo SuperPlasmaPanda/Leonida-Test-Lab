@@ -168,7 +168,7 @@ namespace Ltl
             // Folders that say nothing about the build are passed over: generic ones (bin, build, ...) and one named after the
             // game program inside (many forks ship <release>\Larp\bin\larp.exe: every one of them would be "Larp").
             var progs = ProgramsIn(t);
-            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || progs.Contains(Leaf(t) ?? ""))
+            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app|runtime)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || progs.Contains(Leaf(t) ?? ""))
             { string up; try { up = Path.GetDirectoryName(t); } catch { break; } if (string.IsNullOrEmpty(up) || up.Length <= 3) break; t = up; }
             return Leaf(t);
         }

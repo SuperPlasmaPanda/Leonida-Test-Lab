@@ -217,6 +217,7 @@ namespace Ltl
                 // which lists a build outside Builds\ only by its exe, would never show it.)
                 else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
                     SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep : lr.Dir, Lines = lr.Lines ?? new string[0] });
+                if (ShownFor(r.Key("REPO"), r.Tree, r.Key("SHOWN")) is string shown) U.SetName(U.BuildName(r.Tree), shown);
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
                 Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
                 // (how it handles its settings, known from the start: BuildSettings)
@@ -1035,6 +1036,16 @@ namespace Ltl
             facts.Result = $"done ({why}, {DateTime.Now - r.Start:mm\\:ss} in all)";
 
             return facts;
+        }
+
+        // The name to show for a build just added, null when it is known by the same one anyway. The Lab knows a build by the folder its
+        // program was found in, which can lie deeper than the folder picked: the name given goes with that one (issue #46: Nerr 6.0
+        // was added as "runtime", and its name was kept for the folder above).
+        internal static string ShownFor(string picked, string tree, string given)
+        {
+            given = (given ?? "").Trim(); picked = (picked ?? "").Trim().Trim('"'); if (given == "") return null;
+            var own = U.BuildName(tree); if (given.Equals(own, StringComparison.OrdinalIgnoreCase)) return null;
+            return own.Equals(U.BuildName(picked), StringComparison.OrdinalIgnoreCase) && given.Equals(Data.NameFrom(picked), StringComparison.OrdinalIgnoreCase) ? null : given;   // (the name the window fills in by itself is no name of the person's)
         }
 
         static (Engine engine, string target, string exe, bool deep, ToolPlan plan)? PrepareBuild(Run r, bool prepare)

@@ -191,13 +191,18 @@ namespace Ltl
         // only used as it is when it cannot be renamed (a game still has it open), and never taken from a build of that name.
         public static string CacheName(string dir)
         {
-            var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? ""; var old = U.Leaf(Data.TreeOf(dir ?? "")) ?? "";
+            var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? "";
             try
             {
-                if (old == "" || now == "" || string.Equals(old, now, StringComparison.OrdinalIgnoreCase)) return now;
-                string o = Path.Combine(Lab.Cache, old), n = Path.Combine(Lab.Cache, now);
-                if (Directory.Exists(n) || !Directory.Exists(o) || Directory.Exists(Path.Combine(Lab.Builds, old))) return now;
-                lock (typeof(Engine)) { if (Directory.Exists(o) && !Directory.Exists(n)) { try { Directory.Move(o, n); } catch { return old; } } }
+                // (each folder the name passes over, from the program's up: "bin" first, then "runtime", which was a build's name until 3.0.2)
+                for (var at = Data.TreeOf(dir ?? ""); U.Leaf(at) is { Length: > 0 } old && now != "" && !string.Equals(old, now, StringComparison.OrdinalIgnoreCase); at = Path.GetDirectoryName(at))
+                {
+                    string o = Path.Combine(Lab.Cache, old), n = Path.Combine(Lab.Cache, now);
+                    if (Directory.Exists(n)) return now;
+                    if (!Directory.Exists(o) || Directory.Exists(Path.Combine(Lab.Builds, old))) continue;
+                    lock (typeof(Engine)) { if (Directory.Exists(o) && !Directory.Exists(n)) { try { Directory.Move(o, n); } catch { return old; } } }
+                    return now;
+                }
             }
             catch { }
             return now;
