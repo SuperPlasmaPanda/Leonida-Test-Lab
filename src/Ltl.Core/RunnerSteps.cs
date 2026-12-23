@@ -1400,8 +1400,10 @@ namespace Ltl
         static string EnsureNvProfile(string exe)
         {
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
-            lock (NvProfileDone) { if (!NvProfileDone.Add(exe)) return null; }
-            return Os.Helper.Request("nvprofile", new[] { exe }, 20000);
+            lock (NvProfileDone) if (NvProfileDone.Contains(exe)) return null;
+            var said = Os.Helper.Request("nvprofile", new[] { exe }, 20000);
+            if (!said.StartsWith("error", StringComparison.OrdinalIgnoreCase) || said.Contains("not a known game")) lock (NvProfileDone) NvProfileDone.Add(exe);   // (one that failed is tried again before the next test)
+            return said;
         }
 
     }
