@@ -469,8 +469,8 @@ namespace Ltl
                 switch (kinds[0])
                 {
                     case "build": repo = Path.Combine(Lab.Builds, v); if (!Directory.Exists(repo)) return $"No build '{v}' in {Lab.Builds} (see list_builds)."; extra.Add("AUTO=1"); bas = v; break;
-                    case "folder": if (!Directory.Exists(v)) return "No folder " + v; repo = v; extra.Add("AUTO=1"); bas = U.Leaf(v); break;
-                    case "exe": if (!File.Exists(v)) return "No file " + v; repo = Path.GetDirectoryName(v); extra.Add("PREBUILT=1"); extra.Add("EXE=" + v); bas = U.Leaf(repo); break;
+                    case "folder": if (!Directory.Exists(v)) return "No folder " + v; repo = v = Path.GetFullPath(v); extra.Add("AUTO=1"); bas = U.Leaf(v); break;
+                    case "exe": if (!File.Exists(v)) return "No file " + v; v = Path.GetFullPath(v); repo = Path.GetDirectoryName(v); extra.Add("PREBUILT=1"); extra.Add("EXE=" + v); bas = U.Leaf(repo); break;
                     default: if (!Regex.IsMatch(v, @"^https?://\S+$")) return "Not a link: " + v; bas = Data.NameFrom(v); repo = Path.Combine(Lab.Builds, Safe(bas)); extra.Add("AUTO=1");
                         // (a folder of that name from another link is another build: downloading would replace it, edits and all)
                         if (Directory.Exists(repo)) { var from = Regex.Match(U.Read(Path.Combine(repo, "downloaded-from.txt")), @"(?m)^link:\s*(\S+)").Groups[1].Value; if (!string.Equals(from, v, StringComparison.OrdinalIgnoreCase)) return $"There is a build named {Safe(bas)} already" + (from == "" ? " (not downloaded from a link)" : $" (from {from})") + ": add this one with add_build and a name of its own, then benchmark it by build."; }
@@ -509,7 +509,8 @@ namespace Ltl
                 new[] { "link:string:A GitHub page, branch, release or .zip link", "folder:string:Or a folder with source code or a victory.exe", "exe:string:Or a victory.exe", "name:string:The build's name (default: from the link or folder)", "compile:boolean:Compile it from source code (needed for a build that comes as code; what compiling needs is downloaded once)" }, null, a =>
             {
                 var kinds = new[] { "link", "folder", "exe" }.Where(k => S(a, k) != null).ToList(); if (kinds.Count != 1) return "Give exactly one of link, folder or exe.";
-                var v = S(a, kinds[0]); var name = Safe(S(a, "name") ?? Data.NameFrom(v)); if (name == "") return "The name needs letters or digits (A-Z, 0-9): " + S(a, "name");
+                var v = S(a, kinds[0]); if (kinds[0] != "link" && (Directory.Exists(v) || File.Exists(v))) v = Path.GetFullPath(v);   // (the runner is another program, with another current folder)
+                var name = Safe(S(a, "name") ?? Data.NameFrom(v)); if (name == "") return "The name needs letters or digits (A-Z, 0-9): " + S(a, "name");
                 var lines = new List<string> { $"add-{name}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {name} (asked by an agent)" };
                 if (kinds[0] == "link") { if (Directory.Exists(Path.Combine(Lab.Builds, name))) return $"There is a build named {name} already."; lines.AddRange(new[] { "REPO=" + Path.Combine(Lab.Builds, name), "FETCH=" + v, "AUTO=1" }); }
                 else if (kinds[0] == "folder") { if (!Directory.Exists(v)) return "No folder " + v; lines.AddRange(new[] { "REPO=" + v, "AUTO=1" }); }
@@ -1169,12 +1170,12 @@ namespace Ltl
             Add("set_ps5_game_folder", "Sets the PS5 game folder in Settings.txt (an unpacked PS5 copy: the folder with eboot.bin). Needed only for PS5 builds. The Test Lab does not unpack or decrypt .pkg files.", new[] { "folder:string:The folder with eboot.bin" }, new[] { "folder" }, a =>
             {
                 if (!Lab.Ps5Ok(S(a, "folder"))) return $"No eboot.bin in {S(a, "folder")}.";
-                Lab.SetPs5Dir(S(a, "folder")); return $"{(OnLinux ? "Linux" : "")}Ps5Dir={S(a, "folder")}";
+                var dir = Path.GetFullPath(S(a, "folder")); Lab.SetPs5Dir(dir); return $"{(OnLinux ? "Linux" : "")}Ps5Dir={dir}";
             });
             Add("set_game_folder", "Changes the game folder in Settings.txt (the folder with game_scarlett_master.exe). The window reads it when it starts.", new[] { "folder:string:The game folder" }, new[] { "folder" }, a =>
             {
                 if (!Lab.GameOk(S(a, "folder"))) return $"No game_scarlett_master.exe in {S(a, "folder")}.";
-                Lab.SetGameDir(S(a, "folder")); return $"{(OnLinux ? "Linux" : "")}GameDir={S(a, "folder")} (the Test Lab window needs a restart to use it)";
+                var dir = Path.GetFullPath(S(a, "folder")); Lab.SetGameDir(dir); return $"{(OnLinux ? "Linux" : "")}GameDir={dir} (the Test Lab window needs a restart to use it)";
             });
             Add("show_to_user", "Opens something on the person's screen, as the window's Results menu does: the results folder, the report, a run's folder, a comparison's folder, a build's folder, " + (OnLinux ? "a recording (wpr) in Hotspot." : "a WPR trace (wpr) in Windows Performance Analyzer, an AMD capture (rgp) in Radeon GPU Profiler."), new[] { "what:string:results_folder, report, run_folder, comparison_folder, wpr, rgp, build_folder", "label:string:The run (run_folder, wpr, rgp), the comparison name (comparison_folder) or the build (build_folder)" }, new[] { "what" }, a =>
             {
