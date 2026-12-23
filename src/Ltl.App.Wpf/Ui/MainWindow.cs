@@ -409,12 +409,12 @@ namespace Ltl
             //  letter are read for it.)
             if (rows != repeatsOf)
             {
-                repeatsOf = rows; var lettered = rows.Where(r => Regex.IsMatch(r.Label, @"-[a-z](-r\d+|-round\d+)?$")).ToList();
+                repeatsOf = rows; var kept = Data.ArchivedKept(); var hidden = new HashSet<string>(rows.Where(r => Data.ArchivedRun(r.Mode, r.Label, kept)).Select(r => r.Label)); var lettered = rows.Where(r => Regex.IsMatch(r.Label, @"-[a-z](-r\d+|-round\d+)?$")).ToList();
                 Data.SetHandRepeats(Data.HandRepeats(lettered.GroupBy(r => Regex.Replace(r.Label, @"-[a-z](-r\d+|-round\d+)?$", "")).Where(g => g.Select(r => r.Label).Distinct().Count() > 1).SelectMany(g => g).Select(r =>
                 {
                     var work = Measurement.ForRun(r.Label); var set = Setups.SettingsOf(new Setup { Labels = r.Label });
                     return new KeyValuePair<string, string>(r.Label, work == null || set.Count == 0 ? null : string.Join("|", new[] { r.Mode, r.Build, r.Board, r.ToolSet, r.Method, work }.Concat(set.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value))));
-                })));
+                }), hidden.Contains));
             }
             var ref0 = refKey == "" ? new List<Row>() : rows.Where(r => Data.GroupKey(r.Label) == refKey || (refKey.EndsWith("-r") && r.Label.StartsWith(refKey))).ToList();
             ref0 = ref0.Skip(Math.Max(0, ref0.Count - 4)).ToList(); double refMed0 = ref0.Count > 0 ? U.Median(ref0.Select(r => r.Fps)) : 0; string refMode0 = ref0.Count > 0 ? ref0[ref0.Count - 1].Mode : "";
@@ -772,7 +772,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             if (box.ItemsSource != null && selectWhenAdded == null && bst == buildsStamp && (DateTime.Now - buildsAt).TotalMinutes < 5) return;
             buildsStamp = bst; buildsAt = DateTime.Now;
             // One line per build: source trees left out, folders with the same clean name as one (the one with results, else a
-            // launcher); best first by its best fps on this series, never benchmarked after (a "new" tag), by name.
+            // launcher); by name, the newest version of a build first (KnownBuild.ByName).
             allBuilds = Data.KnownBuilds();
             var fps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in BoardRows().Where(r => !r.Archived && r.Build != null)) if (!fps.TryGetValue(r.Build, out var v) || r.Med > v) fps[r.Build] = r.Med;
@@ -780,14 +780,14 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             var builds = allBuilds.Where(b => !b.Source).GroupBy(b => U.PrettyFull(b.Name), StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.OrderByDescending(best).ThenBy(b => (b.Info ?? "").StartsWith("not benchmarked") ? 1 : 0).First()).ToList();
             foreach (var b in builds) b.New = best(b) <= 0;
-            builds = builds.OrderBy(b => b.New).ThenByDescending(best).ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            builds = KnownBuild.ByName(builds); var fastest = builds.OrderByDescending(best).FirstOrDefault();   // (picked until the person picks one)
             var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
             if (box.Tag is string ts && ts == sig) return;
             var want = box.SelectedItem is KnownBuild sel ? sel.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;
             int i = builds.FindIndex(b => b.Dir == want);
             if (selectWhenAdded != null) { int j = builds.FindIndex(b => b.Name == selectWhenAdded); if (j >= 0) { i = j; selectWhenAdded = null; } }
-            box.SelectedIndex = i >= 0 ? i : builds.Count > 0 ? 0 : -1;
+            box.SelectedIndex = i >= 0 ? i : builds.IndexOf(fastest);
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
 

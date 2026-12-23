@@ -1085,6 +1085,59 @@ namespace Ltl
                 }
                 finally { Data.SetHandRepeats(null); }
             });
+            step("archived runs and notes stay with their runs when name-a and name-b become one row", () =>
+            {
+                KeyValuePair<string, string> R(string label) => new KeyValuePair<string, string>(label, "x");
+                var files = new[] { Lab.R("archived.txt"), Lab.R("notes.txt") }; var were = files.Select(f => File.Exists(f) ? File.ReadAllBytes(f) : null).ToArray();
+                void Group(params string[] labels) => Data.SetHandRepeats(Data.HandRepeats(labels.Select(R), l => Data.ArchivedRun("X", l)));
+                void Is(bool ok, string what) { if (!ok) throw new Exception(what + " | " + string.Join(", ", U.Lines(files[0])) + " | " + string.Join(", ", U.Lines(files[1]))); }
+                bool Arch(string key) => Data.Archived().Contains("X|" + key);
+                try
+                {
+                    // archived and noted run by run (all of 2.0): the one row they are now is archived and has the note
+                    U.Write(files[0], "X|zq-a\r\nX|zq-b\r\n"); U.Write(files[1], "X|zq-a\tthe first\r\nX|zq-b\tthe first\r\n");
+                    Group("zq-a", "zq-b"); Is(Data.GroupKey("zq-a") == "zq" && Arch("zq"), "archived run by run, and the row is back"); Is(Data.Note("X", "zq") == "the first", "the note is gone: " + Data.Note("X", "zq"));
+                    // one of them archived: it stays away and is not in the others' average
+                    U.Write(files[0], "X|zq-a\r\n"); Group("zq-a", "zq-b", "zq-c");
+                    Is(Data.GroupKey("zq-a") == "zq-a" && Arch("zq-a") && Data.GroupKey("zq-b") == "zq" && Data.GroupKey("zq-c") == "zq" && !Arch("zq"), "one archived run of three");
+                    // the row archived, noted and brought back: kept by the runs' own names, so it holds however they are grouped
+                    U.Write(files[0], ""); U.Write(files[1], ""); Group("zq-a", "zq-b"); Data.ToggleArchived("X", "zq"); Data.SetNote("X", "zq", "both");
+                    Is(Arch("zq"), "the row is not archived"); Data.SetHandRepeats(null); Is(Arch("zq-a") && Arch("zq-b") && Data.Note("X", "zq-b") == "both", "lost once they are rows of their own");
+                    Group("zq-a", "zq-b"); Data.ToggleArchived("X", "zq"); Data.SetNote("X", "zq", ""); Is(!Arch("zq") && !Arch("zq-a") && !Arch("zq-b") && Data.Note("X", "zq") == "", "not brought back whole");
+                    // archived as a row by 3.0.0 (the row's name in the file)
+                    U.Write(files[0], "X|zq\r\n"); Is(Arch("zq"), "archived by 3.0.0"); Data.ToggleArchived("X", "zq"); Is(!Arch("zq"), "archived by 3.0.0, not brought back");
+                }
+                finally { Data.SetHandRepeats(null); for (int i = 0; i < files.Length; i++) if (were[i] == null) File.Delete(files[i]); else File.WriteAllBytes(files[i], were[i]); }
+            });
+            step("a shader warm-up cut off by closing the Lab waits, and never starts by itself", () =>
+            {
+                var root = Lab.R("selftest-hold-" + Guid.NewGuid().ToString("N")); string cur = Path.Combine(root, "current.txt"), queue = Path.Combine(root, "q"), paused = Path.Combine(root, "p");
+                try
+                {
+                    U.Write(cur, "zq-warm\r\nWHY=x\r\n"); U.Write(Path.Combine(queue, "1.txt"), "zq-a\r\n");
+                    if (RunRecovery.HoldWarmUp(cur, queue, paused) != 2 || File.Exists(cur) || Directory.GetFiles(queue).Length != 0) throw new Exception("the warm-up, or the tests that need it, would start");
+                    var held = Lab.QueueFiles(paused).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).Select(U.First).ToArray(); if (string.Join(",", held) != "zq-warm,zq-a") throw new Exception("waiting: " + string.Join(",", held));
+                    U.Write(cur, "zq-b\r\n"); if (RunRecovery.HoldWarmUp(cur, queue, paused) != 0 || !File.Exists(cur)) throw new Exception("a benchmark is not a warm-up");
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
+            step("the build list goes by name, the newest version of a build first", () =>
+            {
+                var got = string.Join(",", KnownBuild.ByName(new[] { "vodka-0.9.1", "bandaid-0.0.4", "vodka-0.9.0-rc.2", "beer-0.13.2", "vodka-0.10.0", "tequila-0.5.1", "vodka-0.9.0", "dilih-1.5-rc6", "CNF-1.0.17" }.Select(n => new KnownBuild { Name = n })).Select(b => b.Name));
+                if (got != "bandaid-0.0.4,beer-0.13.2,CNF-1.0.17,dilih-1.5-rc6,tequila-0.5.1,vodka-0.10.0,vodka-0.9.1,vodka-0.9.0,vodka-0.9.0-rc.2") throw new Exception(got);
+            });
+            step("a build is listed once, and a work folder (_name) is no build", () =>
+            {
+                var id = "zq" + Guid.NewGuid().ToString("N").Substring(0, 8); var made = new List<string>(); string one = Path.Combine(Lab.Builds, id), work = Path.Combine(Lab.Builds, "_" + id);
+                void Record(string name, string folder, string set) { var exe = Path.Combine(folder, "bin", "larp.exe"); U.Write(exe, "x"); var f = Lab.R(Path.Combine("launchers", name + ".txt")); made.Add(f); U.Write(f, $"launch.ps1\r\n{exe}\r\n\r\n{folder}{Path.DirectorySeparatorChar}\r\n{set}\r\n"); }
+                try
+                {
+                    Record(id, one, "LARP_RR=off"); Record(id + "_bin", one, "LARP_RR=on"); File.SetLastWriteTimeUtc(made[0], DateTime.UtcNow.AddHours(-1)); Record("_" + id, work, "LARP_RR=on");
+                    var all = Data.KnownBuilds(); var mine = all.Where(b => (b.Dir ?? "").Contains(id)).ToList();
+                    if (mine.Count != 1 || mine[0].Name != id || !mine[0].Settings.Contains("LARP_RR=on")) throw new Exception("listed: " + string.Join(", ", mine.Select(b => b.Name + " " + string.Join(" ", b.Settings))));
+                }
+                finally { foreach (var f in made) File.Delete(f); foreach (var d in new[] { one, work }) if (Directory.Exists(d)) Directory.Delete(d, true); }
+            });
             step("game watch", () =>
             {
                 // each state from made-up readings (20 s of them, 2 s apart)

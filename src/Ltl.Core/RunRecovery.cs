@@ -19,6 +19,18 @@ namespace Ltl
 
     internal static class RunRecovery
     {
+        // A shader warm-up the Lab was closed in the middle of: it waits in the paused queue until the person presses Resume,
+        // with the tests behind it (they need its shaders). It used to start by itself at the next start of the Lab, days later
+        // too. cur: the runner's claim. The number of tests that wait now; 0 when it was no warm-up.
+        internal static int HoldWarmUp(string cur, string queue, string paused)
+        {
+            if (!File.Exists(cur) || !Runner.IsWarmUp(U.First(cur))) return 0;
+            Directory.CreateDirectory(paused); var waiting = Lab.QueueFiles(queue);
+            foreach (var f in waiting) File.Move(f, Data.FreePath(paused, Path.GetFileName(f)));
+            File.Move(cur, Data.FreePath(paused, $"0-again-{DateTime.Now:HHmmss}.txt"));
+            return waiting.Length + 1;
+        }
+
         static string Pending(string label) => Lab.R(label + "-pending-export.json");
 
         static readonly JsonSerializerOptions WithFields = new JsonSerializerOptions
