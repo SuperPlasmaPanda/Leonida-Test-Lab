@@ -127,6 +127,19 @@ namespace Ltl
                 }
                 finally { File.Delete(kept); Directory.Delete(Path.Combine(Lab.Builds, name), true); }
             });
+            step("a setting that knows only on and off is given the word, not 1 or 0", () =>
+            {
+                var tree = Path.Combine(Path.GetTempPath(), "ltl-words-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tree);
+                try
+                {
+                    File.WriteAllText(Path.Combine(tree, "s.rs"), "const T: &[Choice] = &[c(\"on\", x), c(\"off\", y)];\nSetting { label: \"Haze\", about: \"a\", page: Page::Picture, choices: T, env: Some(\"NEWGAME_HAZE\") }\n");
+                    File.WriteAllText(Path.Combine(tree, "a.rs"), "match var(\"NEWGAME_WORD\") {\n\"off\" => 0,\n\"on\" => 1,\n_ => 2 }\nmatch var(\"NEWGAME_BOTH\") {\n\"0\" | \"off\" => 0,\n\"1\" | \"on\" => 1,\n_ => 2 }\n");
+                    var read = new System.Threading.ManualResetEventSlim(); if (SettingsInfo.FromSource(tree, "NEWGAME_", read.Set) == null) read.Wait(10000);
+                    string kind(string k) { var i = SettingsInfo.Of(k, SettingsInfo.FromSource(tree, "NEWGAME_", null)); return i.Kind + " " + string.Join("/", i.Choices.Select(c => c.Key)); }
+                    Must(kind("NEWGAME_HAZE") == "choice on/off" && kind("NEWGAME_WORD") == "choice on/off" && kind("NEWGAME_BOTH") == "bool ", kind("NEWGAME_HAZE") + ", " + kind("NEWGAME_WORD") + ", " + kind("NEWGAME_BOTH"));
+                }
+                finally { Directory.Delete(tree, true); }
+            });
         }
     }
 }
