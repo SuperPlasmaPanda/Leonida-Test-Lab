@@ -197,6 +197,19 @@ namespace Ltl
                 foreach (var code in new[] { unchecked((int)0xC000013A), -1 }) { var said = Crash.Cause("exit code: 0x" + code.ToString("x8") + " (" + code + ")"); Must(said.Contains("from outside") && !said.Contains("crashed"), said); Must(PlayRecord.NormalEnd(code, "Windows"), code + " is a crash"); }
                 Must(Crash.Cause("exit code: 0xc0000005 (-1073741819)").Contains("memory it must not"), "an access violation");
             });
+            step("bug report scrubber: cleans what the relay's cleans (tools/report-relay/fixtures/scrub.json)", () =>
+            {
+                object all; using (var s = typeof(BugReport).Assembly.GetManifestResourceStream("Ltl.scrub.json")) using (var r = new StreamReader(s, Encoding.UTF8)) all = Json.Parse(r.ReadToEnd());
+                var wrong = new List<string>(); int n = 0;
+                foreach (var part in Os.Name == "Linux" ? new[] { "both", "linux" } : new[] { "both" })
+                    foreach (var pair in Json.L(all, part).Cast<List<object>>())
+                    {
+                        // (the Lab keeps a file name it knows after "<path>")
+                        n++; var got = System.Text.RegularExpressions.Regex.Replace(BugReport.Scrub((string)pair[0], "", ""), @"<path>[\\/][\w.+-]+\.[A-Za-z]\w*(?:\.\d+)*", "<path>");
+                        if (got != (string)pair[1]) wrong.Add($"\"{pair[0]}\" became \"{got}\" (expected \"{pair[1]}\")");
+                    }
+                Must(n > 40, "no samples"); Must(wrong.Count == 0, string.Join("; ", wrong));
+            });
         }
     }
 }

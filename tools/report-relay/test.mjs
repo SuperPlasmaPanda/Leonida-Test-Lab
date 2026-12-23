@@ -1,6 +1,7 @@
 // node test.mjs : checks the relay's pure parts (scrub, validate, title, body).
 import { scrub, validate, title, body, PER_DAY, limitOf } from "./worker.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const s = scrub("E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\My save\\7952987A\\settings.ini from C:\\Users\\max\\x.dll at 192.168.1.20 and fe80::1ff:fe23:4567:890a mac 00:1A:2B:3C:4D:5E max@example.com /Users/max/a S-1-5-21-1-2-3 build 2.14.16.0 driver 32.0.15.6614 at 05:08:26");
 for (const bad of ["Games", "Leonida", "My save", "7952987A", "Users", "max", "192.168", "fe80", "00:1A", "example.com", "S-1-5"]) assert(!s.includes(bad), `left ${bad}: ${s}`);
@@ -43,6 +44,8 @@ for (const [from, to] of [
   ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", "<secret>"],
   ["frame 1234567890123456 at C:/Users/Some Name/a b/c.txt", "frame 1234567890123456 at <path>"],
 ]) assert.equal(scrub(from), to);
+// (texts the Lab's own scrubber has to clean alike: its selftest runs the same file. What is clean stays as it is, sent through again)
+{ const both = JSON.parse(readFileSync(new URL("./fixtures/scrub.json", import.meta.url))); for (const [from, to] of [...both.both, ...both.linux]) { assert.equal(scrub(from), to); assert.equal(scrub(to), to); } }
 // every short form of an IPv6 address goes; times, versions, ratios and C++ names stay
 for (const [from, to] of [
   ["listening on ::1 port 80", "listening on <ip> port 80"],
@@ -190,7 +193,7 @@ assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1
 assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1" }), "object", "a camera flight with its frame times was refused");
 // a Lab before 3.0.1 timed its flights through a black screen, so they read too high: none is refused, each is put right
 // from its frame times, or marked when that can't be done
-{ const { adjustFlight } = await import("./flights.js"); const { readFileSync } = await import("node:fs");
+{ const { adjustFlight } = await import("./flights.js");
   // real flights: what the Lab sent, and what the recording gives without the black screen ([median, average, 1% low, 0.1% low, ...])
   const flights = JSON.parse(readFileSync(new URL("./fixtures/old-flights.json", import.meta.url)));
   const KEYS = ["fps_median", "fps_average", "low_1", "low_01"], OFF = [0.3, 0.6, 0.3, 0.2]; let done = 0;
@@ -307,7 +310,7 @@ assert.equal(network("2001:0db8:1:2:aaaa::1"), network("2001:db8:1:2:bbbb:1:2:3"
 const sqlite = await import("node:sqlite").catch(() => null);
 if (!sqlite) console.log("database: left out (this Node has no SQLite)");
 else {
-  const { readFileSync } = await import("node:fs"), d1 = new sqlite.DatabaseSync(":memory:"); d1.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  const d1 = new sqlite.DatabaseSync(":memory:"); d1.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
   let reads = 0;
   const DB = { prepare: q => { const s = d1.prepare(q), on = (...a) => ({ run: async () => s.run(...a), first: async () => s.get(...a) ?? null, all: async () => { reads++; return { results: s.all(...a) }; } }); return { ...on(), bind: on }; }, batch: async l => { for (const x of l) await x.run(); } };
   const env = { RESULTS_DB: DB, REPORTS_KV: KV, SALT: "s" }, count = t => d1.prepare("SELECT COUNT(*) n FROM " + t).get().n;

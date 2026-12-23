@@ -19,6 +19,7 @@ export const limitOf = kind => USER.includes(kind) ? "user" : "auto";
 
 // ---------------- pure parts (tested by test.mjs) ----------------
 // The Lab's own rules, the same words in the same order (src/Ltl.Core/BugReport.cs Scrub): change both together.
+// fixtures/scrub.json holds texts that both have to clean alike: test.mjs runs them through this one, the Lab's selftest through its own.
 // TAIL: a file name with spaces at the end of a path. PAIR: a pair of brackets in a folder's name. IN, WORD: what a path goes on with.
 // COMMA: a comma and a space inside a folder's name, before one or two words with a capital and more of the path. END: a file name's end after brackets.
 const TAIL = String.raw`(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s"'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?`;
@@ -27,29 +28,44 @@ const COMMA = String.raw`(?<!\.[A-Za-z0-9]{1,8}),[ ](?=[A-ZÀ-Þ][^\s"'<>|,;:=()
 const END = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w)`;
 const IN = String.raw`(?:[^\s"'<>|,;:()\[\]]|'(?=\w)|,(?=\w[^\s"'<>|,;:]*[\\/])|${PAIR}(?=[^"'<>|,;:\r\n]*[\\/]|${END})|${COMMA})`;
 const WORD = String.raw`(?:[^\s"'<>|,;()\[\]\\/:=]|'(?=\w)|${PAIR}|${COMMA})`;
+// JavaScript's \w and \b know English letters only, the Lab's know all: without this "jürgen@site.com" left "jü" and D'Élan's folders stayed.
+const LETTERS = String.raw`\p{L}\p{Mn}\p{Nd}\p{Pc}`;
+function rule(text, flags = "g") {
+  let inside = false;
+  const all = text.replace(/\\[^]|[[\]]/g, m => {
+    if (m === "[") inside = true; else if (m === "]") inside = false;
+    else if (m === "\\w") return inside ? LETTERS : `[${LETTERS}]`;
+    else if (m === "\\b") return `(?:(?<=[${LETTERS}])(?![${LETTERS}])|(?<![${LETTERS}])(?=[${LETTERS}]))`;
+    return m;
+  });
+  return new RegExp(all, flags + "u");
+}
 const RULES = [
-  [new RegExp(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
-  [new RegExp(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
-  [new RegExp(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`, "g"), "<secret>"],
-  [new RegExp(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`, "g"), "<id>"],
-  [new RegExp(String.raw`(?<=://)[^\s/@"'<>]+@`, "g"), "<user>@"],
-  [new RegExp(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`, "g"), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
-  [new RegExp(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`, "g"), "<path>"],
-  [new RegExp(String.raw`/(?:Users|home)/[^\s"'/]+(?:[^\s"',;]|'(?=\w)|${COMMA})*(?:(?:[ ]${WORD}+)+/(?:[^\s"',;]|'(?=\w)|${COMMA})*)*${TAIL}`, "g"), "<path>"],
+  [rule(String.raw`(?<=://)[^\s/@"'<>]+@`), "<user>@"],
+  [rule(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
+  [rule(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
+  [rule(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`), "<secret>"],
+  [rule(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`), "<id>"],
+  [rule(String.raw`\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)`), ""],   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
+  [rule(String.raw`(?:(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[A-Za-z]:|\\\\[^\\\s"']+)[\\/]${IN}*(?:(?:[ ]${WORD}+)+[\\/]${IN}*)*${TAIL}`), "<path>"],
+  // (Linux: whatever disk or folder a path starts at. The Lab asks this on Linux only; here it is not known which system a text is from)
+  [rule(String.raw`(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)${WORD}+/${IN}*(?:(?:[ ]${WORD}+)+/${IN}*)*${TAIL}`), "<path>"],
+  [rule(String.raw`\bcore\._[^\s"'/]+`), "<path>"],   // (a dump kept by apport is named after its program's whole path)
+  [rule(String.raw`/(?:Users|home)/[^\s"'/]+[^\s"']*`), "<path>"],
+  [rule(String.raw`\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b`), "<email>"],
+  [rule(String.raw`\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b`), "<mac>"],
+  [rule(String.raw`(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,7}:(?![\w:])`), "<ip>"],
+  [rule(String.raw`(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])`), "<ip>"],
+  [rule(String.raw`\bS-1-\d+(-\d+){2,}\b`), "<sid>"],
 ];
 export function scrub(s) {
   if (typeof s !== "string") return s;
-  for (const [rule, to] of RULES) s = s.replace(rule, to);
-  return s
-    .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<email>")
-    .replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, "<mac>")
-    .replace(/(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w:])(?:[0-9a-fA-F]{1,4}:){1,7}:(?![\w:])/g, "<ip>")
-    .replace(/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g, "<ip>")
-    .replace(/\bS-1-\d+(-\d+){2,}\b/g, "<sid>");
+  for (const [from, to] of RULES) s = s.replace(from, to);
+  return s;
 }
 
 // The report as the Lab sends it, or an error string. Only the known fields are kept.
