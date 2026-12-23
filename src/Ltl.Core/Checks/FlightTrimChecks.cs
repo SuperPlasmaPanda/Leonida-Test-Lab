@@ -39,9 +39,25 @@ namespace Ltl
             step("flight: the loading between two zones is left out", () =>
             {
                 var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 1), Clock(1, "end", 3), Clock(2, "start", 5), Clock(2, "end", 6) });
+                // a zone that began again counts from its last start, whether its first try was ended or not
+                var again = FlightTrim.Clocks(new[] { Clock(1, "start", 1), Clock(1, "end", 2), Clock(1, "start", 3), Clock(1, "end", 7) });
+                if (again.Count != 1 || again[0].Item1 != zones[0].Item2) throw new Exception("a zone that began again is not counted from its last start");
                 var cut = FlightTrim.Cut(Capture(0, 8, 10), zones, Freq);
                 if (cut.Count - 1 != 300) throw new Exception("frames kept: " + (cut.Count - 1) + " (200 + 100 expected)");
                 if (Math.Abs(FlightTrim.Seconds(zones, Freq) - 3) > 1e-9) throw new Exception("seconds");
+            });
+            step("flight: the PC's and the card's readings start with the flight, not with the capture", () =>
+            {
+                // readings from 12:00:00 on, one a second; the flight from 12:00:08.2 for 5 s
+                var began = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc); var flew = began.AddSeconds(8.2);
+                var pc = FlightTrim.CutPc(new[] { "time_s,game_ram_mb" }.Concat(Enumerable.Range(1, 20).Select(i => $"{i},{i * 100}")).ToList(), 8.2, 5);
+                if (string.Join("|", pc) != "time_s,game_ram_mb|1,900|2,1000|3,1100|4,1200|5,1300") throw new Exception("pc: " + string.Join("|", pc));
+                string At(double s) => began.ToLocalTime().AddSeconds(s).ToString("yyyy/MM/dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+                var card = FlightTrim.CutCard(new[] { "timestamp, power.draw [W]" }.Concat(Enumerable.Range(0, 20).Select(i => $"{At(i)}, {i}")).ToList(), flew, 5);
+                if (string.Join("|", card.Skip(1).Select(l => l.Split(',')[1].Trim())) != "9|10|11|12|13") throw new Exception("card: " + string.Join("|", card));
+                // the window: its start and length are the flight's own, and it says so
+                var window = FlightTrim.Window(new[] { "start_utc=" + began.ToString("o"), "seconds=300", "from_s=40", "pc_locked=1" }, flew, 5);
+                if (string.Join("|", window) != $"start_utc={flew:o}|seconds=5|from_s=48|pc_locked=1|flight_only=1") throw new Exception("window: " + string.Join("|", window));
             });
             step("flight: a capture that misses part of the flight is refused, never guessed", () =>
             {
