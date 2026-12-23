@@ -51,7 +51,8 @@ namespace Ltl
             // (a link is written through, not replaced by a file; a file made read-only, hidden or the system's is written, or refused, as ever)
             var was = new FileInfo(path); bool there = was.Exists;
             if (there && (was.Attributes & (FileAttributes.ReparsePoint | FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0) { File.WriteAllText(path, text, enc); return; }
-            var beside = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            // (a long name is cut in it: Windows takes 255 characters, and refuses a longer one as a wrong name, not as too long)
+            var leaf = Path.GetFileName(path); var beside = Path.Combine(Path.GetDirectoryName(path), (leaf.Length > 200 ? leaf.Substring(0, 200) : leaf) + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
             try
             {
                 // (a folder that takes no new file, or a name with no room for more: into the file itself, as ever)
