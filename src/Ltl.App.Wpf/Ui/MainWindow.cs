@@ -421,11 +421,13 @@ namespace Ltl
             Mark("  runs"); var idx = Data.Index(); Mark("  picture index");
             // One leaderboard per set of capture tools (captures cost frames: only like with like); the chosen one is shown.
             var boardable = rows.Where(r => r.Board != null && !r.OffSpot && !Regex.IsMatch(r.Label, "warm|prewarm|profile|nsys") && !Regex.IsMatch(r.Why, "first play|first start")).ToList();
-            boardSets = boardable.Select(r => r.Board).Concat(new[] { "", chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
+            // (the camera flight leaderboard last looked at may have no run left: the flights from before 3.0.1 moved to "older runs", or its runs were removed)
+            bool gone = IsFlightBoard(chosenSet) && chosenSet != NoFlights && !boardable.Any(r => r.Board == chosenSet);
+            boardSets = boardable.Select(r => r.Board).Concat(new[] { "", gone ? NoFlights : chosenSet }).Distinct().OrderBy(x => x == "" ? "" : "~" + x).ToList();
             // (a camera flight queued from Run a test: its route's leaderboard once its first run is on it)
             var nextRoute = Lab.Get("BoardRouteNext", "");
             if (nextRoute != "" && FlightBoardFor(nextRoute) is string nb) { Lab.Set("BoardRouteNext", ""); if (nb != chosenSet) win.Dispatcher.BeginInvoke(new Action(() => ShowBoard(nb))); }
-            else if (chosenSet == NoFlights && boardSets.Any(b => IsFlightBoard(b) && b != NoFlights)) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(true)));
+            else if (gone || (chosenSet == NoFlights && boardSets.Any(b => IsFlightBoard(b) && b != NoFlights))) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(true)));
             foreach (var m0 in new[] { "S", "X" })
             {
                 var sb0 = E<Button>("Set" + m0); if (sb0 == null) continue;
