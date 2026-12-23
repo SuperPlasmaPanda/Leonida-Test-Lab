@@ -410,13 +410,13 @@ namespace Ltl
                 var nm = Tx(name, 13, TxtC); nm.ToolTip = why != null ? why.Substring(4) : null; g.Children.Add(nm);
                 var row = new Border { Child = g, Tag = f, Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 0, 0), AllowDrop = true };
                 row.MouseEnter += (s, e) => { if (dragging == null) row.Background = Brush("#1C1824"); }; row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
-                grip.MouseLeftButtonDown += (s, e) => { dragging = row; DragDrop.DoDragDrop(row, file, DragDropEffects.Move); dragging = null; };
+                grip.MouseLeftButtonDown += (s, e) => { dragging = row; var tip = grip.ToolTip; grip.ToolTip = null; DragDrop.DoDragDrop(row, file, DragDropEffects.Move); grip.ToolTip = tip; dragging = null; };   // (its tip would stay open over the next row, and take the drop on Linux)
                 row.DragOver += (s, e) => { row.Background = Brush("#2E2639"); e.Effects = DragDropEffects.Move; e.Handled = true; };
                 row.DragLeave += (s, e) => row.Background = Brushes.Transparent;
                 row.Drop += (s, e) =>
                 {
                     var from = e.Data.GetData(typeof(string)) as string; if (from == null || from == file || !files.Contains(from)) return;   // (only a row of this list: text dragged in from elsewhere is no file)
-                    var order = files.ToList(); order.Remove(from); order.Insert(Math.Max(0, order.IndexOf(file)), from);
+                    var order = files.ToList(); order.Remove(from); order.Insert(files.IndexOf(file), from);   // (it takes the place of the row it is dropped on: before it going up, behind it going down)
                     Reorder(order); benchSig = null; SafeRefresh();
                 };
                 list.Children.Add(row);
@@ -424,17 +424,17 @@ namespace Ltl
             if (files.Count > 20) sp.Children.Add(Tx($"and {files.Count - 20} more", 11, Txt3C));
             return sp;
         }
-        // The queue runs in file-name order: new names "0-NN-<name>" in the order wanted (the runner reads only .txt files, so
-        // a rename is seen whole).
+        // The queue runs in file-name order: new names "1-NN-<name>" in the order wanted (the runner reads only .txt files, so
+        // a rename is seen whole). Behind every "0-" name: a test put first later still goes first.
         static void Reorder(List<string> order)
         {
-            int n = 0;
+            int n = 0; var wide = "D" + Math.Max(2, order.Count.ToString().Length);   // (as many digits as the last one needs: "100" sorts before "11")
             foreach (var f in order)
             {
                 try
                 {
-                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^0-\d+-", "");
-                    var to = System.IO.Path.Combine(dir, $"0-{n:D2}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
+                    n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^[01]-\d{2,4}-", "");
+                    var to = System.IO.Path.Combine(dir, $"1-{n.ToString(wide)}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
                 }
                 catch { }
             }

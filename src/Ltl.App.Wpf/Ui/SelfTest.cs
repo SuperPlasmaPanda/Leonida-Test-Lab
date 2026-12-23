@@ -179,6 +179,22 @@ namespace Ltl
                 if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"done\"}").StartsWith("Warm-up|")) throw new Exception("a finished warm-up reads as failed");
                 var no = v("{\"label\":\"a-1.0-1\",\"result\":\"done\",\"counted\":false,\"integrity_issue\":\"the camera did not turn\"}"); if (no != "Not counted|The camera did not turn") throw new Exception(no);
             });
+            step("the queue put in another order: every test in its place, more than 99 too, and one put first later goes first", () =>
+            {
+                var dir = Path.Combine(Lab.Results, "selftest-queue"); Directory.CreateDirectory(dir);
+                try
+                {
+                    var made = Enumerable.Range(1, 120).Select(i => Path.Combine(dir, $"t20261223101500123-{i:D3}.txt")).ToList(); foreach (var f in made) File.WriteAllText(f, Path.GetFileName(f));
+                    Func<List<string>> now = () => Directory.GetFiles(dir).OrderBy(f => f, StringComparer.Ordinal).ToList();
+                    for (int turn = 0; turn < 2; turn++)
+                    {
+                        var want = now(); want.Reverse(); var said = want.Select(File.ReadAllText).ToList(); Reorder(want);
+                        if (!now().Select(File.ReadAllText).SequenceEqual(said)) throw new Exception("another order than asked: " + string.Join(" ", now().Take(12).Select(Path.GetFileName)));
+                    }
+                    File.WriteAllText(Path.Combine(dir, "0-20261223101600123-01.txt"), "first"); if (File.ReadAllText(now()[0]) != "first") throw new Exception("a test put first waits behind the ordered ones");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             step("refresh", () => { ui.Refresh(); foreach (var m in new[] { "S", "X" }) log.Add($"      Series {m}: {(ui.E<ItemsControl>("Board" + m).ItemsSource as List<BoardRow>)?.Count} setups"); log.Add($"      recent: {(ui.E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.Count}, builds: {ui.E<ComboBox>("BuildBox").Items.Count}, header: {ui.TB("HeaderInfo").Text}"); });
             step("Play page: a build that is not on this PC has no Warm up button (it stayed from the build picked before, and warmed that one)", () =>
             {
