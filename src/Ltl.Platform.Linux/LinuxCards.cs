@@ -41,11 +41,32 @@ namespace Ltl
                 else
                 {
                     c.Name = PciName(at.Value) ?? $"{CardFacts.MakerName(c)} card {c.DeviceId:x4}"; c.VramMb = (Sys.Whole(Path.Combine(dev, "mem_info_vram_total")) ?? 0) / 1048576.0;
-                    c.Driver = Path.GetFileName(Sys.Link(Path.Combine(dev, "driver")) ?? ""); c.DriverShown = c.Driver == "nvidia" ? Sys.Text("/sys/module/nvidia/version") ?? "NVIDIA (version not told)" : $"Mesa {MesaVersion() ?? "(version not told)"} ({c.Driver})";
+                    c.Driver = Path.GetFileName(Sys.Link(Path.Combine(dev, "driver")) ?? "");
+                    if (c.Vendor == "intel" && Sys.Folders(Path.Combine(dev, "drm"), "renderD*").FirstOrDefault() is string node) c.VramMb = IntelMb("/dev/dri/" + Path.GetFileName(node), c.Driver); c.DriverShown = c.Driver == "nvidia" ? Sys.Text("/sys/module/nvidia/version") ?? "NVIDIA (version not told)" : $"Mesa {MesaVersion() ?? "(version not told)"} ({c.Driver})";
                 }
                 found.Add(c);
             }
             return found;
+        }
+        // The memory of an Intel card: its driver keeps the size in no file, and is asked as Mesa asks it (the kernel's drm/xe_drm.h and
+        // drm/i915_drm.h). Without it an Arc card stood behind the processor's own one, and games started on that. 0: none of its own.
+        [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] static extern unsafe int ioctl(int file, nuint what, void* with);
+        internal static unsafe double IntelMb(string node, string driver)
+        {
+            try
+            {
+                using var f = File.OpenHandle(node, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite); int file = (int)f.DangerousGetHandle(); var b = new byte[4096]; const int region = 88, size = 8; int head;
+                fixed (byte* to = b)
+                {
+                    if (driver == "xe") { var q = stackalloc ulong[5]; ((uint*)q)[2] = 1; if (ioctl(file, 0xc0286440, q) != 0 || ((uint*)q)[3] > b.Length) return 0; q[2] = (ulong)to; if (ioctl(file, 0xc0286440, q) != 0) return 0; head = 8; }   // (first how long the answer is, then the answer)
+                    else if (driver == "i915") { var item = stackalloc ulong[3]; item[0] = 4; ((int*)item)[2] = b.Length; item[2] = (ulong)to; var q = stackalloc ulong[2]; q[0] = 1; q[1] = (ulong)item; if (ioctl(file, 0xc0106479, q) != 0 || ((int*)item)[2] <= 0) return 0; head = 16; }
+                    else return 0;
+                }
+                double mb = 0; for (int i = 0, n = BitConverter.ToInt32(b, 0); i < n && head + (i + 1) * region <= b.Length; i++) if (BitConverter.ToUInt16(b, head + i * region) == 1) mb += BitConverter.ToUInt64(b, head + i * region + size) / 1048576.0;   // (1: the card's own, 0: the PC's)
+                return mb;
+            }
+            catch (IOException) { return 0; }
+            catch (UnauthorizedAccessException) { return 0; }
         }
         // lspci's name for it, the marketing one in square brackets when it has one.
         static string PciName(string at)
@@ -68,8 +89,9 @@ namespace Ltl
         public Card GameCard(int pid)
         {
             // (by its open device files: Vulkan opens every card while it looks for one, so the card with most memory in use by the game counts)
-            var use = All().Select(c => Tuple.Create(c, VramMb(c, pid) ?? 0)).OrderByDescending(x => x.Item2).FirstOrDefault();
-            return use != null && use.Item2 > 0 ? use.Item1 : null;
+            var use = All().Select(c => (Card: c, Mb: VramMb(c, pid) ?? 0)).ToList(); var most = use.OrderByDescending(x => x.Mb).FirstOrDefault(); if (most.Mb > 0) return most.Card;
+            // (a card of the processor's has no memory of its own: what it uses of the PC's)
+            return All().Where(c => !ByNvidia(c)).Select(c => (Card: c, Mb: Drm(pid, c).Shared ?? 0)).Where(x => x.Mb > 0).OrderByDescending(x => x.Mb).FirstOrDefault().Card;
         }
 
         // What one program uses of a card. NVIDIA: nvidia-smi's process list. Others: the driver's counters in the program's own files.
@@ -99,8 +121,8 @@ namespace Ltl
         }
         // One open file of a card, as the kernel's DRM usage lines tell it (Documentation/gpu/drm-usage-stats): (its client, ns its
         // 3D engine worked, MB of the card's own memory it holds, MB of the PC's memory it holds through the card: Windows' "shared").
-        // Engine and memory names differ by driver: amdgpu gfx, vram and gtt; Intel's i915 render, local0 and system0, xe its memory
-        // regions alike; values are in bytes, KiB or MiB. null: not a card's file.
+        // Engine and memory names differ by driver: amdgpu gfx, vram and gtt; Intel's i915 render, local0 and system0, xe vram0 and
+        // gtt; values are in bytes, KiB or MiB. null: not a card's file.
         internal static Tuple<string, double, double?, double?, double, double> DrmOf(string t)
         {
             string client = Regex.Match(t, @"(?m)^drm-client-id:\s*(\d+)").Groups[1].Value; if (client == "") return null;
@@ -110,7 +132,7 @@ namespace Ltl
                 if (!size) return v; var unit = m.Groups[2].Value; return v * (unit == "KiB" ? 1024 : unit == "MiB" ? 1048576 : unit == "GiB" ? 1073741824 : 1) / 1048576;
             }
             double ns = num("drm-engine-gfx", false) ?? num("drm-engine-render", false) ?? 0;
-            var mb = num("drm-resident-vram", true) ?? num("drm-memory-vram", true) ?? num("drm-resident-local0", true) ?? num("drm-total-local0", true);
+            var mb = num("drm-resident-vram", true) ?? num("drm-memory-vram", true) ?? num("drm-resident-vram0", true) ?? num("drm-resident-local0", true) ?? num("drm-total-local0", true);
             var shared = num("drm-resident-gtt", true) ?? num("drm-memory-gtt", true) ?? num("drm-resident-system0", true) ?? num("drm-total-system0", true);
             double cycles = num("drm-cycles-rcs", false) ?? 0, total = num("drm-total-cycles-rcs", false) ?? 0;   // (xe)
             return Tuple.Create(client, ns, mb, shared, cycles, total);
@@ -142,9 +164,9 @@ namespace Ltl
             double? temp(string name) => Enumerable.Range(1, 3).Where(i => label(i) == name).Select(i => n(hw, $"temp{i}_input", 1000)).FirstOrDefault();
             var r = new CardReading
             {
-                PowerW = n(hw, "power1_average", 1e6) ?? n(hw, "power1_input", 1e6), PowerLimitW = n(hw, "power1_cap", 1e6), Temp = temp("edge") ?? n(hw, "temp1_input", 1000), Hotspot = temp("junction"), MemTemp = temp("mem"),
+                PowerW = n(hw, "power1_average", 1e6) ?? n(hw, "power1_input", 1e6), PowerLimitW = (n(hw, "power1_max", 1e6) is > 0 and var max ? max : (double?)null) ?? n(hw, "power1_cap", 1e6), Temp = temp("edge") ?? temp("pkg") ?? n(hw, "temp1_input", 1000), Hotspot = temp("junction"), MemTemp = temp("mem") ?? temp("vram"),
                 CoreMhz = n(hw, "freq1_input", 1e6) ?? IntelMhz(dev), MemMhz = n(hw, "freq2_input", 1e6), Busy = n(dev, "gpu_busy_percent", 1), MemBusy = n(dev, "mem_busy_percent", 1), MemUsedMb = n(dev, "mem_info_vram_used", 1048576),
-                FanRpm = n(hw, "fan1_input", 1), Volts = n(hw, "in0_input", 1000)
+                FanRpm = n(hw, "fan1_input", 1), Volts = n(hw, "in0_input", 1000) ?? (c.Vendor == "intel" ? n(hw, "in1_input", 1000) : null)
             };
             if (r.PowerW == null && n(hw, "energy1_input", 1e6) is double j) r.PowerW = Watts(hw, j);   // (Intel's cards count energy, not power)
             var pwm = n(hw, "pwm1", 1); if (pwm != null) r.FanPct = 100 * pwm / (n(hw, "pwm1_max", 1) ?? 255); if (r.PowerW != null) r.PowerKind = "the driver's (hwmon)";
