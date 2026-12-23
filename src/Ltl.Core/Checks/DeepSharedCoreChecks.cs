@@ -146,6 +146,17 @@ namespace Ltl
             {
                 var t = System.Diagnostics.Stopwatch.StartNew(); U.Run("/bin/sh", "-c \"sleep 30 & sleep 30\"", null, 300); Must(t.ElapsedMilliseconds < 8000, $"waited {t.ElapsedMilliseconds} ms");
             });
+            step("a download cut off or not as published leaves the file that was there", () =>
+            {
+                var from = Lab.R("selftest-from.bin"); var to = Lab.R("selftest-to.bin"); U.Write(from, "new"); U.Write(to, "old");
+                try
+                {
+                    try { Net.Download(new Uri(from).AbsoluteUri, to, new string('0', 64)); throw new Exception("taken with a wrong checksum"); } catch (Exception e) when (e.Message.Contains("did not match")) { }
+                    Same(U.Read(to), "old"); Must(!File.Exists(to + ".part"), "its part was left");
+                    Net.Download(new Uri(from).AbsoluteUri, to, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(from)))); Same(U.Read(to), "new"); Must(!File.Exists(to + ".part"), "its part was left");
+                }
+                finally { File.Delete(from); File.Delete(to); }
+            });
         }
     }
 }
