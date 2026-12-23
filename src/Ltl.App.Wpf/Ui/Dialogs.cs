@@ -265,7 +265,7 @@ namespace Ltl
                 if (!preflight.Ready) { err.Text = preflight.Message; return; }
                 if (preflight.Warnings.Count > 0 && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
                 var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
-                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
+                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); if (d.W.Content is not DockPanel) Lab.Set("BenchmarkExplained", "1");   /* (queued from the tutorial's last step, without its "Got it") */ d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
             // The tutorial: once, for a person with no finished test yet; the ? button shows it again.
             if (tutorial || (Lab.Get("BenchmarkExplained", "0") != "1" && !Data.AnyFinished()))
