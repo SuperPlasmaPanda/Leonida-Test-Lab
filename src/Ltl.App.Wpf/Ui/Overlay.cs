@@ -288,7 +288,7 @@ namespace Ltl
             HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
             try { timerZero = game.StartTime.ToUniversalTime(); } catch { }
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
-            int stutterTotal = 0, stutterSeen = 0;
+            int stutterTotal = 0, stutterSeen = 0, ownTries = 0; DateTime ownTry = DateTime.MinValue;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
             var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
@@ -306,6 +306,12 @@ namespace Ltl
                     if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); }
                     if (!liveAsked && !onBench) { liveAsked = true; var a = Os.Helper.Ensure() ? Os.Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(1); }
+                    // (the Lab's card timer is there before a build's own hook: that one is looked for a while longer)
+                    if (hook != null && hook.Outside && !hook.Passive && DateTime.UtcNow > ownTry && ownTries < 90)
+                    {
+                        ownTry = DateTime.UtcNow.AddSeconds(2); ownTries++; var own = HookReader.Open(pid, hook.Level);
+                        if (own != null && !own.Outside) { hook.Dispose(); hook = own; snap = null; } else own?.Dispose();
+                    }
                     if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = detailed ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
