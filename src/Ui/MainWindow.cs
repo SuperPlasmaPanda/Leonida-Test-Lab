@@ -987,9 +987,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                             updateWith = Json.S(data, "with");
                             if (!string.IsNullOrEmpty(updateWith))
                             {
-                                string mine = System.Reflection.Assembly.GetExecutingAssembly().GetName().Name, theirs = null;
-                                try { theirs = System.Reflection.AssemblyName.GetAssemblyName(updateWith).Name; } catch { }
-                                if (theirs != mine) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
+                                if (LabExe.VersionOf(updateWith) == null) { note = "not updated: that file is not a Test Lab program"; updateWith = null; break; }
                             }
                             restarting = true; note = string.IsNullOrEmpty(updateWith) ? "restarting the window" : "updating to " + updateWith + " and restarting"; break;
                         case "warm":
@@ -1151,8 +1149,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 foreach (var o in Directory.GetFiles(folder, stem + ".old-*.exe")) try { File.Delete(o); } catch { }
                 File.Copy(newExe, next, true);
-                string theirs = null; try { theirs = System.Reflection.AssemblyName.GetAssemblyName(next).Name; } catch { }
-                if (theirs != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
+                if (LabExe.VersionOf(next) == null || new FileInfo(next).Length != new FileInfo(newExe).Length) throw new Exception("the copied program is not whole");
                 var kept = Path.Combine(folder, stem + $".old-{DateTime.Now:HHmmss}.exe");
                 File.Move(exe, kept);
                 try { File.Move(next, exe); } catch { File.Move(kept, exe); throw; }

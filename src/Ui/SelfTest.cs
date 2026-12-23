@@ -649,6 +649,7 @@ namespace Ltl
                 }
                 log.Add($"      {expect.Count} recorded runs: world and settled told at the right moments");
             });
+            step("updates: the newest release that this PC can install", LabReleases.Check);
             step("game watch", () =>
             {
                 // each state from made-up readings (20 s of them, 2 s apart), then two real readings of this program

@@ -63,7 +63,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "2.0.12";
+        public const string Version = "2.0.13";
         // Where updates are looked for (owner/name on GitHub).
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
         static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");

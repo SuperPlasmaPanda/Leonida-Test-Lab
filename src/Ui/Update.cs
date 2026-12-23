@@ -25,7 +25,16 @@ namespace Ltl
             // the first start of a new version (after an update): its own patch notes, once
             var seen = Lab.Get("LabVersionSeen", ""); Lab.Set("LabVersionSeen", Report.Version);
             if (seen != "" && seen != Report.Version) U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} now running {Report.Version} (was {seen}): ok");
-            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            // (--wait: the Update button of the version before started this one. The person asked for the newest version, and that
+            //  one could go no further than here: so this one goes on by itself, once. Unzipped by hand: the box below asks.)
+            bool goOn = Environment.GetCommandLineArgs().Contains("--wait");
+            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (goOn) { UpdateLab(seen); return; }
+                LabNotes(seen);
+                // (the box that offers the newest version stays away while the notes are open: it comes when they are closed)
+                foreach (Window n in win.OwnedWindows) n.Closed += (s, e) => win.Dispatcher.BeginInvoke(new Action(() => { if (newerLab != null) OfferUpdate(newerLab); }));
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
@@ -101,7 +110,8 @@ namespace Ltl
         }
 
         Window updating;   // (one update at a time: a second press brings its window forward)
-        void UpdateLab()
+        // from: this version was itself put in place a moment ago by an update from that one, and goes on to the newest.
+        void UpdateLab(string from = null)
         {
             if (updating != null) { updating.Activate(); return; }
             // the window that shows each step
@@ -121,6 +131,7 @@ namespace Ltl
             var bar = new ProgressBar { Height = 4, Margin = new Thickness(0, 14, 0, 0), Maximum = 100, Foreground = Brush(GoodC), Background = Brush(LineC), IsIndeterminate = true };
             var msg = new TextBlock { Margin = new Thickness(0, 12, 0, 0), FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             var close = new Button { Content = "Cancel", Style = (Style)win.TryFindResource("Tool"), Height = 32, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(16, 6, 16, 6) };
+            if (from != null) sp.Children.Add(new TextBlock { Text = $"Version {Report.Version} is in place. It now goes on to the newest version by itself. Your builds, results and settings stay.", FontSize = 12.5, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) });
             sp.Children.Add(steps); sp.Children.Add(bar); sp.Children.Add(msg); sp.Children.Add(close);
             SetFrame(w, sp);
             bool cancel = false, over = false; close.Click += (s, e) => { if (over) w.Close(); else { cancel = true; close.IsEnabled = false; msg.Text = "Stopping…"; } };
@@ -141,6 +152,7 @@ namespace Ltl
             Action<double> pct = p => w.Dispatcher.Invoke(() => { bar.IsIndeterminate = p < 0; if (p >= 0) bar.Value = p; });
             Action<string, bool> end = (text, good) => w.Dispatcher.Invoke(() =>
             {
+                if (from != null && !good) text = text.TrimEnd('.') + $".\n\nVersion {Report.Version} is installed and works as usual. " + (newerLab != null ? $"To go on to {newerLab}, press Update at the top." : "It looks for the newest version again at the next start.");
                 U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version}: {(good ? "ok" : "FAILED")}: {text}");   // (the Lab's own update log)
                 over = true; msg.Text = text; msg.Foreground = Brush(good ? Txt2C : BadC); close.Content = "Close"; close.IsEnabled = true;
                 bar.IsIndeterminate = false; if (!good) { bar.Foreground = Brush(BadC); if (at >= 0) { marks[at].Item1.Text = ""; marks[at].Item1.Foreground = Brush(BadC); } }
@@ -154,16 +166,15 @@ namespace Ltl
                 {
                     step(0, null);
                     if (Runner.Current != null) { end("A benchmark is running. Update when it is over.", false); return; }
-                    var j = Json.Parse(Net.Get("https://api.github.com/repos/" + Repo + "/releases/latest"));
-                    var tm = System.Text.RegularExpressions.Regex.Match(Json.S(j, "tag_name") ?? "", @"\d+(\.\d+){1,3}");
-                    if (!tm.Success) { end("The newest release has no version number in its name.", false); return; }
-                    Version mine, theirs; Version.TryParse(Report.Version, out mine); Version.TryParse(tm.Value.Contains(".") ? tm.Value : tm.Value + ".0", out theirs);
+                    var newest = LabReleases.Get(Repo, LabReleases.IsWindowsFile).FirstOrDefault();
+                    if (newest == null) { end("There is no release to install on the Test Lab's GitHub page.", false); return; }
+                    Version.TryParse(Report.Version, out var mine); var theirs = newest.Version;
+                    if (from != null && theirs <= mine) { w.Dispatcher.Invoke(() => { over = true; w.Close(); LabNotes(from); }); return; }   // (nothing newer yet: an ordinary first start)
+                    if (theirs > mine) w.Dispatcher.Invoke(() => { newerLab = newest.Number; UpdateDot(); });
                     if (mine != null && theirs != null && theirs <= mine) { step(0, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) { x.Item2.Foreground = Brush(Txt3C); x.Item2.FontWeight = FontWeights.Normal; }   // (nothing after the check is done: its steps stay plain)
                      marks[0].Item1.Text = ""; marks[0].Item1.Foreground = Brush(GoodC); marks[0].Item3.Text = "none"; }); end($"This is the newest version ({Report.Version}).", true); w.Dispatcher.Invoke(() => { newerLab = null; UpdateDot(); }); return; }
-                    object asset = null; if (Json.At(j, "assets") is System.Collections.IList al) foreach (var a in al) if ((Json.S(a, "name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { asset = a; break; }
-                    if (asset == null) { end($"Version {tm.Value} has no zip to download yet. Try again later.", false); return; }
-                    var url = Json.S(asset, "browser_download_url"); var digest = (Json.S(asset, "digest") ?? "").Replace("sha256:", "");
-                    step(0, tm.Value);
+                    var url = newest.Url; var digest = newest.Sha256;
+                    step(0, newest.Number);
 
                     // download, with MB and percent
                     Directory.CreateDirectory(dir); var zip = Path.Combine(dir, "update.zip");
@@ -200,11 +211,10 @@ namespace Ltl
                     var unz = Path.Combine(dir, "files"); if (Directory.Exists(unz)) Directory.Delete(unz, true);
                     ZipFile.ExtractToDirectory(zip, unz);
                     var newExe = Directory.GetFiles(unz, "Leonida Test Lab.exe", SearchOption.AllDirectories).FirstOrDefault();
-                    string theirsName = null; try { theirsName = System.Reflection.AssemblyName.GetAssemblyName(newExe).Name; } catch { }
-                    if (newExe == null || theirsName != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
+                    var inside = LabExe.VersionOf(newExe);   // (null: not a Test Lab program)
+                    if (inside == null) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
                     // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)
-                    Version inside = null; try { inside = System.Reflection.AssemblyName.GetAssemblyName(newExe).Version; } catch { }
-                    if (inside == null || theirs == null || inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {tm.Value}'s download says it is {inside?.ToString(3) ?? "unknown"}. Nothing was changed.", false); return; }
+                    if (inside < theirs || (mine != null && inside <= mine)) { end($"The program in version {newest.Number}'s download says it is {inside.ToString(3)}. Nothing was changed.", false); return; }
                     step(2, "ok");
                     if (cancel) { end("Stopped. Nothing was changed.", false); return; }
 
@@ -231,11 +241,11 @@ namespace Ltl
                         catch (Exception ex) { try { UnswapProgram(kept); } catch { } EnsureRunner(false); end("Could not install its files (" + ex.Message + "). The program in use was kept.", false); return; }
                         step(3, "ok");
                         // restart: the Test Lab swaps its program and opens again
-                        step(4, $"to {tm.Value}"); over = true; close.IsEnabled = false; U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version} to {tm.Value}: installed, restarting");
+                        step(4, $"to {newest.Number}"); over = true; close.IsEnabled = false; U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} from {Report.Version} to {newest.Number}: installed, restarting");
                         updateWith = null; restarting = true; Directory.CreateDirectory(Lab.R("agent-requests"));   // (the window restarts on its next tick, already as the new program)
                     });
                 }
-                catch (Exception ex) { end("Could not update: " + ex.Message, false); }
+                catch (Exception ex) { try { Directory.Delete(dir, true); } catch { } end("Could not update: " + ex.Message, false); }   // (a full disk: what was downloaded goes)
             });
         }
     }

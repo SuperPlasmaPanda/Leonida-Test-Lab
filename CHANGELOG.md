@@ -1,5 +1,14 @@
 # Changes
 
+## 2.0.13 (the way to 3.0)
+
+The last 2.0 version. It is 2.0.12 with an Update button that can install 3.0.
+
+- Press Update in an older version once: it installs 2.0.13, which then goes on to 3.0 by itself and shows each step. Your builds, results and settings stay. If that is cut off, 2.0.13 works as usual and Update takes you to 3.0 later
+- If you download 2.0.13 yourself, it asks before it installs 3.0
+- The Update button finds the newest version by its number among all releases, and says in plain words when GitHub does not answer
+- The download has no empty Settings.txt any more: unzipped over an older version by hand, that one replaced your settings
+
 ## 2.0.12 (hotfix)
 
 Fixes for two bug reports (issues #27 and #28). No new features.
