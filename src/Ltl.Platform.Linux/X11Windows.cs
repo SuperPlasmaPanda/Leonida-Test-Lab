@@ -60,9 +60,9 @@ namespace Ltl
             if (XGetWindowProperty(display, w, Atom(prop), IntPtr.Zero, new IntPtr(1), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return null;
             try { return (ulong)n > 0 && format == 32 ? Marshal.ReadInt64(data) : (long?)null; } finally { XFree(data); }
         }
-        List<long> Numbers(IntPtr w, string prop)
+        List<long> Numbers(IntPtr w, string prop, int most = 64)
         {
-            var l = new List<long>(); if (XGetWindowProperty(display, w, Atom(prop), IntPtr.Zero, new IntPtr(64), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return l;
+            var l = new List<long>(); if (XGetWindowProperty(display, w, Atom(prop), IntPtr.Zero, new IntPtr(most), false, IntPtr.Zero, out _, out var format, out var n, out _, out var data) != 0 || data == IntPtr.Zero) return l;
             try { if (format == 32) for (int i = 0; i < (int)n; i++) l.Add(Marshal.ReadInt64(data, i * 8)); return l; } finally { XFree(data); }
         }
         List<IntPtr> Children(IntPtr w)
@@ -72,19 +72,22 @@ namespace Ltl
         }
         // The program a window belongs to, as the X server itself knows it (its connection); a window's own label for it is
         // often missing, and in a container it names a process id of the container.
+        bool noRes;
         uint Owner(IntPtr w)
         {
-            var spec = new ClientSpec { client = w, mask = 2 }; if (XResQueryClientIds(display, new IntPtr(1), ref spec, out var n, out var ids) != 0 || n == IntPtr.Zero) return (uint)(Number(w, "_NET_WM_PID") ?? 0);
-            try { int pid = XResGetClientPid(ids); return pid > 0 ? (uint)pid : (uint)(Number(w, "_NET_WM_PID") ?? 0); } finally { XResClientIdsDestroy(n, ids); }
+            uint label() => (uint)(Number(w, "_NET_WM_PID") ?? 0); if (noRes) return label();
+            var spec = new ClientSpec { client = w, mask = 2 }; IntPtr n, ids; try { if (XResQueryClientIds(display, new IntPtr(1), ref spec, out n, out ids) != 0 || n == IntPtr.Zero) return label(); } catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException) { noRes = true; return label(); }   // (not every system has libXRes)
+            try { int pid = XResGetClientPid(ids); return pid > 0 ? (uint)pid : label(); } finally { XResClientIdsDestroy(n, ids); }
         }
 
         // Of the program itself or of one the same start brought up (a build's launcher script).
         static bool Same(uint owner, uint pid) => owner == pid || owner != 0 && LinuxStart.Of((int)owner) is LinuxStart s && s == LinuxStart.Of((int)pid);
         public IntPtr Largest(uint pid) => Ask(() =>
         {
-            // (a window manager may put its own frame around a window: one level down is looked at too)
+            // (a window manager may put its own frame around a window: one level down is looked at too, and KDE's puts two around it: its list
+            //  of the programs' windows is asked as well)
             var best = IntPtr.Zero; long area = 0;
-            foreach (var w in Children(root).SelectMany(w => new[] { w }.Concat(Children(w))))
+            foreach (var w in Children(root).SelectMany(w => new[] { w }.Concat(Children(w))).Concat(Numbers(root, "_NET_CLIENT_LIST", 4096).Select(w => new IntPtr(w))).Distinct())
             {
                 if (XGetWindowAttributes(display, w, out var a) == 0 || a.mapState != 2 || (long)a.width * a.height <= Math.Max(area, 64 * 64)) continue;
                 var owner = Owner(w); if (owner != 0 && Same(owner, pid)) { best = w; area = (long)a.width * a.height; }
