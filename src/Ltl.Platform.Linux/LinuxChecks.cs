@@ -373,6 +373,11 @@ namespace Ltl
                 try { Lab.Builds = link; p = Process.Start(new ProcessStartInfo(Path.Combine(link, "game"), "30") { UseShellExecute = false }); System.Threading.Thread.Sleep(200); Must(U.GameProc(p), "it is not known as a game: " + Os.Processes.ProgramOf(p)); }
                 finally { Lab.Builds = was; if (p != null) { p.Kill(); p.WaitForExit(); p.Dispose(); } Directory.Delete(link); Directory.Delete(dir, true); }
             });
+            step("linux: a game's use of one of two NVIDIA cards", () =>
+            {
+                using var n = new NvidiaByProgram(); foreach (var l in new[] { "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa     fb   ccpm    command", "# Idx           #    C/G      %      %      %      %      %      %     MB     MB    name", "    0       4121   C+G     93     40      -      -      -      -   9120      0    game", "    0       1500     G      2      1      -      -      -      -    400      0    desktop", "    1       4121     G      -      -      -      -      -      -     12      0    game", "    1       1600     C     50      1      -      -      -      -   3000      0    other" }) n.Line(l, "4121");
+                n.Now(out var busy, out var mb); Must(busy == 93 && mb == 9120 && n.CardUsedMb == 9520, $"{busy}% busy, {mb} MB, the card's {n.CardUsedMb} MB");
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

@@ -163,22 +163,25 @@ namespace Ltl
     // nvidia-smi's own list of programs on the card, once a second, from one nvidia-smi that stays open.
     sealed class NvidiaByProgram : IDisposable
     {
-        readonly Process p; double? busy, mb; DateTime at; readonly object one = new object(); readonly Dictionary<string, Tuple<double, DateTime>> each = new Dictionary<string, Tuple<double, DateTime>>();
-        // (all programs on the card together)
-        public double? CardUsedMb { get { lock (one) { var now = each.Values.Where(x => (DateTime.Now - x.Item2).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Item1) : (double?)null; } } }
+        readonly Process p; double? busy, mb; DateTime at; readonly object one = new object(); readonly Dictionary<(string Card, string Pid), (double Mb, DateTime At)> each = new(); string card;   // (card: the one the game holds most memory on)
+        // (all programs on the game's card together)
+        public double? CardUsedMb { get { lock (one) { var now = each.Where(x => x.Key.Card == card && (DateTime.Now - x.Value.At).TotalSeconds < 5).ToList(); return now.Count > 0 ? now.Sum(x => x.Value.Mb) : (double?)null; } } }
         public NvidiaByProgram(int pid)
         {
             var tool = Sys.Program("nvidia-smi"); if (tool == null) return;   // (a package of its own on some systems: its readings stay empty)
-            var psi = new ProcessStartInfo(tool, "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi); string[] names = null;
-            p.OutputDataReceived += (s, e) =>
-            {
-                if (e.Data == null) return; var f = e.Data.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                if (e.Data.StartsWith("# gpu")) { names = f; return; }
-                int at(string n) => names == null ? -1 : Array.IndexOf(names, n); if (e.Data.StartsWith("#") || at("pid") < 0 || at("fb") < 0 || f.Length < names.Length) return;
-                lock (one) if (U.TryD(f[at("fb")], out var used)) each[f[at("pid")]] = Tuple.Create(used, DateTime.Now); if (f[at("pid")] != pid.ToString()) return;
-                lock (one) { this.at = DateTime.Now; busy = at("sm") >= 0 && U.TryD(f[at("sm")], out var b) ? b : 0; mb = at("fb") >= 0 && U.TryD(f[at("fb")], out var m) ? m : (double?)null; }
-            };
-            p.BeginOutputReadLine();
+            var psi = new ProcessStartInfo(tool, "pmon -s um -d 1") { UseShellExecute = false, RedirectStandardOutput = true }; Sys.EndsWithItsReader(psi); p = Process.Start(psi);
+            var told = pid.ToString(); p.OutputDataReceived += (s, e) => { if (e.Data != null) Line(e.Data, told); }; p.BeginOutputReadLine();
+        }
+        internal NvidiaByProgram() { }   // (for the checks: lines given to it by hand)
+        string[] names;
+        internal void Line(string line, string pid)
+        {
+                var f = line.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (line.StartsWith("# gpu")) { names = f; return; }
+                int at(string n) => names == null ? -1 : Array.IndexOf(names, n); if (line.StartsWith("#") || at("pid") < 0 || at("fb") < 0 || f.Length < names.Length) return;
+                bool held = U.TryD(f[at("fb")], out var used); lock (one) if (held) each[(f[0], f[at("pid")])] = (used, DateTime.Now); if (f[at("pid")] != pid) return;
+                // (on a PC with two NVIDIA cards a game has a line for each, with next to nothing on the one it does not draw on)
+                lock (one) { if (f[0] != card && card != null && each.TryGetValue((card, pid), out var most) && (DateTime.Now - most.At).TotalSeconds < 5 && most.Mb >= used) return; card = f[0]; this.at = DateTime.Now; busy = at("sm") >= 0 && U.TryD(f[at("sm")], out var b) ? b : 0; mb = at("fb") >= 0 && U.TryD(f[at("fb")], out var m) ? m : (double?)null; }
         }
         public void Now(out double? busyPct, out double? vramMb) { lock (one) { bool fresh = (DateTime.Now - at).TotalSeconds < 5; busyPct = fresh ? busy : null; vramMb = fresh ? mb : null; } }
         public void Dispose() { if (p == null) return; try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); }
