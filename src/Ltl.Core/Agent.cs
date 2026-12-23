@@ -327,15 +327,15 @@ namespace Ltl
                 return o;
             });
 
-            Add("list_runs", "Runs, newest first, with fps, 1% low, console, build and result. Filter by build or setup name.", new[] { "build:string:Only runs of this build (folder name)", "setup:string:Only runs whose name starts with this", "limit:integer:Most runs (default 40)", "include_unmeasured:boolean:Also runs that did not finish or were not counted" }, null, a =>
+            Add("list_runs", "Runs, newest first, with fps, 1% low, console, build and result. Filter by build or setup name. include_unmeasured adds the 80 newest that fit and were not counted.", new[] { "build:string:Only runs of this build (folder name)", "setup:string:Only runs whose name starts with this", "limit:integer:Most runs (default 40)", "include_unmeasured:boolean:Also runs that did not finish or were not counted" }, null, a =>
             {
                 var rows = RunsTable(); string b = S(a, "build"), s = S(a, "setup");
                 if (b != null) rows = rows.Where(r => r.Build == b).ToList(); if (s != null) rows = rows.Where(r => r.Label.StartsWith(s)).ToList();
                 var outp = rows.Skip(Math.Max(0, rows.Count - I(a, "limit", 40))).Reverse().Select(r => (object)new D { ["label"] = r.Label, ["setup"] = r.Setup, ["build"] = r.Build, ["console"] = r.Console, ["when"] = r.When, ["fps"] = r.Fps, ["low"] = r.Low, ["timed_by"] = r.TimedBy, ["result"] = r.Result, ["warm"] = r.Warm, ["profiled"] = r.Profiled, ["tool_set"] = RunTools.Shown(r.ToolSet), ["why"] = r.Why }).ToList();
                 if (!B(a, "include_unmeasured")) return outp;
                 var have = new HashSet<string>(rows.Select(r => r.Label));
-                var extra = new DirectoryInfo(Lab.Results).GetFiles("*-status.txt").OrderByDescending(f => f.LastWriteTime).Take(80).Select(f => new { L = f.Name.Substring(0, f.Name.Length - 11), f })
-                    .Where(x => !have.Contains(x.L) && (b == null || Data.Info(x.L).Build == b) && (s == null || x.L.StartsWith(s))).Select(x => (object)new D { ["label"] = x.L, ["status"] = Status(x.L), ["when"] = x.f.LastWriteTime.ToString("s") }).ToList();
+                var extra = new DirectoryInfo(Lab.Results).GetFiles("*-status.txt").OrderByDescending(f => f.LastWriteTime).Select(f => new { L = f.Name.Substring(0, f.Name.Length - 11), f })
+                    .Where(x => !have.Contains(x.L) && (b == null || Data.Info(x.L).Build == b) && (s == null || x.L.StartsWith(s))).Take(80).Select(x => (object)new D { ["label"] = x.L, ["status"] = Status(x.L), ["when"] = x.f.LastWriteTime.ToString("s") }).ToList();
                 return new D { ["measured"] = outp, ["not_measured"] = extra };
             });
 
