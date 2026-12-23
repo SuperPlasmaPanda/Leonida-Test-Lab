@@ -49,6 +49,7 @@ namespace Ltl
                 Must(of("NEW_RESOLUTION=4k", "output=1920x1080") == null, "4k was confirmed by a 1080p picture");
                 Must(of("NEW_RENDER_SCALE=quality", "display  drawn at 1280x720 output=2560x1440") == false && of("NEW_RENDER_SCALE=0.5", "display  1280x720 of 2560x1440") == true, "a render scale is not judged by the sizes");
             });
+            step("settings check: a DLSS preset the log writes small", () => Must(SettingsCheck.Run(new[] { "NEW_DLSS_PRESET=k" }, new[] { "dlss: started preset=k" }).Items.First(i => i.Name == "DLSS preset").Ok == true, "preset k was called not applied"));
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
                 int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();

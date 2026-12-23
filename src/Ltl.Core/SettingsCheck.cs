@@ -184,11 +184,11 @@ namespace Ltl
                     if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[sw].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }
-                if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Regex.Match(p.Value, @"[A-Z]$").Value; }
+                if (s.Preset == null) { var p = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (p.Success) s.Preset = Letter(p); }
                 // Ray Reconstruction: some builds make two DLSS contexts, a plain one and the RR one, in either order (Beer: a plain
                 // one for the first frame before its G-buffer is seen). An RR context anywhere means RR is on, and its preset is the one used.
                 if (s.Rr != true && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(true|on)\b|upscaler=""?dlss ray reconstruction|dlss started \[[^\]]*\bRR\b|\bwhat=rr_live\b", RegexOptions.IgnoreCase))
-                { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Regex.Match(rp.Value, @"[A-Z]$").Value; }
+                { s.Rr = true; var rp = Regex.Match(l, PresetRx, RegexOptions.IgnoreCase); if (rp.Success) s.Preset = Letter(rp); }
                 else if (s.Rr == null && Regex.IsMatch(l, @"ray_?reconstruction\s*=\s*(false|off)\b", RegexOptions.IgnoreCase)) s.Rr = false;
                 if (s.NoDlss == null) s.NoDlss = NotThere(l, "DLSS") ?? (Regex.IsMatch(l, @"none of DLSS", RegexOptions.IgnoreCase) ? (l.Length > 300 ? l.Substring(0, 300) + "…" : l) : null);
                 if (s.NoXess == null) s.NoXess = NotThere(l, "XeSS");
@@ -200,6 +200,7 @@ namespace Ltl
             if (s.Kind == "xess") s.NoXess = null; if (s.Kind == "fsr") s.NoFsr = null;
             return s.Ratio == 0 && s.Mode == null && s.Preset == null && s.Rr == null && s.Hdr == null && s.NoDlss == null && s.NoXess == null && s.NoFsr == null ? null : s;
         }
+        static string Letter(Match preset) => preset.Value.Substring(preset.Length - 1).ToUpperInvariant();   // (some builds write it small: preset=k)
         public static Dictionary<string, object> ToJson(Seen s) => s == null ? null : new Dictionary<string, object> { ["ratio"] = s.Ratio > 0 ? (object)s.Ratio : null, ["output_width"] = s.OutW > 0 ? (object)s.OutW : null, ["output_height"] = s.OutH > 0 ? (object)s.OutH : null, ["mode"] = s.Mode, ["preset"] = s.Preset, ["ray_reconstruction"] = s.Rr, ["hdr"] = s.Hdr, ["changed_in_game"] = s.Changed, ["dlss_missing"] = s.NoDlss, ["xess_missing"] = s.NoXess, ["fsr_missing"] = s.NoFsr, ["kind"] = s.Kind, ["line"] = s.Line };
     }
 
