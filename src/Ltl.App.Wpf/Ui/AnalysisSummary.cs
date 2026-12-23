@@ -25,6 +25,7 @@ namespace Ltl
             var nc = Regex.Match(res, @"not counted: (.*?)(, \d+:\d\d in all)?\)?$"); if (nc.Success && nc.Groups[1].Value != "") return new[] { "Rejected", WarnC, "", char.ToUpper(nc.Groups[1].Value[0]) + nc.Groups[1].Value.Substring(1) };
             bool done = res.StartsWith("done") || res.StartsWith("external");
             if (done && (kind.StartsWith("warm") || Regex.IsMatch(Json.S(run, "label") ?? "", @"-warm\d*$"))) return new[] { "Warm-up", ColC, "", "Shaders and pipelines made; never counted" };
+            string no = Json.S(run, "integrity_issue"); if (done && !Json.B(run, "counted", true) && !string.IsNullOrEmpty(no)) return new[] { "Not counted", WarnC, "", char.ToUpper(no[0]) + no.Substring(1) };
             if (done) return new[] { Json.B(run, "counted", true) ? "Valid" : "Not counted", Json.B(run, "counted", true) ? GoodC : WarnC, "", NiceResult(res, Json.S(run, "label")) };
             return new[] { "Failed", BadC, "", NiceResult(res, Json.S(run, "label")) };
         }
@@ -50,7 +51,7 @@ namespace Ltl
             var sec = Json.N(Json.At(run, "frames"), "seconds"); if (sec > 0) m($"{sec:0} s timed", Json.S(run, "measured"));
             m(Json.S(run, "minutes") is string mi && mi != "" ? $"{mi} min in all" : null, null);
             sp.Children.Add(meta);
-            if (v[0] == "Rejected" || v[0] == "Failed") { var why = Tx(v[3], 13, v[1]); why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(why); }
+            if (v[0] == "Rejected" || v[0] == "Failed" || v[0] == "Not counted") { var why = Tx(v[3], 13, v[1]); why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(why); }
             return sp;
         }
 
