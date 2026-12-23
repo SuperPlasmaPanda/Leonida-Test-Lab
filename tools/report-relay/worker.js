@@ -247,8 +247,9 @@ export default {
       let pcs = [];
       if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
       if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
-      pcs.push(pc); if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));
+      pcs.push(pc);
       await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
+      if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
       return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
     }
     const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
