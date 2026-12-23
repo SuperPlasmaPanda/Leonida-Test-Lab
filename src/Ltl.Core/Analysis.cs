@@ -53,6 +53,17 @@ namespace Ltl
             return lm.Count > 1 ? lt : null;
         }
 
+        // What held the card back, from the reason flags of each reading ("0x0000000000000004"), and the sentence that says so.
+        // Only readings that have flags count: an older AMD card, and any AMD or Intel card on Linux, tells none ("[N/A]"), and then nothing is said.
+        internal static List<string> HeldBack(IEnumerable<string> flags, out string say)
+        {
+            var names = new[] { Tuple.Create(0x4L, "power limit"), Tuple.Create(0x8L, "hardware slowdown"), Tuple.Create(0x20L, "heat"), Tuple.Create(0x40L, "heat (hardware)"), Tuple.Create(0x80L, "power supply") };
+            var seen = flags.Select(f => long.TryParse((f ?? "").Trim().Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).Where(v => v != null).Select(v => v.Value).ToList();
+            say = ""; if (seen.Count == 0) return new List<string>();
+            var why = names.Select(x => Tuple.Create(x.Item2, seen.Count(v => (v & x.Item1) != 0))).Where(x => x.Item2 > 0).ToList();
+            say = why.Count == 0 ? " The card was not held back by heat or power at any moment." : " Held back by " + string.Join(", ", why.Select(x => $"{x.Item1} in {100.0 * x.Item2 / seen.Count:0}% of the readings")) + ": the fps is below what the card can do.";
+            return why.Select(x => x.Item1).ToList();
+        }
         // Writes the analysis into the run's folder and gives its parts (for the window).
         // MB written to the shader caches in one second of pc-activity.csv; -1: not known (runs before 20 Dec 2026 too).
         // Memory going out to the page file second after second. One burst is the system making room once (33 MB in one of 20 seconds, with 10 GB free), not a shortage.
@@ -529,15 +540,12 @@ namespace Ltl
                     var nx = Enumerable.Range(0, nv.Count).Select(i => (double)i).ToArray();
                     LineChart(F("analysis-nvidia.png"), "Graphics card", nx, new List<Tuple<string, double?[]>> { Tuple.Create("Power W", nc("power.draw")), Tuple.Create("Temperature °C", nc("temperature.gpu")), Tuple.Create("Use %", nc("utilization.gpu")), Tuple.Create("Memory controller %", nc("utilization.memory")), Tuple.Create("Fan %", nc("fan.speed")) }, "");
                     Func<string, string> na = key => { var v = nc(key).Where(x => x != null).Select(x => x.Value).ToArray(); return v.Length == 0 ? "" : $"{v.Average():0} ({v.Max():0})"; };
-                    // Why the card held its clock back, from NVIDIA's own reason flags (a card of another make has no such file).
+                    // Why the card held its clock back, from its driver's reason flags (NVIDIA's own, or AMD's and Intel's written as NVIDIA's: CardReading.Throttle).
                     var rk = nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_event_reasons")) ?? nv[0].Keys.FirstOrDefault(x => x.Trim().StartsWith("clocks_throttle_reasons")); string held = "";
                     if (rk != null)
                     {
-                        var names = new[] { Tuple.Create(0x4L, "power limit"), Tuple.Create(0x8L, "hardware slowdown"), Tuple.Create(0x20L, "heat"), Tuple.Create(0x40L, "heat (hardware)"), Tuple.Create(0x80L, "power supply") };
-                        var seen = nv.Select(r => { try { return Convert.ToInt64((r.Get(rk) ?? "").Trim().Replace("0x", ""), 16); } catch { return 0L; } }).ToList();
-                        var why = names.Select(x => Tuple.Create(x.Item2, seen.Count(v => (v & x.Item1) != 0))).Where(x => x.Item2 > 0).ToList();
-                        held = why.Count == 0 ? " The card was not held back by heat or power at any moment." : " Held back by " + string.Join(", ", why.Select(x => $"{x.Item1} in {100.0 * x.Item2 / seen.Count:0}% of the readings")) + ": the fps is below what the card can do.";
-                        json["card_held_back_by"] = why.Select(x => (object)x.Item1).ToList();
+                        var why = HeldBack(nv.Select(r => r.Get(rk)), out held);
+                        if (held != "") json["card_held_back_by"] = why.Select(x => (object)x).ToList();
                     }
                     { var used = nc("memory.used").Max() ?? 0; var total = nc("memory.total").Max() ?? 0; if (total > 0 && used >= 0.95 * total) held += $" Video memory was full ({used / 1024:0.0} of {total / 1024:0.0} GB): textures spill into slower shared memory."; }
                     { var share = BusyAtLowPower(nc("utilization.gpu"), nc("power.draw"), nc("power.limit")); if (share > 0) { held += $" Fully busy at low power in {share:0}% of the readings: the card waits on memory it reads over the PCIe bus, which is what it does when its own video memory overflowed into the PC's RAM."; json["card_busy_at_low_power_pct"] = Math.Round(share); } }

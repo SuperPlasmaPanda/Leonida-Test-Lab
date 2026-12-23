@@ -89,6 +89,7 @@ namespace Ltl
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
             if (Upscale(check) == null) return "can't tell the upscaler's mode from the game's log";
+            if (Upscaler(run, check) == null) return "can't tell from the game's log which upscaler made the picture (FSR or XeSS)";
             var asked = Asked(run); var u = Json.At(check, "upscaler"); int lw = (int)(Json.N(u, "output_width") ?? 0), lh = (int)(Json.N(u, "output_height") ?? 0);
             if (asked != null && lw > 0 && (asked.Item1 != lw || asked.Item2 != lh)) return $"the game's log shows {lw}x{lh}, not the {asked.Item1}x{asked.Item2} it was set to";
             if (Size(run, check) == null) return "can't tell the picture size from the game's log";
@@ -129,8 +130,13 @@ namespace Ltl
         public static bool IsCommunityTest(object run) => Json.B(run, "community");
 
         // which upscaler made the picture, as the relay names it (dlss, xess, fsr), from the game's log; a log that doesn't say
-        // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did
-        public static string Upscaler(object check) { var k = Json.S(Json.At(check, "upscaler"), "kind"); return k == "xess" || k == "fsr" ? k : "dlss"; }
+        // which (older checks, builds that log only the sizes) counts as DLSS, as every run before Intel support did: but never on
+        // an AMD or Intel card, which cannot run DLSS (null: not known, and not shared: Why)
+        public static string Upscaler(object run, object check)
+        {
+            var k = Json.S(Json.At(check, "upscaler"), "kind"); if (k == "xess" || k == "fsr") return k;
+            var maker = Json.S(Json.At(run, "gpu_card"), "maker"); return maker == "amd" || maker == "intel" ? null : "dlss";
+        }
 
         // the upscaler's mode as the relay names it (its field is still called dlss_mode), from what the game's log showed
         // (null: the log didn't show one)
@@ -154,7 +160,7 @@ namespace Ltl
             {
                 ["schema"] = 1, ["lab_id"] = labId, ["lab_version"] = Report.Version, ["system"] = OwnSystem,
                 ["test"] = (Json.S(run, "route") ?? "") == "" ? "deck-spin" : "camera-flight", ["save_fingerprint"] = saveFingerprint,
-                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(check), ["rr"] = Json.B(u, "ray_reconstruction"),
+                ["width"] = w, ["height"] = h, ["dlss_mode"] = Upscale(check), ["upscaler"] = Upscaler(run, check), ["rr"] = Json.B(u, "ray_reconstruction"),
                 ["build_name"] = p[0], ["build_version"] = p[1], ["build_fingerprint"] = BuildPrint.Of(Json.S(run, "exe") ?? ""),
                 // (the card the game drew on, read while it ran; else the PC's main card)
                 ["gpu"] = Json.S(card, "name") ?? Json.S(pc, "gpu"), ["gpu_vram_gb"] = Json.N(pc, "gpu_vram_gb"), ["cpu"] = Json.S(pc, "cpu"), ["ram_gb"] = Json.N(pc, "ram_gb"),

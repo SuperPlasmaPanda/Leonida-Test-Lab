@@ -36,6 +36,20 @@ namespace Ltl
                 if (first <= 0 || first > 20.0001 || last > 5000.0001 || last < 4980) throw new Exception($"times: {first} .. {last}");
                 if (Math.Abs(FlightTrim.Seconds(zones, Freq) - 5) > 1e-9) throw new Exception("seconds: " + FlightTrim.Seconds(zones, Freq));
             });
+            step("flight: one a person's mouse or keyboard reached is run again and never counted too", () =>
+            {
+                // (counted and queued again under one name, the second try wiped the first's files: a row with fps and no
+                //  stutters, RAM, video memory or frame times. A player's RX 6800 XT, 23 Dec 2026)
+                const string over = "bench route: finished: 1 zones, 1000 frames in 40.0 s, 25.0 fps average, 1% low 15.0 fps, worst frame 90 ms, median 42.0 ms, 99th percentile 60.0 ms";
+                var result = RouteResult.Parse(over); double[] ms = null; var why = "not counted: the game's window had a person's keyboard or mouse while timed (90 s), run again";
+                Runner.FlightOutcome(over, true, ref result, ref ms, ref why);
+                if (result != null || ms != null || !why.StartsWith("not counted") || !why.Contains("run again")) throw new Exception("counted: " + why);
+                result = RouteResult.Parse(over); ms = new[] { 40.0 }; why = "external: timed";
+                Runner.FlightOutcome(over, false, ref result, ref ms, ref why);
+                if (result == null || ms == null || why != over) throw new Exception("a clean flight was not kept: " + why);
+                result = null; Runner.FlightOutcome("bench route: FAILED: x", false, ref result, ref ms, ref why);
+                if (ms != null || !why.Contains("FAILED")) throw new Exception("a failed flight kept its frames: " + why);
+            });
             step("flight: the loading between two zones is left out", () =>
             {
                 var zones = FlightTrim.Clocks(new[] { Clock(1, "start", 1), Clock(1, "end", 3), Clock(2, "start", 5), Clock(2, "end", 6) });

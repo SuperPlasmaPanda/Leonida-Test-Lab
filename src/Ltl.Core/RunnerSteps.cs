@@ -619,7 +619,7 @@ namespace Ltl
                 if (readCard && card != null && card.Vendor != "nvidia")
                 {
                     cardRec = Os.Cards.Record(card, timedSecs + 5, r.Has("DEEP=1") ? 100 : 1000, Lab.R(r.Label + "-gpu.csv"), () => stop || Volatile.Read(ref cardStop));
-                    Event($"{r.Label}: the game draws on {card.Name}: its readings from {(card.Vendor == "amd" ? "AMD's display library and Windows" : "Windows")}");
+                    Event($"{r.Label}: the game draws on {card.Name}: its readings from {(Os.Name != "Windows" ? "its driver" : card.Vendor == "amd" ? "AMD's display library and Windows" : card.Vendor == "intel" ? "Intel's graphics library and Windows" : "Windows")}");
                 }
                 else if (smi != null && readCard)
                 {
@@ -813,8 +813,7 @@ namespace Ltl
                                 if (!ended.StartsWith("ok")) Event($"{r.Label}: {FrameTimer.Name} could not be stopped at the end of the flight ({ended}): its capture runs its full {timedSecs} s");
                                 while (!File.Exists(doneFile) && (DateTime.Now - started).TotalSeconds < timingStart + timedSecs + 30 && Os.Processes.Alive(pid)) Sleep(250);
                                 ReadTiming();
-                                why = routeFinishedLine;
-                                if (routeResult == null) ms = null;
+                                FlightOutcome(routeFinishedLine, inputAt != null, ref routeResult, ref ms, ref why);
                             }
                             else { SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); timedFrom = (int)secs; }
                             // Shaders made while the camera flew: the result has compile hitches in it. As a world or deck run:
@@ -1284,6 +1283,17 @@ namespace Ltl
 
         // A setting that caps a game whose window is in the background (LARP_UNFOCUSED_FPS, ..._BACKGROUND_FPS), any prefix.
         internal static bool BackgroundCapKey(string key) => Regex.IsMatch((key ?? "").Trim(), @"^[A-Z0-9]+_(UNFOCUSED|BACKGROUND)_(FPS|FRAME_RATE|FRAME_CAP)$", RegexOptions.IgnoreCase);
+
+        // A flown and timed flight's outcome, from the route's own last line and what ReadTiming found (why, ms).
+        // person: a person's keyboard or mouse reached the game while timed. ReadTiming has said so and queued the test again
+        // under the same name, so it is not counted by the route's own numbers either: until 3.0.0 it was, and the next try
+        // then removed that counted run's files (a row with fps and no stutters, memory or frame times).
+        internal static void FlightOutcome(string finished, bool person, ref RouteResult result, ref double[] ms, ref string why)
+        {
+            if (person) { result = null; ms = null; return; }
+            why = finished;
+            if (result == null) ms = null;
+        }
 
         static void RecordTiming(Run r, RunFacts facts, RouteResult routeResult, double[] ms, int timedSecs, ref string why)
         {
