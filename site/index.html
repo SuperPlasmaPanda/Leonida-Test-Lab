@@ -208,16 +208,20 @@ const UPSCALER = { dlss: "DLSS", xess: "XeSS", fsr: "FSR" };
 let ROWS = [], MADE = null, ALL = [];
 // The system whose board is shown: Linux and Windows results are never on one board (Windows measures with PresentMon, Linux
 // with the Lab's own Vulkan layer). A row with no system is from a Lab before 3.0, which ran on Windows alone.
-let SYS = localStorage.getItem("ltl-system") === "linux" ? "linux" : "windows";
+// (a browser that keeps nothing for a website, cookies blocked, throws at both: the board then forgets the choice, no more)
+const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+let SYS = remembered("ltl-system") === "linux" ? "linux" : "windows";
 const systemOf = r => r.system || "windows";
 const SYSTEMS = { windows: "Windows", linux: "Linux" };
 function showSystem() { ROWS = ALL.filter(r => systemOf(r) === SYS); }
+// what each choice of the address picks from a row
+const PICKS = { build: r => buildOf(r), pic: r => picOf(r), gpu: r => r.gpu, cpu: r => r.cpu };
 function setSystem(s) {
-  SYS = s; localStorage.setItem("ltl-system", s); showSystem();
+  SYS = s; remember("ltl-system", s); showSystem();
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   // (a choice the other system's results don't have would leave an empty board)
-  const has = { build: buildOf, pic: picOf, gpu: r => r.gpu, cpu: r => r.cpu };
-  for (const [k, of] of Object.entries(has)) if (q.has(k) && !ROWS.some(r => of(r) === q.get(k))) q.delete(k);
+  for (const [k, of] of Object.entries(PICKS)) if (q.has(k) && !ROWS.some(r => of(r) === q.get(k))) q.delete(k);
   q.delete("b"); setQuery(q); route(); document.getElementById("system")?.focus();
 }
 const SYSTEM_TIP = "Windows and Linux results are measured in different places, so they are never ranked together";
@@ -292,14 +296,15 @@ const runsOf = g => g.rows.flatMap(r => (r.all || [{ at: r.last, lab_version: r.
 const OPENED = new Set();   // the rows that are open (kept while the page is sorted or filtered)
 
 // ---------- routing: #/page/arg?query ----------
+const decoded = s => { try { return decodeURIComponent(s); } catch { return s; } };
 function route() {
   const [path, q] = location.hash.replace(/^#\/?/, "").split("?");
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const parts = path.split("/").filter(Boolean).map(decoded);
   const query = new URLSearchParams(q || "");
   if (query.get("sys") in SYSTEMS) { SYS = query.get("sys"); showSystem(); }
   document.querySelectorAll("nav.main a").forEach(a => a.removeAttribute("aria-current"));
   const page = parts[0] || "";
-  const nav = document.querySelector(`nav.main a[href="#/${page === "build" ? "builds" : page}"]`); if (nav) nav.setAttribute("aria-current", "page");
+  const nav = [...document.querySelectorAll("nav.main a")].find(a => a.getAttribute("href") === "#/" + (page === "build" ? "builds" : page)); if (nav) nav.setAttribute("aria-current", "page");
   const view = document.getElementById("view"); view.replaceChildren();
   const pages = { "": home, board, builds, build, gpu: part("gpu"), cpu: part("cpu"), compare, how };
   (pages[page] || home)(view, parts.slice(1), query);
@@ -310,7 +315,7 @@ function setQuery(q) { q.set("sys", SYS); const [path] = location.hash.replace(/
 // ---------- Find my PC (home) ----------
 function home(view, _, query) {
   const gpus = uniq(ROWS.map(r => r.gpu)), cpus = uniq(ROWS.map(r => r.cpu));
-  const saved = JSON.parse(localStorage.getItem("ltl-pc") || "{}");
+  const saved = JSON.parse(remembered("ltl-pc") || "{}");
   // (first visit: the card + processor pair most PCs have, so the answer isn't empty)
   const pairs = group(ROWS, ["gpu", "cpu"]).sort((a, b) => new Set(b.rows.map(r => r.pc)).size - new Set(a.rows.map(r => r.pc)).size);
   const has = (g, c) => pairs.some(p => p.gpu === g && p.cpu === c);
@@ -330,7 +335,7 @@ function home(view, _, query) {
     const p = pairs.find(p => p.gpu === g && p.cpu === c) || pairs.find(p => keep === "cpu" ? p.cpu === c : p.gpu === g) || pairs.find(p => p.gpu === g || p.cpu === c) || pairs[0];
     gpu = p?.gpu; cpu = p?.cpu;
     swap.textContent = p && g && c && !has(g, c) ? `No results yet for ${g} with ${c} on ${SYSTEMS[SYS]}. Showing ${gpu} with ${cpu} instead.` : "";
-    if (p) { localStorage.setItem("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu })); }
+    if (p) { remember("ltl-pc", JSON.stringify({ gpu, cpu })); setQuery(new URLSearchParams({ gpu, cpu })); }
     const focused = ask.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     ask.replaceChildren("I have ", sel(names("gpu"), gpu, "Graphics card", v => has(v, cpu), v => choose(v, cpu, "gpu")), h("br"),
       "and ", sel(names("cpu"), cpu, "Processor", v => has(gpu, v), v => choose(gpu, v, "cpu")), h("br"),
@@ -453,6 +458,10 @@ function sorted(groups, sort, desc) {
 
 function board(view, _, query) {
   const st = { test: query.get("test") || "deck-spin", gpu: query.get("gpu") || "", cpu: query.get("cpu") || "", build: query.get("build") || "", pic: query.get("pic") || "", limited: query.get("limited") || "", sort: query.get("sort") || "fps", desc: query.get("desc") !== "0" };
+  if (!Object.hasOwn(TESTS, st.test)) st.test = "deck-spin"; if (!COLS.some(c => c[0] === st.sort)) st.sort = "fps";
+  const inTest = () => ROWS.filter(r => r.test === st.test);
+  // (a choice this test's results don't have is let go: its list can't show it, and the board would be empty for no reason to be seen)
+  for (const [k, of] of Object.entries(PICKS)) if (st[k] && !inTest().some(r => of(r) === st[k])) st[k] = "";
   const out = h("div");
   const draw = () => {
     setQuery(new URLSearchParams(Object.entries(st).filter(([k, v]) => v !== "" && !(k === "desc" && v)).map(([k, v]) => [k, k === "desc" ? "0" : v])));
@@ -465,7 +474,6 @@ function board(view, _, query) {
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
   };
-  const inTest = () => ROWS.filter(r => r.test === st.test);
   const pick = (key, label, values, all) => h("label", {}, label, h("select", { onchange: e => { st[key] = e.target.value; draw(); } },
     h("option", { value: "" }, all), values.map(v => h("option", { value: v, selected: st[key] === v }, v))));
   view.append(
