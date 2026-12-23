@@ -335,6 +335,13 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("linux: a Wayland desktop that lets no program press keys", () =>
+            {
+                using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", 1)))
+                {
+                    var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(!d.WakeAfter(0), "a key was pressed that this desktop does not take");   // (KDE's: a test stopped here when nobody used the PC)
+                }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

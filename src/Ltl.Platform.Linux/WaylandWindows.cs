@@ -42,7 +42,7 @@ namespace Ltl
                 now?.w.Dispose(); return now = new WaylandWindows(new WaylandWire(file));
             }
         }
-        WaylandWindows(WaylandWire wire)
+        internal WaylandWindows(WaylandWire wire)
         {
             w = wire; registry = w.New((op, r) =>
             {
@@ -206,7 +206,7 @@ namespace Ltl
         // and keeps them on. (An X11 game was not slowed by screens that are off, 21 Dec 2026; one on Wayland was not measured.)
         public bool WakeAfter(int idleMs)
         {
-            if (LastInput() is not uint t || unchecked((uint)Environment.TickCount64 - t) < idleMs) return false; lock (keys) Hit(194); return true;
+            if (!Has("zwp_virtual_keyboard_manager_v1") || LastInput() is not uint t || unchecked((uint)Environment.TickCount64 - t) < idleMs) return false; lock (keys) Hit(194); return true;
         }
         internal static uint LabInput;   // when the Lab itself last pressed a key
 
