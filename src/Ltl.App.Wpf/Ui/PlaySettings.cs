@@ -289,8 +289,11 @@ namespace Ltl
             if (row.Value == "" && !tagged) bar.ToolTip = DefaultText(row) + " until you pick one";
             return bar;
         }
-        FrameworkElement SwitchFor(PlaySet row, string onVal = "1", string offVal = "0")
+        // (a build that takes only words, on and off, is given its words: 1 and 0 where it told none)
+        FrameworkElement SwitchFor(PlaySet row, string onVal = null, string offVal = null)
         {
+            string word(string rx, string none) => row.Info?.Choices.Select(c => c.Key).FirstOrDefault(k => Regex.IsMatch(k, rx, RegexOptions.IgnoreCase)) ?? none;
+            onVal ??= word("^(1|on|true|yes)$", "1"); offVal ??= word("^(0|off|false|no)$", "0");
             var eff = row.Value != "" ? row.Value : row.Dflt ?? "";
             var cb = new CheckBox { Style = (Style)win.FindResource("Switch"), IsChecked = Regex.IsMatch(eff, "^(1|on|true|yes)$", RegexOptions.IgnoreCase), ToolTip = DefaultText(row) };
             cb.Checked += (s, e) => SetValue(row, onVal); cb.Unchecked += (s, e) => SetValue(row, offVal); return cb;
