@@ -671,8 +671,8 @@ namespace Ltl
                 if (smiPid != 0) { StopTool(smiPid); smiPid = 0; }
                 Volatile.Write(ref cardStop, true); cardRec?.Join(3000);
                 tele?.Join(8000); waitsT?.Join(3000); hookT?.Join(3000);
-                facts.Background = Background(cpuA, timedSecs);
-                WatchInput(timingStart + timedSecs);   // (the last second of the timing)
+                facts.Background = Background(cpuA, routeMode ? Math.Max(1, (int)((DateTime.Now - started).TotalSeconds - timingStart)) : timedSecs);
+                if (!routeMode) WatchInput(timingStart + timedSecs);   // (the last second of the timing. A flight is over already: whoever moves the mouse then has not touched it)
                 var endShot = Lab.R(r.Label + "-shot-end.jpg"); SaveShot(pid, endShot);
                 why = byDeck ? (deckSeen != null ? $"external: timed by {FrameTimer.Name} for {timedSecs} s from the deck ({timedFrom} s)" : worldTimed ? $"external: timed by {FrameTimer.Name} from {timedFrom} s, once the game was in its world with nothing being compiled (the deck was not recognised in the pictures)" : $"external: timed by {FrameTimer.Name} from {timedFrom} s (the deck was not recognised)") : $"external: timed by {FrameTimer.Name} from {timedFrom} s";
                 // (runs with capture tools go on a leaderboard of their own: one per set of tools)
@@ -816,7 +816,7 @@ namespace Ltl
                         // own frames (FlightTrim, from the clocks the route benchmark logs).
                         if (timedFrom < 0 && flight.InWorld && flight.Finished == null)
                         {
-                            timedSecs = Math.Max(60, Math.Min(600, (flight.About > 0 ? flight.About : 120) + 30));
+                            timedSecs = Math.Max(60, Math.Min(600, (flight.About > 0 ? flight.About : 120) + 150));   // (its longest: the timing ends with the flight, and one whose picture went black is held, and flown from its start, again)
                             if (!StartTiming()) break;
                             facts.Measurement.Trigger = "route";
                         }
@@ -862,6 +862,12 @@ namespace Ltl
                                 else why += $" ({what}, a second time: kept)";
                             }
                             break;
+                        }
+                        // (a flight that never says it ended: its capture is over, so it has no result any more, and nothing else would end the test)
+                        if (timedFrom >= 0 && secs > timingStart + timedSecs + 60)
+                        {
+                            why = $"not counted: the camera flight did not end in {(int)(secs - timingStart)} s"; Event($"{r.Label}: {why}; the game is closed");
+                            SaveShot(pid, Lab.R(r.Label + "-shot-end.jpg")); break;
                         }
                         r.Progress(flight.Status ?? "Loading route benchmark", Math.Min(95, 10 + 80 * Math.Min(1, secs / 360)));
                     }

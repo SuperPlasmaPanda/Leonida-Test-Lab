@@ -234,6 +234,8 @@ namespace Ltl
             });
             step("bug report scrubber", () =>
             {
+                foreach (var (from, to) in new[] { (@"opened \\?\C:\Users\John Smith\Private Stuff\x.rpf", "opened <path>"), (@"a \\?\D:\Private\a.dll b", @"a <path>\a.dll b"), (@"'\\\\?\\C:\\Users\\John\\a.log'", @"'<path>\a.log'") })
+                { var got = BugReport.Scrub(from, "maxp", "DESKTOP-ABC"); if (got != to) throw new Exception($"\"{from}\" became \"{got}\""); }
                 var s = BugReport.Scrub(@"E:\Games\GTA 6\Leonida Test Lab\Data\My save\7952987A\settings.ini, C:\Users\maxp\AppData\x\_nvngx.dll on DESKTOP-ABC at 192.168.1.20 mac 00:1A:2B:3C:4D:5E maxp@example.com \\server\share\x S-1-5-21-1-2-3 driver 32.0.15.6614 at 05:08:26 maxp", "maxp", "DESKTOP-ABC");
                 foreach (var w in new[] { "Games", "Leonida", "My save", "7952987A", "AppData", "maxp", "DESKTOP-ABC", "192.168", "00:1A", "example.com", "server", "S-1-5" }) if (s.Contains(w)) throw new Exception($"left \"{w}\" in: {s}");
                 if (!s.Contains("<path>\\_nvngx.dll") || !s.Contains("32.0.15.6614") || !s.Contains("05:08:26")) throw new Exception("scrubbed too much: " + s);

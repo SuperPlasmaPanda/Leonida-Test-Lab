@@ -9,7 +9,7 @@ namespace Ltl
     {
         // Whether a build's program mentions a word (an option, a variable). Answers are kept in Results\Internal\exe-words.txt
         // (path|time|word=0/1), so a start reads no program; a program not yet asked about is read once for all its words.
-        static Dictionary<string, bool> exeHas; static readonly object exeLock = new object(); static string exeBytesKey; static byte[] exeBytes;
+        static Dictionary<string, bool> exeHas; static readonly object exeLock = new object(), readLock = new object(); static string exeBytesKey; static byte[] exeBytes;
         // On the window's thread a word not known yet is "no" for now: the program (up to a few hundred MB) is read on a worker
         // for every word asked meanwhile, and Known redraws what asked. wait: read now (starting a game needs the real answer).
         public static Action Known; static readonly Dictionary<string, HashSet<string>> exeAsk = new Dictionary<string, HashSet<string>>();
@@ -37,10 +37,15 @@ namespace Ltl
                         });
                         return false;
                     }
+                }
+                // (the program is read and searched with exeLock free: the window asks for known answers meanwhile, and waited for every search)
+                lock (readLock)
+                {
+                    var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks; var key = stamp + "|" + word;
+                    lock (exeLock) if (exeHas.TryGetValue(key, out var known)) return known;   // (found while this one waited)
                     if (exeBytesKey != stamp) { exeBytes = File.ReadAllBytes(exe); exeBytesKey = stamp; }
-                    var data = exeBytes; var w = Encoding.ASCII.GetBytes(word); bool found = false;
-                    for (int i = 0; i <= data.Length - w.Length && !found; i++) { if (data[i] != w[0]) continue; int j = 1; while (j < w.Length && data[i + j] == w[j]) j++; found = j == w.Length; }
-                    exeHas[key] = found; try { File.AppendAllText(Lab.R("exe-words.txt"), key + "=" + (found ? "1" : "0") + "\r\n"); } catch { }
+                    bool found = exeBytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(word)) >= 0;
+                    lock (exeLock) { exeHas[key] = found; try { File.AppendAllText(Lab.R("exe-words.txt"), key + "=" + (found ? "1" : "0") + "\r\n"); } catch { } }
                     return found;
                 }
             }

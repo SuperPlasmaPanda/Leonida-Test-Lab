@@ -292,7 +292,7 @@ namespace Ltl
         {
             ["ok"] = r.Ok, ["why"] = r.Why, ["source"] = r.Source, ["checked_at"] = DateTime.Now.ToString("s"), ["upscaler"] = Upscale.ToJson(r.Upscaler),
             // (every setting the build itself says it started with, its value, and what set it: its options file or the environment)
-            ["started_with"] = r.Started.Select(f => (object)new Dictionary<string, object> { ["setting"] = f.Key, ["value"] = f.Value, ["from"] = f.From }).ToList(),
+            ["started_with"] = r.Started.Where(f => !Regex.IsMatch(f.Key, "gamertag|(^|_)(name|user|username|account|id|token|password|path|dir)$")).Select(f => (object)new Dictionary<string, object> { ["setting"] = f.Key, ["value"] = f.Value, ["from"] = f.From }).ToList(),
             ["items"] = r.Items.Select(i => (object)new Dictionary<string, object> { ["name"] = i.Name, ["asked"] = i.Asked.Cast<object>().ToList(), ["log_says"] = i.Said, ["ok"] = i.Ok, ["proof"] = i.Proof.Cast<object>().ToList() }).ToList(),
         };
         // Checks a log file against a switches list and writes settings-check.json into dir. Never throws (a check must not break a run).

@@ -37,6 +37,7 @@ namespace Ltl
         // A file name with spaces at the end of a path ("/a/my plan.txt"): the words up to its extension belong to it, unless the path had one already.
         const string NameTail = @"(?:(?<!\.[A-Za-z0-9]{0,8})(?:[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))+){0,5}?[ ](?:[^\s""'<>|,;:=\\/]|'(?=\w))*\.[A-Za-z][A-Za-z0-9]{0,7}(?!\w))?";
         static readonly Regex winPath = new Regex(@"(?:\b[A-Za-z]:|\\\\[^\\\s""']+)[\\/][^\s""'<>|,;:()\[\]]*(?:(?:[ ][^\s""'<>|,;()\[\]\\/:=]+)+[\\/][^\s""'<>|,;:()\[\]]*)*" + NameTail, RegexOptions.Compiled);
+        static readonly Regex longPath = new Regex(@"\\{2,4}[?.]\\{1,2}(?=[A-Za-z]:)", RegexOptions.Compiled);
         // Linux: every path is taken out as a Windows one is, whatever disk or folder it starts at (/mnt/Games/My games/a.log).
         const string InPath = @"(?:[^\s""'<>|,;:()\[\]]|'(?=\w))", InPathWord = @"(?:[^\s""'<>|,;()\[\]/:=]|'(?=\w))";   // (an apostrophe inside a word belongs to it)
         // It may follow a colon (LD_LIBRARY_PATH=/a/b:/c/d) or file://, and start at ~ or $HOME; a web address and "60/120" are no paths.
@@ -62,6 +63,7 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
             user = user ?? Environment.UserName; pc = pc ?? Environment.MachineName;
+            s = longPath.Replace(s, "");   // (\\?\C:\a is C:\a: its start was taken for a network path, and the rest stayed)
             s = winPath.Replace(s, m => PathOut(m.Value)); if (Os.Name == "Linux") s = linuxPath.Replace(s, m => PathOut(m.Value).Replace('\\', '/')); s = linuxDump.Replace(s, "<path>"); s = unixHome.Replace(s, "<path>");
             s = email.Replace(s, "<email>"); s = mac.Replace(s, "<mac>"); foreach (var r in ipv6) s = r.Replace(s, "<ip>"); s = ipv4.Replace(s, "<ip>"); s = sid.Replace(s, "<sid>");
             foreach (var w in new[] { user, pc }.Where(w => !string.IsNullOrEmpty(w) && w.Length >= 3).OrderByDescending(w => w.Length))

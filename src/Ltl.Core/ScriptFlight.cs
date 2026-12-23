@@ -225,15 +225,16 @@ local function black()
 end
 local function hold(points, seconds)
   seconds = math.max(seconds, 2)
-  local since, lost
+  local since, lost, dark
   while true do
     local now, why = bench_now(), place(points, 0)
     if not why then cam:fov(route.fov + WAITING) end
     if not why and black() then
       if since then since = nil; say('the game took the picture away') end
-      lost = nil
+      lost = nil; dark = dark or now
+      if now - dark > 60 then fail('the game\'s picture did not come back in a minute') end
     elseif not why and ours(route.fov + WAITING) then
-      lost = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
+      lost = nil; dark = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
       if now - since >= seconds then break end
     else
       if since then since = nil; say('the game took the picture back') end
