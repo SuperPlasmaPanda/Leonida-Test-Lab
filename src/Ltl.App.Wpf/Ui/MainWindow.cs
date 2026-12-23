@@ -44,7 +44,7 @@ namespace Ltl
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;
-        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; int measured;
+        bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; string testSeen; int measured;
         string playName; Process playProc; bool playPaused; List<string> playMoved = new List<string>();   // (the queued tests Play set aside: only these go back)
         BoardRow[] cmp = new BoardRow[2];
         string selectWhenAdded;
@@ -369,7 +369,9 @@ namespace Ltl
             long stamp = 0; try { stamp = Directory.GetLastWriteTimeUtc(Lab.Results).Ticks ^ File.GetLastWriteTimeUtc(Lab.R("summary.csv")).Ticks ^ new FileInfo(Lab.R("summary.csv")).Length; } catch { }
             foreach (var nf in new[] { "notes.txt", "archived.txt", "baseline-label.txt", "visual.csv" }) { try { if (File.Exists(Lab.R(nf))) stamp ^= File.GetLastWriteTimeUtc(Lab.R(nf)).Ticks * 31; } catch { } }
             var chosenSet = BoardSet; long dataStamp = stamp; stamp ^= (long)chosenSet.GetHashCode() * 7919;   // (the board switched, here or by an agent's set_tool)
-            if ((current == null && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
+            // (never while a test runs; in a queue the next one starts at once, so the results are also read when another test has started)
+            bool nextTest = current != null && testSeen != null && current != testSeen; testSeen = current;
+            if (((current == null || nextTest) && stamp != resultsStamp) || resultsStamp == -1 || refChanged)
             {
             resultsStamp = stamp; refChanged = false;
             refKey = "";   // (the reference is gone: Compare and the fair A/B test do its job)
