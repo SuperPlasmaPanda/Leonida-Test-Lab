@@ -197,7 +197,7 @@ namespace Ltl
             Mark("   menu"); var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
             var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
             var pretty = U.Pretty(playPick ?? "");
-            TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.Shown()} in the game shows live readings";
+            TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.InUse()} in the game shows live readings";
             TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
             if (pretty[1] != "") { var nm = TB("PlayName"); nm.Text = ""; nm.Inlines.Clear(); nm.Inlines.Add(new Run(pretty[0])); nm.Inlines.Add(new Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#E4DDEE") }); }   // (on the picture: as bright as the lines below it, or it is lost on a bright sky)
