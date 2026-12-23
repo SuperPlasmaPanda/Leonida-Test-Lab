@@ -109,6 +109,12 @@ namespace Ltl
                 }
                 finally { File.Delete(f); }
             });
+            step("results: one usage-count file cut short does not hold back the others", () =>
+            {
+                var a = Lab.R("deep-results-a.json"); var z = Lab.R("deep-results-z.json"); var b = Lab.R("deep-results-b.json");
+                try { U.Write(a, "{\n  \"kind\": \"run\",\n  "); U.Write(z, "\0\0\0\0"); U.Write(b, "{\"kind\":\"play\"}"); var e = Stats.Events(new[] { a, z, b }); if (e.Count != 1 || Json.S(e[0], "kind") != "play") throw new Exception(Json.Write(e, false)); }
+                finally { File.Delete(a); File.Delete(z); File.Delete(b); }
+            });
         }
     }
 }
