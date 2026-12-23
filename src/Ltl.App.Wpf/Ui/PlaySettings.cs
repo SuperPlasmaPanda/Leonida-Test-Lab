@@ -120,7 +120,7 @@ namespace Ltl
             srcInfo = src ?? new Dictionary<string, SetInfo>();
             var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
             var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0);
-            if (sig == setsFor) return; setsFor = sig;
+            if (sig == setsFor) return; typed?.Invoke(); setsFor = sig;
             if (k == null) { ui["PlayFriendlyNote"].Visibility = Visibility.Collapsed; E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
             ui["PlayAddBtn"].IsEnabled = true;
             // only what Play passes (StartPlay): VICTORY_ and the engine's own prefix; a test's queue keys (ARGS, KIND, FROM, ...) are not game settings
@@ -198,7 +198,7 @@ namespace Ltl
                 var eff = blur.Value != "" ? blur.Value : blur.Dflt ?? "";
                 if (!mine.ContainsKey(blur.Key) && Regex.IsMatch(eff, "^(1|on|true|yes)$", RegexOptions.IgnoreCase)) { blur.Value = "0"; blurForced = true; blur.Tip += "\nPlay turns motion blur off (the build's default is on)."; }
             }
-            allSets = rows;
+            allSets = rows; setsOf = k.Name;
             var used = FillFriendly(rows, k);
             foreach (var r in rows) r.Hidden = used.Contains(r.Key);
             if (blurForced) SavePlaySets(null);
@@ -226,6 +226,12 @@ namespace Ltl
         }
         bool rrInUpscaler;   // (the upscaler has DLSS + Ray Reconstruction: Picture shows it as a switch)
         List<PlaySet> allSets;   // (every row, the ones shown as controls above included: what is saved)
+        string setsOf;   // (the build they are of: a value can be kept after another build was picked)
+        Action typed;    // (keeps what is being typed in a box. Set while it differs from its row: a box taken off the page, or a window that closes, does not say it lost the focus)
+        TextBox Typing(TextBox box, Action keep)
+        {
+            box.TextChanged += (s, e) => typed = keep; box.LostFocus += (s, e) => keep(); return box;
+        }
 
         // ---- the controls (both the main settings and Advanced) ----
         void SetValue(PlaySet row, string v)
@@ -291,10 +297,10 @@ namespace Ltl
             {
                 double cur = U.TryD(box.Text.Trim() != "" ? box.Text : row.Dflt, out var c) ? c : 0;   // (the number being typed: the buttons take no focus, so it is not in the row yet)
                 double st = isInt ? Math.Max(1, Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, Math.Abs(cur)))) - 1)) : Math.Abs(cur) < 2 ? 0.05 : Math.Abs(cur) < 20 ? 0.5 : 5;
-                var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); box.Text = nv.ToString(isInt ? "0" : "0.###", U.Inv); SetValue(row, box.Text);
+                var nv = Math.Round(cur + dir * st, isInt ? 0 : 3); box.Text = nv.ToString(isInt ? "0" : "0.###", U.Inv); typed = null; SetValue(row, box.Text);
             };
             minus.Click += (s, e) => step(-1); plus.Click += (s, e) => step(1);
-            box.LostFocus += (s, e) => { var t = box.Text.Trim(); if (t == "") SetValue(row, row.Own); else if (U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; };
+            Typing(box, () => { typed = null; var t = box.Text.Trim(); if (t == "") SetValue(row, row.Own); else if (U.TryD(t, out _)) SetValue(row, t); else box.Text = row.Value; });
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             var mid = new Grid(); mid.Children.Add(box); mid.Children.Add(ph);
@@ -308,7 +314,7 @@ namespace Ltl
             var box = new TextBox { Text = row.Value, Background = Brush("#0F0D14"), BorderBrush = Brush("#2A2533"), Foreground = Brush("#EEE8F2"), CaretBrush = Brush("#EEE8F2"), Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center, FontSize = 12 };
             var ph = new TextBlock { Text = DefaultText(row), Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(9, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = row.Value == "" ? Visibility.Visible : Visibility.Collapsed };
             box.TextChanged += (s, e) => ph.Visibility = box.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-            box.LostFocus += (s, e) => SetValue(row, box.Text.Trim() == "" ? row.Own : box.Text);   // (emptied: what stands there greyed, the build's own)
+            Typing(box, () => { typed = null; SetValue(row, box.Text.Trim() == "" ? row.Own : box.Text); });   // (emptied: what stands there greyed, the build's own)
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); win.Focus(); } };
             grid.Children.Add(box); grid.Children.Add(ph); return grid;
         }
@@ -661,12 +667,12 @@ namespace Ltl
         }
         void SavePlaySets(PlaySet _)
         {
-            var k = FindBuild(playPick); var rows = allSets; if (k == null || rows == null) return;
+            var build = setsOf; var rows = allSets; if (build == null || rows == null) return;
             // only what differs from the build's own is kept (an empty value: not passed at all), and a motion blur that is on
             var lines = rows.Where(r => (r.IsChanged && !(r.Own == "" && r.Value == "")) || (r.Key == blurKey && r.On)).Select(r => r.Key + "=" + r.Value).ToList();
             try
             {
-                WritePlaySets(k.Name, lines);
+                WritePlaySets(build, lines);
                 setsFor = null;
             }
             catch (Exception ex) { Msg("Could not save the play settings: " + ex.Message, "Play settings"); }
@@ -674,6 +680,7 @@ namespace Ltl
         void WirePlaySettings()
         {
             var pop = (Popup)ui["PlayAddPop"];
+            ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) => typed?.Invoke(); win.Closing += (s, e) => typed?.Invoke();
             E<Button>("PlayAddBtn").Click += (s, e) => { FillAddList(); pop.IsOpen = true; win.Dispatcher.BeginInvoke(new Action(() => E<TextBox>("PlayAddSearch").Focus()), DispatcherPriority.Input); };
             E<TextBox>("PlayAddSearch").TextChanged += (s, e) => { ui["PlayAddHint"].Visibility = E<TextBox>("PlayAddSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAddList(); };
             E<TextBox>("PlayAdvSearch").TextChanged += (s, e) => { ui["PlayAdvHint"].Visibility = E<TextBox>("PlayAdvSearch").Text == "" ? Visibility.Visible : Visibility.Collapsed; FillAdvanced(); };
