@@ -40,7 +40,21 @@ namespace Ltl
         }
         public static string[] Tail(string path, int n) { var l = Lines(path); return l.Skip(Math.Max(0, l.Length - n)).ToArray(); }
         public static string First(string path) { var l = Lines(path); return l.Length > 0 ? l[0].Trim('﻿').Trim() : ""; }
-        public static void Write(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text, new UTF8Encoding(false)); }
+        // Written beside the file, then put in its place: a write that fails half-way (a full disk, the PC going off) leaves the
+        // old file as it was, not an empty one.
+        public static void Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)); var enc = new UTF8Encoding(false);
+            if (!File.Exists(path)) { File.WriteAllText(path, text, enc); return; }
+            var beside = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            try
+            {
+                File.WriteAllText(beside, text, enc);
+                try { File.Move(beside, path, true); return; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                File.WriteAllText(path, text, enc);   // (Windows puts no file in the place of one that another program has open, but may let it be written)
+            }
+            finally { try { File.Delete(beside); } catch { } }
+        }
         public static void Append(string path, string line)
         {
             try { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.AppendAllText(path, line + "\r\n", new UTF8Encoding(false)); } catch { }
@@ -127,7 +141,7 @@ namespace Ltl
         {
             var d = Names(); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
             if (name == "") d.Remove(build); else d[build] = name;
-            try { File.WriteAllLines(Lab.R("display-names.txt"), d.Select(x => x.Key + "=" + x.Value)); } catch { }
+            try { Write(Lab.R("display-names.txt"), string.Concat(d.Select(x => x.Key + "=" + x.Value + Environment.NewLine))); } catch { }
         }
         public static string[] Pretty(string name, bool given = true)
         {
