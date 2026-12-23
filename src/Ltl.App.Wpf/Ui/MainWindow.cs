@@ -649,6 +649,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             {
                 var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
                 if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
+                if (playProc != null && !playProc.HasExited && Environment.TickCount64 - playAt < 5000) return;   // (a double click: it is starting)
                 if (U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
                 try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
                 catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
@@ -797,6 +798,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             ui["BtnPlay"].IsEnabled = builds.Count > 0;
         }
 
+        long playAt;   // (when Play last started a game: Environment.TickCount64)
         string runtimesFor;   // (the build whose runtimes are being downloaded before it starts)
         // Play: the picked build as its own launcher starts it; the player's controller, keyboard and
         // save (My save). Benchmarks wait while it is open.
@@ -956,7 +958,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     catch { }
                 });
             }
-            playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
+            playAt = Environment.TickCount64; playName = k.Name; OverlayStart(playProc, null, Engine.OfExe(k.Exe) is { } drawn && string.IsNullOrEmpty(drawn.Ultrawide) && !string.IsNullOrEmpty(drawn.ShapeSize));   // (Ui\Overlay.cs: hidden until its mode is on)
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)

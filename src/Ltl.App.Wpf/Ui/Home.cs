@@ -95,10 +95,10 @@ namespace Ltl
             WirePlaySettings(); WireBench(); WireCardLift(); WireLibraryView(); WireSwitcher(); WirePad();
             // the hero's rounded corners clip its picture
             var hero = E<Grid>("PlayHero"); hero.SizeChanged += (s, e) => hero.Clip = Paint.Rounded(hero.ActualWidth, hero.ActualHeight, 12);
-            // A double-click on a card plays that build; a click picks it (the big panel on the left shows it).
+            // A double-click on a card (not on its star or Play button) plays that build; a click picks it (the big panel on the left shows it).
             ui["BuildCards"].PreviewMouseLeftButtonDown += (s, e) =>
             {
-                if (e.ClickCount != 2) return; var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
+                if (e.ClickCount != 2 || Up<ButtonBase>(e.OriginalSource as DependencyObject) != null) return; var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string); if (card == null) return;
                 e.Handled = true; PlayBuild((string)card.Tag);
             };
             ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
