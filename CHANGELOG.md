@@ -1,5 +1,9 @@
 # Changes
 
+## 3.0.2
+
+- "Community test" in the Run a test window can be queued again. "Queue it" refused the test with "Unsupported benchmark setting TIMER=0", and Save preset did the same
+
 ## 3.0.1
 
 - The first time you press "Run a test", a short tutorial shows how, in three steps. Skip closes it for good; the "?" button there brings it back. It is not shown when this PC has test results already
