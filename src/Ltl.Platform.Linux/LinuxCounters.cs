@@ -48,7 +48,8 @@ namespace Ltl
 
         sealed class Snapshot
         {
-            public DateTime At = DateTime.Now; public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long DiskBusyMs, DiskQueue;
+            public DateTime At = DateTime.Now; public Dictionary<string, long[]> Cpu; public long Switches, WaitingNow; public Dictionary<string, long> Vm, Mem, Status; public LinuxGameMeter.Io Io; public List<Task> Tasks; public long Faults; public long? DiskBusyMs, DiskQueue;   // (null: not told of this drive)
+           
             public Snapshot(int pid, string disk)
             {
                 var stat = Sys.Lines("/proc/stat");
@@ -97,7 +98,7 @@ namespace Ltl
                     string w(double? v, int digits = 1) => v == null ? "" : Math.Round(v.Value, digits).ToString(U.Inv);
                     lines.Add(string.Join(",", w((b.At - t0).TotalSeconds), w(Busy(a.Cpu["cpu"], b.Cpu["cpu"])), w(each.DefaultIfEmpty(0).Max()), "", w(ClockMhz(), 0), w(game), b.Tasks.Count, w((b.Status.GetValueOrDefault("RssAnon") + b.Status.GetValueOrDefault("VmSwap")) / 1024.0, 0), w(m("MemAvailable") / 1024.0, 0),
                         w(gpu), w(engines?[2]), w(engines?[1]), w(vram, 0), w(vramAll, 0), w(shared, 0), w(io(a.Io.Read, b.Io.Read), 2), w(io(a.Io.Written, b.Io.Written), 2), files, w(top), hot, string.Join(";", each.Select(x => w(x, 0))),
-                        w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(Math.Min(100, (b.DiskBusyMs - a.DiskBusyMs) / 10.0 / s)), b.DiskQueue,
+                        w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 6)), w(Part(a.Cpu["cpu"], b.Cpu["cpu"], 5)), w((b.Switches - a.Switches) / s, 0), w(rate("pgmajfault")), w(rate("pgfault"), 0), w(b.DiskBusyMs - a.DiskBusyMs is long ms ? Math.Min(100, ms / 10.0 / s) : null), b.DiskQueue,
                         w(rate("pswpin")), w(rate("pswpout")), w(rate("pgmajfault")), m("SwapTotal") > 0 ? w(100.0 * (m("SwapTotal") - m("SwapFree")) / m("SwapTotal")) : "", w((m("Cached") + m("Buffers")) / 1024.0, 0), w(m("Dirty") / 1024.0, 0), b.WaitingNow, w((b.Faults - a.Faults) / s, 0), w(b.Status.GetValueOrDefault("VmHWM") / 1024.0, 0), w(shader, 4)));
                     a = b;
                 }
@@ -111,7 +112,7 @@ namespace Ltl
         }
         static string Quoted(string s) => "\"" + (s ?? "").Replace("\"", "'") + "\"";
         static double? ClockMhz() { var l = Sys.Folders("/sys/devices/system/cpu", "cpu*").Select(d => Sys.Whole(d + "/cpufreq/scaling_cur_freq")).Where(v => v != null).Select(v => v.Value / 1000.0).ToList(); return l.Count > 0 ? l.Average() : (double?)null; }
-        static string DiskOf(string folder) { var at = (Sys.Ask("findmnt", $"-no SOURCE -T {U.Quote(folder ?? "/")}") ?? "").Trim(); return Path.GetFileName(at); }
+        static string DiskOf(string folder) { var at = (Sys.Ask("findmnt", $"-no SOURCE -T {U.Quote(folder ?? "/")}") ?? "").Trim().Split('\n')[0]; return LinuxPcFacts.Block(at); }
 
         // ---- what the threads wait for, ten looks a second ----
         // The kernel tells where a waiting thread sleeps (wchan). Locks of the C++ and Rust kind sleep

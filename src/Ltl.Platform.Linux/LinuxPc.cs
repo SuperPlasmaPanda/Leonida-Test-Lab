@@ -116,12 +116,17 @@ namespace Ltl
         static string Chosen(string choices) => Regex.Match(choices ?? "", @"\[(\w+)\]") is { Success: true } m ? m.Groups[1].Value : choices;   // ("always [madvise] never")
         // One number of each memory module, as the modules told the mainboard (udev reads it once at the start).
         static List<double> Memory(string what) => Regex.Matches(Sys.Ask("udevadm", "info /sys/devices/virtual/dmi/id") ?? "", $@"MEMORY_DEVICE_\d+_{what}=(\d+)").Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Where(v => v > 0).ToList();
+        // The kernel's name for what a folder is on, from findmnt's: of a btrfs drive it adds the folder in it ("/dev/nvme0n1p3[/home]"), and an
+        // encrypted drive or a volume is a link to its real name (/dev/mapper/luks-... to /dev/dm-0).
+        internal static string Block(string source) { var s = Regex.Replace((source ?? "").Trim(), @"\[.*\]$", ""); return Path.GetFileName(s.StartsWith("/") ? Sys.Link(s) ?? s : s); }
+        // The disk's own part below such layers.
+        static string Under(string block) { for (int i = 0; i < 8; i++) { var s = Sys.Folders($"/sys/class/block/{block}/slaves").OrderBy(x => x, StringComparer.Ordinal).FirstOrDefault(); if (s == null) break; block = Path.GetFileName(s); } return block; }
         // The drive a folder is on: its name, kind and file system. (A Windows drive is read through a program of its own on Linux, which loading times show.)
         internal static string Drive(string folder)
         {
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
             var at = (Sys.Ask("findmnt", $"-no SOURCE,FSTYPE -T {U.Quote(folder)}") ?? "").Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries); if (at.Length < 2) return null;
-            var part = Sys.Link("/sys/class/block/" + Path.GetFileName(at[0])); if (part == null) return $"{at[0]} ({at[1]})";
+            var part = Sys.Link("/sys/class/block/" + Under(Block(at[0]))); if (part == null) return $"{at[0]} ({at[1]})";
             var disk = File.Exists(Path.Combine(part, "partition")) ? Path.GetDirectoryName(part) : part;
             var kind = Path.GetFileName(disk).StartsWith("nvme") ? "NVMe" : Sys.Text(Path.Combine(disk, "queue", "rotational")) == "1" ? "HDD" : "SSD";
             return $"{Sys.Text(Path.Combine(disk, "device", "model"))} ({kind}, {(at[1] == "fuseblk" ? "a Windows drive (NTFS)" : at[1])})";

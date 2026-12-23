@@ -350,6 +350,11 @@ namespace Ltl
                     for (int i = 0; i < 300 && files() > before; i++) System.Threading.Thread.Sleep(10); Must(files() <= before, $"{files() - before} of 20 closed connections still hold their file");
                 }
             });
+            step("linux: the drive of a btrfs folder and of an encrypted one", () =>
+            {
+                var link = Path.Combine(Path.GetTempPath(), "ltl-luks-" + Environment.ProcessId); File.CreateSymbolicLink(link, "/dev/null");
+                try { foreach (var (from, to) in new[] { ("/dev/nvme0n1p3[/@home]\n", "nvme0n1p3"), ("/dev/sda1", "sda1"), (link, "null"), (link + "[/home]", "null"), ("tmpfs", "tmpfs"), ("", "") }) Must(LinuxPcFacts.Block(from) == to, $"{from}: {LinuxPcFacts.Block(from)}"); } finally { File.Delete(link); }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
