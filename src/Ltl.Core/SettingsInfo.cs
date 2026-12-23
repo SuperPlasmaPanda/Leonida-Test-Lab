@@ -115,7 +115,7 @@ namespace Ltl
             var d = new Dictionary<string, SetInfo>(StringComparer.OrdinalIgnoreCase);
             var prefixes = new[] { "VICTORY_", prefix }.Where(p => !string.IsNullOrEmpty(p)).Distinct().ToArray();
             var keyRx = new Regex("\"((?:" + string.Join("|", prefixes.Select(Regex.Escape)) + ")[A-Z0-9_]*[A-Z0-9])\"");
-            var files = Directory.EnumerateFiles(top, "*.rs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(f, @"[\\/](target[^\\/]*|\.git)[\\/]", RegexOptions.IgnoreCase)).ToList();
+            var files = Directory.EnumerateFiles(top, "*.rs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(Paths.Inside(top, f), @"[\\/](target[^\\/]*|\.git)[\\/]", RegexOptions.IgnoreCase)).ToList();
             foreach (var f in files)
             {
                 string text; try { text = File.ReadAllText(f); } catch { continue; }
