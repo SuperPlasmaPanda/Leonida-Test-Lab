@@ -1193,6 +1193,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
                     if (exe != null && Shell.VersionOf(exe)?.ToString(3) == Report.Version) CopyParts(Path.GetDirectoryName(exe));
                     Directory.Delete(files, true);
                 }
+                var before = Path.Combine(dir, "before"); if (Directory.Exists(before)) Directory.Delete(before, true);   // (what Update.cs kept while it installed)
                 foreach (var f in new[] { "update.zip", "update.tar.gz" }) File.Delete(Path.Combine(dir, f));
             }
             catch (DirectoryNotFoundException) { }   // (no update yet)
@@ -1202,7 +1203,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
         internal static void UnswapProgram(string old)
         {
             var exe = ProgramPath; var bad = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".new" + Path.GetExtension(exe)); try { File.Delete(bad); } catch { }
-            File.Move(exe, bad); File.Move(old, exe); try { File.Delete(bad); } catch { }
+            File.Move(exe, bad); try { File.Move(old, exe); } catch { File.Move(bad, exe); throw; } try { File.Delete(bad); } catch { }
         }
     }
 
