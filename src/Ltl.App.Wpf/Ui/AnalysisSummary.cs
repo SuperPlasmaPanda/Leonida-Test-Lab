@@ -195,7 +195,7 @@ namespace Ltl
                 tile(Nf("fps_01pct_low", "0.0", null), "0.1% low", TxtC, null);
                 tile(Nf("frametime_p99_ms", "0.0", " ms"), "99% of frames under", TxtC, null);
                 tile(Nf("frametime_max_ms", "0.0", " ms"), "longest frame", N("frametime_max_ms") > 100 ? WarnC : TxtC, null);
-                tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames over twice the median and 50 ms");
+                tile(Nf("stutters", "0", null), "stutters", N("stutters") > 0 ? WarnC : TxtC, "Frames that took over twice the median");
                 if (cap > 0) tile($"{100 * N("fps_median") / cap:0}%", $"of the {cap:0} fps cap", N("fps_median") >= cap * 0.97 ? WarnC : TxtC, "At the cap: the build may be faster than this shows");
                 sp.Children.Add(panel(strip));
                 // 2. what limited it
