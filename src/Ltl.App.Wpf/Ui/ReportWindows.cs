@@ -214,7 +214,7 @@ namespace Ltl
             return g;
         }
 
-        // Once, for a person who turned bug reports on when they held only a few log lines (before 3.0.3): may they hold more now?
+        // Once, for a person who turned bug reports on when they held only a few log lines (before 3.1.0): may they hold more now?
         void AskFullReports()
         {
             var w = LabFrame("Bug reports", 500, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;

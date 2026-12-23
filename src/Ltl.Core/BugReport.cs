@@ -8,7 +8,7 @@
 //   Issues   the public GitHub issues labelled auto-report (read without a token, cached, never on the window's thread):
 //            which of this PC's reports were fixed, and which builds have a confirmed build bug (label build-bug)
 //   CrashLogs  what a crash report carries besides: the whole crash record, the settings the game was started with and the end of its log
-//            (Full: only when the person said yes to that; a yes from before 3.0.3 was to a few log lines, and is asked again)
+//            (Full: only when the person said yes to that; a yes from before 3.1.0 was to a few log lines, and is asked again)
 //   MakeUser / QueueUser / SendNow  a bug or a request the person writes (the bug button in the title bar): sent even
 //            with automatic reports off (pressing Send is the consent), never merged with another, recent logs attached
 // The relay (tools\report-relay) files or merges the GitHub issue. Nothing here throws.

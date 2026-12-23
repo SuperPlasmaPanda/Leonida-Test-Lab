@@ -253,7 +253,7 @@ namespace Ltl
                     if (logs.Any(l => l.Value.Contains("Secret") || l.Value.Contains("someone"))) throw new Exception("a name or a folder is in it: " + string.Join(" | ", logs.Select(l => l.Value)));
                     // (a game that left no log: the record goes whole)
                     if (!BugReport.CrashLogs(record, new string[0], log + ".none").Single().Value.Contains("line 200")) throw new Exception("the record lost its last lines");
-                    // (a yes from before 3.0.3 was to a few log lines)
+                    // (a yes from before 3.1.0 was to a few log lines)
                     var was = (Lab.Get("SendBugReports", "0"), Lab.Get("ReportsFull", "0"));
                     try { Lab.Set("SendBugReports", "1"); Lab.Set("ReportsFull", "0"); if (BugReport.Full || BugReport.Make("crash", "c", "b", null, "", "", null).ContainsKey("cpu")) throw new Exception("an old yes sends more than it was given for"); }
                     finally { Lab.Set("SendBugReports", was.Item1); Lab.Set("ReportsFull", was.Item2); }

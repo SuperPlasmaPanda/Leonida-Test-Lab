@@ -172,7 +172,7 @@ namespace Ltl
 
         // The build in `fresh` takes the place of the one in dest, which steps aside to `old` and goes when all is done: a build
         // whose folder is in use stays as it is, whole. What was compiled before (target\) is kept for the new source code.
-        // TimesTold in downloaded-from.txt: the times of this build's files say what changed. Without it (put there by a Test Lab before 3.0.3)
+        // TimesTold in downloaded-from.txt: the times of this build's files say what changed. Without it (put there by a Test Lab before 3.1.0)
         // new code may stand beside the game made from the code before, both with old times, so nothing is taken as unchanged: once.
         internal const string TimesTold = "file times: new where a file changed";
         internal static void PutInPlace(string fresh, string dest, string old)

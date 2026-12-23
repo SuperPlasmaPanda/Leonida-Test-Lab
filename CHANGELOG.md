@@ -1,6 +1,6 @@
 # Changes
 
-## 3.0.3
+## 3.1.0
 
 A read of all the Test Lab's code from start to end, and the bugs it turned up. The ones you may have met:
 

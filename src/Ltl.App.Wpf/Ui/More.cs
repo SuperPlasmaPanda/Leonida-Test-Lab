@@ -318,7 +318,7 @@ namespace Ltl
             share.Click += (s, e) => { Lab.Set("ShareResults", share.IsChecked == true ? "1" : "0"); if (share.IsChecked == true) System.Threading.Tasks.Task.Run(() => Community.SendPending()); };
             reports.Click += (s, e) =>
             {
-                // (the first time, and once more for a yes from before 3.0.3: what a report holds, before anything is sent)
+                // (the first time, and once more for a yes from before 3.1.0: what a report holds, before anything is sent)
                 if (reports.IsChecked == true && Lab.Get("ReportsFull", "0") != "1")
                 {
                     if (!Box("A report holds the build and its version, the setting and what the game's log says about it, and your graphics card, driver, processor, memory and " + Os.Name + " version.\n\nA crash report also holds the crash record, the settings the game was started with and the last 60 lines of the game's log. Reports are public, on the Test Lab's GitHub page.\n\nNever your name or your PC's name, your folders, saves or pictures. See reports shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
