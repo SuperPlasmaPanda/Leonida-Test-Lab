@@ -611,12 +611,13 @@ namespace Ltl
                 b.Template = AddItemTemplate(); var key = i.Key; b.Click += (s, e) => pick(key); list.Children.Add(b);
             }
             var typed = q.ToUpperInvariant();
-            if (Regex.IsMatch(typed, @"^[A-Z][A-Z0-9_]{2,}$") && !listed.Contains(typed) && !cands.Any(c => c.Key == typed))
+            bool passed = typed.StartsWith("VICTORY_") || typed.StartsWith(env);   // (Play passes no other names)
+            if (passed && Regex.IsMatch(typed, @"^[A-Z][A-Z0-9_]{2,}$") && !listed.Contains(typed) && !cands.Any(c => c.Key == typed))
             {
                 var b = new Button { Style = (Style)win.FindResource("Tool"), Height = double.NaN, Padding = new Thickness(10, 8, 10, 8), Content = new TextBlock { Text = "Add " + typed + " as typed (a name this list doesn't know)", FontSize = 12, Foreground = Brush("#FFA45C"), TextWrapping = TextWrapping.Wrap } };
                 b.Template = AddItemTemplate(); b.Click += (s, e) => pick(typed); list.Children.Add(b);
             }
-            if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = srcInfo.Count == 0 ? "This build's source isn't on this PC, so its settings aren't known. Type a setting's full name (e.g. " + env + "HDR) to add it." : "Nothing matches. Type a setting's full name to add it as typed.", Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(10, 8, 10, 8), TextWrapping = TextWrapping.Wrap });
+            if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = srcInfo.Count == 0 ? "This build's source isn't on this PC, so its settings aren't known. Type a setting's full name (e.g. " + env + "HDR) to add it." : "Nothing matches. Type a setting's full name (it starts with " + env + ") to add it as typed.", Foreground = Brush("#7E7590"), FontSize = 12, Margin = new Thickness(10, 8, 10, 8), TextWrapping = TextWrapping.Wrap });
         }
         static ControlTemplate addItemTpl;
         static ControlTemplate AddItemTemplate()
