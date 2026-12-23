@@ -31,6 +31,7 @@ namespace Ltl
         static string Dir => Lab.R("reports");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string Sent => Path.Combine(Dir, "sent");
+        internal static string Refused => Path.Combine(Dir, "refused");   // (the relay will never take these: kept, not sent again)
         static readonly object gate = new object();
 
         // ---------------- the scrubber (pure; the self test and the regression tests check it) ----------------
@@ -116,7 +117,7 @@ namespace Ltl
                 if (!On || r == null) return null; var fp = Json.S(r, "fingerprint");
                 lock (gate)
                 {
-                    if (new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, fp + "-*.json")).Any()) return null;
+                    if (new[] { Outbox, Sent, Refused }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, fp + "-*.json")).Any()) return null;
                     var f = Path.Combine(Outbox, $"{fp}-{DateTime.Now:yyyyMMdd-HHmmss}.json"); U.Write(f, Json.Write(r));
                     U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} queued {Path.GetFileName(f)}: {Json.S(r, "kind")} {Json.S(r, "check")} ({Json.S(r, "build")})");
                     System.Threading.Tasks.Task.Run(() => SendPending());
@@ -192,7 +193,10 @@ namespace Ltl
                 {
                     if (!File.Exists(f) || !On && !IsUser(f)) continue;   // (automatic ones only while reports are on; the person's own always)
                     if (Capped(f)) continue;
-                    Post(url, f); n++;
+                    // (a report the relay answers but does not take, refused or over its day's limit, never holds up those behind it)
+                    try { Post(url, f); n++; }
+                    catch (WebException e) when (e.Response is HttpWebResponse) { U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox) {Path.GetFileName(f)}: {e.Message}"); }
+                    catch (InvalidDataException) { }   // (refused for good: Post logged it)
                 }
             }
             catch (Exception e) { U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); }
@@ -212,13 +216,21 @@ namespace Ltl
             }
             catch (Exception e) { why = e.Message; U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} not sent (kept in the outbox): {e.Message}"); return 0; }
         }
-        // Posts one outbox file and moves it to sent. The relay's answer; throws when it could not be sent.
+        // Posts one outbox file and moves it to sent. The relay's answer; throws when it could not be sent (InvalidDataException: the
+        // relay refuses it as it is, and would every time: it is moved to refused).
         static string Post(string url, string f)
         {
             var body = Encoding.UTF8.GetBytes(U.Read(f));
             var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
             using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
-            string answer; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd();
+            string answer;
+            try { using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) answer = rd.ReadToEnd(); }
+            catch (WebException e) when (e.Response is HttpWebResponse no && ((int)no.StatusCode == 400 || (int)no.StatusCode == 413))
+            {
+                string why; using (var rd = new StreamReader(((HttpWebResponse)e.Response).GetResponseStream())) why = Crash.One(rd.ReadToEnd(), 200);
+                Directory.CreateDirectory(Refused); File.Move(f, Path.Combine(Refused, Path.GetFileName(f)), true);
+                U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} refused {Path.GetFileName(f)}: {why}"); throw new InvalidDataException("the relay refused it: " + why);
+            }
             Directory.CreateDirectory(Sent); var to = Path.Combine(Sent, Path.GetFileName(f)); if (File.Exists(to)) File.Delete(to); File.Move(f, to); File.SetLastWriteTime(to, DateTime.Now);
             U.Log(Path.Combine(Dir, "reports-log.txt"), $"{DateTime.Now:s} sent {Path.GetFileName(f)}: {(answer.Length > 200 ? answer.Substring(0, 200) : answer)}");
             return answer;
