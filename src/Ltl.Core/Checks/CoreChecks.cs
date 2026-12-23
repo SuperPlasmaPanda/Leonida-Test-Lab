@@ -13,7 +13,15 @@ namespace Ltl
     static class CoreChecks
     {
         // Every check; log: what a check has to tell beside passing.
-        internal static void Run(Action<string, Action> step, List<string> log) { RegressionChecks(step); WatchChecks(step, log); }
+        // In a new, empty Lab folder: the window's self-check runs in the person's own, and what the checks make up (runs, notes, reports) must never be among real results.
+        internal static void Run(Action<string, Action> step, List<string> log)
+        {
+            string real = Lab.Root, own = Directory.CreateTempSubdirectory("ltl-checks-").FullName;
+            try { Lab.Init(own); RegressionChecks(step); WatchChecks(step, log); }
+            finally { Lab.Init(real); RunTools.ResetCache(); try { Directory.Delete(own, true); } catch { } }
+        }
+        // What a watcher is told of comes when the system gets round to it: looked at again until it is so, at most 10 s.
+        internal static bool Soon(Func<bool> so) { for (int i = 0; i < 200; i++) { if (so()) return true; System.Threading.Thread.Sleep(50); } return so(); }
 
         static void RegressionChecks(Action<string, Action> step)
         {
@@ -129,7 +137,7 @@ namespace Ltl
             });
             step("overlay: live frames (PresentMon's UTF-16 output, read as it grows)", () =>
             {
-                var f = Path.Combine(Path.GetTempPath(), "ltl-live-test.csv");
+                var f = Lab.R("selftest-live.csv");
                 try
                 {
                     File.WriteAllText(f, "Application,TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy\r\nvodka.exe,100.0,16.5,10.0,12.0\r\nvodka.exe,11", System.Text.Encoding.Unicode);
@@ -1076,7 +1084,7 @@ namespace Ltl
                 if (FrameGen.FromLog(new[] { "frame generation available: up to 3x", "frame generation: off" }) != null) throw new Exception("inactive frame gen flagged");
                 if (Runtimes.ComponentsFor(new Card { Vendor = "amd" }) != "D3D12,FSR,SDL3") throw new Exception("amd components");
                 if (Runtimes.ComponentsFor(new Card { Vendor = "nvidia" }) != "D3D12,DLSS,Streamline,SDL3") throw new Exception("nvidia components");
-                var rdir = Path.Combine(Path.GetTempPath(), "ltl-selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
+                var rdir = Path.Combine(Lab.Root, "selftest-rt"); Directory.CreateDirectory(Path.Combine(rdir, "scripts"));
                 var rexe = Path.Combine(rdir, "vodka.exe"); File.WriteAllText(rexe, ""); File.WriteAllText(Path.Combine(rdir, "scripts", "get-runtimes.ps1"), "");
                 if (Os.Name == "Linux" ? Runtimes.ScriptOf(rexe) != null || Runtimes.Missing(rexe) : Runtimes.ScriptOf(rexe) == null || !Runtimes.Missing(rexe)) throw new Exception("missing D3D12Core not detected");
                 Directory.CreateDirectory(Path.Combine(rdir, "D3D12")); File.WriteAllText(Path.Combine(rdir, "D3D12", "D3D12Core.dll"), "");
@@ -1289,13 +1297,13 @@ namespace Ltl
                 if (st(4, 12) != "menu") throw new Exception("0.5 busy threads: " + st(4, 12));
                 if (st(4, 64) != "compiling" || st(1, 64) != "menu") throw new Exception("threads, not a share of the PC: 64 threads");
                 // a program's switch names lie end to end; PIPELINE_WORKERS must be told apart from IN_WORLD_PIPELINE_WORKERS
-                var exe = Path.Combine(Path.GetTempPath(), "ltl-selftest-switches.bin");
+                var exe = Path.Combine(Lab.Root, "selftest-switches.bin");
                 File.WriteAllBytes(exe, System.Text.Encoding.ASCII.GetBytes("\0LARP_LAZY_PIPELINESLARP_IN_WORLD_PIPELINE_WORKERS\0LARP_DSTORAGE_WORKERS\0"));
                 var sw = BuildMap.SwitchesIn(exe, "LARP_");
                 if (!sw.Contains("LARP_IN_WORLD_PIPELINE_WORKERS") || sw.Contains("LARP_PIPELINE_WORKERS") || !sw.Contains("LARP_LAZY_PIPELINES")) throw new Exception("switches: " + string.Join(" ", sw));
                 File.Delete(exe);
                 // a file written in a watched cache folder is seen
-                var dir = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+                var dir = Path.Combine(Lab.Root, "selftest-cache"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
                 using (var cw = new CacheWatch(new[] { dir, Path.Combine(dir, "missing") }))
                 {
                     if (!cw.Watching || cw.Folders.Count != 1 || cw.QuietSeconds != null) throw new Exception("watch start");
@@ -1306,7 +1314,7 @@ namespace Ltl
                 // not shaders: the DirectStorage cache, logs, and null/empty paths
                 if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(@"E:\c\larp\cache\images\larp-image-2d3f.dll") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
-                var dir2 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
+                var dir2 = Path.Combine(Lab.Root, "selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
                 using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
                 if (Analysis.ShortOfRam(new double?[] { 8443.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) || !Analysis.ShortOfRam(new double?[] { 900, 0, 1200, 700, null, 0, 800, 0, 0, 0 }) || Analysis.ShortOfRam(new double?[0])) throw new Exception("short of RAM: one burst was taken for a shortage, or a shortage was not seen");
                 { double?[] u = { 99, 99, 99, 99, 99, 99 }, pw = { 65, 66, 64, 250, 260, 255 }, lim = { 300, 300, 300, 300, 300, 300 };
@@ -1316,7 +1324,7 @@ namespace Ltl
                 Directory.Delete(dir2, true);
                 // how much of what a game writes is shaders: its data cache (VODKA 0.9's zlib-*.dat) is none of it; new files,
                 // files renamed into place and an older file that grows are, once each
-                var dir3 = Path.Combine(Path.GetTempPath(), "ltl-selftest-cache3"); if (Directory.Exists(dir3)) Directory.Delete(dir3, true);
+                var dir3 = Path.Combine(Lab.Root, "selftest-cache3");
                 foreach (var sub in new[] { "dstorage", "pipelines" }) Directory.CreateDirectory(Path.Combine(dir3, sub));
                 using (var cw = new CacheWatch(new[] { dir3 })) if (cw.ShaderBytes != -1) throw new Exception("a cache that is not there yet was taken as known");
                 var pack = Path.Combine(dir3, "pipelines", "old.pack"); File.WriteAllBytes(pack, new byte[21 << 20]); File.SetCreationTimeUtc(pack, DateTime.UtcNow.AddDays(-1));
