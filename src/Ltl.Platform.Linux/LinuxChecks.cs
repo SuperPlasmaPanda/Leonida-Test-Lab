@@ -367,6 +367,12 @@ namespace Ltl
                 var described = "{\n    (\n        modifiers: [\n            Ctrl,\n        ],\n        key: \"F8\",\n        description: Some(\"My (own) key\"),\n    ): Spawn(\"x\"),\n}\n"; Must(CosmicShortcut.With(described, new[] { "Ctrl" }, "F8", "/x/leonida-test-lab-overlay-key", out var why) == null && why.Contains("Ctrl+F8"), "a key the person uses was taken");
                 var with = CosmicShortcut.With("{(modifiers: [Super], key: \"e\"): System(HomeFolder)}", new string[0], "grave", "/x/leonida-test-lab-overlay-key", out _); Must(with.Replace("\n", "").Replace(" ", "").Contains("System(HomeFolder),(modifiers"), "no comma between two shortcuts: " + with);
             });
+            step("linux: a game in a Builds folder that is reached through a link", () =>
+            {
+                string dir = Lab.R("selftest-link"), real = Path.Combine(dir, "real"), link = Path.Combine(dir, "builds"), was = Lab.Builds; Directory.CreateDirectory(real); Directory.CreateSymbolicLink(link, real); File.Copy("/bin/sleep", Path.Combine(real, "game")); Process p = null;
+                try { Lab.Builds = link; p = Process.Start(new ProcessStartInfo(Path.Combine(link, "game"), "30") { UseShellExecute = false }); System.Threading.Thread.Sleep(200); Must(U.GameProc(p), "it is not known as a game: " + Os.Processes.ProgramOf(p)); }
+                finally { Lab.Builds = was; if (p != null) { p.Kill(); p.WaitForExit(); p.Dispose(); } Directory.Delete(link); Directory.Delete(dir, true); }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
