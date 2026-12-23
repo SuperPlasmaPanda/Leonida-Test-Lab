@@ -178,6 +178,11 @@ namespace Ltl
             {
                 Must(Data.Going("Timing (85%, 125:00)") && Data.Going("Timing (85%, 05:00)") && !Data.Going("external: timed"), "read wrong"); Must(!Data.Over("Timing (85%, 125:00)"), "read as over");
             });
+            step("reports: a comma and a space in a folder's name, and brackets at the end of a file's name", () =>
+            {
+                foreach (var (from, to) in new[] { (@"C:\Games\Smith, John\save gone", "<path> gone"), (@"C:\My games\Old Smith, John Paul\save\a.txt x", @"<path>\a.txt x"), (@"C:\a\plan(Some Name).txt x", "<path> x"),
+                    (@"C:\a\b.dll, Bin\c failed", @"<path>\b.dll, Bin\c failed"), (@"C:\a\b, then more", "<path>, then more"), (@"C:\a\b, C:\c\d", "<path>, <path>") }) Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
+            });
         }
     }
 }
