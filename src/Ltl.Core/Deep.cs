@@ -203,7 +203,7 @@ namespace Ltl
         internal static Dictionary<string, string> DlssOf(string label)
         {
             var o = new Dictionary<string, string>(); string root = null;
-            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = (Json.At(j, "source") as string) ?? Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch { }
+            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = Json.At(j, "source") as string; if (!Directory.Exists(root)) root = Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch { }
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return o;
             lock (dlssCache) if (dlssCache.TryGetValue(root, out var c)) return c;
             try
