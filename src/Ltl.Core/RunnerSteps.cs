@@ -684,9 +684,10 @@ namespace Ltl
                 if (routeMode)
                 {
                     // (a flight: PresentMon's capture is cut to the zones' own frames; the flight's own length is what was timed)
-                    var cutWhy = FlightTrim.CutFile(Lab.R(r.Label + "-presentmon.csv"), routeResultsFile != null && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err"), out var flown);
+                    var flightLog = routeResultsFile != null && File.Exists(routeResultsFile) ? routeResultsFile : Lab.R(r.Label + "-ztrx.err");
+                    var cutWhy = FlightTrim.CutFile(Lab.R(r.Label + "-presentmon.csv"), flightLog, out var flown);
                     if (cutWhy != null) { Event($"{r.Label}: {FrameTimer.Name}'s capture could not be cut to the flight: {cutWhy}"); facts.Rejection = facts.Rejection ?? FrameTimer.Name + "'s capture could not be cut to the flight: " + cutWhy; try { File.Delete(Lab.R(r.Label + "-presentmon.csv")); } catch { } }
-                    else { Event($"{r.Label}: {FrameTimer.Name}'s capture cut to the flight's own {flown:0.0} s"); timedSecs = (int)Math.Round(flown); facts.Measurement.Seconds = timedSecs; }
+                    else { Event($"{r.Label}: {FrameTimer.Name}'s capture cut to the flight's own {flown:0.0} s"); timedSecs = (int)Math.Round(flown); facts.Measurement.Seconds = timedSecs; if (FlightTrim.CutReadings(r.Label, flightLog) is string kept) Event($"{r.Label}: the PC's and the card's readings could not be cut to the flight: {kept}"); }
                 }
                 var t = PmTable.Load(Lab.R(r.Label + "-presentmon.csv"));
                 ms = t == null ? new double[0] : Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
