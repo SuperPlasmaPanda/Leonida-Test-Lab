@@ -326,7 +326,8 @@ static void *reader(void *x)
                 Pending *p = &d->pending[f->frame[k] % WAITING]; double from = (double)(t[0] & f->mask) * d->period + d->offset, to = (double)(t[2] & f->mask) * d->period + d->offset;
                 // (each engine's own time: work of two queues of one kind at once counts once, as one engine's does)
                 if (to >= from) { int64_t a = (int64_t)from > f->until ? (int64_t)from : f->until; if ((int64_t)to > a) { atomic_fetch_add(&block->second.busy[f->kind], (int64_t)to - a); f->until = (int64_t)to; } } else atomic_fetch_add(&block->second.missed, 1);
-                if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
+                // (a thread that was held up between looking at the frame and taking its stamps: that frame is already told, and its place is a later one's)
+                if (f->frame[k] < atomic_load(&d->finished)) ; else if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
                 d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], 2); atomic_fetch_sub(&p->open, 1);
             }
             uint64_t tail = atomic_load(&f->tail); while (tail < head && atomic_load(&f->used[tail % SLOTS]) == 2) { atomic_store(&f->used[tail % SLOTS], 0); tail++; } atomic_store(&f->tail, tail);
