@@ -77,7 +77,7 @@ namespace Ltl
             NoCapLines(env, has).Concat(new[] { "TIMER=0", "COMMUNITY=1" }).ToList();
 
         // run: run.json; check: settings-check.json; frameMs: its frame times (a camera flight's cut to the flight: FlightTrim).
-        public const int MinSeconds = 20;   // (tools/report-relay/results.js: "bad seconds" under 20)
+        public const double MinSeconds = 19.5;   // (20 s, less what a frame timer's start and end cost it: tools/report-relay/results.js refuses under this too)
         public static string Why(object run, object check, double[] frameMs, double refreshHz)
         {
             if (run == null) return "no run report";
@@ -85,8 +85,9 @@ namespace Ltl
             var fr = Json.At(run, "frames"); var fps = Json.N(fr, "fps_median"); var low = Json.N(fr, "fps_1pct_low");
             if (fps == null || low == null) return "no frame numbers";
             // (the board takes 20 s or more, as its relay checks: a shorter run was sent and refused there, 21 Dec 2026)
-            if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0} s (the board takes {MinSeconds} s or more)";
+            if (Json.N(fr, "seconds") is double secs && secs < MinSeconds) return $"timed for {secs:0.#} s (the board takes 20 s or more)";
             if ((Json.S(run, "route") ?? "") != "" && !(Json.S(Json.At(run, "measurement"), "key") ?? "").StartsWith(Measurement.Flight + "/")) return "flown before Test Lab 3.0.1: its fps reads too high";
+            if (VersionOf(run) == "") return "the build's name has no version in it (such as 1.2.0): the board needs one";
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
@@ -152,6 +153,8 @@ namespace Ltl
             return ratio > 0 ? "other" : null;
         }
 
+        // The version the board shows a build under, from its name; "": the name has none, and the board refuses such a result.
+        static string VersionOf(object run) => U.Pretty(Json.S(run, "benchmark_build") ?? Json.S(run, "build") ?? "")[1];
         // The Lab that measured the run, not the one that sends it: community_share also sends runs from earlier versions, which measured in other ways.
         static string MeasuredBy(object run) => Json.S(run, "test_lab_version") is string v && Regex.IsMatch(v, @"^\d+\.\d+\.\d+$") ? v : Report.Version;
         public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
