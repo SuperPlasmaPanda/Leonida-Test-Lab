@@ -271,6 +271,17 @@ namespace Ltl
                 Must(!LinuxDesktop.Motion("Call failed: Requested setting not found", "v b false") && LinuxDesktop.Motion("Call failed: Requested setting not found", "v b true") && LinuxDesktop.Motion("", ""), "the older switch is not followed");
                 LinuxDesktop.Motion();
             });
+            step("linux: a program that left a helper running is still said to have ended", () =>
+            {
+                // (the helper keeps the program's output open: a crash reporter, or a game its start script left)
+                string o = Lab.R("selftest-left.txt"), e = Lab.R("selftest-left-err.txt"); using var p = Os.Processes.StartTracked("/bin/sh", "-c \"echo last words; sleep 30 & exit 3\"", "/", o, e, own: true);
+                try
+                {
+                    var t = Stopwatch.StartNew(); int code = -1; var ask = new System.Threading.Thread(() => { while (!p.HasExited) System.Threading.Thread.Sleep(10); code = p.ExitCode; }) { IsBackground = true }; ask.Start();
+                    Must(ask.Join(8000) && code == 3, $"its exit code after {t.Elapsed.TotalSeconds:0} s: {code}"); Must(File.ReadAllText(o).Trim() == "last words", "its last words were lost");
+                }
+                finally { p.Kill(); p.Dispose(); File.Delete(o); File.Delete(e); }
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];

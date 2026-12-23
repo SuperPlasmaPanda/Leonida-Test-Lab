@@ -34,7 +34,7 @@ namespace Ltl
             l.soft = Math.Min(enough, l.hard); prlimit(pid, files, ref l, IntPtr.Zero);
         }
         static readonly List<LinuxStart> all = new List<LinuxStart>();
-        readonly Process p; readonly StreamWriter to, errTo; int? exit;
+        readonly Process p; readonly StreamWriter to, errTo; int? exit; readonly CountdownEvent read;   // (read: its output and its errors, each to their end)
         public string Id16 { get; } = Guid.NewGuid().ToString("N");
         public int Id { get; }
 
@@ -54,7 +54,7 @@ namespace Ltl
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
             psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
-            p.OutputDataReceived += (s, e) => Line(to, e.Data); p.ErrorDataReceived += (s, e) => Line(errTo, e.Data);
+            read = new CountdownEvent(2); p.OutputDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(to, e.Data); }; p.ErrorDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(errTo, e.Data); };
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
             Id = p.Id; if (game) { KeepDump(Id); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
@@ -70,7 +70,7 @@ namespace Ltl
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
-        static void Line(StreamWriter w, string line) { if (line != null) lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
+        static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
 
         public List<int> Programs() => Marked();
         List<int> Marked()
@@ -79,8 +79,9 @@ namespace Ltl
             return l;
         }
         public bool HasExited => exit != null || p.HasExited;
-        // (a program ended by a signal: 128 and the signal, 139 for a crash)
-        public int ExitCode { get { if (exit == null) { p.WaitForExit(); exit = p.ExitCode; } return exit.Value; } }
+        // (a program ended by a signal: 128 and the signal, 139 for a crash. Its last lines are waited for, but not for long: a helper
+        //  it left running, such as a crash reporter, holds its output open for as long as it lives, and .NET's own wait lasts that long)
+        public int ExitCode { get { if (exit == null) { while (!p.WaitForExit(int.MaxValue)) { } read?.Wait(2000); exit = p.ExitCode; } return exit.Value; } }
         public int? ExitCodeWithin(int ms) { if (exit == null && !(p.HasExited || (ms > 0 && p.WaitForExit(ms)))) return null; return ExitCode; }
         public void Kill() => End();
         public string End()
