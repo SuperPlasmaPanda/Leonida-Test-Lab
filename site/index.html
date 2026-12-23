@@ -139,8 +139,13 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .up { color: var(--good); } .down { color: var(--bad); }
 
   /* how we test */
-  .how dt { font-weight: 600; margin-top: 18px; }
-  .how dd { margin: 4px 0 0; color: var(--t2); max-width: 72ch; }
+  .how { margin: 8px 0 0; max-width: 900px; }
+  .how > div { display: grid; grid-template-columns: 210px minmax(0, 72ch); gap: 4px 28px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .how > div:last-child { border-bottom: 0; }
+  .how dt { font-weight: 600; }
+  .how dd { margin: 0; color: var(--t2); }
+  ul.rules { margin: 8px 0 20px; padding-left: 20px; max-width: 72ch; color: var(--t2); }
+  ul.rules li { margin: 6px 0; } ul.rules li::marker { color: var(--t3); }
 
   footer { border-top: 1px solid var(--line); color: var(--t3); font-size: 12px; padding: 22px 0 40px; }
   footer .wrap { display:flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
@@ -164,6 +169,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
     /* (the name above its bar: long build names have no room beside it) */
     .bar { grid-template-columns: 1fr 46px; gap: 2px 12px; } .bar > span:first-child { grid-column: 1 / -1; }
     h1 { font-size: 26px; }
+    .how > div { grid-template-columns: 1fr; }
     /* the table becomes cards */
     table.board thead { display:none; }
     table.board, table.board tbody, table.board tr, table.board td { display:block; width:100%; }
@@ -615,21 +621,91 @@ function compare(view, _, query) {
 }
 
 // ---------- how we test ----------
+// How close repeat runs come: each PC's setups run three times or more, slowest to fastest run in % of their average, middle and widest.
+function repeatGap(rows) {
+  const gaps = rows.filter(r => !r.unconfirmed).map(r => (r.all || []).map(x => x.fps_median).filter(x => typeof x === "number")).filter(f => f.length >= 3)
+    .map(f => (Math.max(...f) - Math.min(...f)) / (f.reduce((a, x) => a + x, 0) / f.length) * 100);
+  return gaps.length ? { middle: median(gaps), widest: Math.max(...gaps) } : null;
+}
+const SOURCE = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/blob/v3.1.0/";
+// (each rule here is one in the code: RunnerSteps.cs, RunQuality.cs, RunValid.cs and Community.cs in the Lab, results.js on the server)
 function how(view) {
-  const item = (t, d) => [h("dt", {}, t), h("dd", {}, d)];
-  view.append(h("h1", {}, "How we test"),
-    h("p", { class: "lede" }, "Every number here comes from the Leonida Test Lab on someone's own PC, after they turned on sharing. Here's what makes a result count and what is sent."),
-    h("dl", { class: "how" },
-      item("The same test everywhere", "Every run starts from the same save and is timed with Intel PresentMon at the same spot: the camera turns on the deck of Jason's house (Deck spin), or flies a set route over the city (Camera flight). Results from a different save are never mixed in."),
-      item("No frame cap", "Community tests run with the frame cap off and V-sync off, so a fast PC isn't held at 60. If a run's frames still sit at one rate (a cap, V-sync or a screen's refresh limit), it is not shared."),
-      item("Only fair runs", "The Lab checks the game's own log: the settings it asked for (DLSS mode, ray reconstruction, cap, motion blur) must show there. Warm-ups, runs the Lab rejected, and runs with frame generation are never shared."),
-      item("The average of every run", "A row's fps and lows are the plain average of every run in it, and each run counts once. One run is enough to be on the board. Click a row on the leaderboard to open it and see each run. A PC's newest 20 runs of a setup count."),
-      item("Held back by", "PresentMon measures how long the processor and the graphics card were busy each frame. The one busy over 15% longer held the PC back. On a build held back by the processor, a faster card won't help."),
-      item("Checked for tampering", "The Lab is open source, so nothing can stop every fake, but a fake is hard to make. Each result sends its frame times, and the summary is worked out again from them. The fps, lows and busy times have to fit each other. A result much faster than every other PC with the same card and build waits until a second PC gets close to it."),
-      item("Linux and Windows apart", "Windows results are measured with PresentMon, Linux results with the Lab's own Vulkan layer inside the game. The two are never on one board: the System choice picks which one you see."),
-      item("Faster means on the same PC", "Version to version and Compare only count PCs that ran both builds at the same picture setting. Under 2% is called the same: that's within run-to-run noise."),
-      item("What is sent", "The graphics card and its memory, the processor, RAM size, the graphics driver, the system (Windows and its version, or Linux and its name and version), the build's name, version and a fingerprint of its files, the picture setting, and the numbers. Never names, folders, saves, pictures or logs. The Lab's random id is stored only as a scrambled code, so PCs can be counted but not identified."),
-      item("Join in", ["Download the Lab, then turn on Settings > Share my benchmark results and tick Community test when you run a test. ", h("a", { href: "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.1.0" }, "Download the Lab")]) ));
+  const list = (...items) => h("dl", { class: "how" }, items.map(([t, ...d]) => h("div", {}, h("dt", {}, t), h("dd", {}, d))));
+  const out = (path, text) => h("a", { href: path }, text);
+  const rows = Object.keys(SYSTEMS).flatMap(s => group(ALL.filter(r => systemOf(r) === s))), shared = rows.filter(g => g.pcs > 1).length, gap = repeatGap(ALL);
+  const bullets = items => h("ul", { class: "rules" }, items.map(x => h("li", {}, x)));
+  // (a Lab before 3.1.0 checked less: how many of the runs shown are from one)
+  const runs = runsOf({ rows: ALL }), older = runs.filter(x => String(x.lab_version || "0").localeCompare("3.1.0", undefined, { numeric: true }) < 0).reduce((n, x) => n + (x.of || 1), 0), total = ALL.reduce((n, r) => n + (r.runs || 1), 0);
+  view.append(h("h1", {}, "Why you can trust these results"),
+    h("p", { class: "lede" }, "Every number here is a timed run on someone's own PC. The Test Lab throws out runs that went wrong, and the server refuses numbers that don't add up. Neither is perfect, so the limits are on this page too."),
+    h("div", { class: "stats" },
+      h("div", {}, h("b", {}, new Set(ALL.map(r => r.pc)).size), "PCs so far"),
+      h("div", {}, h("b", {}, total), "timed runs"),
+      gap && h("div", {}, h("b", {}, f1(gap.middle) + "%"), "usual gap between repeat runs")),
+
+    h("h2", {}, "How a test is run"),
+    list(
+      ["The same scene", "The Lab starts the game from a copy of its benchmark save. In the Deck spin, the camera turns on the deck of Jason's house. In the Camera flight, it flies a set route over the city. Results from different saves are never averaged together."],
+      ["Nobody plays", "The Lab moves the camera itself, and keeps controllers away from the game. The tester doesn't touch anything."],
+      ["Only the game is timed", "Loading is left out. The Lab waits until the game's world is on screen, then records every frame for at least 20 seconds. FPS on this site is the middle frame rate of a run."],
+      ["No frame cap", "The frame cap and V-sync are turned off, so a fast PC isn't held at 60."],
+      ["Settings are checked", "Afterwards the Lab reads the game's own log to see what the game really did. The log has to show the picture size and the upscaler's mode, or the run isn't shared."]),
+
+    h("h2", {}, "What gets rejected"),
+    h("p", { class: "t2" }, "A run is thrown out, and doesn't count on the tester's own PC either, when:"),
+    bullets([
+      "Someone used the mouse or keyboard in the game while it was timed. It is run again, up to two more times.",
+      "The game was still compiling shaders, which causes stutter. It is run once more. If it happens again, that run is kept.",
+      "The picture went black during a Camera flight. The flight starts over, up to three times, and then fails.",
+      "The picture was blank, or it was a menu and not the game.",
+      "The camera didn't turn or fly.",
+      "Another window covered the game, or the screen was off.",
+      "Frame generation was on, so some frames were made up.",
+      "The game drew at another size than it was set to."]),
+    h("p", { class: "t2" }, "Some runs count for the tester, but aren't fair to compare with other PCs. They are never sent here:"),
+    bullets([
+      "The game's log shows that a setting didn't apply.",
+      "The frames sat at one steady rate, as with a frame cap or V-sync.",
+      "It was timed for less than 20 seconds. The server refuses these too.",
+      "The Lab's own card timer was on, which costs some fps."]),
+
+    h("h2", {}, "How fake results are caught"),
+    list(
+      ["The server does the math again", "A result has to include how long its frames took. The server works out the fps, the 1% low and the length of the test from those, and refuses the result if they don't match what was sent."],
+      ["The numbers have to fit", "The average, the lows, and how busy the processor and graphics card were have to make sense together. Change one number by hand and the rest usually stop fitting."],
+      ["Too fast has to wait", "Say a PC is over 35% faster than the others with the same card, build and picture setting. It's listed apart, under \"Waiting for a second PC\", and doesn't count until another PC gets within 10% of it."],
+      ["No flooding", "One internet connection can send 60 results a day. The same run sent twice is stored once."],
+      ["Bad results can be taken down", "We can hide everything a PC sent. If a number looks wrong, ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/issues", "tell us on GitHub"), "."]),
+
+    h("h2", {}, "What we can't promise"),
+    list(
+      ["A careful fake can get through", "The Lab is open source, so anyone can read these rules. The server can't prove that a result came from a real PC. Someone who makes up a full set of believable frame times could pass."],
+      ["Most rows are one person's", "The \"too fast\" check needs other PCs to compare with, so the first PC with a card and build has none. " + (rows.length ? `Right now ${shared || "none"} of the ${rows.length} rows ${shared === 1 ? "has" : "have"} more than one PC behind ${shared === 1 ? "it" : "them"}. ` : "") + "Look at Testers on the leaderboard: more is better."],
+      ["Older Labs checked less", "This page describes Lab 3.1.0. Earlier versions missed some of these problems, and their results are still here. " + (older ? `Right now that's ${older === total ? "all" : older + " of the"} ${total} runs. ` : "") + "The leaderboard shows the Lab version of each row."],
+      ["Two runs are never identical", "Traffic, people, weather and time of day aren't locked, so runs differ a little. " + (gap ? `Where one PC ran the same setup three times or more, its slowest and fastest runs were usually ${f1(gap.middle)}% apart, and ${f1(gap.widest)}% at most.` : "")],
+      ["Two PCs are never identical", "Two people with the same card and processor can still get different fps, because of cooling, overclocking, drivers or other programs running."],
+      ["Some logs say little", "If a build's log doesn't mention a setting, the Lab can't check it. The run still counts, unless it's the picture size or the upscaler's mode."],
+      ["A build is what its name says", "The Lab goes by the build's name and version. If someone changed the files but kept the name, their result lands in the same row."],
+      ["Speed isn't looks", "The Lab measures fps, not how good the picture is. A build can be faster because it draws less."]),
+
+    h("h2", {}, "Reading the numbers"),
+    list(
+      ["The average of every run", "A row's numbers are the plain average of its runs, up to the newest 20 from each PC. Someone who ran more tests weighs more. Click a leaderboard row to see each run."],
+      ["The orange *", "This build ran with settings changed from its defaults. Click the * to see which. Those runs get a row of their own."],
+      ["Held back by", "The part that was busy over 15% longer each frame. On a build held back by the processor, a faster card won't help."],
+      ["Faster means on the same PC", "Version to version and Compare only count PCs that ran both builds at the same picture setting. Under 2% is called the same. With only a few runs, a slightly bigger gap can still be chance."],
+      ["Windows and Linux apart", "Windows runs are timed with Intel PresentMon, Linux runs with the Lab's own timer inside the game. They never share a leaderboard."],
+      ["Adjusted, or May read high", "Labs before 3.0.1 also timed a black screen after loading in the Camera flight. \"Adjusted\" means the server took that part out. \"May read high\" means it couldn't."]),
+
+    h("h2", {}, "What is sent"),
+    h("p", { class: "t2" }, "No result is sent until the tester turns on sharing. Then a Community test sends the graphics card and its memory, the processor, RAM size, the graphics driver, the system and its version, and the Lab's version. It also sends the build's name, version and a fingerprint of its files, a fingerprint of the benchmark save, the picture setting, any changed settings, and the numbers."),
+    h("p", { class: "t2" }, "It never sends your name, your saves, pictures or logs. The Lab's random id is stored as a scrambled code, so PCs can be counted but not identified. To limit results per day, a scrambled code of the internet address is kept until the next day."),
+
+    h("h2", {}, "Check it yourself"),
+    h("p", { class: "t2" }, "You don't have to take our word for it. These are the rules as the programs run them: ",
+      out(SOURCE + "src/Ltl.Core/RunValid.cs", "what counts as a run"), ", ", out(SOURCE + "src/Ltl.Core/Community.cs", "what may be shared"), " and ", out(SOURCE + "tools/report-relay/results.js", "what the server refuses"), ". ",
+      "You can also open ", out(BOARD, "the raw results"), " this site is made from."),
+    h("p", { class: "t2" }, "The best check is your own PC. ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v3.1.0", "Download the Lab"), " and run the same test. To add your result, turn on Settings > Share my benchmark results and tick Community test."));
 }
 
 window.addEventListener("hashchange", route);
