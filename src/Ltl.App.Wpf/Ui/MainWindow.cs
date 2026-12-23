@@ -47,7 +47,7 @@ namespace Ltl
         bool refChanged; string refKey = ""; bool isPaused, runnerDown, remark, restarting; string updateWith; string storage = "", storageTip = ""; volatile bool storageBusy; string storageFor = "-"; long resultsStamp = -1; string testSeen; int measured;
         string playName; Process playProc; bool playPaused; List<string> playMoved = new List<string>();   // (the queued tests Play set aside: only these go back)
         BoardRow[] cmp = new BoardRow[2];
-        string selectWhenAdded;
+        string selectWhenAdded, selectInside;   // (the build just added: its name, and the folder picked, which its program can lie deeper in)
         string sysText = "";
         bool wasTesting;
         readonly Dictionary<string, string> filters = new Dictionary<string, string> { ["S"] = "", ["X"] = "" }; bool showArchived; double typicalNoise = 0.5;
@@ -795,7 +795,7 @@ Labels = string.Join("|", g.Select(x => x.Label)),
             foreach (var b in builds) b.New = best(b) <= 0;
             builds = KnownBuild.ByName(builds); var fastest = builds.OrderByDescending(best).FirstOrDefault();   // (picked until the person picks one)
             var sig = string.Join(";", builds.Select(b => b.Name + "|" + b.Dir + "|" + best(b)));
-            int added = selectWhenAdded == null ? -1 : builds.FindIndex(b => b.Name == selectWhenAdded); if (added >= 0) selectWhenAdded = null;
+            int added = selectWhenAdded == null ? -1 : builds.FindIndex(b => b.Name == selectWhenAdded); if (added < 0 && selectWhenAdded != null && selectInside != null) added = builds.FindIndex(b => BuildSettings.Inside(b.Dir, selectInside)); if (added >= 0) selectWhenAdded = null;
             if (box.Tag is string ts && ts == sig) { if (added >= 0) box.SelectedIndex = added; return; }   // (added again: it was in the list already)
             var had = box.SelectedItem as KnownBuild; var want = had != null ? had.Dir : U.First(Lab.R("selected-build.txt"));
             box.ItemsSource = builds; box.Tag = sig;

@@ -33,6 +33,8 @@ namespace Ltl
             "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS",
             "PREPARE", "PREP", "HOME", "TARGET", "COMPILE", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "FLIGHT", "PHASES",
             "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
+            // SHOWN=<name>: with PREPARE=1, the name the person gave the build being added (Runner.ShownFor)
+            "SHOWN",
             // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
             "HOOK", "DRED", "GPUCRASHTEST",
             // BOARD_WHY=<SETTING>: <reason>; ...: why a changed setting was changed, shown with the run on the community board (Community.Changes)

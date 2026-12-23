@@ -803,10 +803,18 @@ namespace Ltl
                 }
                 finally { File.Delete(file); File.Delete(fallback); }
             });
+            step("report #49: Tequila's NVIDIA shader heap is written as the size it asks for", () =>
+            {
+                var exe = System.Text.Encoding.ASCII.GetBytes(@"MZ..crates\larp-gpu\src\nvprofile.rs..NVIDIA driver profile: the shader heap / DXCache settings are not set, and writing them needs administrator rights..");
+                var kind = NvHeapSetting.KindOf(exe);
+                // (0x40000000: what the Lab wrote for it before, which must not count as done)
+                if (NvHeapSetting.Wanted(kind, 0x40000000) || NvHeapSetting.Target(kind, 0x40000000) != 0x80000000) throw new Exception("read as " + kind);
+            });
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
             Report20Checks.Run(step);   // (GitHub issue #20: the deep view's card seconds and real fps)
             BuildSettingsChecks.Run(step);
             Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
+            Report46Checks.Run(step);   // (GitHub issue #46: an added build has the name given to it)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             FlightTrimChecks.Run(step);   // (a camera flight's PresentMon capture cut to the flight's own frames)
             FocusChecks.Run(step);   // (a game timed in the background and held at a rate not asked for; a launcher's background cap)
@@ -817,6 +825,7 @@ namespace Ltl
             DeepSharedCoreChecks.Run(step);
             DeepFlightTimingChecks.Run(step);
             DeepQueueChecks.Run(step);
+            Report47Checks.Run(step);   // (GitHub issue #47: Warm up calls a build's shader command by its help)
             step("comparison workloads", () =>
             {
                 var deck = Measurement.Legacy(new[] { "EXTERNAL=deck" });

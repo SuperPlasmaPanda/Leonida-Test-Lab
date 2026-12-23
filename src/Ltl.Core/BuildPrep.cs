@@ -83,6 +83,26 @@ namespace Ltl
             return null;
         }
 
+        // The arguments a build's preparation command is run with, read from that command's own --help: by a benchmark and by
+        // Play's Warm up alike (Play wrote its own, the game's files for every precompile: LMB and Nerr take a cache folder and no
+        // files, and stopped at "unexpected argument"; issue #47). null: it needs its cache folder and the build has none yet.
+        internal static string PrepArgs(string command, string help, Func<string> cacheDir, Func<IEnumerable<string>> gameFiles)
+        {
+            var a = new List<string> { command };
+            // What the benchmarks draw, not every pipeline the game lists (CNF's full list: 83,707 pipelines, near 3 hours):
+            // the build's own "used only" choice when it has one, else its fullest. Runs that draw more add to it (PrepareBuild).
+            if (Regex.IsMatch(help, @"--used-only\b")) a.Add("--used-only");
+            else if (Regex.IsMatch(help, @"--tier\s*<") && Regex.IsMatch(help, @"\bessential\b")) a.Add("--tier essential");
+            else if (Regex.IsMatch(help, @"--prepare-mode\b") && Regex.IsMatch(help, @"\bbalanced\b")) a.Add("--prepare-mode balanced");
+            else if (Regex.IsMatch(help, @"--prepare-mode\b")) a.Add("--prepare-mode full"); else if (Regex.IsMatch(help, @"--pipelines\b")) a.Add("--pipelines");
+            if (Regex.IsMatch(help, @"--cache-dir\s*<")) { var cd = cacheDir(); if (cd == null) return null; a.Add($"--cache-dir \"{cd}\""); }
+            if (Regex.IsMatch(help, @"\[PATHS\]")) a.AddRange(gameFiles().Select(p => "\"" + p + "\""));
+            return string.Join(" ", a);
+        }
+        // The same for Play's Warm up, asked of the program itself with the settings it will run with (on a worker: it can take seconds).
+        internal static string PrepArgs(string exe, string command, Dictionary<string, string> env) =>
+            PrepArgs(command, U.Run(exe, command + " --help", Path.GetDirectoryName(exe), 30000) ?? "", () => PrepCacheDir(env), GameFilesForPrep);
+
         // Runs the build's preparation when it has one and it has not been done for this program and cache. null: go on;
         // else the reason the run is not run.
         static string PrepareBuild(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env, string prefix)
@@ -103,21 +123,9 @@ namespace Ltl
             if (kind.StartsWith("cmd:"))
             {
                 var c = kind.Substring(4); var help = U.Run(exe, c + " --help", Path.GetDirectoryName(exe), 30000) ?? "";
-                var a = new List<string> { c };
-                // What the benchmarks draw, not every pipeline the game lists (CNF's full list: 83,707 pipelines, near 3 hours):
-                // the build's own "used only" choice when it has one, else its fullest. Runs that draw more add to it (above).
-                if (Regex.IsMatch(help, @"--used-only\b")) a.Add("--used-only");
-                else if (Regex.IsMatch(help, @"--tier\s*<") && Regex.IsMatch(help, @"\bessential\b")) a.Add("--tier essential");
-                else if (Regex.IsMatch(help, @"--prepare-mode\b") && Regex.IsMatch(help, @"\bbalanced\b")) a.Add("--prepare-mode balanced");
-                else if (Regex.IsMatch(help, @"--prepare-mode\b")) a.Add("--prepare-mode full"); else if (Regex.IsMatch(help, @"--pipelines\b")) a.Add("--pipelines");
-                if (Regex.IsMatch(help, @"--cache-dir\s*<"))
-                {
-                    var cd = PrepCacheDir(env);
-                    if (cd == null) { Event($"{r.Label}: the build's {c} needs its cache folder, and this build has none yet (it is made by the first run): run without it this time"); return null; }
-                    a.Add($"--cache-dir \"{cd}\"");
-                }
-                if (Regex.IsMatch(help, @"\[PATHS\]")) a.AddRange(GameFilesForPrep().Select(p => "\"" + p + "\""));
-                args = string.Join(" ", a); what = $"the build's own `{c}`";
+                args = PrepArgs(c, help, () => PrepCacheDir(env), GameFilesForPrep);
+                if (args == null) { Event($"{r.Label}: the build's {c} needs its cache folder, and this build has none yet (it is made by the first run): run without it this time"); return null; }
+                what = $"the build's own `{c}`";
             }
             else if (kind.StartsWith("pack:")) { args = Engine.OfExe(exe).Args(kind.Substring(5), null); what = "the build's own shader preparation"; workDir = Lab.GameDir; }   // (it reads the game's list of shaders from the folder it is started in)
             else { args = gameArgs; what = $"the build's own preload ({kind.Substring(8)}PRELOAD=1)"; }

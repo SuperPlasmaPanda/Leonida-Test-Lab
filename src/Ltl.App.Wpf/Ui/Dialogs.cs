@@ -70,11 +70,12 @@ namespace Ltl
                 else lines.AddRange(new[] { "REPO=" + System.IO.Path.GetDirectoryName(p), "PREBUILT=1", "EXE=" + p });
                 lines.AddRange(new[] { "LAUNCHER=capture", "PREPARE=1", "ARGS=--console series-x" });
                 if (!isExe) lines.Add(comp.IsChecked == true ? "COMPILE=1" : "COMPILE=0");
-                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
-                selectWhenAdded = isExe ? U.BuildName(System.IO.Path.GetDirectoryName(p)) : isDir ? U.BuildName(p) : n;
                 // A folder or exe stays where it is, known by its folder's name; the name typed, when it is another, is the
-                // name shown for it (the same as right-click > Rename). A link's build is put in a folder of the typed name.
-                var typed = name.Text.Trim(); if (!isUrl && typed != "" && !typed.Equals(selectWhenAdded, StringComparison.OrdinalIgnoreCase) && !typed.Equals(Data.NameFrom(p), StringComparison.OrdinalIgnoreCase)) U.SetName(selectWhenAdded, typed);
+                // name shown for it (the same as right-click > Rename), given once the build is found (Runner.ShownFor).
+                // A link's build is put in a folder of the typed name.
+                if (!isUrl) lines.Add("SHOWN=" + name.Text.Trim());
+                Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines);
+                selectWhenAdded = isExe ? U.BuildName(System.IO.Path.GetDirectoryName(p)) : isDir ? U.BuildName(p) : n; selectInside = isDir ? p : null;
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
             d.W.ShowDialog();

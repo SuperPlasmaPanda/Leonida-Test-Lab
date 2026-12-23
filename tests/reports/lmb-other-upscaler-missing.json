@@ -1,0 +1,15 @@
+{
+  "about": "LMB 0.8.1, 23 Dec 2026 (issue #40): DLSS was there and DittoSR, another upscaler, was not. The line's heading, dlss, was taken for what is missing.",
+  "kind": "settings",
+  "check": "Upscaler / RR",
+  "build": "lmb-0.8.1",
+  "asked": "LARP_UPSCALER=dlss",
+  "proof": [
+    "dlss           DittoSR not there: no <path>\\amd_fidelityfx_dx12.dll",
+    "settings       <path>\\settings.ini: every option at default (the title's own values); seeded by the environment: resolution=1920x1080 (LARP_RESOLUTION), frame_rate=unlimited (LARP_FRAME_RATE), upscaler=dlss (LARP_UPSCALER), upscaler_mode=0.6667 (LARP_UPSCALER_SCALE)",
+    "dlss           DLSS: NGX core <path>\\_nvngx.dll, model folder <path>, <path>, preset K, parameter maps with overloads in reverse order; Ray Reconstruction available (dlss-rr)"
+  ],
+  "expect": {
+    "Upscaler / RR": true
+  }
+}
