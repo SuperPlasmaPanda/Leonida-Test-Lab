@@ -1,11 +1,119 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using D = System.Collections.Generic.Dictionary<string, object>;
 
 namespace Ltl
 {
     static class DeepAgentChecks
     {
+        static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
+        static string Text(object answer) => answer as string ?? Json.Write(answer, false);
+        // The labels queued now, in the order the runner takes them.
+        static List<string> Queue() => Lab.QueueFiles(Lab.Queue).OrderBy(Path.GetFileName, StringComparer.Ordinal).Select(U.First).ToList();
+
         internal static void Run(Action<string, Action> step)
         {
+            // A queue, builds and results of its own, taken away again.
+            string id = "da" + Guid.NewGuid().ToString("N").Substring(0, 8), build = Path.Combine(Lab.Builds, id), sum = Lab.R("summary.csv"), were = File.Exists(sum) ? File.ReadAllText(sum) : null;
+            var kept = Queue();
+            string Bench(string more) => Text(Agent.Ask("queue_benchmark", "{\"build\":\"" + id + "\"," + more + "}"));
+            void Clear() { Agent.Ask("cancel_queued", "{\"label\":\"" + id + "\"}"); foreach (var l in Queue().Except(kept)) Agent.Ask("cancel_queued", "{\"label\":\"" + l + "\"}"); }
+            Directory.CreateDirectory(build);
+            try
+            {
+                step("agent: a queued benchmark is one the runner takes and saves", () =>
+                {
+                    Is(Bench("\"name\":\"\u65e5\u672c\"").Contains("needs letters"), "a name of no letters was taken");
+                    Bench("\"name\":\"" + id + "-v1.0.\",\"why\":\"one\\ntwo\",\"features\":\"a,\\nb\"");
+                    var files = Lab.QueueFiles(Lab.Queue).Select(U.Lines).Where(l => l[0].StartsWith(id)).ToList();
+                    Is(files.Count == 2 && files.All(l => QueueCheck.Problems(l).Count == 0 && Report.BuildName(l[0]) == id + "-v1.0"), "queued: " + string.Join(" / ", files.Select(l => string.Join(", ", l))));
+                    Clear();
+                });
+                step("agent: first in the queue is first, and only the setup named is cancelled", () =>
+                {
+                    Bench("\"name\":\"" + id + "\""); File.Move(Lab.QueueFiles(Lab.Queue).First(f => U.First(f) == id + "-warm"), Path.Combine(Lab.Queue, "0-01-" + id + ".txt"));   // (dragged to the top in the window)
+                    Bench("\"name\":\"" + id + "-dlss\",\"warmup\":false"); Bench("\"name\":\"" + id + "-fsr\",\"warmup\":false,\"first\":true");
+                    Is(Queue()[0] == id + "-fsr-r1", "first: " + string.Join(", ", Queue()));
+                    Agent.Ask("prioritize", "{\"label\":\"" + id + "-dlss\"}"); Is(Queue()[0] == id + "-dlss-r1", "moved to the front: " + string.Join(", ", Queue()));
+                    Agent.Ask("cancel_queued", "{\"label\":\"" + id + "\"}"); Is(!Queue().Contains(id + "-r1") && !Queue().Contains(id + "-warm") && Queue().Contains(id + "-dlss-r1"), "cancelled one setup, left: " + string.Join(", ", Queue()));
+                    Agent.Ask("cancel_queued", "{\"label\":\"" + id + "\"}"); Is(!Queue().Any(l => l.StartsWith(id)), "a set by its name");
+                    Is(!(Agent.Ask("cancel_queued", "{}") is D), "cancelled nothing without a word");
+                });
+                step("agent: an exploration is queued whole or not at all", () =>
+                {
+                    string Explore(string values) => Text(Agent.Ask("explore_setting", "{\"build\":\"" + id + "\",\"setting\":\"VICTORY_SCALE\",\"name\":\"" + id + "\",\"runs\":1,\"values\":[" + values + "]}"));
+                    Is(Explore("\"0.5 x\",\"0.5-x\"").Contains("same name") && !Queue().Any(l => l.StartsWith(id)), "half queued");
+                    Explore("\"fsr3-quality\",\"fsr3\""); Is(Queue().Count(l => l.StartsWith(id)) == 4, "queued: " + string.Join(", ", Queue())); Clear();
+                });
+                step("agent: a call cut off or out of the Lab's folders is refused", () =>
+                {
+                    foreach (var cut in new[] { "{\"build\":\"" + id + "\",\"name\":\"x\",\"runs\":", "{\"all\":true", new string('[', 100000) }) { bool no = false; try { Agent.Ask("queue_benchmark", cut); } catch (Exception) { no = true; } Is(no, "ran: " + cut.Substring(0, 10)); }
+                    foreach (var (tool, call) in new[] { ("queue_benchmark", "{\"build\":\"../..\"}"), ("note_run", "{\"label\":\"../../x\",\"note\":\"n\"}"), ("get_analysis", "{\"build\":\"a\",\"run\":\"..\"}") })
+                        Is(Text(Agent.Ask(tool, call)).Contains("not a path"), tool);
+                });
+                step("agent: waiting ends when nothing more will come", () =>
+                {
+                    U.Write(Lab.R(id + "-lost-status.txt"), "not saved: its result could not be written: disk full");
+                    try
+                    {
+                        Is(Json.B(Agent.Ask("wait_for_runs", "{\"labels\":[\"" + id + "-lost\"],\"timeout_seconds\":0}"), "all_finished"), "a run not saved is waited for");
+                        Is((Json.S(Agent.Ask("wait_for_runs", "{\"labels\":[\"" + id + "-typo\"],\"timeout_seconds\":0}"), "not_there") ?? "").Contains("typo"), "a test that is not there is waited for in silence");
+                    }
+                    finally { File.Delete(Lab.R(id + "-lost-status.txt")); }
+                });
+                step("agent: the Play scorecard's frame time, from that build's own log", () =>
+                {
+                    string mine = Lab.R(Path.Combine("play", id + "-20260101-100000.log")), other = Lab.R(Path.Combine("play", id + "-rc2-20260101-110000.log"));
+                    try
+                    {
+                        U.Write(mine, "Play: x\n99th 16.7\n"); U.Write(other, "Play: y\n99th 30.2\n"); File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddHours(-1));
+                        var said = Text(Agent.Ask("get_play_log", "{\"build\":\"" + id + "\"}")); Is(said.Contains("median 16.7 ms, worst 16.7 ms"), said);
+                    }
+                    finally { File.Delete(mine); File.Delete(other); }
+                });
+                step("agent: preflight knows what the Lab does by itself", () =>
+                {
+                    var dir = Path.Combine(build, "queue"); U.Write(Path.Combine(build, "victory"), "VICTORY_FRAME_GENERATION");
+                    U.Write(Path.Combine(dir, "a.txt"), $"{id}-a\nWHY=x\nREPO={build}\nTIMED=20\nVICTORY_MOD={Path.Combine(build, "gone.bin")}\n"); U.Write(Path.Combine(dir, "b.txt"), $"{id}-b\nREPO={build}-new\nFETCH=https://example.invalid/x.zip\nTIMED=20\n");
+                    var said = Text(Json.At(Agent.Ask("preflight", Json.Write(new D { ["folder"] = dir })), "problems"));
+                    Is(said.Contains("gone.bin") && !said.Contains("can generate frames") && !said.Contains("-new"), said); Directory.Delete(dir, true);
+                });
+                step("agent: boards, the report and the guard say the same of the same runs", () =>
+                {
+                    void Saved(string b, string label, double fps, string tools)
+                    {
+                        var dir = Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label)); var fr = new D { ["fps_median"] = fps, ["fps_average"] = fps, ["fps_1pct_low"] = fps * 0.8, ["frametime_median_ms"] = 1000 / fps };
+                        U.Write(Path.Combine(dir, "run.json"), Json.Write(new D { ["result_schema"] = 1, ["label"] = label, ["build"] = Report.BuildName(label), ["run"] = Report.RunName(label), ["benchmark_build"] = b, ["counted"] = true, ["console"] = "Series X", ["method"] = FrameTimer.Name, ["started"] = $"2026-01-01T10:{(int)fps:00}:00",
+                            ["tool_set"] = tools, ["measurement"] = new D { ["key"] = "world/30" }, ["frames"] = fr, ["result"] = "done" }));
+                        U.Write(Path.Combine(dir, "analysis.json"), Json.Write(new D { ["frames"] = fr })); U.Write(Lab.R(label + "-switches.txt"), $"REPO={build}\nARGS=--console series-x\nVICTORY_X=1\n");
+                        U.Append(sum, $"{label},10:00,0,{U.F(fps, "0.0")},0,0,0,0,0,0,0,done");
+                    }
+                    var plain = RunTools.Plain; if (were == null) U.Write(sum, "label,when,world_rows,fps,ms_per_frame,frame_ms_max,gpu_ms,cpu_prepare_ms,copyback_ms,dropped,tables_refused,result\r\n");
+                    Saved(id + "x", id + "x-r1", 50, plain); Saved(id + "x", id + "x-r2", 58, plain); Saved(id + "y", id + "y-r1", 54, plain);
+                    Saved(id + "x", id + "x-fg", 99, plain == "" ? RunTools.GenFrames : plain + " + " + RunTools.GenFrames);
+                    Saved(id + "z", id + "z-a", 40, plain); Saved(id + "z", id + "z-b", 44, plain);
+                    var used = Json.At(Agent.Ask("best_of_builds", "{\"builds\":[\"" + id + "x\",\"" + id + "y\",\"" + id + "z\"]}"), "runs_used") as D;
+                    Is(used != null && (string)used[id + "x"] == id + "x-r2", "made-up frames among real ones: " + Json.Write(used, false));
+                    var row = Json.L(Json.Parse(Text(Agent.Ask("leaderboard", "{\"search\":\"" + id + "z\"}"))), "series-x");
+                    Is(row.Count == 1 && Json.S(row[0], "setup") == id + "z" && Json.N(row[0], "median_fps") == 42, "repeats named by hand: " + Json.Write(row, false));
+                    Is(Text(Agent.Ask("compare", "{\"a\":\"" + id + "z\",\"b\":\"" + id + "x\"}")).Contains("\"verdict\""), "the board's own name not found");
+                    Is(Report.OfRuns(new object[] { 50.0, null, "60" }) == 55, "Report.md against the board");
+                    Is(Guard.AverageOf(new[] { "30", null, "36" }) == 33, "the guard against the board");
+                    // (a note on the older run does not make it the newest)
+                    U.Write(Path.Combine(Lab.Export, id + "x", "r1", "note.txt"), "n"); Is(Text(Agent.Ask("get_analysis", "{\"build\":\"" + id + "x\"}")).Contains("Folder: " + Path.Combine(Lab.Export, id + "x", "r2")), "not the newest run");
+                    var exe = Path.Combine(build, "victory"); var own = Path.Combine(Lab.Export, id + "y", "r1", "run.json"); var j = (D)Json.Parse(File.ReadAllText(own)); j["source"] = "https://github.com/a/b"; j["exe"] = exe; U.Write(own, Json.Write(j));
+                    U.Write(Path.Combine(build, "nvngx_dlss.dll"), "x"); Is(DeepView.DlssOf(id + "y-r1").ContainsKey("DLSS"), "no DLSS files for a downloaded build");
+                });
+            }
+            finally
+            {
+                Clear(); if (were == null) File.Delete(sum); else File.WriteAllText(sum, were); Data.SetHandRepeats(null);
+                Directory.Delete(build, true); foreach (var f in Directory.GetFiles(Lab.Results, id + "*")) File.Delete(f);
+                foreach (var d in Directory.GetDirectories(Lab.Export, id + "*")) Directory.Delete(d, true);
+                foreach (var d in new[] { "queue-cancelled" }) if (Directory.Exists(Lab.R(d))) foreach (var f in Directory.GetFiles(Lab.R(d), "*.txt").Where(f => U.First(f).StartsWith(id))) File.Delete(f);
+            }
         }
     }
 }
