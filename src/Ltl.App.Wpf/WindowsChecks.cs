@@ -89,6 +89,31 @@ namespace Ltl
                 }
                 finally { Marshal.FreeHGlobal(t); }
             });
+            step("intel: the memory's clock is its clock, not the transfer rate beside it", () =>
+            {
+                var t = Marshal.AllocHGlobal(1024);
+                try
+                {
+                    for (int i = 0; i < 1024; i++) Marshal.WriteByte(t, i, 0);
+                    foreach (var (at, v) in new[] { (256, 2000.0), (280, 17.5) }) { Marshal.WriteByte(t, at, 1); Marshal.WriteInt32(t, at + 8, 9); Marshal.WriteInt64(t, at + 16, BitConverter.DoubleToInt64Bits(v)); }
+                    var r = new CardReading(); Gpu.Igcl.Fill(t, null, out _, r); if (r.MemMhz != 2000) throw new Exception("memory clock " + r.MemMhz);
+                }
+                finally { Marshal.FreeHGlobal(t); }
+            });
+            step("the card's engines by their counters' names, numbered ones too", () =>
+            {
+                string at(string kind) => "pid_12_luid_0x00000000_0x0000EB92_phys_0_eng_4_engtype_" + kind;
+                foreach (var (name, kind, want) in new[] { ("3D", "3D", true), ("Compute_0", "Compute", true), ("Compute 1", "Compute", true), ("Compute", "Compute", true), ("Copy", "Copy", true), ("Copy", "Compute", false), ("VideoDecode", "3D", false) })
+                    if (PcCounters.EngineIs(at(name), kind) != want) throw new Exception($"{name} as {kind}: not {want}");
+            });
+            step("crash dumps: of Windows' own folder only those of the build's programs", () =>
+            {
+                var ofBuild = typeof(WindowsCrashSigns).GetMethod("OfBuild", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static); var own = Path.Combine(Path.GetTempPath(), "CrashDumps");
+                bool of(string dir, string file) => (bool)ofBuild.Invoke(null, new object[] { new FileInfo(Path.Combine(dir, file)), own, @"C:\Builds\a\victory.exe", null });
+                if (!of(own, "victory.exe.1234.dmp") || !of(own, "victory.exe(1).1234.dmp") || !of(@"C:\Builds\a", "other.dmp")) throw new Exception("the build's own dump was left out");
+                if (of(own, "chrome.exe.1234.dmp") || of(own, "chrome.dmp")) throw new Exception("another program's dump was taken");
+            });
+            step("the focus given to a window that is gone, or none, comes back at once", () => { var sw = Stopwatch.StartNew(); ZWin.GiveFocus(new IntPtr(0x7FFFFFF0)); if (sw.ElapsedMilliseconds > 3500) throw new Exception(sw.ElapsedMilliseconds + " ms"); });
         }
 
         internal static void Run(Action<string, Action> step, List<string> log)
