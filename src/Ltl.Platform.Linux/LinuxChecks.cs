@@ -362,6 +362,11 @@ namespace Ltl
                 var lib = "vk-queue 1[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in libnvidia-glcore.so.620[5a00,7f1200000000+1c0000]"; Must(signs(lib, thread).Count == 1 && signs(lib).Count == 0, "a crash on the game's own thread, in a library");
                 Must(signs("worker[4133]: segfault at 10 ip 00007f12 sp 00007ffd error 4 in nativ64-gta[5a00,7f1200000000+1c0000]").Count == 1, "a crash in the game's own code");
             });
+            step("linux: the overlay's key beside COSMIC shortcuts with a description, or written by hand", () =>
+            {
+                var described = "{\n    (\n        modifiers: [\n            Ctrl,\n        ],\n        key: \"F8\",\n        description: Some(\"My (own) key\"),\n    ): Spawn(\"x\"),\n}\n"; Must(CosmicShortcut.With(described, new[] { "Ctrl" }, "F8", "/x/leonida-test-lab-overlay-key", out var why) == null && why.Contains("Ctrl+F8"), "a key the person uses was taken");
+                var with = CosmicShortcut.With("{(modifiers: [Super], key: \"e\"): System(HomeFolder)}", new string[0], "grave", "/x/leonida-test-lab-overlay-key", out _); Must(with.Replace("\n", "").Replace(" ", "").Contains("System(HomeFolder),(modifiers"), "no comma between two shortcuts: " + with);
+            });
             step("linux: a build's own timings read over shared memory", () =>
             {
                 int pid = Environment.ProcessId; var file = "/dev/shm/LTL-hook-" + pid; var block = new byte[HookReader.Size];
