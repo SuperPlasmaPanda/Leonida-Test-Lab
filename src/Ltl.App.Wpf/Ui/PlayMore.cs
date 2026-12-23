@@ -452,7 +452,7 @@ namespace Ltl
                     {
                         win.Dispatcher.BeginInvoke(new Action(() => { warmPhase = "Downloading runtimes"; warmNums = Runtimes.ComponentsFor(Os.Cards.Main()); playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }));
                         var rtErr = Runtimes.Ensure(k.Exe, Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log")));
-                        if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); throw new Exception(rtErr); }
+                        if (rtErr != null) { File.AppendAllText(log + ".err", "Runtime download failed: " + rtErr + "\r\n"); if (Runtimes.Missing(k.Exe)) throw new Exception(rtErr); }   // (without its upscaler alone the game still starts)
                     }
                     foreach (var kv in Runtimes.Folders(k.Exe, eng.Env)) if (!env.ContainsKey(kv.Key)) env[kv.Key] = kv.Value;   // (after the download: as in Play)
                     var how = WarmCmd(k.Exe);

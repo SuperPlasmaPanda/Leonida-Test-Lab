@@ -33,6 +33,30 @@ namespace Ltl
             {
                 var why = Community.Why(RunOf(41.2), Check(), Spread(41.2), 144); if (why != null) throw new Exception("refused: " + why);
             });
+            step("community: a run on an AMD or Intel card is never called DLSS", () =>
+            {
+                object on(string maker, string kind, out string why) { var r = RunOf(30.5); r["gpu_card"] = D("name", "a card", "maker", maker); why = Community.Why(r, Check(kind: kind), Spread(30.5), 144); return Community.Make(r, Check(kind: kind), "0123456789abcdef", "save")["upscaler"]; }
+                foreach (var maker in new[] { "amd", "intel" })
+                {
+                    var none = on(maker, null, out var why); if (none as string == "dlss" || why == null) throw new Exception($"{maker}, a log that names no upscaler: sent as {none}, {why}");
+                    if (on(maker, "fsr", out why) as string != "fsr" || why != null) throw new Exception($"{maker} with FSR: {why}");
+                }
+                if (on("nvidia", null, out var nv) as string != "dlss" || nv != null) throw new Exception("NVIDIA changed: " + nv);
+            });
+            step("community: a PC with two cards sends the memory and driver of the card the game drew on", () =>
+            {
+                object[] of(params object[] card) { var r = RunOf(30.5); r["gpu_card"] = D(card); var m = Community.Make(r, Check(kind: "fsr"), "0123456789abcdef", "save"); return new[] { m["gpu"], m["gpu_vram_gb"], m["driver"] }; }
+                var two = string.Join(" | ", of("name", "AMD Radeon RX 6800 XT", "maker", "amd", "driver", "25.9.1", "driver_windows", "32.0.21013.1000", "vram_mb", "12272"));
+                if (two != "AMD Radeon RX 6800 XT | 12 | 32.0.21013.1000") throw new Exception("sent: " + two);
+                var one = string.Join(" | ", of("name", "NVIDIA GeForce RTX 5070 Ti", "maker", "nvidia", "driver", "617.14", "driver_windows", "32.0.16.1714", "vram_mb", "16303"));
+                if (one != "NVIDIA GeForce RTX 5070 Ti | 16 | 617.14") throw new Exception("one card changed: " + one);
+            });
+            step("throttling: a card that tells no reason is not said to be free of it", () =>
+            {
+                Analysis.HeldBack(new[] { "[N/A]", "[N/A]" }, out var say); if (say != "") throw new Exception("claimed:" + say);
+                Analysis.HeldBack(new[] { "0x0000000000000000", "[N/A]" }, out say); if (!say.Contains("not held back")) throw new Exception("not said: " + say);
+                var why = Analysis.HeldBack(new[] { "0x0000000000000004", "0x0000000000000000", "[N/A]", "[N/A]" }, out say); if (why.Count != 1 || !say.Contains("50%")) throw new Exception("share of the readings: " + say);
+            });
             step("community: unfair runs are not shared", () =>
             {
                 if (Community.Why(RunOf(41.2, counted: false), Check(), Spread(41.2), 144) == null) throw new Exception("an uncounted run (rejected, warm-up or frame generation) was shared");

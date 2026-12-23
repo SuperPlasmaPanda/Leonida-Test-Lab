@@ -913,6 +913,12 @@ namespace Ltl
                 must("card at the end: 90% busy, the game held 16000 MB of video memory (98% of the card's 16303 MB)\nexception: 0x887a0005 in d3d12.dll (10:00:00)", "video memory ran out");
                 must("exception: 0xc0000005 in nvwgf2umx.dll (10:00:00)", "the graphics driver (nvwgf2umx.dll) read or wrote");
                 must("exception: 0xc0000005 in game-image-1.dll (10:00:00)", "the build's own code (game-image-1.dll)");
+                // (the makers' upscaler files start with their names too: FSR's and DLSS's are not the driver)
+                must("exception: 0xc0000005 in amd_fidelityfx_upscaler_dx12.dll (10:00:00)", "the upscaler (amd_fidelityfx_upscaler_dx12.dll)");
+                must("exception: 0xc0000005 in nvngx_dlss.dll (10:00:00)", "the upscaler (nvngx_dlss.dll)");
+                must("exception: 0xc0000005 in libxess.dll (10:00:00)", "the upscaler (libxess.dll)");
+                must("exception: 0xc0000005 in amdxc64.dll (10:00:00)", "the graphics driver (amdxc64.dll)");
+                must("exception: 0xc0000005 in atidxx64.dll (10:00:00)", "the graphics driver (atidxx64.dll)");
                 must("windows memory at the end: 97% of the commit limit", "ran out of memory");
                 must("last lines of the game's own output:\n  thread 'main' panicked at src/x.rs", "panic");
                 must("the game's own crash report: nativ64: fatal SIGSEGV (11) at address 0x3e80005fa70, rip 0x794b360a0ac2\nlast lines of the game's own output:\n  nativ64: rip 0x794b360a0ac2", "read or wrote memory it must not (SIGSEGV), by its own crash report (it caught");
@@ -1058,6 +1064,14 @@ namespace Ltl
                 Directory.CreateDirectory(Path.Combine(rdir, "dlss")); File.WriteAllText(Path.Combine(rdir, "dlss", "nvngx_dlss.dll"), ""); Directory.CreateDirectory(Path.Combine(rdir, "fsr"));
                 var told = string.Join(";", Runtimes.Folders(rexe, "LARP_").Select(kv => kv.Key + "=" + kv.Value));
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
+                // (a download that stopped after DirectX, or a card of another maker since: the card's own upscaler is still to be fetched)
+                const string fetches = "param([string[]]$Components = @('D3D12','FSR','DLSS','XeSS'))";
+                if (!Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("an AMD card without the FSR files: not noticed");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "nvidia")) throw new Exception("DLSS files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler("param($Components = @('D3D12'))", new[] { rdir }, "amd")) throw new Exception("a build whose script has no FSR: asked for it");
+                File.WriteAllText(Path.Combine(rdir, "fsr", "amd_fidelityfx_loader_dx12.dll"), "");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("FSR files that are there: taken as missing");
+                if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "")) throw new Exception("an unknown card: asked for an upscaler");
                 Directory.Delete(rdir, true);
             });
             step("analysis: the card timer's parts, the upload traffic, the files read and a card crash each have their category (what has none lands in Setup)", () =>
@@ -1079,6 +1093,52 @@ namespace Ltl
         // What the runner decides a game is doing, and whether it is making shaders: in both the regression checks and the self test.
         static void WatchChecks(Action<string, Action> step, List<string> log)
         {
+            step("a run is over only when its last status says so, never while a camera flight's capture is finishing", () =>
+            {
+                foreach (var (st, over) in new[] { ("done (external: timed by PresentMon from 117 s, 02:22 in all)", true), ("external: timed by PresentMon for 30 s", true), ("not run: no game", true), ("build failed", true), ("not done: no game was built", true),
+                    ("Flight done: PresentMon finishing (96%, 04:10)", false), ("Writing the results (99%, 04:20)", false), ("waiting: fps timing needs Windows' permission (press Start tests)", false), ("Report pending after an error: the disk is full, not done", false), ("", false) })
+                    if (Data.Over(st) != over) throw new Exception($"\"{st}\" is read as {(over ? "still going" : "over")}");
+            });
+            step("a run done again under its name is read again, never shown with its earlier try's frames", () =>
+            {
+                // (each run's answers were kept until the Lab closed, also when the run was repeated and its files were new)
+                var label = "selftest-again-" + Guid.NewGuid().ToString("N"); var pm = Lab.R(label + "-presentmon.csv"); var sum = Lab.R("summary.csv"); bool made = !File.Exists(sum);
+                void Try(double ms)
+                {
+                    File.WriteAllLines(pm, new[] { "CPUStartTimeInMs,MsBetweenPresents" }.Concat(Enumerable.Range(0, 100).Select(i => U.F(i * ms, "0.0") + "," + U.F(ms, "0.0"))));
+                    RunRecovery.Publish(new RunFacts { Label = label, Lines = new[] { label }, Started = DateTime.Now, Result = "done (external: timed)" });
+                }
+                try
+                {
+                    if (made) U.Write(sum, "label,when\r\n");
+                    foreach (var ms in new[] { 20.0, 40.0 })
+                    {
+                        Try(ms); var f = Data.FramesOf(label); var p = Data.PmStats(label);
+                        if (f == null || f.Ms[0] != ms) throw new Exception($"frames of {ms} ms are shown as {(f == null ? "none" : U.F(f.Ms[0], "0.0"))}");
+                        if (p == null || Math.Abs(p[0] - 1000 / ms) > 0.01) throw new Exception($"{1000 / ms} fps is shown as {(p == null ? "none" : U.F(p[0], "0.0"))}");
+                    }
+                }
+                finally
+                {
+                    foreach (var f in Directory.GetFiles(Lab.Results, label + "*")) File.Delete(f); if (made) File.Delete(sum);
+                    var kept = Lab.R("pm-cache.csv"); if (File.Exists(kept)) File.WriteAllLines(kept, File.ReadAllLines(kept).Where(l => !l.StartsWith(label + ",")));
+                    var dir = Path.Combine(Lab.Export, Report.BuildName(label)); if (dir.Contains("selftest-again-") && Directory.Exists(dir)) Directory.Delete(dir, true);
+                }
+            });
+            step("benchmark again: a repeated run's own marks are not copied to the new test", () =>
+            {
+                // (REDO=2 or RETRY=1 copied along: the new test is never run again after a touched mouse, and one crash sets the build aside)
+                var key = "selftest-marks-" + Guid.NewGuid().ToString("N"); var sw = Lab.R(key + "-r1-switches.txt"); var tree = Path.Combine(Path.GetTempPath(), key); Directory.CreateDirectory(tree);
+                try
+                {
+                    File.WriteAllLines(sw, new[] { "REPO=" + tree, "ARGS=--console series-x", "VODKA_VSYNC=0", "LAUNCHER=capture", "FROM=x", "RETRY=1", "REDO=2" });
+                    var lines = Setups.AgainLines(new Setup { Key = key, Mode = "X", Labels = key + "-r1" }, 2, "again", out var problem);
+                    if (lines == null) throw new Exception(problem);
+                    if (lines.FirstOrDefault(l => Regex.IsMatch(l, "^(REDO|RETRY|FROM)=")) is string mark) throw new Exception(mark + " was copied");
+                    if (!lines.Contains("LAUNCHER=1") || !lines.Contains("VODKA_VSYNC=0")) throw new Exception("settings lost: " + string.Join(" ", lines));
+                }
+                finally { File.Delete(sw); Directory.Delete(tree, true); }
+            });
             step("recorded runs", () =>
             {
                 // Five real runs played back: the world must be told when it was (GIMZZY's warm-up sat 3 min on a start

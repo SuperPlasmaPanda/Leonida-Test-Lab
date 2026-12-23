@@ -92,6 +92,7 @@ namespace Ltl
             }
             if (facts.Method == null) Report.ExportRun(facts);
             U.Write(Lab.R(facts.Label + "-status.txt"), facts.Result);
+            Data.Forget(facts.Label);   // (read from now on as it ended)
             File.Delete(Pending(facts.Label));
             try { BaselineWatch.OnFinished(facts); }
             catch (Exception ex) { Diagnostics.Log("baseline watch", ex, facts.Label); }

@@ -321,7 +321,7 @@ namespace Ltl
                 lock (gate)
                 {
                     if (!Ready() || !byBus.TryGetValue(c.Bus, out int a)) { Diag[c.Bus] = Problem ?? $"bus {c.Bus} not in ADL ({string.Join(",", byBus.Keys)})"; return; }
-                    if (!odVersion.TryGetValue(a, out int ver)) { ver = ADL2_Overdrive_Caps(ctx, a, out _, out _, out int v) == 0 ? v : 0; odVersion[a] = ver; }
+                    if (!odVersion.TryGetValue(a, out int ver)) { if (ADL2_Overdrive_Caps(ctx, a, out _, out _, out ver) == 0) odVersion[a] = ver; else ver = 0; }   // (kept only once it was told: asked while the driver restarts it fails, and a new card read as an old one gives nothing)
                     Diag[c.Bus] = $"od={ver}";
                     // Overdrive 8 and later (Vega and newer, every card since 2017): one call gives every sensor
                     if (ver >= 8 && PmLog(a, c.Bus, r)) return;

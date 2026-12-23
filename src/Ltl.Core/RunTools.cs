@@ -149,6 +149,7 @@ namespace Ltl
 
         static readonly Dictionary<string, string> cache = new Dictionary<string, string>(StringComparer.Ordinal);
         public static void ResetCache() { lock (cache) cache.Clear(); }
+        internal static void Forget(string label) { lock (cache) cache.Remove(label); }
         // A run's tool set ("" = none): from <run>-tools.txt, or (runs from before it was written) its settings and result.
         public static string Of(string label)
         {
@@ -158,7 +159,7 @@ namespace Ltl
             var tf = Lab.R(label + "-tools.txt");
             // (kept once the run is over: until then the file holds the plan, and a capture that does not start is taken out)
             // (a timed run's final status is its result, "external: timed by ...": over unless it still shows a phase "(N%, mm:ss)" or waits)
-            if (File.Exists(tf)) { set = U.Key(U.Lines(tf), "set") ?? ""; var st = U.Read(Lab.R(label + "-status.txt")).Trim(); final = label != Runner.Current && st != "" && !st.StartsWith("waiting") && !Regex.IsMatch(st, @"\(\d+%, \d\d:\d\d\)$"); }
+            if (File.Exists(tf)) { set = U.Key(U.Lines(tf), "set") ?? ""; final = Data.Done(label); }
             else
             {
                 var sw = U.Lines(Lab.R(label + "-switches.txt")).Select(x => x.Trim('\uFEFF').Trim()).Where(x => !x.EndsWith("(from its launcher)")).ToList();
