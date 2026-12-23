@@ -146,6 +146,9 @@ namespace Ltl
 
         // ---------------- sending ----------------
         static int SentToday() { try { return File.Exists(SentLog) ? U.Lines(SentLog).Count(l => l.Contains("\"sent\":\"" + DateTime.Now.ToString("yyyy-MM-dd"))) : 0; } catch { return 0; } }
+        // The events in these files. One cut short, by a power cut say, cannot be read: it is left out and goes with the others (it
+        // stood in the way of all of them, for good).
+        internal static List<Dictionary<string, object>> Events(IEnumerable<string> files) => files.Select(f => { try { return Json.Parse(U.Read(f)) as Dictionary<string, object>; } catch (Exception) { return null; } }).Where(x => x != null).ToList();
         public static int SendPending()
         {
             int n = 0;
@@ -158,7 +161,8 @@ namespace Ltl
                     int room = MaxPerDay - SentToday();
                     var files = Directory.GetFiles(Outbox, "*.json").OrderBy(x => x).Take(Math.Min(Batch, room)).ToList();
                     if (files.Count == 0) return 0;
-                    var events = files.Select(f => Json.Parse(U.Read(f))).Where(x => x != null).ToList();
+                    var events = Events(files);
+                    if (events.Count == 0) { foreach (var f in files) try { File.Delete(f); } catch { } return 0; }
                     var body = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { ["schema"] = 1, ["events"] = events }));
                     var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                     bool refused = false;
