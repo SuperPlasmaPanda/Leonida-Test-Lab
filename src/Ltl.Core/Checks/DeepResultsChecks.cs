@@ -56,6 +56,11 @@ namespace Ltl
                 string said(int each) { string o = null; Analysed(new Dictionary<string, string[]> { ["pc-activity.csv"] = new[] { "time_s,cpu_each_logical_pct,game_cpu_pct_of_one_core" }.Concat(Enumerable.Range(1, 5).Select(s => $"{s},{each};{each};{each};{each},{each * 3}")).ToArray() }, (parts, json) => o = Text(parts, "CPU, every logical CPU")); return o; }
                 if (said(80).Contains("mostly idle") || !said(15).Contains("mostly idle")) throw new Exception(said(80) + " / " + said(15));
             });
+            step("results: a card whose use was not told is not called idle", () =>
+            {
+                string said(string use) { string o = null; Analysed(new Dictionary<string, string[]> { ["pc-activity.csv"] = new[] { "time_s,gpu_3d_pct,game_vram_mb" }.Concat(Enumerable.Range(1, 5).Select(s => $"{s},{use},4096")).ToArray() }, (parts, json) => o = Text(parts, "Graphics card")); return o; }
+                if (said("").Contains("The CPU limits") || said("").Contains("has room") || !said("50").Contains("has room")) throw new Exception(said("") + " / " + said("50"));
+            });
         }
     }
 }
