@@ -633,7 +633,7 @@ namespace Ltl
             void pick(string key, string value, string none) => SetOverride(k.Name, key, value == (own(key) ?? none) ? null : value);
             // NVIDIA shader heap fix for the 0x887A0005 (-2005270523) device-lost crash, after asking: the Test Lab's helper
             // writes the build's setting into the driver's profile (NvHeap.cs); the build's program is never run as administrator
-            bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe) != NvHeapSetting.Kind.None;
+            bool nv = Os.Name == "Windows" && GpuIsNvidia() && NvKind(exe, () => win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); }))) != NvHeapSetting.Kind.None;
             var keys = Controls(exe, fam);
             var hb = Tool("Helpers", "\uE90F", null, "What this build's own program offers: crash fixes, start-up choices, its keys in game");
             hb.Click += (s, e) =>
@@ -689,7 +689,22 @@ namespace Ltl
             else if (fam == "larp") { l.Add("F10  settings"); l.Add("F9  performance panel"); if (ExeWords.Has(exe, "first_person") || ExeWords.Has(exe, "LARP_FIRST_PERSON")) l.Add("F7  first person"); if (ExeWords.Has(exe, "LARP_VEHICLE_CAMERA")) l.Add("F8  vehicle camera"); }
             return string.Join("\n", l);
         }
-        static NvHeapSetting.Kind NvKind(string exe) { try { return NvHeapSetting.KindOf(File.ReadAllBytes(exe)); } catch { return NvHeapSetting.Kind.None; } }
+        // Which NVIDIA fix a build's program has. The whole program (a few hundred MB) is searched for it, so once per program and,
+        // with later, on a worker: None for now, and later() when it is known.
+        static readonly Dictionary<string, NvHeapSetting.Kind?> nvKinds = new Dictionary<string, NvHeapSetting.Kind?>();
+        static NvHeapSetting.Kind NvKind(string exe, Action later = null)
+        {
+            try
+            {
+                var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
+                lock (nvKinds) { if (nvKinds.TryGetValue(key, out var known) && (known != null || later != null)) return known ?? NvHeapSetting.Kind.None; nvKinds[key] = null; }   // (null: being read)
+                NvHeapSetting.Kind read() { NvHeapSetting.Kind kind; try { kind = NvHeapSetting.KindOf(File.ReadAllBytes(exe)); } catch { kind = NvHeapSetting.Kind.None; } lock (nvKinds) nvKinds[key] = kind; return kind; }
+                if (later == null) return read();
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => { if (read() != NvHeapSetting.Kind.None) later(); });
+            }
+            catch { }
+            return NvHeapSetting.Kind.None;
+        }
         void NvFix(KnownBuild k, bool undo)
         {
             var name = U.Pretty(k.Name)[0]; var file = Path.GetFileName(k.Exe);
