@@ -23,7 +23,6 @@
     ["https://x.y/a?X-Amz-Signature=abc&b=1","https://x.y/a?X-Amz-Signature=<secret>&b=1"],
     ["https://x.y/a?sig=a%2Fb&x=2","https://x.y/a?sig=<secret>&x=2"],
     ["core._home_max_Games_x.1000.abc","<path>"],
-    ["/var/crash/_home_max_game.1000.crash","<path>"],
     ["\\\\?\\C:\\Users\\max\\a.log","<path>"],
     ["\\\\NAS\\share\\Some One\\a.log","<path>"],
     ["\\\\NAS","\\\\NAS"],
@@ -80,6 +79,7 @@
     ["/run/media/max/Disk/x","<path>"],
     ["/opt/games/x.so","<path>"],
     ["file:///mnt/a/b.log","file://<path>"],
+    ["/var/crash/_home_max_game.1000.crash","<path>"],
     ["~/Games/Some One/x.log","<path>"],
     ["$HOME/x/y.log","<path>"]
   ]
