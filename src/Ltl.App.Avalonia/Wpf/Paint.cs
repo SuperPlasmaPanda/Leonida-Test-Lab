@@ -67,6 +67,11 @@ namespace Ltl
             var g = new GeometryGroup { FillRule = FillRule.NonZero }; foreach (var p in at) g.Children.Add(new EllipseGeometry(new Rect(p.X - radius, p.Y - radius, radius * 2, radius * 2))); return g;
         }
         public static Geometry Rounded(double width, double height, double radius) => new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
+        // A sheet of this size with a rounded opening in it.
+        public static Geometry WithOpening(double width, double height, Rect opening, double radius)
+        {
+            var g = new GeometryGroup { FillRule = FillRule.EvenOdd }; g.Children.Add(new RectangleGeometry(new Rect(0, 0, width, height))); g.Children.Add(new RectangleGeometry(opening, radius, radius)); return g;
+        }
         // Made bigger by zoom, its top left corner moved to (x, y).
         public static Transform Zoomed(double zoom, double x, double y) => new MatrixTransform(new Matrix(zoom, 0, 0, zoom, x, y));
         // A text drawn at any size, not on whole points (the overlay's).

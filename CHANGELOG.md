@@ -2,6 +2,7 @@
 
 ## 3.0.1
 
+- The first time you press "Run a test", a short tutorial shows how, in three steps. Skip closes it for good; the "?" button there brings it back. It is not shown when this PC has test results already
 - Archived results stay archived. Runs named by hand ("name-a", "name-b") that became one row in 3.0.0 came back to the leaderboard and lost their notes. Both are back as you left them
 - A shader warm-up that was cut off by closing the Test Lab no longer starts by itself at the next start. It waits, with the tests behind it, until you press Resume
 - The list of builds goes by name, with the newest version of a build first. A build is in it once, and folders whose name starts with "_" are not offered as builds

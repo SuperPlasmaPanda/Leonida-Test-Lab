@@ -1,7 +1,7 @@
-﻿      <TextBlock Text="BUILD" Style="{StaticResource Lbl}"/>
+﻿      <TextBlock x:Name="BuildLabel" Text="BUILD" Style="{StaticResource Lbl}"/>
       <ComboBox x:Name="Build" Margin="0,5,0,16" Height="32" FontSize="13"/>
       <TextBlock Text="TEST" Style="{StaticResource Lbl}"/>
-      <DockPanel Margin="0,4,0,16">
+      <DockPanel x:Name="TestRow" Margin="0,4,0,16">
         <Border Style="{StaticResource SegBox}" DockPanel.Dock="Left" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><RadioButton x:Name="TestDeck" GroupName="test" Content="Deck spin" IsChecked="True" ToolTip="The camera turns on the deck of Jason's house"/><RadioButton x:Name="TestFlight" GroupName="test" Content="Camera flight" ToolTip="The camera flies a set route over the city"/></StackPanel></Border>
         <ComboBox x:Name="Route" Height="30" Margin="12,0,0,0" Visibility="Collapsed" ToolTip="The route the camera flies"/>
       </DockPanel>
@@ -22,7 +22,7 @@
           <TextBlock Text="RUNS" Style="{StaticResource Lbl}"/>
           <Border Style="{StaticResource SegBox}" Margin="0,4,0,0"><StackPanel x:Name="Runs" Orientation="Horizontal"><RadioButton GroupName="runs" Content="1"/><RadioButton GroupName="runs" Content="2"/><RadioButton GroupName="runs" Content="3"/><RadioButton GroupName="runs" Content="4"/><RadioButton GroupName="runs" Content="5"/></StackPanel></Border>
         </StackPanel>
-        <StackPanel Margin="0,0,30,12">
+        <StackPanel x:Name="First" Margin="0,0,30,12">
           <TextBlock Text="FIRST" Style="{StaticResource Lbl}"/>
           <CheckBox x:Name="Warm" Content="Warm-up run first (not counted)" IsChecked="True" Margin="0,10,0,0"/>
         </StackPanel>

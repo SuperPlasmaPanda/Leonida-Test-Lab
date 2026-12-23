@@ -85,7 +85,9 @@ namespace Ltl
             + "3. On the deck of Jason's house, the camera turns by itself while " + (Os.Name == "Linux" ? "the Lab's own frame timer" : "Intel's PresentMon") + " times every frame. 44 s is two full turns; Settings sets the length.\n\n"
             + "4. The numbers go on the leaderboard and in Recent tests.\n\n"
             + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
-        void BenchmarkDialog()
+        void BenchmarkDialog() => BenchmarkDialog(false);
+        // tutorial: shown whether or not it was seen before (window request open tutorial, for a picture).
+        void BenchmarkDialog(bool tutorial)
         {
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
@@ -230,11 +232,9 @@ namespace Ltl
             if (!Os.Helper.Running())   // (never on Linux: timing asks for nothing there)
                  { err.Foreground = Brush("#A39AB3"); err.Text = AdminNote; }
             d.Get<Button>("Cancel").Click += (s, e) => d.W.Close();
-            d.Get<Button>("How").Click += (s, e) => Box(HowBenchmark, "How a benchmark runs", owner: d.W);
+            d.Get<Button>("How").Click += (s, e) => { if (Box(HowBenchmark, "How a benchmark runs", "Show tutorial", owner: d.W, no: "Close")) Tutorial(d); };
             d.Get<Button>("Ok").Click += (s, e) =>
             {
-                // (said once, before the first benchmark; the ? button shows it again)
-                if (Lab.Get("BenchmarkExplained", "0") != "1") { if (!Box(HowBenchmark, "How a benchmark runs", "Queue it", owner: d.W)) return; Lab.Set("BenchmarkExplained", "1"); }
                 err.Foreground = Brush("#FF8A8A");
                 var n = Data.Clean(name.Text);
                 if (n == "") { err.Text = "Give it a name."; return; }
@@ -256,6 +256,12 @@ namespace Ltl
                 var flown = (U.Key(settings.ToArray(), "ROUTE") ?? "").Trim();
                 BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(n, k.Name, tree, mode, runs, warm, settings); d.W.Close(); if (flown != "") Lab.Set("LastRoute", Path.GetFileNameWithoutExtension(flown)); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
             };
+            // The tutorial: once, for a person with no finished test yet; the ? button shows it again.
+            if (tutorial || (Lab.Get("BenchmarkExplained", "0") != "1" && !Data.AnyFinished()))
+            {
+                bool begun = false;   // (WPF says ContentRendered again when a window's content is replaced, which the tutorial does)
+                d.W.ContentRendered += (s, e) => { if (begun) return; begun = true; Tutorial(d); };
+            }
             d.W.ShowDialog();
         }
 

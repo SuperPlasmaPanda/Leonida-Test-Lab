@@ -399,6 +399,8 @@ namespace Ltl
         public static string Clean(string name) => Regex.Replace((name ?? "").Trim(), "[^A-Za-z0-9._-]", "-");
         // A run's name that a finished run has (its status "done ..."): its files would be written over by another run.
         public static bool LabelTaken(string label) { try { return U.Read(Lab.R(label + "-status.txt")).TrimStart().StartsWith("done"); } catch { return false; } }
+        // Has any test finished on this PC?
+        public static bool AnyFinished() { try { return Directory.EnumerateFiles(Lab.Results, "*-status.txt").Any(f => LabelTaken(Path.GetFileName(f).Replace("-status.txt", ""))); } catch { return false; } }
         public static bool NameUsed(string name)
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
