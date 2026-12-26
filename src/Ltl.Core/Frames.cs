@@ -31,6 +31,10 @@ namespace Ltl
         public double? N(int row, string c) { var s = S(row, c); return s != null && U.TryD(s, out var v) ? v : (double?)null; }
         public int Count => Rows.Count;
         static readonly string[] TimeCols = { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" };
+        // Before GameTechDev/PresentMon#737, --qpc_time_ms wrote relative milliseconds under TimeInSeconds.
+        // The accompanying absolute CPU clock identifies this layout. Older CSVs without it really use seconds.
+        internal const string QpcMs = "CPUStartQPCTimeInMs";
+        internal static bool TimeInSecondsIsMs(IEnumerable<string> header) => header.Contains(QpcMs, StringComparer.OrdinalIgnoreCase);
         // A time column with at least one time in it: without one there is no timeline (no second by second), and Times()
         // gives every frame 0.
         public bool HasTimes { get { var tc = TimeCols.FirstOrDefault(Has); return tc != null && Enumerable.Range(0, Count).Any(i => Exact(S(i, tc)) != null); } }
@@ -47,7 +51,7 @@ namespace Ltl
             if (tc == null) return t;
             // (the first frame's time is taken off exactly, in the file's own unit and precision, before turning ms into
             // seconds; only the result becomes a double)
-            decimal scale = tc.EndsWith("Ms") ? 0.001m : 1m;
+            decimal scale = tc.EndsWith("Ms") || (tc == "TimeInSeconds" && TimeInSecondsIsMs(Names)) ? 0.001m : 1m;
             // A time taken as missing (Exact) between two good rows is filled in once, in a straight line between them by
             // row distance, so the times stay in order; rows before the first or after the last good one carry on at the
             // pace of their two nearest good rows.
@@ -248,7 +252,7 @@ namespace Ltl
             { "MsAllInputUntilTaken", "any input until the desktop took the picture for the screen (X11 tells no more: it is on screen up to one refresh later; none: no input)" },
             { "MsClickUntilTaken", "mouse click until the desktop took the picture for the screen (X11 tells no more; none: nobody clicked)" },
             { "InstrumentedLatency", "game-reported start until shown" } };
-        static readonly HashSet<string> TimeCols = new HashSet<string> { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds", "CPUStartQPC", "CPUStartQPCTime", "CPUStartDateTime", "AnimationTime", "ProcessID", "SyncInterval", "PresentFlags", "AllowsTearing", "SwapChainAddress", "VidPnSourceId", "LayerIndex", "PresentId" };
+        static readonly HashSet<string> TimeCols = new HashSet<string> { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds", "CPUStartQPC", "CPUStartQPCTime", PmTable.QpcMs, "CPUStartDateTime", "AnimationTime", "ProcessID", "SyncInterval", "PresentFlags", "AllowsTearing", "SwapChainAddress", "VidPnSourceId", "LayerIndex", "PresentId" };
 
         public static void WriteDetail(string pmcsv, string tcsv, string ncsv, string dir)
         {

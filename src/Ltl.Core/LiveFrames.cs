@@ -173,7 +173,8 @@ namespace Ltl
                     var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
                     if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed"); iTaken = h.IndexOf("MsUntilTaken");
                         iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = Math.Max(h.IndexOf("MsAllInputToPhotonLatency"), h.IndexOf("MsAllInputUntilTaken")); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
-                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = 1000; }
+                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing");
+                        if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = PmTable.TimeInSecondsIsMs(h) ? 1 : 1000; }
                         // (a flight run's capture is in QPC ticks, --qpc_time: TimeInMs is then missing, and without a time every
                         // frame's was NaN, so the overlay said "Waiting for frames" for the whole flight)
                         if (iT < 0) { iT = h.IndexOf("TimeInQPC"); tScale = 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
