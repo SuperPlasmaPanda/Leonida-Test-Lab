@@ -155,6 +155,28 @@ namespace Ltl
                 }
                 finally { try { File.Delete(f); } catch { } }
             });
+            step("PresentMon: --qpc_time_ms before and after the TimeInSeconds header fix, and real seconds", () =>
+            {
+                var f = Lab.R("selftest-present-units.csv");
+                try
+                {
+                    void Check(string time, bool qpcMs)
+                    {
+                        var header = time + ",MsBetweenPresents" + (qpcMs ? ",CPUStartQPCTimeInMs" : "");
+                        var rows = Enumerable.Range(1, 10).Select(i =>
+                            (i * (qpcMs ? 125.0 : 0.125)).ToString(U.Inv) + ",125" + (qpcMs ? "," + (10000 + i * 125) : ""));
+                        File.WriteAllLines(f, rows.Prepend(header));
+                        var seconds = PerSecond.Count(PmTable.Load(f).Times());
+                        if (!seconds.SequenceEqual(new[] { 8, 2 })) throw new Exception(header + ": second-by-second counts " + seconds.Length);
+                        var live = new LiveFrames(f); live.Update(null);
+                        if (live.Frames.Last().T != 1250 || live.Last(250).Count() != 3) throw new Exception(header + ": live times");
+                    }
+                    Check("TimeInSeconds", true);
+                    Check("TimeInMs", true);
+                    Check("TimeInSeconds", false);
+                }
+                finally { File.Delete(f); }
+            });
             step("card names: the same rows in every build", () =>
             {
                 if (CardNames.Phase("phase 25: cascade shadows 2") != "Cascade shadows 2") throw new Exception("a known pass");
