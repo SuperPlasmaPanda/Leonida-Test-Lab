@@ -70,10 +70,10 @@ Windows' releases. Each is skipped when it is already on the PC.
 
 ## Status
 
-The Vilocity and Kelvaroq packs have run the game on one PC. ScarlettPort builds and starts, then that build crashed
-on the test PC.
+The Vilocity pack has run the game on one PC.
 
 Not supported, though their files are still here:
 
 - `kyty`, `anyps5`: PS5 files. Never tested with a real PS5 copy.
-- `xcl`, `anyxboxx`: these projects no longer exist.
+- `xcl`, `anyxboxx`, `kelvaroq`: the original projects are gone. The Kelvaroq pack ran the game on one PC.
+- `scarlett` (ScarlettPort): no updates since November 2026. It builds and starts, then crashed on the test PC.

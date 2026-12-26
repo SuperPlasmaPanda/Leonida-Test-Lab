@@ -439,9 +439,10 @@ file in the Test Lab's GitHub repo (`packs/<name>.txt`), downloaded into `Data\A
 that kind is added and the user agrees. `list_packs` lists every pack, whether it is on this PC and what it
 needs; `list_engines` (or `Data\App\engines.txt`) lists what is usable now.
 
-Packs today: `scarlett` (ScarlettPort), `vilocity`, `kelvaroq`; on Linux `nativ64`, `sabre`.
+Packs today: `vilocity`; on Linux `nativ64`, `sabre`.
 Packs that are still there but not supported, so do not offer them as working: `kyty` and `anyps5` (PS5 files; never
-tested with a real PS5 copy), `xcl` and `anyxboxx` (those projects no longer exist).
+tested with a real PS5 copy), `xcl`, `anyxboxx` and `kelvaroq` (the original projects are gone), `scarlett`
+(ScarlettPort; no updates since November 2026, and it crashed when tested).
 
 - A build's kind is found from its files. When its pack is not on the PC the user is asked once (what is
   downloaded, from where, how big). A queued test may carry `PACK_OK=1` when the user has already agreed.
