@@ -361,9 +361,8 @@ copy from GitHub by itself; a pack you edited yourself is never replaced.
 | Pack | System | Runs |
 |---|---|---|
 | nativ64, Sabre | Linux | Xbox Series files, natively |
-| XCL, AnyXboxX, Kelvaroq | Windows | Xbox Series files, with their own program or engine |
+| Kelvaroq | Windows | Xbox Series files, with its own engine |
 | ScarlettPort, Vilocity | Windows | Xbox Series files; VIctory forks with renamed settings |
-| Kyty, AnyPS5 / AnyKyty | Windows | An unpacked PS5 copy (not tested with a real one yet) |
 
 Of these, only nativ64 has been benchmarked here so far.
 
