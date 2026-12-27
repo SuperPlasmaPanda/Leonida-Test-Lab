@@ -69,7 +69,7 @@ namespace Ltl
         public static bool TestCopy;
         // Where updates are looked for (owner/name on GitHub).
         public const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
-        static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");
+        internal static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");
 
 
         public static string BuildName(string label) => Regex.Replace(label, "-(warm|r\\d+)$", "");

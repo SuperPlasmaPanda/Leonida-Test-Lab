@@ -15,14 +15,14 @@ namespace Ltl
     // lines to prefer, and whether the line shows the value took effect (null: can't tell).
     class CheckRule
     {
-        public string Name, KeyRx, LogRx, Not, Prefer; public Func<string, string, bool?> Judge;
+        public string Name, KeyRx, LogRx, Not, Prefer, ThenPrefer; public Func<string, string, bool?> Judge;
         // What the run's own frames say where the log is silent: the words and the verdict (null: they do not tell either).
         public Func<string, Measured, Tuple<string, bool>> Frames;
         const string UwAtWork = @"^uw: (patched the game|game code differs)|ultrawide on res=", UwSilent = "no line of the add-on changing the game";
         const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b|\bdispatched its first generated frame\b";   // (a build's line of frame generation at work)
         public static readonly CheckRule[] All =
         {
-            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET|_FG(_[A-Z]+)*)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]", Not = @"shader|replac", Prefer = @"ray_?reconstruction\s*=\s*true",
+            new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET|_FG(_[A-Z]+)*)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]|" + Upscale.Feature, Not = @"shader|replac|ray reconstruction: to be had", Prefer = @"ray_?reconstruction\s*=\s*true", ThenPrefer = Upscale.Feature,
                 // (asked for XeSS or FSR: whether the log says it is missing, else the line where it made the picture; else
                 // DLSS: another upscaler made the picture, Ray Reconstruction in use, or DLSS missing; else the first line that names it)
                 Read = (log, asked) =>
@@ -82,10 +82,11 @@ namespace Ltl
                 Judge = (v, lo) => v == "1" ? (lo.Contains("differs") ? false : true) : Off(v) ? lo == UwSilent || lo.Contains("differs") : (bool?)null },
             new CheckRule { Name = "Motion blur", KeyRx = @"BLUR", LogRx = @"motion ?blur",
                 Judge = (v, lo) => v == "" ? (bool?)null : (v == "0" || v == "off" || v == "false") ? Regex.IsMatch(lo, @"\b(off|disabled|false|0)\b") : Regex.IsMatch(lo, @"\b(on|enabled|true|1)\b") },
-            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+", Prefer = @"ray_?reconstruction\s*=\s*true|" + Upscale.AtWork,
+            new CheckRule { Name = "Picture size", KeyRx = @"RESOLUTION$|(^|_)(RENDER_?|UPSCALER_)?SCALE$", LogRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+|" + Upscale.MadeFor, Prefer = @"ray_?reconstruction\s*=\s*true|" + Upscale.AtWork, ThenPrefer = Upscale.Feature,
                 Judge = (v, lo) =>
                 {
                     // (an upscaler's line says the size it makes: that one alone. The window can have another, the build fits the picture into it)
+                    lo = Upscale.LabelSizes(lo);
                     var made = Regex.Match(lo, @"\b(?:output|upscale)=(\d+x\d+)"); if (made.Success && Regex.IsMatch(v, @"\d{3,4}x\d{3,4}")) lo = made.Groups[1].Value;
                     var sizes = Regex.Matches(lo, @"(\d{3,4})\s*[x×]\s*(\d{3,4})").Cast<Match>().Select(m => double.Parse(m.Groups[1].Value)).ToList();
                     var asked = Regex.Match(v, @"(\d{3,4})x(\d{3,4})"); if (asked.Success && sizes.Count > 0) return Regex.IsMatch(lo, @"\b" + asked.Groups[1].Value + @"\s*[x×]\s*" + asked.Groups[2].Value + @"\b");
@@ -113,7 +114,8 @@ namespace Ltl
         {
             if (Read != null) { var said = Read(log, asked ?? ""); if (said != null) return said; }
             Func<string, bool> ok = x => Regex.IsMatch(x, LogRx, RegexOptions.IgnoreCase) && (Not == null || !Regex.IsMatch(x, Not, RegexOptions.IgnoreCase));
-            var l = (Prefer == null ? null : log.FirstOrDefault(x => ok(x) && Regex.IsMatch(x, Prefer, RegexOptions.IgnoreCase))) ?? log.FirstOrDefault(ok); if (l == null) return "";
+            string first(string rx) => rx == null ? null : log.FirstOrDefault(x => Regex.IsMatch(x, rx, RegexOptions.IgnoreCase) && ok(x));
+            var l = first(Prefer) ?? first(ThenPrefer) ?? log.FirstOrDefault(ok); if (l == null) return "";
             var t = Clean(l); var m = Regex.Match(t, LogRx, RegexOptions.IgnoreCase); if (t.Length <= 110 || !m.Success) return t;
             int a = Math.Max(0, m.Index - 25); a = Math.Max(0, t.LastIndexOf(' ', Math.Max(0, a)) + 1);
             return (a > 0 ? "…" : "") + t.Substring(a, Math.Min(110, t.Length - a)) + (a + 110 < t.Length ? "…" : "");
@@ -155,7 +157,12 @@ namespace Ltl
         static readonly Regex sizes = new Regex(@"\b(?:max_?)?(render|input|in)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:max_?)?(output|display|upscale|out|target)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
         static readonly Regex sizesOut = new Regex(@"\b(present|output|display)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:optimal_|max_)?(render|input)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
         static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
-        public const string LineRx = @"(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
+        // A DLSS creation record gives the render size followed by the output. Ignore earlier "at most" limits.
+        public const string MadeFor = @"\bDLSS: made for \[(\d{3,4}),\s*(\d{3,4})\] to \[(\d{3,4}),\s*(\d{3,4})\]";
+        public const string Feature = MadeFor + @"|\bDLSS: feature made render=\d{3,4}x\d{3,4} output=\d{3,4}x\d{3,4}\b";
+        public static string LabelSizes(string line) => line.Contains("made for [", StringComparison.OrdinalIgnoreCase)
+            ? Regex.Replace(line, MadeFor, "DLSS: render=$1x$2 output=$3x$4", RegexOptions.IgnoreCase) : line;
+        public const string LineRx = MadeFor + @"|(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
         // nativ64's lines of the upscaler really drawing. Its earlier line (what=sr_active present=) counts from the window's size,
         // which is not the picture's: that is drawn at the size set and then fitted into the window (21 Dec 2026).
         public const string AtWork = @"\bwhat=rr_live\b|\bdlss_first_dispatch=1\b";
@@ -171,20 +178,22 @@ namespace Ltl
         // Pure. null when the log shows nothing of the upscaler.
         public static Seen Read(IList<string> log)
         {
-            var s = new Seen(); string first = null; bool working = false;
+            var s = new Seen(); string first = null; int evidence = 0;
             foreach (var l in log)
             {
                 if (!Regex.IsMatch(l, Ctx, RegexOptions.IgnoreCase)) continue;
                 // (the game's list of what its settings file holds, "settings.ini: 15 of 131 options set: upscaler=dlss, upscaler_mode=quality,
                 //  ray_reconstruction=on": what was saved, not what ran; a game with no DLSS files lists the same)
                 if (Regex.IsMatch(l, @"\boptions set:")) continue;
-                var m = sizes.Match(l); var o = m.Success ? null : sizesOut.Match(l);
+                var m = sizes.Match(LabelSizes(l)); var o = m.Success ? null : sizesOut.Match(l);
                 if (o != null && o.Success) m = o;   // (groups 2,3: the render size and 5,6: the shown size, or the other way round)
                 int rh = m == o ? 6 : 3, sh = m == o ? 3 : 6, sw = m == o ? 2 : 5;
                 if (m.Success && double.TryParse(m.Groups[sh].Value, out var oh) && oh > 0)
                 {
                     var r = Math.Round(double.Parse(m.Groups[rh].Value) / oh, 3); var key = r.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-                    if (!working && Regex.IsMatch(l, AtWork)) { working = true; first = null; s.Changed = null; }
+                    // Prefer a dispatch over feature creation, and feature creation over initial limits.
+                    int level = Regex.IsMatch(l, AtWork) ? 2 : Regex.IsMatch(l, Feature, RegexOptions.IgnoreCase) ? 1 : 0;
+                    if (level > evidence) { evidence = level; first = null; s.Changed = null; }
                     if (first == null) { first = key; s.Ratio = r; s.Mode = ModeOf(r); s.Line = l; s.OutW = int.Parse(m.Groups[sw].Value); s.OutH = (int)oh; s.Kind = KindOf(l); } else if (key != first && s.Changed == null) s.Changed = "×" + key;
                 }
                 if (s.Mode == null && s.Ratio == 0) { var n = named.Match(l); if (n.Success && RatioOf(n.Groups[1].Value) > 0) { s.Mode = n.Groups[1].Value.ToLowerInvariant(); s.Line = s.Line ?? l; s.Kind = s.Kind ?? KindOf(l); } }
@@ -271,6 +280,8 @@ namespace Ltl
         // null when some can't be told (or nothing was checked).
         public static Result Run(IEnumerable<string> asked, IList<string> log, Measured frames = null)
         {
+            // Play and agent logs may still carry the terminal styling that Report strips from benchmarks.
+            if (log.Any(l => l.Contains('\u001b'))) log = log.Select(l => Report.Ansi.Replace(l, "")).ToArray();
             var r = new Result(); var a0 = Asked(asked); var bad = new List<string>(); int checkedN = 0;
             foreach (var c in CheckRule.All)
             {

@@ -91,6 +91,31 @@ namespace Ltl
                 Must(of("NEW_RESOLUTION=4k", "output=1920x1080") == null, "4k was confirmed by a 1080p picture");
                 Must(of("NEW_RENDER_SCALE=quality", "display  drawn at 1280x720 output=2560x1440") == false && of("NEW_RENDER_SCALE=0.5", "display  1280x720 of 2560x1440") == true, "a render scale is not judged by the sizes");
             });
+            step("settings check: a DLSS feature gives the render and output sizes, not the window or a limit", () =>
+            {
+                var log = new[] { "Ray Reconstruction: to be had", "upscaler: the engine begins with it: at most [1920, 1080], to [3840, 2160], marks 0x29",
+                    "DLSS: made for [1920, 1080] to [3840, 2160], model not chosen, number 1" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=performance", "NEW_RESOLUTION=3840x2160" }, log);
+                var u = r.Upscaler;
+                Must(r.Ok == true && u?.Kind == "dlss" && u.Mode == "performance" && u.Ratio == 0.5 && u.OutW == 3840 && u.OutH == 2160, r.Why);
+                Must(u.Line == log[2] && u.Rr == null && u.Preset == null, "the feature must not invent a preset or RR");
+                var wrong = SettingsCheck.Run(new[] { "NEW_RESOLUTION=1920x1080", "NEW_UPSCALER_MODE=quality" }, log);
+                Must(wrong.Items.Count(i => i.Ok == false) == 2, "the render size passed as output or Performance passed as Quality");
+                Must(SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss-rr" }, log).Ok != true, "RR availability was read as RR in use");
+                Must(Upscale.Read(log.Take(2).ToArray())?.Ratio is null or 0, "the maximum sizes passed as a picture");
+            });
+            step("settings check: styled feature fields after an earlier upscaler message", () =>
+            {
+                var log = new[] { "upscaler: the title's own upscaler keeps its two thirds of the output",
+                    "upscaler: the title made its FidelityFX context upscaler=\"DLSS\" max_render=2560x1440 max_upscale=3840x2160",
+                    "DLSS: feature made render\u001b[0m\u001b[2m=\u001b[0m1920x1088 output\u001b[2m=\u001b[0m3840x2160 preset=\"M\"" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=performance", "NEW_RESOLUTION=3840x2160" }, log);
+                Must(r.Ok == true && r.Upscaler?.Preset == "M" && r.Upscaler.Changed == null, r.Why);
+                var actual = log.Append("dlss_first_dispatch=1 render=1707x960 output=2560x1440").ToArray();
+                var live = SettingsCheck.Run(new[] { "NEW_RESOLUTION=2560x1440", "NEW_UPSCALER_MODE=quality" }, actual);
+                Must(live.Ok == true && live.Upscaler?.OutW == 2560, "feature size won over the first dispatch");
+                Must(log[2].Contains('\u001b'), "checking the log changed it");
+            });
             step("settings check: a DLSS preset the log writes small", () => Must(SettingsCheck.Run(new[] { "NEW_DLSS_PRESET=k" }, new[] { "dlss: started preset=k" }).Items.First(i => i.Name == "DLSS preset").Ok == true, "preset k was called not applied"));
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
