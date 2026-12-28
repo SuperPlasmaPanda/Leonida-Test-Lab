@@ -41,7 +41,7 @@ On Linux, only builds made for Linux work, such as nativ64. Windows builds don't
 
 ## 2. Install it
 
-Get the download from https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases and take the newest 3.x version.
+Get the download from https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases and take the newest version.
 
 On Windows:
 
